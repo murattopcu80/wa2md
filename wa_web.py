@@ -111,9 +111,12 @@ def meta_time(meta):
 
 
 # ------------------------------------------------------------------ SECTION: satirlar -> wa2md mesajlari
-def resolve_when(rows, today):
+def resolve_when(rows, today, report=None):
     """Her satirin (tarih, (saat, dakika)) bilgisi. Kaynak sirasi: data-pre-plain-text (tam damga) >
-    gun basligi (+ alt bilgi saati) > komsu satirlar (saat geriye gidiyorsa sonraki gune ait)."""
+    gun basligi (+ alt bilgi saati) > komsu satirlar (saat geriye gidiyorsa sonraki gune ait).
+    Tarih sirasi (GG/AA mi AA/GG mi): tek karar wa2md.detect_mdy; damganin altindaki gun basligi gercek bir tarih
+    verdiyse ('Dun', hafta gunu) damga o tarihle eslestirilir. report (dict): kanit yoksa ve belirsiz damga varsa
+    report['order_guessed'] = True (sohbet adi/icerik tasimaz)."""
     pres = [parse_pre_plain(r["stamp"]) if r.get("stamp") else None for r in rows]
     divs, cache = [], {}
     for r in rows:
@@ -123,7 +126,11 @@ def resolve_when(rows, today):
         divs.append(cache.get(t))
     raws = [p[0] for p in pres if p]
     raws += [d[1] + (0, 0, 0, None) for d in divs if d and d[0] == "raw"]
-    mdy = wa2md.detect_mdy(raws)
+    anchors = [(p[0], dv[1]) for p, dv in zip(pres, divs) if p and dv and dv[0] == "date"]
+    mdy = wa2md.detect_mdy(raws, anchors)
+    if report is not None:
+        report["order_guessed"] = (wa2md.date_order_evidence(raws, anchors) is None and not any(r[6] for r in raws)
+                                   and any(r[0] != r[1] and max(r[0], r[1]) <= 12 for r in raws))
     out = []
     for r, p, dv in zip(rows, pres, divs):
         d = hm = None
@@ -168,14 +175,15 @@ def resolve_when(rows, today):
     return [(o[0], o[1]) for o in out]
 
 
-def build_messages(rows, title, today, media_files=None, staging=None, no_media=False, own_name=None, no_video=False):
+def build_messages(rows, title, today, media_files=None, staging=None, no_media=False, own_name=None, no_video=False,
+                   report=None):
     """Paket satirlari -> wa2md mesaj listesi (parts modeli). media_files: {anahtar: (yol, uzanti)} (staging icinde).
     Medya dosyalari <YYYYMMDD-HHMM>-<kisa id>[-n].<uzanti> adina tasinir. no_video: alinmamis video/gif/ses
-    "[video: aktarilmadi]" notu olur (toplayici onlara dokunmadi)."""
+    "[video: aktarilmadi]" notu olur (toplayici onlara dokunmadi). report: resolve_when'e gecer."""
     media_files = media_files or {}
     L = wa2md.output_labels()
     own_name = L.own_name if own_name is None else own_name
-    whens = resolve_when(rows, today)
+    whens = resolve_when(rows, today, report)
     for r in rows:  # kendi adin: giden bir satirdaki damgadan
         if r.get("out") and r.get("stamp"):
             got = parse_pre_plain(r["stamp"])
@@ -594,8 +602,9 @@ def import_bundles(inputs, out_dir, date_from=None, date_to=None, max_messages=N
             d_from = date_from or (dt.date.fromisoformat(o["from"]) if o.get("from") else None)
             d_to = date_to or (dt.date.fromisoformat(o["to"]) if o.get("to") else None)
             maxm = max_messages or o.get("max") or None
+            when_report = {}
             msgs = build_messages(final["rows"], title, today, files, staging, bool(o.get("noMedia")) or no_media,
-                                  no_video=bool(o.get("noVideo")))
+                                  no_video=bool(o.get("noVideo")), report=when_report)
             group = wa2md.is_group(msgs, title)
             msgs = filter_messages(msgs, d_from, d_to, maxm)
             if not msgs:
@@ -609,6 +618,8 @@ def import_bundles(inputs, out_dir, date_from=None, date_to=None, max_messages=N
             skipped = sum(1 for m in msgs for k, v in m["parts"] if k == "note" and failed_note.search(v))
             if skipped:
                 print(wa2md.t("web_skipped_media", n=skipped))
+            if when_report.get("order_guessed"):
+                print(wa2md.t("web_date_order_guessed"))
             if final.get("olderOnPhone"):
                 print(wa2md.t("web_older_on_phone"))
             if not complete:

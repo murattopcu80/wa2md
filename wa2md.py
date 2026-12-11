@@ -288,6 +288,10 @@ MSG = {
     "web_no_bundles": {"en": "wa-bundle-*.json not found.", "tr": "wa-bundle-*.json bulunamadı."},
     "web_skipped_media": {"en": "   {n} video/audio/document items could not be downloaded, written as placeholder lines.",
                           "tr": "   {n} video/ses/belge indirilemedi, yer tutucu satır olarak yazıldı."},
+    "web_date_order_guessed": {"en": "   Note: no stamp of this chat shows whether dates are DD/MM or MM/DD; DD/MM was assumed "
+                                     "(day and month may be swapped).",
+                               "tr": "   Not: bu sohbetin hiçbir damgası tarihin GG/AA mı AA/GG mi olduğunu göstermiyor; "
+                                     "GG/AA varsayıldı (gün ile ay yer değiştirmiş olabilir)."},
     "web_older_on_phone": {"en": "   Note: older messages are on the phone; the WhatsApp Web button 'Click here to get "
                                  "older messages from your phone' appeared (the script did not click it).",
                            "tr": "   Not: daha eski mesajlar telefonda; WhatsApp Web'de 'Telefonunuzdaki eski mesajları "
@@ -798,12 +802,38 @@ def parse(text):
     return msgs, unparsed
 
 
-def detect_mdy(raws):
-    """raws: [(a, b, y, H, M, S, ampm)] -> True ise tarih AA/GG, degilse GG/AA."""
+def date_order_evidence(raws, anchors=()):
+    """Date order proved by the data: True = MM/DD, False = DD/MM, None = not proved.
+    raws: [(a, b, y, H, M, S, ampm)]. anchors: [(raw, date)] = stamps whose real date the source names elsewhere (the day
+    divider of WhatsApp Web: 'Yesterday', a weekday; wa_web.resolve_when). Order of proof: a first field above 12 (it is
+    the day), a second field above 12, then the anchors (the reading that matches more of them; a stamp whose day and
+    month are equal proves nothing)."""
     if any(r[0] > 12 for r in raws):
         return False
     if any(r[1] > 12 for r in raws):
         return True
+    votes = {True: 0, False: 0}
+    for raw, day in anchors:
+        a, b, y = raw[0], raw[1], raw[2]
+        if a == b:
+            continue
+        y += 2000 if y < 100 else 0
+        for mdy, (mon, d) in ((True, (a, b)), (False, (b, a))):
+            try:
+                votes[mdy] += dt.date(y, mon, d) == day
+            except ValueError:
+                pass
+    if votes[True] != votes[False]:
+        return votes[True] > votes[False]
+    return None
+
+
+def detect_mdy(raws, anchors=()):
+    """raws: [(a, b, y, H, M, S, ampm)] -> True if the dates are MM/DD, False if DD/MM. Proof first (date_order_evidence),
+    then an AM/PM clock (MM/DD), else DD/MM. Without anchors this is the rule of the phone exports."""
+    proved = date_order_evidence(raws, anchors)
+    if proved is not None:
+        return proved
     return any(r[6] for r in raws)
 
 

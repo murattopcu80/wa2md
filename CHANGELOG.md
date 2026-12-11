@@ -35,6 +35,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- WhatsApp Web dates: a browser that writes the stamps as MM/DD/YYYY (`12/10/2026` = 10 December) was read as DD/MM when no day above 12 appeared, so the collector's `--from` check stopped scrolling early and the import put messages in the wrong month. The order is now decided in one place (`wa2md.detect_mdy`): a field above 12, then the stamps' day headings (`Yesterday`, weekday names) matched against their real dates, then an AM/PM clock, else DD/MM with a console note; the collector no longer guesses and stops only when every valid reading of a stamp is older than `--from`.
 - Turkish: a surname that is also an everyday word (`Açık`, `Beyaz`, `Kısa`, ...; 44 words in the word-name list `adlar/sozcuk-adlar.txt`) that was learned from an honorific (`Açık Bey`) or a mention (`@Açık`) is now masked in its capitalised forms, apostrophe suffixes included (`Açık'a`, `dün Açık geldi`, as before), but no longer in the all-lower-case ordinary word (`kapı açık`). Other names, real surnames and given names that are words are masked in every form as before ([#22](../../issues/22)).
 
 [Unreleased]: ../../commits/main
