@@ -739,14 +739,46 @@
 
   // ------------------------------------------------------------------ toplama
   const STAMP_RE = /^\[[^\]]*?(\d{1,2})[./](\d{1,2})[./](\d{2,4})[^\]]*\]/;
-  function stampDay(stamp, mdy) {
+  // Tarih sirasi (GG/AA mi AA/GG mi) burada KARAR VERILMEZ (tek karar yeri wa2md.detect_mdy, Python tarafi: gun basliklariyla
+  // eslestirir). Toplayici yalniz --from durdurma kontrolu icin bir alt sinir ister; kanitlanmadiysa gecerli okumalarin
+  // EN GEC olani alinir (daha eski sayilirsa erken durur, mesaj kaybolur; gec sayilirsa yalniz biraz fazla kaydirir).
+  // mdy: true = AA/GG, false = GG/AA, null = kanitlanmadi (damganin kendisinde 12'den buyuk bir alan kanitlar: stampOrder).
+  // todayNum (YYYYMMDD): gelecekteki okuma makul degildir (hepsi gelecekteyse eleme yapilmaz).
+  function stampDay(stamp, mdy, todayNum) {
     const m = STAMP_RE.exec(stamp || "");
     if (!m) return null;
-    let a = +m[1], b = +m[2], y = +m[3];
+    const a = +m[1], b = +m[2];
+    let y = +m[3];
     if (y < 100) y += 2000;
-    const [d, mo] = mdy ? [b, a] : [a, b];
-    return y * 10000 + mo * 100 + d;
+    const num = (mo, d) => {
+      const t = new Date(y, mo - 1, d);
+      return t.getFullYear() === y && t.getMonth() === mo - 1 && t.getDate() === d ? y * 10000 + mo * 100 + d : null;
+    };
+    const read = mdy === true ? [num(a, b)] : mdy === false ? [num(b, a)] : [num(a, b), num(b, a)];
+    let ok = read.filter((x) => x !== null);
+    const past = todayNum ? ok.filter((x) => x <= todayNum) : ok;
+    if (past.length) ok = past;
+    return ok.length ? Math.max(...ok) : null;
   }
+  /** Damgalardan kanitlanan tarih sirasi: ilk alan > 12 -> GG/AA (false), ikinci alan > 12 -> AA/GG (true), yoksa null. */
+  function stampOrder(stamps) {
+    let order = null;
+    for (const s of stamps) {
+      const m = STAMP_RE.exec(s || "");
+      if (!m) continue;
+      if (+m[1] > 12) return false;
+      if (+m[2] > 12) order = true;
+    }
+    return order;
+  }
+  /** Bir sohbetin damgalarindaki en eski gun (YYYYMMDD) | null: --from durdurma kontrolunun girdisi. */
+  function oldestStampDay(stamps, todayNum) {
+    const order = stampOrder(stamps);
+    let min = null;
+    for (const s of stamps) { const d = stampDay(s, order, todayNum); if (d && (min === null || d < min)) min = d; }
+    return min;
+  }
+  const todayNumber = () => { const n = new Date(); return n.getFullYear() * 10000 + (n.getMonth() + 1) * 100 + n.getDate(); };
   const isoNum = (s) => (s ? +s.replace(/-/g, "") : null);
 
   function viewportRows(sc) {
@@ -790,7 +822,6 @@
     if (!sc) throw new Error(T("err_scroller"));
     const st = { order: [], rows: new Map(), divBefore: new Map(), saved: new Set(), tries: new Map(), olderPrompt: false };
     const fromNum = isoNum(opts.from);
-    let mdy = false;
 
     // Bir satiri ayristir/kaydet; medya henuz yuklenmediyse sonraki ziyarette tekrar dener.
     // last=true: son tarama (goruntuleyici dahil, deneme siniri yukseltilir).
@@ -811,9 +842,6 @@
       if (!row) {
         row = got.row;
         st.rows.set(id, row);
-        const m = STAMP_RE.exec(row.stamp || "");
-        if (m && +m[2] > 12) mdy = true;
-        if (m && +m[1] > 12) mdy = false;
       } else if (got.row.media.length > row.media.length) {
         row.media.push(...got.row.media.slice(row.media.length)); // albumun gec yuklenen kucuk resimleri
       }
@@ -859,9 +887,7 @@
 
     const realCount = () => [...st.rows.values()].filter((r) => r.system === null).length;
     const oldestDay = () => {
-      let min = null;
-      for (const id of st.order) { const r = st.rows.get(id); const d = r && stampDay(r.stamp, mdy); if (d && (min === null || d < min)) min = d; }
-      return min;
+      return oldestStampDay(st.order.map((id) => { const r = st.rows.get(id); return r && r.stamp; }), todayNumber());
     };
 
     sc.scrollTop = sc.scrollHeight;
@@ -1028,7 +1054,7 @@
     return status;
   }
 
-  window.__waCollect = { SEL, run, stop, stopped: () => stopRequested, seal, headerAad, listChats, openChat, parseRow, pickChat, normName, squash, partBlob, blobToB64, textOf, quoteText, shortId, mergeOrder, stampDay };
+  window.__waCollect = { SEL, run, stop, stopped: () => stopRequested, seal, headerAad, listChats, openChat, parseRow, pickChat, normName, squash, partBlob, blobToB64, textOf, quoteText, shortId, mergeOrder, stampDay, stampOrder, oldestStampDay };
   if (window.__WA_OPTS) {
     const o = window.__WA_OPTS;
     delete window.__WA_OPTS;
