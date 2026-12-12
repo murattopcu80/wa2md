@@ -40,6 +40,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unicodedata
 
 import wa2md
@@ -681,6 +682,45 @@ def split_chats(s):
     return [c.strip() for c in s.split(",") if c.strip()]
 
 
+class LabelError(Exception):
+    """Etiket cozulemedi. Mesaj YALNIZ etiketi tasir (gercek ad, eslestirme dosyasi yolu ya da satiri asla)."""
+
+
+def resolve_labels(labels, map_path):
+    """Anonim etiketleri ("Sohbet-3") gercek sohbet adlarina cevirir -> [ad]. Eslestirme dosyasi: sekmeyle ayrili,
+    satir basina bir sohbet, 1. sutun ad, 2. sutun etiket. Ad hicbir yere yazdirilmaz; hatada yalniz etiket yazilir."""
+    try:
+        with open(map_path, encoding="utf-8") as f:
+            lines = f.read().splitlines()
+    except (OSError, UnicodeDecodeError) as e:
+        raise LabelError(wa2md.t("web_label_map_failed", label=labels[0], kind=type(e).__name__)) from None
+    table = {}
+    for ln in lines:
+        cols = ln.split("\t")
+        if len(cols) >= 2 and cols[0].strip() and cols[1].strip():
+            table.setdefault(cols[1].strip(), []).append(cols[0].strip())
+    names = []
+    for lab in labels:
+        found = table.get(lab, [])
+        if len(found) != 1:
+            raise LabelError(wa2md.t("web_label_failed", label=lab))
+        names.append(found[0])
+    return names
+
+
+def chats_from_args(args):
+    """--chats (gercek ad) ya da --label + --label-map (anonim etiket) -> sohbet adlari listesi. LabelError atabilir."""
+    label_arg = getattr(args, "label", None)
+    if not label_arg:
+        return split_chats(args.chats or "")
+    labels = split_chats(label_arg)
+    if not getattr(args, "label_map", None):
+        raise LabelError(wa2md.t("web_label_needs_map"))
+    if not getattr(args, "anonim", True):
+        raise LabelError(wa2md.t("web_label_needs_anon"))
+    return resolve_labels(labels, args.label_map) if labels else []
+
+
 def copy_to_clipboard(text):
     """Windows panosuna kopyala (clip.exe; metin ASCII). Basarisizsa False."""
     try:
@@ -802,7 +842,61 @@ def export_chat_cdp(page, name, args, staging, seal_cfg=None):
         " return await window.__waCollect.run(o); }", opts)
 
 
+PAGE_STATE_JS = """() => {
+  if (document.querySelector("#pane-side")) return "hazir";
+  const t = ((document.body && document.body.innerText) || "").toLowerCase();
+  if (t.includes("open in another window") || t.includes("another window") || t.includes("pencerede a\u00e7\u0131k")) return "baska-pencere";
+  if (document.querySelector("canvas[aria-label]") || document.querySelector("[data-ref]")) return "qr";
+  return "yukleniyor";
+}"""
+
+
+def wait_page_ready(page, timeout=90.0):
+    """WhatsApp Web sayfasi hazir mi? YALNIZ bir durum sozcugu dondurur (hazir / qr / baska-pencere / yukleniyor / hata);
+    sayfa metni, baslik ya da adres asla okunup yazdirilmaz. qr ve baska-pencere iki yoklamada da gorulursa beklenmez."""
+    end = time.time() + timeout
+    seen = None
+    while True:
+        try:
+            state = page.evaluate(PAGE_STATE_JS)
+        except Exception:  # noqa: BLE001 - sekme gitti vb.
+            return "hata"
+        if state == "hazir":
+            return state
+        if state in ("qr", "baska-pencere"):
+            if seen == state:
+                return state
+            seen = state
+        else:
+            seen = None
+        if time.time() >= end:
+            return state
+        time.sleep(3)
+
+
+def run_with_ortak_chrome(args, fn):
+    """Sayfayi ortak-chrome aracisindan (sahibin kendi Chrome'u, eklenti uzerinden) alir; 9222 / DevToolsActivePort kullanilmaz.
+    `ortak-chrome py wa_web.py ...` ile calistirilir (ORTAK_CHROME_SAHIP ile). Konsola yalniz durum sozcugu / hata turu."""
+    try:
+        import ortak_chrome
+    except ImportError:
+        print(f"{wa2md.t('err')}: " + wa2md.t("web_ortak_missing"), file=sys.stderr)
+        return 2
+    try:
+        with ortak_chrome.sekme_ac("https://web.whatsapp.com/") as page:
+            state = wait_page_ready(page)
+            if state != "hazir":
+                print(f"{wa2md.t('err')}: " + wa2md.t("web_page_state", state=state), file=sys.stderr)
+                return 2
+            return fn(page)
+    except Exception as e:  # noqa: BLE001 - mesaj ad/adres tasiyabilir: yalniz tur
+        print(f"{wa2md.t('err')}: " + wa2md.t("web_ortak_failed", kind=type(e).__name__), file=sys.stderr)
+        return 2
+
+
 def run_with_page(args, fn):
+    if getattr(args, "ortak_chrome", False):
+        return run_with_ortak_chrome(args, fn)
     try:
         from playwright.sync_api import sync_playwright
     except ImportError:
@@ -862,10 +956,17 @@ def _remove_staging(staging):
 
 
 def cmd_export(args):
-    wanted = split_chats(args.chats)
+    try:
+        wanted = chats_from_args(args)
+    except LabelError as e:
+        print(f"{wa2md.t('err')}: {e}", file=sys.stderr)
+        return 2
     if not wanted:
         print(f"{wa2md.t('err')}: " + wa2md.t("web_chats_empty"), file=sys.stderr)
         return 2
+    if getattr(args, "label", None):   # yalniz etiket ve sira numarasi (ad degil): yeni klasorde hangi Sohbet-N hangi etiket
+        for n, lab in enumerate(split_chats(args.label), 1):
+            print(wa2md.t("web_label_order", label=lab, n=n))
     if getattr(args, "anonim", True):
         rc = wa2md.anonim_preflight(args, args.out)
         if rc:
@@ -976,7 +1077,11 @@ def build_parser():
     lc = sub.add_parser("list", help=wa2md.t("help_list"))
     wa2md.add_lang_arg(lc)
     ex = sub.add_parser("export", help=wa2md.t("help_export"))
-    ex.add_argument("--chats", required=True, help=wa2md.t("help_chats"))
+    sel = ex.add_mutually_exclusive_group(required=True)
+    sel.add_argument("--chats", help=wa2md.t("help_chats"))
+    sel.add_argument("--label", "--etiket", dest="label", help=wa2md.t("help_label"))
+    ex.add_argument("--label-map", "--esleme", dest="label_map", metavar="FILE", help=wa2md.t("help_label_map"))
+    ex.add_argument("--ortak-chrome", dest="ortak_chrome", action="store_true", help=wa2md.t("help_ortak_chrome"))
     ex.add_argument("--out", required=True, help=wa2md.t("help_out"))
     add_filter_args(ex)
     wa2md.add_anonim_args(ex)

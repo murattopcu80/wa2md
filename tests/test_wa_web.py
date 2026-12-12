@@ -11,6 +11,7 @@ import os
 import shutil
 import sys
 import tempfile
+import types
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 
@@ -792,6 +793,177 @@ class CdpFailure(unittest.TestCase):
         wa_web.export_chat_cdp = fake
         self.export()
         self.assertFalse(os.path.exists(kept[0]))
+
+
+class LabelSelect(unittest.TestCase):
+    """--label/--etiket: the real chat name is looked up from a label map and never printed (all names here are invented)."""
+    NAMES = ("Zeynep Ornek", "Deniz Kaya Grubu", "Mavi Hat", "Ikinci Hat", "Ucuncu Hat")
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.map = os.path.join(self.tmp, "map.txt")
+        with open(self.map, "w", encoding="utf-8") as f:
+            f.write("Zeynep Ornek\tSohbet-1\tSon mesaj: ornek\tTarih: 11.12.2026 22:49\n"
+                    "Deniz Kaya Grubu\tSohbet-2\tSon mesaj: ornek\tTarih: 11.12.2026 22:48\n"
+                    "Mavi Hat\tSohbet-3\tSon mesaj: ornek\tTarih: 11.12.2026 22:47\n"
+                    "Ikinci Hat\tSohbet-4\tSon mesaj: ornek\tTarih: 11.12.2026 22:47\n"
+                    "Ucuncu Hat\tSohbet-4\tSon mesaj: ornek\tTarih: 11.12.2026 22:46\n"
+                    "kisa satir\n")
+        self.out = os.path.join(self.tmp, "out")
+        self.seen = []
+        self.orig = (wa_web.run_with_page, wa_web.export_chat_cdp)
+        wa_web.run_with_page = lambda args, fn: fn(object())
+
+        def fake(page, name, args, staging, seal_cfg=None):
+            self.seen.append(name)
+            return {"state": "error", "error": "boom " + name, "results": [{"chat": name, "error": name}]}
+        wa_web.export_chat_cdp = fake
+
+    def tearDown(self):
+        wa_web.run_with_page, wa_web.export_chat_cdp = self.orig
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def run_main(self, *argv):
+        out, err = io.StringIO(), io.StringIO()
+        with redirect_stdout(out), redirect_stderr(err):
+            try:
+                rc = wa_web.main(["export", "--out", self.out, "--lang", "tr", *argv])
+            except SystemExit as e:
+                rc = e.code
+        return rc, out.getvalue(), err.getvalue()
+
+    def assert_no_names(self, *texts):
+        for text in texts:
+            for n in self.NAMES + (self.map,):
+                self.assertNotIn(n, text)
+
+    def test_label_is_resolved_and_passed_to_the_chat_selection(self):
+        rc, out, err = self.run_main("--label", "Sohbet-3,Sohbet-1", "--label-map", self.map)
+        self.assertEqual(self.seen, ["Zeynep Ornek", "Mavi Hat"][::-1])      # order follows the labels given
+        self.assertIn("Etiket Sohbet-3 -> bu koşunun 1. sırası.", out)
+        self.assertIn("Etiket Sohbet-1 -> bu koşunun 2. sırası.", out)
+        self.assert_no_names(out, err)                                         # also on the collector failing path
+
+    def test_turkish_aliases_and_the_old_chats_option_still_work(self):
+        rc, out, err = self.run_main("--etiket", "Sohbet-2", "--esleme", self.map)
+        self.assertEqual(self.seen, ["Deniz Kaya Grubu"])
+        self.assert_no_names(out, err)
+        self.seen.clear()
+        self.run_main("--chats", "Elle Yazilan Ad")
+        self.assertEqual(self.seen, ["Elle Yazilan Ad"])
+
+    def test_unknown_or_duplicate_label_prints_only_the_label_and_collects_nothing(self):
+        for lab in ("Sohbet-9", "Sohbet-4"):                                    # absent / present twice
+            with self.subTest(label=lab):
+                rc, out, err = self.run_main("--label", lab, "--label-map", self.map)
+                self.assertEqual(rc, 2)
+                self.assertIn(lab, err)
+                self.assertEqual(self.seen, [])
+                self.assert_no_names(out, err)
+
+    def test_unreadable_map_prints_only_the_label_and_the_error_kind(self):
+        missing = os.path.join(self.tmp, "yok", "map.txt")
+        rc, out, err = self.run_main("--label", "Sohbet-1", "--label-map", missing)
+        self.assertEqual(rc, 2)
+        self.assertIn("Sohbet-1", err)
+        self.assertIn("FileNotFoundError", err)
+        self.assertNotIn(missing, out + err)
+        self.assertEqual(self.seen, [])
+
+    def test_label_needs_the_map_and_anonymized_mode(self):
+        rc, out, err = self.run_main("--label", "Sohbet-1")
+        self.assertEqual(rc, 2)
+        self.assertIn("--esleme", err)
+        rc, out, err = self.run_main("--label", "Sohbet-1", "--label-map", self.map, "--no-anonymize")
+        self.assertEqual(rc, 2)
+        self.assertIn("anonim", err)
+        self.assertEqual(self.seen, [])
+        self.assert_no_names(out, err)
+
+    def test_chats_and_label_exclude_each_other_and_one_is_required(self):
+        for argv in (("--chats", "Ad", "--label", "Sohbet-1"), ()):
+            with self.subTest(argv=argv):
+                self.assertEqual(self.run_main(*argv)[0], 2)                    # argparse error exit
+        self.assertEqual(self.seen, [])
+
+
+class OrtakChrome(unittest.TestCase):
+    """The page comes from the ortak-chrome broker; only a state word or an exception kind reaches the console."""
+
+    class Page:
+        def __init__(self, states):
+            self.states = list(states)
+
+        def evaluate(self, js):
+            s = self.states.pop(0) if len(self.states) > 1 else self.states[0]
+            if isinstance(s, Exception):
+                raise s
+            return s
+
+    def setUp(self):
+        self.sleep = wa_web.time.sleep
+        wa_web.time.sleep = lambda s: None
+
+    def tearDown(self):
+        wa_web.time.sleep = self.sleep
+        sys.modules.pop("ortak_chrome", None)
+
+    def test_state_words(self):
+        for states, want in ((["yukleniyor", "hazir"], "hazir"), (["qr"], "qr"), (["baska-pencere"], "baska-pencere"),
+                             (["qr", "yukleniyor", "hazir"], "hazir"), ([RuntimeError("Zeynep Ornek")], "hata")):
+            with self.subTest(states=states):
+                self.assertEqual(wa_web.wait_page_ready(self.Page(states), timeout=5), want)
+
+    def test_timeout_returns_the_last_state(self):
+        self.assertEqual(wa_web.wait_page_ready(self.Page(["yukleniyor"]), timeout=-1), "yukleniyor")
+
+    def fake_module(self, page, boom=None):
+        import contextlib
+        mod = types.ModuleType("ortak_chrome")
+
+        @contextlib.contextmanager
+        def sekme_ac(url=None, sahip=None):
+            if boom:
+                raise boom
+            yield page
+        mod.sekme_ac = sekme_ac
+        sys.modules["ortak_chrome"] = mod
+
+    def run_page(self):
+        args = type("A", (), {"ortak_chrome": True})()
+        out, err = io.StringIO(), io.StringIO()
+        called = []
+        with redirect_stdout(out), redirect_stderr(err):
+            rc = wa_web.run_with_page(args, lambda page: called.append(page) or 0)
+        return rc, called, out.getvalue() + err.getvalue()
+
+    def test_ready_page_is_handed_to_the_run(self):
+        page = self.Page(["hazir"])
+        self.fake_module(page)
+        rc, called, text = self.run_page()
+        self.assertEqual((rc, called), (0, [page]))
+
+    def test_qr_and_other_window_stop_before_anything_runs(self):
+        for state in ("qr", "baska-pencere"):
+            with self.subTest(state=state):
+                self.fake_module(self.Page([state]))
+                rc, called, text = self.run_page()
+                self.assertEqual((rc, called), (2, []))
+                self.assertIn(state, text)
+
+    def test_broker_error_prints_only_the_exception_kind(self):
+        self.fake_module(None, boom=ValueError("Zeynep Ornek https://example.invalid/x"))
+        rc, called, text = self.run_page()
+        self.assertEqual((rc, called), (2, []))
+        self.assertIn("ValueError", text)
+        self.assertNotIn("Zeynep", text)
+        self.assertNotIn("example.invalid", text)
+
+    def test_missing_helper_is_reported(self):
+        sys.modules["ortak_chrome"] = None                                      # import raises ImportError
+        rc, called, text = self.run_page()
+        self.assertEqual((rc, called), (2, []))
+        self.assertIn("ortak-chrome", text)
 
 
 # ------------------------------------------------------------------ wa_collect.js (gercek Chrome)
