@@ -347,7 +347,7 @@ class TabRoundWithScriptedPage(unittest.TestCase):
     def test_timeout(self):
         page = ScriptedPage([part(1, media=[])] * 400, DONE)
         with self.assertRaises(wa_web.TabRoundError) as c:
-            wa_web.tab_round(page, "Some Chat", lang="en", poll_ms=1, core=b"x", timeout=0)
+            wa_web.tab_round(page, "Some Chat", lang="en", poll_ms=1, core=b"x", timeout=-1)
         self.assertEqual(c.exception.kind, "timeout")
 
 

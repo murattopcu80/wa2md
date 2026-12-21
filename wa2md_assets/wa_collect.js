@@ -1034,6 +1034,9 @@
     const runInfo = { asked: opts.chats.length, index: 0, started: 0, written: 0, core: null };
     try {
       if (opts.mask) { // load the core first: a page that refuses WebAssembly fails here, before anything is collected
+        // One turn of the event loop first: the module is then compiled as page code under the page's own script policy,
+        // never inside the DevTools evaluation that started this run (which may be exempt from that policy).
+        await yieldNow();
         try { runInfo.core = await loadCore(opts.mask.core); } catch (e) { throw new Error("wa2md core: cannot load (" + (e && e.name || "Error") + ")"); }
         opts.mask = Object.assign({}, opts.mask, { core: null });
       }

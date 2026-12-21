@@ -44,11 +44,11 @@ _B64 = re.compile(r'(b64\\*":\s*\\*")[A-Za-z0-9+/=]+')      # media bytes (uncha
 ALL_NEW = {"last5": [], "last_iso": "2000-01-01T00:00"}
 
 
-def fulfill(route):
+def fulfill(route, policy=CSP):
     if route.request.url.endswith("/fake_wa.js"):
         route.fulfill(status=200, content_type="application/javascript", body=FAKE_JS)
     else:
-        route.fulfill(status=200, content_type="text/html", body=FAKE_HTML, headers={"Content-Security-Policy": CSP})
+        route.fulfill(status=200, content_type="text/html", body=FAKE_HTML, headers={"Content-Security-Policy": policy})
 
 
 @unittest.skipUnless(sync_playwright and os.path.isfile(CHROME), "Chrome veya playwright yok")
@@ -112,6 +112,7 @@ class MaskedRound(unittest.TestCase):
 
     def round(self, page, **kw):
         kw.setdefault("lang", "en")
+        kw.setdefault("max_messages", 40)       # the whole fixture chat; stops the scrolling without the wait at the top of a chat
         return wa_web.tab_round(page, kw.pop("chat", CHAT), poll_ms=200, timeout=300, **kw)
 
     def assert_nothing_raw_crossed(self):
@@ -144,6 +145,7 @@ class MaskedRound(unittest.TestCase):
     def test_core_instantiates_under_the_whatsapp_script_policy(self):
         def go(page):
             blocked = page.evaluate("""async () => {
+                await new Promise((r) => setTimeout(r, 0));     // page code, outside the DevTools evaluation itself
                 let ev; try { ev = String((0, eval)("1 + 1")); } catch (e) { ev = e.name; }
                 const s = document.createElement("script"); s.textContent = "window.__inlineRan = true;";
                 document.head.appendChild(s);
@@ -156,6 +158,26 @@ class MaskedRound(unittest.TestCase):
         self.assertEqual(p["collect"]["rows"], 40)
         self.assertTrue(p["collect"]["complete"])
 
+    def test_without_wasm_unsafe_eval_the_round_fails_before_collecting(self):
+        """Control of the test above: the policy really governs the module. The same page served WITHOUT
+        'wasm-unsafe-eval' refuses it, and the round ends with a fixed error text before a chat is opened."""
+        def go(page):
+            page.route("https://web.whatsapp.com/**", lambda r: fulfill(r, "script-src 'self' blob:"))
+            page.reload()
+            try:
+                with self.assertRaises(wa_web.TabRoundError) as c:
+                    self.round(page, boundary=ALL_NEW)
+                return c.exception, page.evaluate("() => document.querySelector('[data-testid=conversation-info-header-chat-title]').textContent")
+            finally:
+                page.unroute("https://web.whatsapp.com/**")
+                page.route("https://web.whatsapp.com/**", fulfill)
+                page.reload()       # back to the policy of the other tests
+        err, header = self.flow(go)
+        self.assertEqual(err.kind, "collect")
+        self.assertRegex(err.detail, r"^wa2md core: cannot load \(\w+\)$")
+        self.assertEqual(header, "")            # no chat was opened
+        self.assertIsNone(err.partial)
+
     # ---- what crosses, and what is written
     def test_only_masked_text_crosses_and_the_markdown_equals_the_old_path(self):
         def go(page):
@@ -163,7 +185,7 @@ class MaskedRound(unittest.TestCase):
             seen = list(self.crossed)
             # the old path on the same page and rows: sealed-less CDP bundle -> import (anonymized, --no-media)
             staging = os.path.join(self.tmp, "staging")
-            wa_web.export_chat_cdp(page, CHAT, Args(no_media=True), staging)
+            wa_web.export_chat_cdp(page, CHAT, Args(no_media=True, max_messages=40), staging)
             with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
                 res = wa_web.import_bundles([staging], os.path.join(self.tmp, "old"), anonim=True, no_media=True,
                                             review_dir=os.path.join(self.tmp, "review"))
@@ -265,7 +287,7 @@ class MaskedRound(unittest.TestCase):
     # ---- the export command
     def test_export_command_masks_in_the_tab_by_default(self):
         out = os.path.join(self.tmp, "out")
-        args = Args(out=out, user_data_dir=self.udd, chats=CHAT + ",Sohbet 03", anonim=True, no_media=True)
+        args = Args(out=out, user_data_dir=self.udd, chats=CHAT + ",Sohbet 03", anonim=True, no_media=True, max_messages=40)
         state = os.environ.get("XDG_STATE_HOME")
         os.environ["XDG_STATE_HOME"] = os.path.join(self.tmp, "state")
         try:
