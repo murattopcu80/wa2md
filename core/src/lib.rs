@@ -7,6 +7,9 @@ pub mod engine;
 pub mod lists;
 pub mod packs;
 pub mod pystr;
+pub mod tab;
+pub mod web;
+mod web_tables;
 
 // ---- C ABI (wasm32-unknown-unknown): JSON request in, JSON reply out
 /// Allocate `len` bytes for a request; free with `wa2md_free`.

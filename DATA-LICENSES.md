@@ -30,9 +30,10 @@ Test fixtures under `tests/fixtures/` are synthetic (invented names and numbers)
 - the dictionary files of `adlar/` in the table above and the language-pack export `core/data/packs.json` (generated
   from `wa2md_lang/`, MIT), under the licences stated above;
 - Unicode character tables generated from CPython's `unicodedata` / `re` (`core/src/uni_tables.rs`,
-  `core/tools/gen_unicode.py`): Unicode Character Database data, Unicode License v3;
+  `core/tools/gen_unicode.py`; `core/src/web_tables.rs`, `core/tools/gen_web_tables.py`): Unicode Character Database data, Unicode License v3;
 - compiled code of these Rust crates (versions pinned in `core/Cargo.lock`): `serde_json`, `serde_core`, `itoa`,
-  `indexmap`, `hashbrown`, `equivalent` (MIT OR Apache-2.0), `memchr` (Unlicense OR MIT), `zmij` (MIT), `tinyvec`
+  `indexmap`, `hashbrown`, `equivalent`, `sha2`, `digest`, `block-buffer`, `crypto-common`, `typenum` (MIT OR
+  Apache-2.0), `generic-array` (MIT), `memchr` (Unlicense OR MIT), `zmij` (MIT), `tinyvec`
   (Zlib OR Apache-2.0 OR MIT), `unicode-normalization` ((MIT OR Apache-2.0) AND Unicode-3.0), and the Rust standard
   library (MIT OR Apache-2.0).
 

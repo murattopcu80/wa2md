@@ -1,5 +1,5 @@
 //! Parity replay (issue #26): every Anonymizer construction and call the Python test suite makes, plus unit oracles
-//! of pure engine functions, recorded by core/tools/record_corpus.py, must give byte-identical results here.
+//! of pure engine functions, recorded from the former Python engine (frozen, see NOTES-port.md), must give byte-identical results here.
 //! Env: PARITY_SHOW=<n> prints the first n differing records; PARITY_T=unit|anon and PARITY_F=<function> filter;
 //! SOURCES_OUT=<file> writes the pattern sources of every pack set (drift check against wa2md.py).
 

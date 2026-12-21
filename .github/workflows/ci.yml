@@ -80,6 +80,10 @@ jobs:
         run: |
           python -m pip install .
           python core/tools/export_data.py --check
+      - name: The committed module under wasmtime against the native build (tab rounds, C ABI)
+        run: |
+          (cd core && cargo build --release --locked --example call)
+          python core/tests/wasm_smoke.py
 
   secret-scan:
     name: secret scan (gitleaks)
