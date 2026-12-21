@@ -1,4 +1,8 @@
 include DATA-LICENSES.md CHANGELOG.md CODE_OF_CONDUCT.md CONTRIBUTING.md SECURITY.md README.tr.md requirements.txt
 recursive-include docs *.md
 graft tests
+# the masking core: the built module (installed) and its source (core/, to rebuild and to run the tests)
+include wa2md_assets/*.wasm
+graft core
+prune core/target
 global-exclude __pycache__ *.py[cod]

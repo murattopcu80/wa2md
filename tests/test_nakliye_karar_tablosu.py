@@ -551,7 +551,7 @@ class SpeedGuards(unittest.TestCase):
         for ln in lines:
             ln = wa2md.decode(ln.encode("utf-8"))
             if any(m.group(0) for m in rx.finditer(ln)):
-                self.assertTrue(wa2md._PHONE_Q.search(ln), ln)
+                self.assertTrue(re.search(wa2md._PHONE_Q, ln), ln)
 
     def test_first_letter_groups_match_like_single_names(self):
         import wa2md
