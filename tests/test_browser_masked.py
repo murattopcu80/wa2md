@@ -45,6 +45,8 @@ ALL_NEW = {"last5": [], "last_iso": "2000-01-01T00:00"}
 
 
 def fulfill(route, policy=CSP):
+    """Route handler body. Register it as `lambda r: fulfill(r)`: Playwright passes (route, request) to a handler that
+    accepts two arguments, and the request would land in `policy`."""
     if route.request.url.endswith("/fake_wa.js"):
         route.fulfill(status=200, content_type="application/javascript", body=FAKE_JS)
     else:
@@ -67,7 +69,7 @@ class MaskedRound(unittest.TestCase):
         pw = sync_playwright().start()
         browser = pw.chromium.connect_over_cdp(wa_web.read_ws_endpoint(cls.udd))
         page = browser.contexts[0].new_page()
-        page.route("https://web.whatsapp.com/**", fulfill)
+        page.route("https://web.whatsapp.com/**", lambda r: fulfill(r))
         page.goto("https://web.whatsapp.com/")
         pw.stop()       # the page stays in Chrome; every test attaches to it again, as wa_web does
 
@@ -170,7 +172,7 @@ class MaskedRound(unittest.TestCase):
                 return c.exception, page.evaluate("() => document.querySelector('[data-testid=conversation-info-header-chat-title]').textContent")
             finally:
                 page.unroute("https://web.whatsapp.com/**")
-                page.route("https://web.whatsapp.com/**", fulfill)
+                page.route("https://web.whatsapp.com/**", lambda r: fulfill(r))
                 page.reload()       # back to the policy of the other tests
         err, header = self.flow(go)
         self.assertEqual(err.kind, "collect")
