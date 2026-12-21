@@ -2,13 +2,13 @@
 //! The engine state lives in one thread-local `Engine` (the module globals of wa2md.py).
 
 use crate::engine::anonymizer::{iban_valid, AnonArgs};
-use crate::engine::patterns::part_combos;
+use crate::engine::patterns::{dg, dg0, dl, gs, gs0, gs_t, part_combos, SEP};
 use crate::engine::system::{pv, Msg};
 use crate::engine::Engine;
 use crate::pystr::*;
 use serde_json::{json, Map, Value};
 use std::cell::RefCell;
-use std::collections::HashSet;
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 thread_local! {
     static ENGINE: RefCell<Option<Engine>> = const { RefCell::new(None) };
@@ -53,9 +53,14 @@ fn id_of(q: &Value) -> Result<u64, String> {
     q["id"].as_u64().ok_or_else(|| "id missing".to_string())
 }
 
-/// `config {lang, packs: "auto"|[codes], pinned: setKey|null, pack: <custom pack JSON>|null, missing: [files]}`
+/// `config {lang, packs: "auto"|[codes], pinned: setKey|null, pack: <custom pack JSON>|null, missing: [files],
+/// reset: bool}`; `reset` with `pinned: null` is `use_pack(None)`: back to the default pack until the next chat
+/// selects its packs, also when no pack was pinned.
 pub fn config(q: &Value) -> R {
     with(|e| {
+        if truthy(&q["reset"]) && q["pinned"].is_null() && !q["pack"].is_object() {
+            e.pinned = true;
+        }
         let packs = if q["packs"].is_array() { Some(strs_of(&q["packs"])) } else { None };
         let custom = if q["pack"].is_object() { Some(&q["pack"]) } else { None };
         e.config(q["lang"].as_str().unwrap_or("en"), packs, q["pinned"].as_str(), custom, strs_of(&q["missing"]))?;
@@ -90,6 +95,14 @@ pub fn anon_new(q: &Value) -> R {
         }
         Ok(json!({"id": id, "code": an.code, "group": an.group, "pack": pack, "dom": an.dom,
                   "title_in_text": an.title_in_text, "labels": labels}))
+    })
+}
+
+/// `select_packs {msgs}` -> `{pack, dom}`: the selection rule for one chat (what `anon_new` does first)
+pub fn select_packs(q: &Value) -> R {
+    with(|e| {
+        e.select_packs(&msgs_of(&q["msgs"]))?;
+        Ok(json!({"pack": e.active.set_key, "dom": e.dominant}))
     })
 }
 
@@ -128,11 +141,17 @@ fn state(an: &crate::engine::anonymizer::Anonymizer) -> (Value, Value) {
     (Value::Object(stats), Value::Object(review))
 }
 
-/// `anon_state {id}` -> `{stats, review}`
+/// `anon_state {id}` -> `{stats, review, order: {stats: [keys], review: [keys]}, labels: [[name, label]],
+/// people: [labels]}`; `order` and `labels` keep the insertion order of the Python dicts (a JSON object does not).
 pub fn anon_state(q: &Value) -> R {
     with(|e| {
-        let (stats, review) = state(e.anon(id_of(q)?)?);
-        Ok(json!({"stats": stats, "review": review}))
+        let an = e.anon(id_of(q)?)?;
+        let (stats, review) = state(an);
+        let mut people: Vec<&String> = an.people.iter().collect();
+        people.sort();
+        Ok(json!({"stats": stats, "review": review,
+                  "order": {"stats": an.stats.keys().collect::<Vec<_>>(), "review": an.review.keys().collect::<Vec<_>>()},
+                  "labels": an.labels.iter().map(|(k, v)| json!([k, v])).collect::<Vec<_>>(), "people": people}))
     })
 }
 
@@ -181,10 +200,65 @@ pub fn unit(q: &Value) -> R {
                 json!(a.mark_system_lines(arg(0).as_str().unwrap_or(""), &msgs_of(&arg(1)), group))
             }
             "_sources" => json!(a.sources().into_iter().map(|(n, s)| json!([n, s])).collect::<Vec<_>>()),
+            // ---- what the Python host and its tests ask besides the recorded oracles
+            "_first_alt" => json!(a.first_alt(&strs_of(&arg(0)))),
+            "message_parts" => json!(a.message_parts(&Msg::from_json(&arg(0))).iter().map(|(k, v)| json!([k, v])).collect::<Vec<_>>()),
+            "is_title_line" => json!(e.is_title_line(&s0, &strs_of(&arg(1)).into_iter().collect())),
+            "media_kind" => json!(crate::engine::media_kind(&s0)),
+            "pack_scores" => {
+                let av = if arg(1).is_array() && !strs_of(&arg(1)).is_empty() { strs_of(&arg(1)) } else { e.data.order.clone() };
+                let (scores, votes) = e.pack_scores(&msgs_of(&arg(0)), &av)?;
+                json!([scores, votes])
+            }
+            "_dominant" => {
+                let votes: Vec<u32> = arg(1).as_array().map(|v| v.iter().map(&num).collect()).unwrap_or_default();
+                json!(Engine::dominant_of(&e.data.order, &strs_of(&arg(0)), &votes)?)
+            }
+            "name_lists" => {
+                let sorted = |h: &HashSet<String>| { let mut v: Vec<&String> = h.iter().collect(); v.sort(); json!(v) };
+                json!([sorted(&a.lists.g), sorted(&a.lists.f), sorted(&a.lists.a)])
+            }
+            // engine values by their Python name: a pattern source, a word list or a number
+            "_value" => match s0.as_str() {
+                "_SEL_FLOOR" => json!(Engine::sel_floor()),
+                "_SECTOR_W" => json!(a.sector_w),
+                "_WEB_KEYS" => json!(a.web_keys),
+                "_PHONE" => json!(a.phone_rx.src),
+                name => match a.sources().into_iter().find(|(n, _)| *n == name) {
+                    Some((_, src)) => json!(src),
+                    None => return Err(format!("unknown engine value {name:?}")),
+                },
+            },
+            // building blocks of the national phone shapes of a language pack (wa2md_lang: phone_national(b))
+            "_blocks" => {
+                let d0 = dg0();
+                json!({"DG": dg(), "DG0": d0, "GS": gs(), "GS0": gs0(), "GS_T": gs_t(), "SEP": SEP,
+                       "DATE_AHEAD": format!(r"(?!{d0}{{1,2}}[./]{d0}{{1,2}}[./]{d0}{{2,4}}(?!{d0}))")})
+            }
+            "_dl" => json!(dl(&args.iter().map(&num).collect::<Vec<_>>())),
+            "_after_words" => json!(after_words(&strs_of(&arg(0)), &strs_of(&arg(1)), &e.data.never)),
             other => return Err(format!("unknown unit function {other:?}")),
         };
         Ok(json!({"r": r}))
     })
+}
+
+/// `_after_words(words, links)`: "right after one of these words + link" as fixed-width lookbehinds (any case);
+/// strings of the same length share one lookbehind.
+fn after_words(words: &[String], links: &[String], never: &str) -> String {
+    let mut by_len: BTreeMap<usize, BTreeSet<String>> = BTreeMap::new();
+    for w in words {
+        for k in links {
+            let s = format!("{w}{k}");
+            by_len.entry(s.chars().count()).or_default().insert(re_escape(&s));
+        }
+    }
+    if by_len.is_empty() {
+        return never.to_string();
+    }
+    let alts: Vec<String> = by_len.values()
+        .map(|v| format!("(?<=(?i:{}))", v.iter().cloned().collect::<Vec<_>>().join("|"))).collect();
+    format!("(?:{})", alts.join("|"))
 }
 
 /// `mask_chat {chat, msgs:[{s, p|l, sys}], chat_no, code, extra, group, no_media: true}` ->
@@ -246,6 +320,7 @@ pub fn call(json_text: &str) -> String {
     let r = match q["op"].as_str().unwrap_or("") {
         "config" => config(&q),
         "anon_new" => anon_new(&q),
+        "select_packs" => select_packs(&q),
         "anon_text" => anon_text(&q),
         "anon_sender" => anon_sender(&q),
         "anon_media_name" => anon_media_name(&q),

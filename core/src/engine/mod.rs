@@ -176,6 +176,26 @@ impl Engine {
         Ok(Self::choose(&av, &self.pack_scores(msgs, &av)?.0))
     }
 
+    /// `_dominant(codes, votes)`: the pack of `codes` that wins >= DOM_SHARE of at least DOM_MIN voting messages
+    pub fn dominant_of(order: &[String], codes: &[String], votes: &[u32]) -> Result<Option<String>, String> {
+        let mut vs = Vec::new();
+        for c in codes {
+            let i = order.iter().position(|o| o == c).ok_or_else(|| format!("unknown language pack: {c:?}"))?;
+            vs.push(votes.get(i).copied().unwrap_or(0));
+        }
+        let total: u32 = vs.iter().sum();
+        let top = vs.iter().cloned().max().unwrap_or(0);
+        if codes.len() < 2 || total < DOM_MIN || (top as f64) < DOM_SHARE * total as f64 {
+            return Ok(None);
+        }
+        Ok(Some(codes[vs.iter().position(|v| *v == top).unwrap()].clone()))
+    }
+
+    /// `_SEL_FLOOR`
+    pub fn sel_floor() -> f64 {
+        SEL_FLOOR
+    }
+
     /// `select_packs`
     pub fn select_packs(&mut self, msgs: &[Msg]) -> Result<(), String> {
         let order = self.data.order.clone();
@@ -200,19 +220,7 @@ impl Engine {
             codes = Some(c);
         }
         let codes = codes.unwrap_or_default();
-        self.dominant = None;
-        if !votes.is_empty() && codes.len() >= 2 {
-            let mut vs = Vec::new();
-            for c in &codes {
-                let i = order.iter().position(|o| o == c).ok_or_else(|| format!("unknown language pack: {c:?}"))?;
-                vs.push(votes[i]);
-            }
-            let total: u32 = vs.iter().sum();
-            let top = vs.iter().cloned().max().unwrap_or(0);
-            if total >= DOM_MIN && (top as f64) >= DOM_SHARE * total as f64 {
-                self.dominant = Some(codes[vs.iter().position(|v| *v == top).unwrap()].clone());
-            }
-        }
+        self.dominant = if votes.is_empty() { None } else { Self::dominant_of(&order, &codes, &votes)? };
         Ok(())
     }
 

@@ -65,3 +65,40 @@ fn c_abi_round_trip() {
     assert_eq!(call(json!({"op": "unit", "f": "_key", "a": ["ÇĞİ ı"]}))["r"], "cgi i");
     assert!(!call(json!({"op": "nope"}))["error"].is_null());
 }
+
+/// The ops the Python host uses besides the recorded oracles (issue #26, step R4).
+#[test]
+fn host_ops() {
+    let unit = |f: &str, a: Value| call(json!({"op": "unit", "f": f, "a": a}));
+    assert!(call(json!({"op": "config", "lang": "en", "packs": "auto", "pinned": "en@en", "missing": []}))["error"].is_null());
+    // _after_words: strings of one length share a lookbehind, shortest first, alternatives sorted and escaped
+    assert_eq!(unit("_after_words", json!([["call", "tel"], [" ", ": "]]))["r"],
+               r"(?:(?<=(?i:tel\ ))|(?<=(?i:call\ |tel:\ ))|(?<=(?i:call:\ )))");
+    assert_eq!(unit("_after_words", json!([[], [" "]]))["r"], "(?!)");
+    assert!(unit("_dl", json!([5]))["r"].as_str().unwrap().contains("[5\u{ff15}"));
+    // _dominant: >= 3/4 of at least 6 voting messages, only for a set of several packs
+    assert_eq!(unit("_dominant", json!([["tr", "en"], [8, 2]]))["r"], "tr");
+    assert!(unit("_dominant", json!([["tr", "en"], [5, 0]]))["r"].is_null());
+    assert!(unit("_dominant", json!([["tr"], [9, 0]]))["r"].is_null());
+    assert_eq!(unit("_value", json!(["_SEL_FLOOR"]))["r"], 0.10);
+    assert!(!unit("_value", json!(["no_such_value"]))["error"].is_null());
+    assert_eq!(unit("media_kind", json!(["a.PDF"]))["r"], "pdf");
+    assert_eq!(unit("message_parts", json!([{"s": "A", "l": ["hello", "<Media omitted>"]}]))["r"],
+               json!([["text", "hello"], ["omitted", null]]));
+    assert_eq!(unit("is_title_line", json!(["notes list.pdf", []]))["r"], true);
+    // select_packs reports the pack set; the pin holds against the chat text
+    let tr = json!([{"s": "A", "l": ["merhaba abi yarın gelir misin"]}, {"s": "B", "l": ["tamam ben de geliyorum, çok iyi olur"]}]);
+    assert_eq!(call(json!({"op": "select_packs", "msgs": tr}))["pack"], "en@en");
+    // reset without a pin: back to the default pack until the next chat selects
+    assert!(call(json!({"op": "config", "lang": "en", "packs": "auto", "pinned": null, "missing": []}))["error"].is_null());
+    assert_eq!(call(json!({"op": "select_packs", "msgs": tr}))["pack"], "tr@en");
+    let c = call(json!({"op": "config", "lang": "en", "packs": "auto", "pinned": null, "missing": [], "reset": true}));
+    assert_eq!(c["pack"], "pack:tr");
+    // anon_state keeps the insertion order next to the JSON objects
+    let a = call(json!({"op": "anon_new", "chat": "Deneme", "msgs": tr, "chat_no": 1, "group": true}));
+    let s = call(json!({"op": "anon_state", "id": a["id"]}));
+    assert_eq!(s["labels"], json!([["A", "Person 1"], ["B", "Person 2"]]));
+    assert_eq!(s["people"], json!(["Person 1", "Person 2"]));
+    assert!(s["order"]["stats"].is_array() && s["order"]["review"].is_array());
+    call(json!({"op": "anon_free", "id": a["id"]}));
+}

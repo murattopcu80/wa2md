@@ -1,0 +1,6 @@
+# The pinned toolchain: the committed wa2md_assets/wa2md_core.wasm is rebuilt byte for byte by CI (core/build.sh).
+# A toolchain update is a commit of its own, together with the rebuilt module.
+[toolchain]
+channel = "1.100.1"
+profile = "minimal"
+targets = ["wasm32-unknown-unknown"]
