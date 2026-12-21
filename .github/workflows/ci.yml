@@ -74,7 +74,7 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: wa2md_core-built-by-ci
-          path: core/target/wasm32-unknown-unknown/release/wa2md_core.wasm
+          path: core/target/module/wasm32-unknown-unknown/release/wa2md_core.wasm
           retention-days: 3
       - name: Pack data embedded in the module is the export of wa2md_lang/
         run: |

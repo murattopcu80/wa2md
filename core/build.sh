@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Build the masking core to WebAssembly and copy it to wa2md_assets/wa2md_core.wasm (the committed module that the
 # Python tool and the browser tab load). The build is reproducible: pinned toolchain (rust-toolchain.toml), locked
-# dependencies (Cargo.lock), remapped source paths, one codegen unit. CI rebuilds it and compares the bytes.
+# dependencies (Cargo.lock), remapped source paths, one codegen unit, symbol hashes independent of the build machine.
+# CI rebuilds it and compares the bytes.
 # Usage: core/build.sh            build and copy
 #        core/build.sh --check    build and compare with the committed module (exit 1 and both sha256 when different)
 set -euo pipefail
@@ -19,9 +20,12 @@ flags+="${sep}--remap-path-prefix=${root}=/wa2md"
 flags+="${sep}--remap-path-prefix=${cargo_home}=/cargo"
 flags+="${sep}--remap-path-prefix=${rustup_home}=/rustup"
 
+# A target folder of its own (the wrapper below changes what cargo's fingerprints do not see), and symbol hashes that
+# do not depend on the platform of the build machine (tools/rustc-stable-metadata.sh says why).
 cd "$here"
-CARGO_ENCODED_RUSTFLAGS="$flags" cargo build --release --locked --lib --target wasm32-unknown-unknown
-built="$here/target/wasm32-unknown-unknown/release/wa2md_core.wasm"
+CARGO_ENCODED_RUSTFLAGS="$flags" RUSTC_WRAPPER="$here/tools/rustc-stable-metadata.sh" \
+    cargo build --release --locked --lib --target wasm32-unknown-unknown --target-dir "$here/target/module"
+built="$here/target/module/wasm32-unknown-unknown/release/wa2md_core.wasm"
 
 sha() { if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | cut -d' ' -f1; else shasum -a 256 "$1" | cut -d' ' -f1; fi; }
 
