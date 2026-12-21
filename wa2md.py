@@ -875,7 +875,7 @@ def split_line(line):
 
 
 # ---------------------------------------------------------------- anonimlestirme
-# The masking engine is the core (core/src/engine, one engine for this tool and the browser tab, issue #26). What
+# The masking engine is the core (core/src/engine, issue #26: one engine). What
 # follows only passes requests to it: no pattern, word list or rule is defined in this file.
 _ENGINE_VALUES = ("_PHONE", "_PHONE_Q", "_WA_MEDIA", "_SECTOR_W", "_WEB_KEYS", "_SEL_FLOOR")
 

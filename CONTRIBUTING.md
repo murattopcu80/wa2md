@@ -17,11 +17,13 @@ All test data and fixtures in this repository are synthetic. A pull request that
 
 ## Running the tests
 
-Python 3.9 or later and the standard library are enough:
+Python 3.9 or later and one package, `wasmtime`, are enough (`pip install -e .` installs it):
 
 ```
 python -m unittest discover -s tests -v
 ```
+
+The suite runs on the masking core as it is committed (`wa2md_assets/wa2md_core.wasm`); no Rust is needed for it.
 
 To work on a checkout with the commands on your PATH use `pip install -e .`. The browser tests (`tests/test_browser_smoke.py`) are skipped unless the optional `browser` extra (`pip install ".[browser]"`, Playwright) and a Chrome are installed; the rest of the suite does not need them. The suite must pass on Linux, Windows and macOS; the continuous integration runs it on all three.
 
@@ -34,6 +36,24 @@ Use the "Anonymization miss or over-masking" issue form. Give the smallest inven
 3. what you expected and what the output shows.
 
 If personal data is left unmasked in a form that the README says is masked, treat it as a security problem and follow [SECURITY.md](SECURITY.md) instead of opening a public issue.
+
+## Changing the masking engine
+
+Every masking rule lives in the Rust crate `core/` (one engine; the same module is planned to run in the WhatsApp Web tab, issue #26);
+`wa2md.py` only calls it. You need Rust (`rustup`; the toolchain is pinned in `core/rust-toolchain.toml`) only to
+change the engine, the language packs or the dictionaries:
+
+```
+cd core && cargo test --release     # unit tests and the parity replay of the recorded corpus (0 mismatches)
+python core/tools/export_data.py    # after a change in wa2md_lang/: writes core/data/packs.json
+core/build.sh                       # builds wa2md_assets/wa2md_core.wasm; commit it with your change
+python -m unittest discover -s tests
+```
+
+CI rebuilds the module and compares it byte for byte with the committed one, so build it with `core/build.sh` and
+nothing else. A behaviour change needs a test (a Rust test in `core/tests/` or a case in the Python suite); the
+recorded corpus `core/tests/data/corpus.jsonl.gz` is a frozen record of the former Python engine and is not
+re-recorded (see `core/NOTES-port.md`).
 
 ## Changing the code
 

@@ -10,6 +10,8 @@ wa2md handles private chats and its main purpose is to remove personal data from
 
 Best-effort misses that the README and [docs/anonymization.md](docs/anonymization.md) list under "What this tool does not find automatically" are not vulnerabilities; please report them as an "Anonymization miss or over-masking" issue instead (that form is public, so use invented data only).
 
+The masking engine is one WebAssembly module (`wa2md_assets/wa2md_core.wasm`, source in `core/`), run by the Python tool through `wasmtime`. The module has no imports: it cannot read files, the network, the clock or the environment, and it only sees the text handed to it. The committed module is rebuilt by CI from the source and compared byte for byte; a committed module that does not match its source is a vulnerability. `wasmtime` keeps a compiled copy of the module (code only, never chat text) in the user's cache folder.
+
 ## How to report
 
 Report privately through GitHub's private vulnerability reporting: open the **Security** tab of this repository and choose **Report a vulnerability** ([direct link](../../security/advisories/new)). Please do not open a public issue for a vulnerability.

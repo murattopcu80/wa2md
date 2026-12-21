@@ -2,7 +2,7 @@
 
 # Language support
 
-The tool uses only the Python standard library. It was written first for Turkish chats; the language support is described honestly in below, and full English support is being built (see [issue #2](https://github.com/murattopcu80/wa2md/issues/2)).
+The tool needs Python and one package, `wasmtime`, which runs the masking engine (one WebAssembly module built from `core/`). It was written first for Turkish chats; the language support is described honestly in below, and full English support is being built (see [issue #2](https://github.com/murattopcu80/wa2md/issues/2)).
 
 **English is the primary language and Turkish is a supported language** (decision in [issue #1](https://github.com/murattopcu80/wa2md/issues/1); the Turkish README is [README.tr.md](../README.tr.md)). The engine is language-neutral; everything that depends on a language lives in a **language pack** (`wa2md_lang/en.py`, `wa2md_lang/tr.py`; interface and how to add a language: [docs/language-packs.md](language-packs.md); plan and status: [issue #2](https://github.com/murattopcu80/wa2md/issues/2)). State of this branch:
 

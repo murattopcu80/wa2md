@@ -8,7 +8,7 @@ Toplama mantığı (sohbeti arama kutusundan bulma, eski mesajlara kaydırma, me
 
 ## Kurulum (bir kez)
 
-Python 3 yeterli (konsol yolu için ek paket gerekmez). Yalnız deneysel CDP yolu ve tarayıcı testleri için: `python -m venv .venv` ve `.venv\Scripts\pip install -r requirements.txt` (ya da `pip install ".[browser]"`).
+Python 3.9 veya üstü ve `wasmtime` paketi yeterli (depo klasöründe `pip install .` kurar; maskeleme motorunu çalıştırır; konsol yolu için başka bir şey gerekmez). Yalnız deneysel CDP yolu ve tarayıcı testleri için: `python -m venv .venv` ve `.venv\Scripts\pip install -r requirements.txt` (ya da `pip install ".[browser]"`).
 
 ## Adımlar
 

@@ -1,7 +1,8 @@
 # Licences of the bundled data
 
-The code of wa2md (`wa2md.py`, `wa_web.py`, `wa2md_lang/`, `wa2md_assets/`, `tools/`, `tests/`) is under the MIT licence
-(`LICENSE`). The dictionary and word-list files in `adlar/` are data, read offline at run time. Rule of this project:
+The code of wa2md (`wa2md.py`, `wa2md_core.py`, `wa_web.py`, `wa2md_lang/`, `wa2md_assets/`, `core/`, `tools/`,
+`tests/`) is under the MIT licence (`LICENSE`). The dictionary and word-list files in `adlar/` are data; the masking
+engine module `wa2md_assets/wa2md_core.wasm` embeds a copy of every file listed below (see "The engine module"). Rule of this project:
 **bundled data is CC0, public domain, or written by this project (MIT). Nothing under GPL, AGPL or a share-alike
 licence (CC BY-SA and similar) is copied in.** Each file's header repeats its source, query or method, date and licence.
 
@@ -21,4 +22,22 @@ licence (CC BY-SA and similar) is copied in.** Each file's header repeats its so
 
 Test fixtures under `tests/fixtures/` are synthetic (invented names and numbers); no real chat or person was used.
 
-The Python package `playwright` is an optional extra that is not bundled.
+## The engine module
+
+`wa2md_assets/wa2md_core.wasm` is built from `core/` by `core/build.sh` and committed. Besides this project's own code
+(MIT) it contains:
+
+- the dictionary files of `adlar/` in the table above and the language-pack export `core/data/packs.json` (generated
+  from `wa2md_lang/`, MIT), under the licences stated above;
+- Unicode character tables generated from CPython's `unicodedata` / `re` (`core/src/uni_tables.rs`,
+  `core/tools/gen_unicode.py`): Unicode Character Database data, Unicode License v3;
+- compiled code of these Rust crates (versions pinned in `core/Cargo.lock`): `serde_json`, `serde_core`, `itoa`,
+  `indexmap`, `hashbrown`, `equivalent` (MIT OR Apache-2.0), `memchr` (Unlicense OR MIT), `zmij` (MIT), `tinyvec`
+  (Zlib OR Apache-2.0 OR MIT), `unicode-normalization` ((MIT OR Apache-2.0) AND Unicode-3.0), and the Rust standard
+  library (MIT OR Apache-2.0).
+
+Nothing under GPL, AGPL or a share-alike licence is in the module. The crates used only by the tests (`flate2` and its
+dependencies) are not in it.
+
+The Python package `wasmtime` (Apache-2.0 WITH LLVM-exception), which runs the module, is a dependency that pip
+installs; it is not bundled. The Python package `playwright` is an optional extra that is not bundled.

@@ -8,7 +8,7 @@ The collection logic (finding the chat through the search box, scrolling to olde
 
 ## Setup (once)
 
-Python 3 is enough (no extra package for the console path). Only for the experimental CDP path and the browser tests: `python -m venv .venv` and `.venv\Scripts\pip install -r requirements.txt` (or `pip install ".[browser]"`).
+Python 3.9 or later with the `wasmtime` package is enough (`pip install .` in the checkout installs it; it runs the masking engine; nothing else is needed for the console path). Only for the experimental CDP path and the browser tests: `python -m venv .venv` and `.venv\Scripts\pip install -r requirements.txt` (or `pip install ".[browser]"`).
 
 ## Steps
 

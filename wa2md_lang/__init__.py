@@ -1,8 +1,9 @@
 """Language packs for wa2md: everything the engine needs that depends on a language.
 
 A pack is one module in this package (``wa2md_lang/<code>.py``) that exposes ``PACK = LanguagePack(...)``. The engine
-(``wa2md.py``) never holds a word list, a language-specific pattern or an output label itself: it reads them from the
-active pack (``wa2md.use_pack``) and compiles its patterns from them, once per pack. See ``docs/language-packs.md``.
+(the masking core in ``core/``, run by ``wa2md.py`` through ``wa2md_core.py``) never holds a word list, a
+language-specific pattern or an output label itself: it receives them as the exported pack (``wa2md_core.pack_json``,
+``core/data/packs.json``) and compiles its patterns from them, once per pack. See ``docs/language-packs.md``.
 
 Conventions used by the field comments below:
   * "words": a sequence of plain words as written (any case); the engine folds them with the pack's ``fold_*`` rules.
@@ -185,7 +186,7 @@ class LanguagePack:
 
     # ---- phones and identifiers
     phone_glued_words: Sequence[str]    # contact words a bare mobile number may be glued to ("Tel0500...")
-    phone_national: Callable        # f(b) -> list of regex alternatives; b: engine building blocks (see wa2md)
+    phone_national: Callable        # f(b) -> list of regex alternatives; b: engine building blocks (wa2md_core.phone_blocks)
     phone_mobile: Callable          # f(b) -> regex alternatives of the national MOBILE shapes; active with every pack
     #                                 selection (a Turkish mobile in an English chat), so each carries its own guards
     phone_extension: str            # regex: extension suffix that belongs to a phone (" ext. 204"; NEVER: none)

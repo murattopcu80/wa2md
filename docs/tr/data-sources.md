@@ -2,7 +2,7 @@
 
 # Veri kaynakları ve atıf
 
-`adlar/` klasöründeki sözlükler araçla birlikte gelen düz metin dosyalarıdır ve çevrimdışı okunur (çalışma anında hiçbir şey indirilmez):
+`adlar/` klasöründeki sözlükler araçla birlikte gelen düz metin dosyalarıdır; maskeleme motoru modülü (`wa2md_assets/wa2md_core.wasm`) bunların modül derlenirken alınmış bir kopyasını taşır ve çevrimdışı o kopyayı kullanır (çalışma anında hiçbir şey indirilmez; bir dosyayı değiştirdikten sonra modülü `core/build.sh` ile yeniden derleyin; birkaç kendi adınız için `--extra-names` kullanın):
 
 | Dosya | İçerik | Kaynak ve nasıl derlendi | Alınma |
 |---|---|---|---|

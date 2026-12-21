@@ -2,7 +2,7 @@
 
 # Data sources and attribution
 
-The dictionaries in the `adlar/` folder are plain text files that ship with the tool and are read offline (nothing is downloaded at run time):
+The dictionaries in the `adlar/` folder are plain text files that ship with the tool; the masking engine module (`wa2md_assets/wa2md_core.wasm`) carries a copy of them, made when the module is built, and uses that copy offline (nothing is downloaded at run time; after editing a file rebuild the module with `core/build.sh`; for a few names of your own use `--extra-names`):
 
 | File | Content | Source and how it was built | Retrieved |
 |---|---|---|---|

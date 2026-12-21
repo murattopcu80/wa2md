@@ -3,8 +3,14 @@
 Everything in wa2md that depends on a language lives in a **language pack**: the export's own words (system lines,
 attachment markers, AM/PM), the name dictionaries, honorifics and titles, contact and filler words, trade-name and
 legal-form words, place and listing vocabulary, suffix handling, password and one-time-code keywords, national phone
-shapes and identifiers, and every label written into the output. The engine (`wa2md.py`, `wa_web.py`) holds the rules
-only; it reads the language data from the active pack and compiles its patterns from it.
+shapes and identifiers, and every label written into the output. The engine holds the rules only; it reads the
+language data from the active pack and compiles its patterns from it.
+
+The engine is the **masking core**: a Rust crate in `core/`, built to one WebAssembly module
+(`wa2md_assets/wa2md_core.wasm`) that the Python tool runs through `wasmtime`; the same module is planned to run
+inside the WhatsApp Web tab (issue #26). `wa2md.py` holds no masking rule. Packs are still authored here, in Python; they are
+**exported to the core** as plain data (`core/data/packs.json`, written by `core/tools/export_data.py`), and the
+module embeds that file and the dictionaries of `adlar/`.
 
 Status (issue #2): two packs ship, Turkish (`tr`) and English (`en`). Console and help text are not part of a pack:
 they come from the message table `MSG` in `wa2md.py`, selected by `--lang` / `WA2MD_LANG`.
@@ -18,6 +24,10 @@ wa2md_lang/tr.py         PACK = LanguagePack(...) for Turkish, LABELS = Labels(.
 wa2md_lang/en.py         PACK = LanguagePack(...) for English, LABELS = Labels(...)
 tools/build_en_lists.py  rebuilds adlar/en-*.txt from the downloaded sources
 adlar/                   dictionary files (named by the pack: dictionary_dir + dictionary_files)
+core/tools/export_data.py  writes core/data/packs.json from the packs; --check fails when the file is out of date
+core/data/packs.json     the shipped packs and pack sets as the core reads them (generated, committed)
+core/build.sh            builds wa2md_assets/wa2md_core.wasm (embeds packs.json and adlar/)
+wa2md_core.py            runs the module; pack_json() / all_packs() serialise a pack for the core
 ```
 
 `pyproject.toml` installs `wa2md_lang` and `adlar` next to the modules, so the same lookups work in a checkout and
@@ -113,23 +123,44 @@ same pack stays the word in lower case (`300 miles`), as with that pack alone. A
 
 ## How the engine uses a pack
 
-* `wa2md._P` is the active pack, `wa2md._L` its labels. Every module-level value derived from pack data is built by a
-  function decorated with `@_on_pack`; it runs once at import with `DEFAULT_PACK` and again on every
-  `wa2md.use_pack(code_or_pack)`, which also reloads the dictionaries and clears the caches that depend on the pack.
-  There is one implementation; a pack only parameterises it.
+* The core builds every pattern from the pack data once per pack set (`core/src/engine/patterns.rs`, `Active`) and
+  keeps it for later chats. There is one implementation; a pack only parameterises it. The regex texts of a pack are
+  Python `re` source: the core has its own engine for that dialect (`core/src/pyre.rs`), so a pack is written and
+  checked with Python's `re` and behaves the same in the core.
+* `wa2md._P` is the active pack object on the Python side and `wa2md._L` its labels; they serve what stays in Python
+  (reading an export, the labels of the Markdown writer). The core selects the packs of a chat; `wa2md.py` adopts
+  its choice.
+* `wa2md.use_pack(code_or_pack)` pins a pack. A shipped pack or pack set is named to the core by its key; a pack
+  object of your own (for example `dataclasses.replace(pack, labels=...)`) is sent to the core as JSON at run time,
+  no rebuild needed. Limit: such a pack can only name dictionary files that the module embeds.
 * Patterns that contain output labels (a label is never a name, a name part joins a neighbouring label, a masked
-  phone is evidence, masked hosts in URLs) are built from `Labels` in `_build_label_patterns`, so another label set
-  works the same way. `tests/test_language_pack.py` proves it: a synthetic label set gives the Turkish output with
-  only the labels replaced.
-* `check_pack()` (run by `load_pack()` and `use_pack()`) checks that every field is set, every regex compiles, the
-  label masks and attachment kinds are complete and the label templates contain their placeholders.
+  phone is evidence, masked hosts in URLs) are built from the pack's labels, so another label set works the same
+  way. `tests/test_language_pack.py` proves it: a synthetic label set gives the Turkish output with only the labels
+  replaced.
+* `check_pack()` (run by `load_pack()` and `use_pack()`) checks in Python that every field is set, every regex
+  compiles, the label masks and attachment kinds are complete and the label templates contain their placeholders.
+
+## After changing a pack or a dictionary
+
+The module embeds the pack export and the dictionaries, so a change to `wa2md_lang/` or `adlar/` takes effect only
+after these two steps (Rust is needed for the second: `rustup` reads the pinned toolchain from
+`core/rust-toolchain.toml`):
+
+```
+python core/tools/export_data.py    # wa2md_lang/ -> core/data/packs.json
+core/build.sh                       # core/ + packs.json + adlar/ -> wa2md_assets/wa2md_core.wasm
+```
+
+Commit `core/data/packs.json` and `wa2md_assets/wa2md_core.wasm` with the change. CI fails when either is out of
+date (`export_data.py --check`, `core/build.sh --check`: the build is reproducible and compared byte for byte).
 
 ## Adding a language
 
 1. Copy `wa2md_lang/tr.py` to `wa2md_lang/<code>.py` and replace the data; keep every field (use empty sequences,
    `frozenset()`, or a never-matching regex such as `r"(?!)"` where a language has nothing to say).
 2. Add the dictionary files to `adlar/` (one entry per line, `#` comment header with source, licence, retrieval
-   date and queries, like the Turkish files) and name them in `dictionary_files`.
+   date and queries, like the Turkish files), name them in `dictionary_files` and add them to the embedded file
+   list in `core/src/lists.rs`.
 3. Add the code to `PACKS` in `wa2md_lang/__init__.py` (and to `LANGS` in `wa2md.py` plus the `MSG` texts if the
    console should speak the language). Give the pack `stopwords` and, if it has any, `detect_chars`, so `auto` can
    choose it. Export-locale fields should repeat strings other packs already have only verbatim (the union is taken
@@ -137,7 +168,8 @@ same pack stays the word in lower case (`300 miles`), as with that pack alone. A
 4. Add tests: the pack contract (`check_pack`) and a decision table for the language's rules (positive and negative
    rows; see `tests/test_nakliye_karar_tablosu.py` for the Turkish one). Do not change expected outputs of the
    Turkish tests: the Turkish pack's output must stay byte-identical.
-5. Check the mixed case: run a chat in your language exported from an English phone, and an English chat, with the
+5. Export the packs and rebuild the module (see "After changing a pack or a dictionary").
+6. Check the mixed case: run a chat in your language exported from an English phone, and an English chat, with the
    default `--packs auto`.
 
 Licence rule for pack data: no GPL or AGPL material; dictionary sources must allow redistribution (the Turkish lists

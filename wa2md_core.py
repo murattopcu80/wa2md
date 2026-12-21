@@ -1,8 +1,8 @@
 """Host of the masking core (issue #26).
 
 Every masking rule of wa2md lives in ONE engine: the Rust crate in core/, built to wa2md_assets/wa2md_core.wasm
-(core/build.sh). The same module bytes run inside the WhatsApp Web tab and here, under the `wasmtime` runtime. This file
-only loads the module and passes JSON in and out; it holds no rule.
+(core/build.sh). This file runs that module under the `wasmtime` runtime (the same bytes are meant to run inside the
+WhatsApp Web tab too); it only loads the module and passes JSON in and out, and holds no rule.
 
     call("unit", f="_key", a=["Çelik"])   ->  {"r": "celik"}
 
