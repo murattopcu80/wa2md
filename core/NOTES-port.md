@@ -47,7 +47,68 @@ Reference: `wa2md.py` (Python 3.12). Proof: `cargo test --release` in `core/` (t
   equal-length alternatives), `sorted(self._secrets, key=len)` in `text`.
 
 ## Not done / next
-- A parity test for `mask_chat` against `render()` (self-test only: tests/api.rs).
-- The C ABI is compiled for wasm32 but was not run in a wasm runtime here (none installed).
+- `mask_chat` against `render()`: now covered through `tab_round` (tests/tab_parity.rs, Markdown byte for byte).
+- The C ABI under a wasm runtime: tests/wasm_smoke.py (wasmtime), see "Tab round".
 - `mask_chat` ignores a `files` field of a message: on this path `export` is absent, every attachment goes through
   `media_name(basename)`.
+
+## Tab round (issue #26, step R5a)
+
+What runs in the page so that Python never needs the raw rows. New files only; `api.rs` got two dispatch arms,
+`with_engine` and the `raw` parameter of `mask_chat_with` (test hook, not reachable from an op).
+
+| Python | Rust |
+|---|---|
+| `wa_web.py` `parse_pre_plain`, `fold`, `parse_divider`, `meta_time`, `resolve_when`, `build_messages`, `short_id`, `doc_name`, `_media_parts`, `filter_messages`; `wa2md.detect_mdy`, `to_datetime`, `output_labels` | `web.rs` (`Web` = the patterns of the active pack set, `WebLabels`, `Date` / `Dt`); op `web` |
+| the reader round (`tools/reader_ref.py`): `msg_hash`, boundary cut, the `import --from --max-messages` selection, header count, `leak_input` / `leak_count` | `tab.rs`; op `tab_round` |
+| `render()` for `--no-media`, from masked parts | `tab.rs` `render_md`; in Python `tools/render_masked.py` |
+| categories Mn / Nd of `unicodedata` | `web_tables.rs` (generated: `tools/gen_web_tables.py`, `--check`) |
+
+### `tab_round`
+Request `{op, rows, chat, sid?, today, lang, packs: [codes]|null, boundary: {last5: [sha256 | {sha256}], last_iso}, opts: {md}}`.
+Reply: `state` = `none` (no new message: `n_new`, `boundary_kind`, `collected`, `last_iso` of the last collected
+message) | `new` | `leak` | `mismatch`; then also `first_iso`, `last_iso` (of the new messages), `last5: [{iso, sha256}]`
+(of all collected messages), `n_real`, `review_count`, `stats`, and `leak` (not for `mismatch`). Only `new` carries
+`chat: {code, people, msgs: [{dt, s, own, mk, parts}]}` (and `md` with `opts.md`).
+- `mismatch`: the masked chat has `n_real` messages with a sender, not `n_new` (the reader's count check, which comes
+  before its leak check and ends the round with its error 6). Seen when rows are not in time order.
+- The leak count runs over the Markdown of exactly the returned payload (`render_md`), with the tokens of ALL raw rows.
+- `own` = the row's `out` flag (the collector's `isOut`: tail-out icon, else tail-in, else a tick in the footer, else
+  bubble right of the scroller's middle). `mk` = media kinds of the row (`image gif video audio document`, anything
+  else `other`).
+- Errors are fixed texts; no row content goes into an error.
+
+### Order and state (kept as in Python)
+`config(lang, packs)` (= `init_lang`) -> `build_messages`, hashes, cut, `is_group`, `mark_system_lines` on the pack
+state the previous round left (`active_pack()`) -> `select_packs` inside `mask_chat` -> labels of the new state for
+the Markdown. tab_parity.rs therefore replays the records in recording order from a fresh engine.
+
+### Decisions and traps
+- `today` is required (the core has no clock); the chat name must not be empty (`chat`, else `sid`).
+- Dates print as glibc `strftime` does: a year below 1000 is not zero-padded (only a 3-digit year in a stamp gets there).
+- `_media_parts`: a media key is used once (Python moves the file; a second use of the key finds no file).
+- `fold` uses NFKD of the `unicode-normalization` crate (Unicode 16) and Mn from Python 3.12 (Unicode 15.0).
+- The reader's header regex also counts a text line that looks like a header; `n_real` counts messages. Not equal
+  only for such a text line.
+- The rows of tests/fixtures/web/*.html in the recorders are a transcript of what the CollectorDom tests assert
+  (`tools/web_rows.py`): the collector needs a Chrome.
+
+### Proof
+`cargo test --release`: `web parity` (tools/record_web.py: the whole suite + the row sets), `tab parity` and
+`render parity` (tools/record_tab.py; boundaries hash / one hash / time / none / all new, both label languages,
+explicit packs, natural leaks, and rounds with an unmasking anonymizer = `raw`). `tests/wasm_smoke.py` (needs the
+`wasmtime` Python package, the wasm build and `cargo build --release --example call`): replays the tab records under
+wasmtime and compares one 200-message round with the native build.
+Re-record after a change of wa_web.py / wa2md.py / the packs: `python core/tools/record_web.py`,
+`python core/tools/record_tab.py` (TMPDIR outside any git work tree).
+
+### What the reader's media pass needs (not designed here)
+Today it collects the chat a second time with media and joins the two passes by the raw row id; it writes per new
+message: day, time, direction (`out`), person label, media kinds, the files saved and how many were expected
+(everything except `document`). From the tab payload it gets day/time (`dt`), direction (`own`), label (`s`) and
+kinds (`mk`). Still open: a join key that is not the raw row id (the id stays in the page), and neutral file names
+(today `<YYYYMMDD-HHMM>-<last 8 characters of the row id>[-n].<ext>`, built in `_media_parts`).
+
+### Not done
+- `tools/tab_loader.js` is a sketch: not run in a browser, not wired into wa_collect.js.
+- `tab_round` is not called by any Python code yet; `tools/reader_ref.py` goes away when it is.

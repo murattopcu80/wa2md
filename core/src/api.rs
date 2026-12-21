@@ -191,6 +191,11 @@ pub fn unit(q: &Value) -> R {
 /// `{code, people, msgs:[{s, parts:[[kind, masked]]}], stats, review_count}`: the Anonymizer calls of `render()`
 /// (export absent), returning the masked parts instead of Markdown.
 pub fn mask_chat(q: &Value) -> R {
+    mask_chat_with(q, false)
+}
+
+/// `mask_chat`; `raw` (test hook of the tab round's leak check, never set by an op): message text stays unmasked.
+pub(crate) fn mask_chat_with(q: &Value, raw: bool) -> R {
     with(|e| {
         let msgs = msgs_of(&q["msgs"]);
         let id = e.anon_new(anon_args(q, &msgs))?;
@@ -215,6 +220,7 @@ pub fn mask_chat(q: &Value) -> R {
             for (kind, val) in &parts {
                 let v = val.as_deref().unwrap_or("");
                 match kind.as_str() {
+                    "text" | "quote" | "note" if raw => rendered.push(json!([kind, v])),
                     "text" => {
                         let ttl = e.is_title_line(v, &files);
                         rendered.push(json!(["text", e.anon(id)?.text(v, Some(i), sysline || ttl, !ttl, true)]));
@@ -237,6 +243,17 @@ pub fn mask_chat(q: &Value) -> R {
     })
 }
 
+/// The engine of this thread, for the modules that build on it (`web`, `tab`).
+pub(crate) fn with_engine<T, F: FnOnce(&mut Engine) -> Result<T, String>>(f: F) -> Result<T, String> {
+    ENGINE.with(|e| {
+        let mut e = e.borrow_mut();
+        if e.is_none() {
+            *e = Some(Engine::new()?);
+        }
+        f(e.as_mut().unwrap())
+    })
+}
+
 /// Dispatch on `"op"`; errors come back as `{"error": text}`.
 pub fn call(json_text: &str) -> String {
     let q: Value = match serde_json::from_str(json_text) {
@@ -253,6 +270,8 @@ pub fn call(json_text: &str) -> String {
         "anon_free" => anon_free(&q),
         "unit" => unit(&q),
         "mask_chat" => mask_chat(&q),
+        "web" => with(|e| crate::web::op(e, &q)),
+        "tab_round" => crate::tab::op(&q),
         other => Err(format!("unknown op {other:?}")),
     };
     match r {
