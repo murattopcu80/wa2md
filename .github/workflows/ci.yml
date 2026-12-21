@@ -25,6 +25,8 @@ jobs:
           python-version: ${{ matrix.python }}
       - name: Show versions
         run: python --version
+      - name: Install the package (brings wasmtime, the runtime of the masking core)
+        run: python -m pip install .
       - name: Install Playwright for the browser tests (Linux, newest Python only)
         # The tests drive the Google Chrome that the runner image already has (no browser download); without this step the
         # known-answer seal test and the sealed CDP round trip would be skipped in CI. Playwright needs Python 3.10+.
@@ -34,11 +36,42 @@ jobs:
         env:
           WA2MD_TEST_CHROME: ${{ (matrix.os == 'ubuntu-24.04' && matrix.python == '3.x') && '/usr/bin/google-chrome' || '' }}
         run: python -m unittest discover -s tests -v
-      - name: Install the package and run the commands
+      - name: Run the installed commands
         run: |
-          python -m pip install .
           wa2md --help
           wa2md-web --help
+      - name: Run the installed package outside the checkout (module and dictionaries found next to the modules)
+        shell: bash
+        run: |
+          cp -r tests/fixtures/android_en "$RUNNER_TEMP/android_en"
+          cd "$RUNNER_TEMP"
+          XDG_STATE_HOME="$RUNNER_TEMP/state" wa2md android_en --out out
+          test -f out/Chat-1/Chat-1.md
+
+  core:
+    name: masking core (Rust tests, reproducible module)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.x"
+      - name: Show versions (toolchain pinned in core/rust-toolchain.toml; rustup installs it on first use)
+        working-directory: core
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          cargo --version
+      - name: Rust tests (parity replay of the recorded corpus must stay at 0 mismatches)
+        working-directory: core
+        run: cargo test --release --locked -- --nocapture
+      - name: Rebuild the module and compare it with the committed one (prints both sha256 when different)
+        run: core/build.sh --check
+      - name: Pack data embedded in the module is the export of wa2md_lang/
+        run: |
+          python -m pip install .
+          python core/tools/export_data.py --check
 
   secret-scan:
     name: secret scan (gitleaks)
