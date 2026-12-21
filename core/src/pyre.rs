@@ -2484,9 +2484,13 @@ mod tests {
     #[test]
     fn long_lines_do_not_overflow() {
         let t: Vec<char> = "ab c1".repeat(4000).chars().collect();
-        for p in [r"[^\s]*", r"(?:\D{0,14}\d){6}", r"(?:[ab]|c)*", r"(?:a|b| |c|1)+$"] {
+        for p in [r"[^\s]*", r"(?:\D{0,14}\d){6}", r"(?:[ab]|c)*", r"(?:ab|c|\s|1)+$", r"(?:(a)|b|(\s)|c|1)*?$"] {
             let r = Regex::new(p, 0).unwrap();
-            let _ = r.find_iter(&t, 0, t.len());
+            let ms = r.find_iter(&t, 0, t.len());
+            assert!(!ms.is_empty(), "{}", p);
         }
+        // a single 20,000-iteration complex repeat (heap context stack, no native recursion)
+        let r = Regex::new(r"(?:ab|c|\s|1)+$", 0).unwrap();
+        assert_eq!(r.search(&t, 0, t.len()).map(|m| (m.start(), m.end())), Some((0, t.len())));
     }
 }
