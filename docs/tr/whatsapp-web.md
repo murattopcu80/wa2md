@@ -43,7 +43,7 @@ Aynı `wa_collect.js`'i Playwright ile çalışan Chrome'a bağlanarak çalışt
 
 ## Sekmede maskeleme (`export`, anonimleştirme açık)
 
-Bu yolda sekmeden Python'a geçenler: nötr etiketleriyle (`Kişi N`, `[telefon]`, ...) maskelenmiş mesaj parçaları, her mesajın günü ve dakikası, yönü (kendi / karşı), medya türleri, maskelenenlerin sayıları, şüpheli sözcük sayısı ve beş sınır özeti (satır kimliği, dakika ve metnin SHA-256'sı; artımlı okuyucular kullanır, metne geri çevrilemez). Fotoğraf ve diğer medya metin değildir ve hiçbir yolda maskelenmez: medya istenirse baytları sekmeden değişmeden, `media-<n>.<uzantı>` adlarıyla çıkar (kaydetme sırası; adda satır kimliği ya da özgün dosya adı yoktur). Durum, konsol satırları ve parça adları yalnız sayı ve durum taşır.
+Bu yolda sekmeden Python'a geçenler: nötr etiketleriyle (`Kişi N`, `[telefon]`, ...) maskelenmiş mesaj parçaları, her mesajın günü ve dakikası, yönü (kendi / karşı), medya türleri, maskelenenlerin sayıları, şüpheli sözcük sayısı ve beş sınır özeti (satır kimliği, dakika ve metnin SHA-256'sı; artımlı okuyucular kullanır, metne geri çevrilemez). Fotoğraf ve diğer medya metin değildir ve hiçbir yolda maskelenmez: medya istenirse baytları sekmeden değişmeden, `media-<n>.<uzantı>` adlarıyla çıkar (kaydetme sırası; adda satır kimliği ya da özgün dosya adı yoktur). Medya, sohbetin maskelenmiş metni sekmenin kendi denetiminden geçene kadar sekmede tutulur: reddedilen (ham ad ya da numara hâlâ görünüyor, sayı uyuşmuyor) ya da yeni mesajı olmayan bir sohbet hiç medya göndermez; yalnız dönen mesajların medyası gönderilir. Sekme o ana kadar sohbetin medyasını bellekte tutar. Durum, konsol satırları ve parça adları yalnız sayı ve durum taşır.
 
 Bunun `import`'a göre sonuçları:
 

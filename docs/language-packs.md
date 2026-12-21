@@ -7,8 +7,9 @@ shapes and identifiers, and every label written into the output. The engine hold
 language data from the active pack and compiles its patterns from it.
 
 The engine is the **masking core**: a Rust crate in `core/`, built to one WebAssembly module
-(`wa2md_assets/wa2md_core.wasm`) that the Python tool runs through `wasmtime`; the same module is planned to run
-inside the WhatsApp Web tab (issue #26). `wa2md.py` holds no masking rule. Packs are still authored here, in Python; they are
+(`wa2md_assets/wa2md_core.wasm`) that runs in two places: the Python tool runs it through `wasmtime`, and
+`wa2md-web export` loads the same file into the WhatsApp Web tab, where it masks the chat before anything leaves the tab
+(issue #26). `wa2md.py` holds no masking rule. Packs are still authored here, in Python; they are
 **exported to the core** as plain data (`core/data/packs.json`, written by `core/tools/export_data.py`), and the
 module embeds that file and the dictionaries of `adlar/`.
 

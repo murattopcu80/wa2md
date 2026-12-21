@@ -51,7 +51,7 @@ An AI agent can run `python wa2md.py <input-folder> --out <output-folder>/<YYYYM
 
 ## Install (optional)
 
-wa2md needs Python 3.9 or later and has **one runtime dependency: [`wasmtime`](https://pypi.org/project/wasmtime/)** (Apache-2.0). It runs the masking engine, which is one WebAssembly module (`wa2md_assets/wa2md_core.wasm`, built from the Rust source in `core/`; the same module is planned to run inside the WhatsApp Web tab, [#26](https://github.com/murattopcu80/wa2md/issues/26)); the module is in the repository, so no Rust is needed to use wa2md. `python wa2md.py ...` works straight from a checkout once that package is there (`python -m pip install "wasmtime>=51"`). To get the package and commands on your PATH in one step, install from the checkout:
+wa2md needs Python 3.9 or later and has **one runtime dependency: [`wasmtime`](https://pypi.org/project/wasmtime/)** (Apache-2.0). It runs the masking engine, which is one WebAssembly module (`wa2md_assets/wa2md_core.wasm`, built from the Rust source in `core/`; Python runs it under `wasmtime`, and `wa2md-web export` loads the same module into the WhatsApp Web tab so that the chat is masked before it leaves the tab, [#26](https://github.com/murattopcu80/wa2md/issues/26)); the module is in the repository, so no Rust is needed to use wa2md. `python wa2md.py ...` works straight from a checkout once that package is there (`python -m pip install "wasmtime>=51"`). To get the package and commands on your PATH in one step, install from the checkout:
 
 ```
 pip install .

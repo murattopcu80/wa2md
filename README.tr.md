@@ -51,7 +51,7 @@ Bir yapay zekâ ajanı gerçek dışa aktarmalar üzerinde `python wa2md.py <gir
 
 ## Kurulum (isteğe bağlı)
 
-wa2md Python 3.9 veya üstünü ister ve **tek çalışma zamanı bağımlılığı vardır: [`wasmtime`](https://pypi.org/project/wasmtime/)** (Apache-2.0). Bu paket maskeleme motorunu çalıştırır; motor tek bir WebAssembly modülüdür (`wa2md_assets/wa2md_core.wasm`, `core/` içindeki Rust kaynağından derlenir; aynı modülün WhatsApp Web sekmesinin içinde de çalışması planlanıyor, [#26](https://github.com/murattopcu80/wa2md/issues/26)). Modül depodadır; wa2md'yi kullanmak için Rust gerekmez. Paket kuruluysa (`python -m pip install "wasmtime>=51"`) `python wa2md.py ...` doğrudan depo klasöründen çalışır. Paketi ve PATH'teki komutları tek adımda almak için depo klasöründen kur:
+wa2md Python 3.9 veya üstünü ister ve **tek çalışma zamanı bağımlılığı vardır: [`wasmtime`](https://pypi.org/project/wasmtime/)** (Apache-2.0). Bu paket maskeleme motorunu çalıştırır; motor tek bir WebAssembly modülüdür (`wa2md_assets/wa2md_core.wasm`, `core/` içindeki Rust kaynağından derlenir; Python onu `wasmtime` altında çalıştırır, `wa2md-web export` ise aynı modülü WhatsApp Web sekmesine yükler; sohbet sekmeden çıkmadan önce maskelenir, [#26](https://github.com/murattopcu80/wa2md/issues/26)). Modül depodadır; wa2md'yi kullanmak için Rust gerekmez. Paket kuruluysa (`python -m pip install "wasmtime>=51"`) `python wa2md.py ...` doğrudan depo klasöründen çalışır. Paketi ve PATH'teki komutları tek adımda almak için depo klasöründen kur:
 
 ```
 pip install .

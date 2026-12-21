@@ -20,6 +20,56 @@ so the script was removed with the merge of the finished regex engine into the h
 `git log -- core/tools/pyre_cases.py`). `pyre_cases.json` and `uni_expected.json` stay as golden data of
 tests/pyre_diff.rs. A new pattern in the engine gets its cases as a Rust test with results taken from CPython.
 
+## The rows -> messages data is frozen as well
+`tests/data/web.jsonl.gz` (3807 calls) was recorded by `core/tools/record_web.py` from the Python functions of
+`wa_web.py` (`parse_pre_plain`, `fold`, `parse_divider`, `meta_time`, `resolve_when`, `build_messages`, `short_id`,
+`doc_name`, `filter_messages`). Those functions were deleted in the single-code-path fix (review round 1 of #26):
+`wa_web import` now calls the core (`wa_web.messages_from_rows`, `select_messages`, `core_web` -> op `web`). The
+recorder was removed in the same commit (git history keeps it: `git log -- core/tools/record_web.py`);
+`web.jsonl.gz` stays as golden data of tests/web_parity.rs.
+
+`tests/data/tab.jsonl.gz` (115 rounds) was recorded at commit afc3471, when the rows -> messages code and the Markdown
+writer of `import` were still Python. `core/tools/record_tab.py` and `reader_ref.py` stay and run on the core-backed
+path: they rewrite the file byte for byte (checked after the fix). What they still prove independently of the core is
+the reader's hash, boundary cut, header count and its leak check over the written FILE; the messages and the masking
+they see now come from the core.
+
+## The replays cannot pass empty
+Every replay asserts the number of records it read against the recorded number and fails below it: parity (1573
+anonymizers, 45186 calls, 32541 unit oracles, `skipped == 0`), web parity (3807), tab parity (115, and at least the
+recorded number of every state), render parity (68, each with recorded Markdown), pyre diff (34589 cases, 3456
+patterns), uni diff (1112064 code points, 13344819 checks). A filtered run (`PARITY_T`, `PARITY_F`) skips only the
+count assertion of the filtered replay.
+
+## Regex step budget (fail closed)
+`pyre` counts steps per match attempt (one `match` / `fullmatch` / `search` call with all its start positions): one
+per executed instruction and context switch, and one per character a single-character repeat consumes. An attempt
+over the budget ends as "no match" and raises a flag; while the flag is up every attempt returns "no match" at once.
+`api::call` (and `tab::op`) checks the flag after the request: when it is up, the reply is the fixed error
+`regex step limit exceeded` with `reset: true`, nothing the request computed is returned, and the engine of the
+thread is dropped (anonymizers and caches could hold results of the cut-short match). Hosts: `wa2md_core.call`
+raises `CoreError` and starts from a fresh instance; in the tab `core.call` throws, the collector reports the fixed
+text `wa2md core: regex step limit exceeded` and emits no chat and no media.
+- The unit is ONE MATCH ATTEMPT, not a request: a request makes many attempts, each with the full budget.
+- Host budget: `pyre::DEFAULT_STEP_LIMIT` = 5,000,000,000; `config {regex_steps: n}` sets another one (0: the
+  default).
+- Tab budget: `tab_round` runs with a budget of its own, `tab::TAB_STEP_LIMIT` = 1,000,000,000 (about 20 times the
+  measured maximum), or `opts.regex_steps` of the request; the host budget is back in force when the round returns.
+  It is smaller because the round runs in the owner's live tab.
+- Measured maximum of one attempt (`cargo test --release -- --nocapture`, lines "pyre max steps"): parity corpus
+  48,800,000; pyre diff 18,421,910; tab records 61,037; web records 251. The host default is 102 times the largest.
+  The 48,800,000 belong to the engine's combined pattern of links, addresses and handles (`_special`; one
+  alternation of about 9,900 characters of source) searching one text of 400,006 characters: about 122 steps per
+  character, linear in the length. The next attempts in size are the same pattern on texts of about 200,000
+  characters (22 to 33 million) and the token pattern of `_cred_like` on the 400,006-character text (23 million).
+- Cost, measured (tests/api.rs `long_line_through_tab_round`; arm64 Linux build machine): a 200,000-character line
+  of ordinary chat text goes through `tab_round` in 0.46 s natively and 1.2 s under wasmtime (largest attempt
+  11,878,029 steps). A 200,000-character line built to make a pattern rescan (100,000 letters, then 50,000 times
+  "1 ") runs out of the tab budget and fails closed after 11.3 s natively and 17.9 s under wasmtime (the committed
+  module, Python binding); with the host budget of 5,000,000,000 the same text takes 56 s natively. Chrome's
+  WebAssembly engine was not timed. The budget bounds one attempt, so a request can take longer than this when
+  several attempts each come close to it.
+
 ## Build
 `core/build.sh` builds `wa2md_assets/wa2md_core.wasm` (committed: users install without Rust). Reproducible: toolchain
 pinned in `rust-toolchain.toml`, `--locked`, source paths remapped, release profile fixed in `Cargo.toml`
@@ -47,7 +97,11 @@ after a change to `wa2md_lang/` run `python core/tools/export_data.py`, after an
 - `wa2md_call_keep` (lib.rs) is `wa2md_call` with the reply kept by the module until the next request: the host
   keeps one request buffer and makes one call into the module per request (a call costs about 40 microseconds under
   wasmtime's Python binding, the former four calls per request were most of the run time of a large chat).
-  `render_parts` gives `render()` the parts and title-line decisions of every message in one request.
+  `render_parts` gives `render()` the parts of every message in one request (to look up the attachments in the
+  export); `mask_chat` on the handle (`id`) then makes every masking call of the chat in one request.
+- ONE Markdown writer: `wa2md_masked.render`. `wa2md.render` prepares its input (masked parts from `mask_chat`, or the
+  parts as they are for `--no-anonymize`; which file of the export an attachment names) and the writer decides how an
+  attachment is shown (copied, not copied, missing, `--no-media`) and fills the attachments list.
 - A panic is a trap (`panic=abort`): the host drops the instance and loads a fresh one on the next call; handles of
   the old instance are gone.
 
@@ -94,15 +148,18 @@ after a change to `wa2md_lang/` run `python core/tools/export_data.py`, after an
   equal-length alternatives), `sorted(self._secrets, key=len)` in `text`.
 
 ## Not done / next
-- `mask_chat` against `render()`: covered through `tab_round` (tests/tab_parity.rs, Markdown byte for byte). The
-  Python host does not use `mask_chat`; it makes the single calls of `render()` through the `Anonymizer` handle.
+- `mask_chat` is what both paths mask a chat with: `tab_round` in the tab and `wa2md.render` in Python (on the
+  host's `Anonymizer` handle, request field `id`). Covered by tests/tab_parity.rs, tests/api.rs and the Python suite
+  (every fixture through `write_chat`).
 - The C ABI under a wasm runtime: tests/wasm_smoke.py (wasmtime, on the committed module), see "Tab round"; the
   Python suite runs on it as well.
-- `mask_chat` ignores a `files` field of a message: on this path `export` is absent, every attachment goes through
-  `media_name(basename)`.
-- Speed (issue #8): `render()` still makes one core call per text part, sender line and attachment name. A
-  50,000-line synthetic export of a low-masking chat takes about 24 s here (former Python engine: 5 s); the test
-  suite takes 40 s (former: 87 s).
+- `mask_chat` takes the export's file names from the host (`f`: per message the real name of each file part, or
+  null); without `f` every attachment goes through `media_name(basename)`. It returns the kind of each (`fk`).
+- Speed (issue #8): `render()` makes two requests per chat (`render_parts`, `mask_chat`) instead of one per part; the
+  test suite takes 22 s (before: 40 s; former Python engine: 87 s).
+- Two short date functions exist on both sides: `wa2md.detect_mdy` / `to_datetime` read the dates of a phone export
+  (`parse`), `web.rs` has the same rules for the rows of the tab. The phone export is parsed in Python and never
+  reaches `web.rs`; not unified in this fix.
 
 ## Tab round (issue #26, step R5a)
 
@@ -113,28 +170,49 @@ What runs in the page so that Python never needs the raw rows. New files only; `
 |---|---|
 | `wa_web.py` `parse_pre_plain`, `fold`, `parse_divider`, `meta_time`, `resolve_when`, `build_messages`, `short_id`, `doc_name`, `_media_parts`, `filter_messages`; `wa2md.detect_mdy`, `to_datetime`, `output_labels` | `web.rs` (`Web` = the patterns of the active pack set, `WebLabels`, `Date` / `Dt`); op `web` |
 | the reader round (`tools/reader_ref.py`): `msg_hash`, boundary cut, the `import --from --max-messages` selection, header count, `leak_input` / `leak_count` | `tab.rs`; op `tab_round` |
-| `render()` for `--no-media`, from masked parts | `tab.rs` `render_md`; in Python `wa2md_masked.py` (package root) |
+| `render()` | no Rust counterpart: the one writer is `wa2md_masked.py` (package root); the core returns parts |
 | categories Mn / Nd of `unicodedata` | `web_tables.rs` (generated: `tools/gen_web_tables.py`, `--check`) |
 
 ### `tab_round`
-Request `{op, rows, chat, sid?, today, lang, packs: [codes]|null, boundary: {last5: [sha256 | {sha256}], last_iso}, opts: {md}}`
+Request `{op, rows, chat, sid?, today, lang, packs: [codes]|null, boundary: {last5: [sha256 | {sha256}], last_iso}, opts: {media}}`
 (more options: "Page wiring" below).
 Reply: `state` = `none` (no new message: `n_new`, `boundary_kind`, `collected`, `last_iso` of the last collected
 message) | `new` | `leak` | `mismatch`; then also `first_iso`, `last_iso` (of the new messages), `last5: [{iso, sha256}]`
 (of all collected messages), `n_real`, `review_count`, `stats`, and `leak` (not for `mismatch`). Only `new` carries
-`chat: {code, people, msgs: [{dt, s, own, mk, parts}]}` (and `md` with `opts.md`).
+`chat: {code, people, msgs: [{dt, s, own, mk, parts}]}`. An `opts.md` in a request is ignored (the core wrote its
+own Markdown until review round 1; the recorded requests still carry the option).
 - `mismatch`: the masked chat has `n_real` messages with a sender, not `n_new` (the reader's count check, which comes
   before its leak check and ends the round with its error 6). Seen when rows are not in time order.
-- The leak count runs over the Markdown of exactly the returned payload (`render_md`), with the tokens of ALL raw rows.
+- The leak count runs over the strings of exactly the returned payload (`leak_text`, see "Leak check"), with the
+  tokens of ALL raw rows.
 - `own` = the row's `out` flag (the collector's `isOut`: tail-out icon, else tail-in, else a tick in the footer, else
   bubble right of the scroller's middle). `mk` = media kinds of the row (`image gif video audio document`, anything
   else `other`).
 - Errors are fixed texts; no row content goes into an error.
 
+### Leak check
+The reader counted raw names, e-mails, handles and digit runs in the Markdown FILE. The core has no Markdown any more
+(one writer, in Python), so the round counts in `leak_text`: one string per line, in the order of the file: the
+writer's header labels, the chat code, the people, and per message its day, sender label, time, parts (the
+placeholder label where media is left out) and media keys. A line with U+0000 separates strings between which the
+file has text that a digit run cannot cross (heading marks, `**`, `_`, the dash of a system line); strings between
+which the file has only white space (time and first part, part and part) follow each other directly, so a number
+split over two parts is one run in both.
+- Result on the records: the count equals the reader's count over the file for all 115 rounds (15 of them leaks, 4 and
+  2 hits of them only because the chat is named like a word of the placeholder label). `record_tab.py` computes the
+  reference count over the written file with the Python check, so the equality is checked again whenever it runs.
+- Where the two can differ (none of the records does). Stricter here: the lines of a quote follow each other without
+  the `> ` mark, so a number split over two quote lines is one run. Not seen here although a check over the file
+  would count it: a match made partly of the writer's own marks, which the payload does not contain: a raw name that
+  equals text across a mark (for example a label, `, ` and the next label of the people line), and an e-mail shape
+  completed by the `_` around a note or a system line (text ending in `x@y.`). Such a match contains no raw text
+  beyond what the payload already shows next to the mark; where the choice was free the stricter reading was taken
+  (labels and days are in the text, the placeholder stands at every left-out media item).
+
 ### Order and state (kept as in Python)
 `config(lang, packs)` (= `init_lang`) -> `build_messages`, hashes, cut, `is_group`, `mark_system_lines` on the pack
 state the previous round left (`active_pack()`) -> `select_packs` inside `mask_chat` -> labels of the new state for
-the Markdown. tab_parity.rs therefore replays the records in recording order from a fresh engine.
+the leak check (and, in Python, for the writer). tab_parity.rs therefore replays the records in recording order from a fresh engine.
 
 ### Decisions and traps
 - `today` is required (the core has no clock); the chat name must not be empty (`chat`, else `sid`).
@@ -147,15 +225,13 @@ the Markdown. tab_parity.rs therefore replays the records in recording order fro
   (`tools/web_rows.py`): the collector needs a Chrome.
 
 ### Proof
-`cargo test --release`: `web parity` (tools/record_web.py: the whole suite + the row sets), `tab parity` and
+`cargo test --release`: `web parity` (the frozen record of the former Python functions: the whole suite + the row sets), `tab parity` and
 `render parity` (tools/record_tab.py; boundaries hash / one hash / time / none / all new, both label languages,
 explicit packs, natural leaks, and rounds with an unmasking anonymizer = `raw`). `tests/wasm_smoke.py` (needs the
 `wasmtime` Python package, the wasm build and `cargo build --release --example call`): replays the tab records under
 wasmtime and compares one 200-message round with the native build.
-Re-record after a change of wa_web.py / wa2md.py / the packs: `python core/tools/record_web.py`,
-`python core/tools/record_tab.py` (TMPDIR outside any git work tree).
-Both recorders run on the core-backed `wa2md.py` (they use public functions of `wa_web` / `wa2md` and the
-`Anonymizer` handle): run after step R4 they wrote `web.jsonl.gz` and `tab.jsonl.gz` byte for byte as committed.
+`python core/tools/record_tab.py` (TMPDIR outside any git work tree) rewrites `tab.jsonl.gz` byte for byte as
+committed; `web.jsonl.gz` is frozen (see "The rows -> messages data is frozen as well").
 `tests/wasm_smoke.py` reads the committed `wa2md_assets/wa2md_core.wasm` (`WA2MD_WASM` names another file).
 
 ### Page wiring (step R5b)
@@ -180,8 +256,7 @@ Where it runs:
 - `wa_web.py`: `read_core`, `tab_round(page, ...)` (injects with page.evaluate, the module as a base64 argument; the
   page queues the emitted parts and Python drains the queue by polling, so there is no exposed binding and no
   evaluate call open for the whole collection; a part with `rows`, `sealed` or `chat` is refused), `write_masked`
-  (Markdown through `wa2md_masked.render`, the former `tools/render_masked.py`; no engine import), and `export`
-  when anonymizing.
+  (Markdown through `wa2md_masked.render`, the one writer; no engine is loaded for it), and `export` when anonymizing.
 - Proof in a browser: tests/test_browser_masked.py (CI, ubuntu, the runner's Chrome; page served with
   `script-src 'self' blob: 'wasm-unsafe-eval'`, and a control page without `'wasm-unsafe-eval'` that must refuse the
   module). The collector yields one turn of the event loop before `loadCore`, so the module is compiled as page code
@@ -189,16 +264,20 @@ Where it runs:
   the tests: a Playwright route handler that accepts two arguments receives the request as the second one, and a
   whole-chat round waits about a minute at the top of the chat unless a message limit stops the scrolling first.
 
-Media: bytes leave unchanged in media parts as they are saved (bounded page memory), named `media-<n>`; Python keeps
-only the files a returned message references (`mf`) and removes the others. Media of a round whose state is not
-`new` is therefore dropped.
+Media: held in the page in mask mode. The final masked part goes out first, alone; when its reply is `new`, the
+media that the returned messages reference (`mf`) follows in parts of `maxPartMb`, bytes unchanged, named
+`media-<n>`. A round that ends as leak, mismatch or none, an error or a closed tab sends no media, and checkpoints
+carry none (a payload salvaged from a checkpoint is written without media). `wa_web.tab_round` refuses a media part
+that arrives before a `new` final reply (`protocol`). Cost: the page holds the media of the chat (base64) until the
+round ends.
 
 Still on the sealed raw path (#21): the console path (`snippet` + `import`, the bundle is downloaded and opened in
 Python) and `export --no-anonymize`. The review list exists only there.
 
 ### Not done
 - `tools/reader_ref.py` (parity oracle of the reader round) stays while tests/data/tab.jsonl.gz is re-recordable; it
-  mirrors the private reader as it was before that reader moved to `wa_web.tab_round`.
+  mirrors the private reader as it was before that reader moved to `wa_web.tab_round` (what it still proves: see
+  "The rows -> messages data is frozen as well").
 - The real WhatsApp Web page: CSP of the logged-in page, the size of the base64 argument over the DevTools
   connection and the time to instantiate were tested only on the fake page in CI.
 - A masked console path (the snippet would have to carry the module, about 2.5 MB of base64, through the clipboard).
