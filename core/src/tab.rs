@@ -301,16 +301,21 @@ fn round(q: &Value, raw: bool) -> R {
     // `_L` after select_packs: the labels render() writes with
     let labels = api::with_engine(|e| Ok(e.active.p.v.get("labels").cloned().unwrap_or(Value::Null)))?;
     let md = render_md(&labels, &chat);
-    let leak = leak_count(&md, &p.leak)?;
     let o = out.as_object_mut().unwrap();
-    o.insert("state".into(), json!(if leak > 0 { "leak" } else { "new" }));
     o.insert("first_iso".into(), json!(p.first_iso));
     o.insert("last_iso".into(), json!(p.new_last_iso));
     o.insert("last5".into(), json!(p.last5));
-    o.insert("leak".into(), json!(leak));
     o.insert("n_real".into(), json!(n_real));
     o.insert("review_count".into(), masked["review_count"].clone());
     o.insert("stats".into(), masked["stats"].clone());
+    if n_real != p.n_new {
+        // the reader's count check (message headers in the Markdown == new messages) comes before its leak check
+        o.insert("state".into(), json!("mismatch"));
+        return Ok(out);
+    }
+    let leak = leak_count(&md, &p.leak)?;
+    o.insert("state".into(), json!(if leak > 0 { "leak" } else { "new" }));
+    o.insert("leak".into(), json!(leak));
     if leak == 0 {
         o.insert("chat".into(), chat);
         if truthy(&q["opts"]["md"]) {
@@ -322,7 +327,8 @@ fn round(q: &Value, raw: bool) -> R {
 
 /// `tab_round {rows, chat, today, lang, packs, boundary: {last5, last_iso}, opts: {md}}` -> see the module text and
 /// NOTES-port.md ("Tab round"). Raw names, raw text, the review words and the name -> label map are never returned;
-/// with `leak > 0` neither is the masked chat.
+/// with `leak > 0` (state "leak") or a message count that differs from `n_new` (state "mismatch") neither is the
+/// masked chat.
 pub fn op(q: &Value) -> R {
     round(q, false)
 }

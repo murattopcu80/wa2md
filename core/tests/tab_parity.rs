@@ -1,0 +1,89 @@
+//! Parity replay of the tab round (issue #26): `tab_round` against the Python reference of the reader round
+//! (core/tools/reader_ref.py on today's wa_web.py / wa2md.py; recorded by core/tools/record_tab.py), in recording order
+//! from a fresh engine (the pack state of a round is the starting state of the next, as in the Python process).
+//! Then the Markdown that core/tools/render_masked.py writes from each returned masked chat must equal the Markdown
+//! today's path wrote. Env: PARITY_SHOW=<n> prints the first n differences; PYTHON=<interpreter> (default python3).
+
+mod common;
+use common::{call, records, Run};
+use serde_json::{json, Value};
+use std::io::Write;
+use std::process::{Command, Stdio};
+
+/// the output must not carry anything of the raw rows next to the masked chat
+fn only_known_fields(got: &Value) -> bool {
+    const TOP: &[&str] = &["state", "n_new", "first_iso", "last_iso", "boundary_kind", "last5", "leak", "review_count", "stats", "chat",
+                           "collected", "n_real", "md"];
+    const MSG: &[&str] = &["dt", "s", "own", "mk", "parts"];
+    got.as_object().map_or(false, |o| o.keys().all(|k| TOP.contains(&k.as_str())))
+        && got["chat"]["msgs"].as_array().map_or(true, |a| {
+            a.iter().all(|m| m.as_object().map_or(false, |o| o.keys().all(|k| MSG.contains(&k.as_str()))))
+        })
+}
+
+#[test]
+fn tab_parity() {
+    let mut run = Run::new();
+    let recs = records("tab.jsonl.gz");
+    let (mut n, mut states) = (0usize, std::collections::BTreeMap::new());
+    let mut rendered: Vec<(usize, String, Value)> = Vec::new();   // record, expected Markdown, {lang, chat}
+    for (idx, r) in recs.iter().enumerate() {
+        if r["t"] != "tab" {
+            continue;
+        }
+        n += 1;
+        let raw = r["raw"] == true;
+        let got = if raw {
+            wa2md_core::tab::round_unmasked_for_test(&r["q"]).unwrap_or_else(|e| json!({"error": e}))
+        } else {
+            call(r["q"].clone())
+        };
+        let name = r["name"].as_str().unwrap_or("");
+        let exp = &r["r"];
+        if !got["error"].is_null() {
+            run.diff(idx, name, exp, &got);
+            continue;
+        }
+        *states.entry(format!("{}{}", exp["state"].as_str().unwrap_or(""), if raw { "-raw" } else { "" })).or_insert(0usize) += 1;
+        for (k, v) in exp.as_object().unwrap() {
+            run.diff(idx, &format!("{name} {k}"), v, &got[k]);
+        }
+        run.diff(idx, &format!("{name} fields"), &json!(true), &json!(only_known_fields(&got)));
+        if exp["state"] != "new" {
+            // nothing of the chat leaves the core without new messages or with a leak
+            run.diff(idx, &format!("{name} chat absent"), &json!([null, null]), &json!([got["chat"], got["md"]]));
+        }
+        if exp["state"] != "new" {
+            continue;
+        }
+        run.diff(idx, &format!("{name} md"), &r["md"], &got["md"]);
+        let real: Vec<Value> = got["chat"]["msgs"].as_array().unwrap().iter().filter(|m| !m["s"].is_null())
+            .map(|m| json!({"dt": m["dt"], "own": m["own"], "s": m["s"], "mk": m["mk"]})).collect();
+        run.diff(idx, &format!("{name} meta"), &r["meta"], &json!(real));
+        rendered.push((idx, r["md"].as_str().unwrap_or("").to_string(), json!({"lang": r["q"]["lang"], "chat": got["chat"]})));
+    }
+    println!("tab parity: records={n} mismatches={} ({})", run.mismatches,
+             states.iter().map(|(k, v)| format!("{k}={v}")).collect::<Vec<_>>().join(", "));
+    assert!(n > 0, "no records");
+    assert_eq!(run.mismatches, 0, "tab parity mismatches");
+
+    // render parity: core/tools/render_masked.py on the returned payloads
+    let py = std::env::var("PYTHON").unwrap_or_else(|_| "python3".to_string());
+    let script = concat!(env!("CARGO_MANIFEST_DIR"), "/tools/render_masked.py");
+    let mut child = Command::new(&py).arg(script).stdin(Stdio::piped()).stdout(Stdio::piped()).spawn()
+        .unwrap_or_else(|e| panic!("render parity needs a Python interpreter ({py}): {e}"));
+    let input: String = rendered.iter().map(|(_, _, q)| format!("{q}\n")).collect();
+    let mut stdin = child.stdin.take().unwrap();
+    let writer = std::thread::spawn(move || stdin.write_all(input.as_bytes()).expect("write to render_masked.py"));
+    let out = child.wait_with_output().expect("render_masked.py");
+    writer.join().unwrap();
+    assert!(out.status.success(), "render_masked.py failed");
+    let lines: Vec<Value> = String::from_utf8(out.stdout).expect("utf-8").lines().map(|l| serde_json::from_str(l).expect("json")).collect();
+    let mut run = Run::new();
+    run.diff(0, "render count", &json!(rendered.len()), &json!(lines.len()));
+    for ((idx, md, _), got) in rendered.iter().zip(&lines) {
+        run.diff(*idx, "render_masked.py", &json!(md), &got["md"]);
+    }
+    println!("render parity: records={} mismatches={}", rendered.len(), run.mismatches);
+    assert_eq!(run.mismatches, 0, "render parity mismatches");
+}
