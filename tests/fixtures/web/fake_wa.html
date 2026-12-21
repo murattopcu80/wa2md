@@ -38,6 +38,8 @@ const all = Array.from({length: 40}, (_, i) => ({i, day: i < 20 ? '13.11.2026' :
   who: i % 2 ? 'Deniz Test' : 'Naime', img: i % 7 === 3, pending: i % 7 === 5, dlbtn: i % 7 === 6,
   hh: String(8 + Math.floor(i / 4)).padStart(2, '0'), mm: String((i % 4) * 10).padStart(2, '0')}));
 let loaded = 0;
+// test hook (tests/test_browser_masked.py): window.fakeTexts = {message index: text} replaces the text of a message
+const msgText = i => (window.fakeTexts && window.fakeTexts[i] != null ? window.fakeTexts[i] : 'Mesaj ' + i);
 const svg = t => '<svg viewBox="0 0 8 13"><title>' + t + '</title></svg>';
 async function rowHtml(m) {
   const t = m.hh + ':' + m.mm;
@@ -51,7 +53,7 @@ async function rowHtml(m) {
     const blob = m.img ? '<div><img draggable="true" src="' + await png(80) + '"></div>' : '';
     body = '<div role="button" data-testid="image-thumb" data-pending="' + (m.pending ? 1 : 0) + '"><div data-testid="media-url-provider"><div><img src="data:image/jpeg;base64,/9j/4AAQ"></div>' + blob + '</div></div>';
   } else {
-    body = '<div class="copyable-text" data-pre-plain-text="[' + t + ', ' + m.day + '] ' + m.who + ': "><div><span class="selectable-text copyable-text" data-testid="selectable-text"><span>Mesaj ' + m.i + '</span></span></div></div>';
+    body = '<div class="copyable-text" data-pre-plain-text="[' + t + ', ' + m.day + '] ' + m.who + ': "><div><span class="selectable-text copyable-text" data-testid="selectable-text"><span>' + msgText(m.i) + '</span></span></div></div>';
   }
   const label = '<span aria-label="' + (m.out ? 'Sen' : 'Naime') + ':"></span>';
   const id = 'AC' + String(m.i).padStart(30, '0');

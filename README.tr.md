@@ -68,7 +68,7 @@ python -m unittest discover -s tests -v
 .venv\Scripts\python -m unittest discover -s tests -v
 ```
 
-İkincisi (venv) ek olarak gerçek-Chrome testlerini çalıştırır: `wa_collect.js`'i gerçek (başlıksız) Chrome'da, gerçek WhatsApp Web DOM yapısını taklit eden uydurma fixture'larda çalıştırır; ayrıca kendi geçici Chrome'unu ayrı profille başlatıp sahte WhatsApp sayfasında CDP `list`/`export` akışını dener. Senin Chrome'una dokunmaz. Venv/Chrome yoksa o testler atlanır.
+İkincisi (venv) ek olarak gerçek-Chrome testlerini çalıştırır: `wa_collect.js`'i gerçek (başlıksız) Chrome'da, gerçek WhatsApp Web DOM yapısını taklit eden uydurma fixture'larda çalıştırır; ayrıca kendi geçici Chrome'unu ayrı profille başlatıp sahte WhatsApp sayfasında CDP `list`/`export` akışını dener; maskeli tur dahil (maskeleme motoru, WhatsApp Web'in betik politikası altında sayfanın içinde çalışır; Python'a yalnız maskelenmiş metin geçebilir). Anonimleştirme açıkken `export` sohbeti WhatsApp Web sekmesinde maskeler, ham metin Python'a ulaşmaz ([docs/tr/whatsapp-web.md](docs/tr/whatsapp-web.md)). Senin Chrome'una dokunmaz. Venv/Chrome yoksa o testler atlanır.
 
 ## Gizlilik
 

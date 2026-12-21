@@ -1,0 +1,294 @@
+"""The masked round in a real headless Chrome (issue #26): collector mask mode + the masking core instantiated IN THE
+PAGE + wa_web.tab_round / write_masked, on the fake WhatsApp Web page of tests/fixtures/web/fake_wa.html.
+
+The page is served with the script policy WhatsApp Web sends, `script-src 'self' blob: 'wasm-unsafe-eval'` (no
+'unsafe-eval', no 'unsafe-inline'). The fixture's own script is therefore served as a same-origin file ('self'). The
+collector and the core are NOT part of the page: wa_web injects them with page.evaluate, which is the DevTools
+protocol's Runtime.evaluate. That is exactly how the CDP path and the live reader inject them into the real page, and
+a script-src policy does not apply to it (it applies to what the page's own scripts load or eval): the first test
+shows that eval() and an inline script are refused in this page while the injected collector runs and the module
+instantiates.
+
+Runs only where Playwright and a Chrome are present (CI: ubuntu, WA2MD_TEST_CHROME); skipped elsewhere."""
+import contextlib
+import io
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+from unittest import mock
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.dirname(HERE))
+sys.path.insert(0, HERE)
+import wa2md  # noqa: E402
+import wa_web  # noqa: E402
+from test_browser_smoke import CHROME, FAKE, Args, sync_playwright  # noqa: E402
+
+CSP = "script-src 'self' blob: 'wasm-unsafe-eval'"
+_SCRIPT = re.compile(r"<script>(.*)</script>", re.S)
+FAKE_JS = _SCRIPT.search(FAKE).group(1)
+FAKE_HTML = _SCRIPT.sub('<script src="/fake_wa.js"></script>', FAKE)
+
+CHAT = "ILIK Liman Grubu"
+# Raw content of the fixture chat that must never cross the page boundary: sender names, the chat name, row ids, and
+# the name / number / e-mail planted into three messages below.
+TEXTS = {0: "Ben Naime, numaram 0532 000 00 00", 2: "E-posta: naime.test@example.org", 4: "Deniz Test yarin arayacak"}
+RAW = ("Naime", "Deniz", "ILIK", "Liman", "Grubu", "0532 000 00 00", "05320000000", "naime.test", "example.org", "AC0000")
+_B64 = re.compile(r'(b64\\*":\s*\\*")[A-Za-z0-9+/=]+')      # media bytes (unchanged by design) are not text: left out of the scan
+ALL_NEW = {"last5": [], "last_iso": "2000-01-01T00:00"}
+
+
+def fulfill(route):
+    if route.request.url.endswith("/fake_wa.js"):
+        route.fulfill(status=200, content_type="application/javascript", body=FAKE_JS)
+    else:
+        route.fulfill(status=200, content_type="text/html", body=FAKE_HTML, headers={"Content-Security-Policy": CSP})
+
+
+@unittest.skipUnless(sync_playwright and os.path.isfile(CHROME), "Chrome veya playwright yok")
+class MaskedRound(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        os.environ["WA_PACE"] = "0.02"
+        cls.udd = tempfile.mkdtemp(prefix="wa_masked_")
+        cls.proc = subprocess.Popen(
+            [CHROME, "--headless=new", f"--user-data-dir={cls.udd}", "--remote-debugging-port=0",
+             "--no-first-run", "--no-default-browser-check", "about:blank"],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        deadline = time.time() + 30
+        while not os.path.isfile(os.path.join(cls.udd, "DevToolsActivePort")) and time.time() < deadline:
+            time.sleep(0.2)
+        pw = sync_playwright().start()
+        browser = pw.chromium.connect_over_cdp(wa_web.read_ws_endpoint(cls.udd))
+        page = browser.contexts[0].new_page()
+        page.route("https://web.whatsapp.com/**", fulfill)
+        page.goto("https://web.whatsapp.com/")
+        pw.stop()       # the page stays in Chrome; every test attaches to it again, as wa_web does
+
+    @classmethod
+    def tearDownClass(cls):
+        if os.name == "nt":
+            subprocess.run(["taskkill", "/PID", str(cls.proc.pid), "/T", "/F"], capture_output=True)
+        else:
+            cls.proc.kill()
+            cls.proc.wait(timeout=30)
+        shutil.rmtree(cls.udd, ignore_errors=True)
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="wa_masked_out_")
+        self.crossed = []       # every value that came back from the page, as JSON text, and every console line
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def flow(self, fn, texts=None):
+        """Attach as wa_web does, set the fixture's texts, record everything that crosses from the page, run fn(page)."""
+        with sync_playwright() as pw:
+            browser, page, ours = wa_web.attach(pw, self.udd, timeout_ms=30000)
+            self.assertFalse(ours)
+            real = page.evaluate
+
+            def recording(expression, arg=None):
+                value = real(expression, arg)
+                self.crossed.append(json.dumps(value, ensure_ascii=False))
+                return value
+
+            page.evaluate = recording
+            page.on("console", lambda m: self.crossed.append(m.text))
+            # close the open chat of the fixture too: the collector opens it again and the page renders the new texts
+            real("""(t) => { window.fakeTexts = t;
+                document.querySelector('[data-testid=conversation-info-header-chat-title]').textContent = '';
+                document.getElementById('msgs').innerHTML = ''; }""", texts)
+            try:
+                return fn(page)
+            finally:
+                real("() => { window.fakeTexts = null; }")
+
+    def round(self, page, **kw):
+        kw.setdefault("lang", "en")
+        return wa_web.tab_round(page, kw.pop("chat", CHAT), poll_ms=200, timeout=300, **kw)
+
+    def assert_nothing_raw_crossed(self):
+        self.assertTrue(self.crossed)
+        text = _B64.sub(r"\1", "\n".join(self.crossed))
+        for raw in RAW:
+            self.assertNotIn(raw, text, "raw content crossed the page boundary")
+            self.assertNotIn(raw.lower(), text.lower())
+
+    def parts(self):
+        """The parts the page handed over (the poll replies of wa_web.tab_round), parsed."""
+        out = []
+        for c in self.crossed:
+            try:
+                v = json.loads(c)
+            except ValueError:
+                continue                # a console line
+            if isinstance(v, dict) and "done" in v:
+                out += [json.loads(t) for t in v.get("parts") or []]
+        return out
+
+    def write(self, payload, sub="new", media_dir=None):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            path = wa_web.write_masked(payload, os.path.join(self.tmp, sub), media_dir)
+        with open(path, "rb") as f:
+            return path, f.read(), out.getvalue()
+
+    # ---- the page policy
+    def test_core_instantiates_under_the_whatsapp_script_policy(self):
+        def go(page):
+            blocked = page.evaluate("""async () => {
+                let ev; try { ev = String((0, eval)("1 + 1")); } catch (e) { ev = e.name; }
+                const s = document.createElement("script"); s.textContent = "window.__inlineRan = true;";
+                document.head.appendChild(s);
+                let fn; try { fn = String(new Function("return 2")()); } catch (e) { fn = e.name; }
+                return {eval: ev, fn, inline: !!window.__inlineRan}; }""")
+            self.assertEqual(blocked, {"eval": "EvalError", "fn": "EvalError", "inline": False})
+            return self.round(page, boundary=ALL_NEW)
+        p = self.flow(go, TEXTS)
+        self.assertEqual((p["state"], p["n_new"], p["boundary_kind"], p["leak"]), ("new", 40, "time", 0))
+        self.assertEqual(p["collect"]["rows"], 40)
+        self.assertTrue(p["collect"]["complete"])
+
+    # ---- what crosses, and what is written
+    def test_only_masked_text_crosses_and_the_markdown_equals_the_old_path(self):
+        def go(page):
+            masked = self.round(page)                       # no boundary: the selection of `import` (an export)
+            seen = list(self.crossed)
+            # the old path on the same page and rows: sealed-less CDP bundle -> import (anonymized, --no-media)
+            staging = os.path.join(self.tmp, "staging")
+            wa_web.export_chat_cdp(page, CHAT, Args(no_media=True), staging)
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                res = wa_web.import_bundles([staging], os.path.join(self.tmp, "old"), anonim=True, no_media=True,
+                                            review_dir=os.path.join(self.tmp, "review"))
+            self.assertEqual(res, (1, 0))
+            return masked, seen
+        masked, seen = self.flow(go, TEXTS)
+        self.crossed = seen                                 # (the old path's own evaluate values are not under test)
+        self.assert_nothing_raw_crossed()
+        self.assertEqual((masked["state"], masked["n_new"], masked["boundary_kind"]), ("new", 40, "select"))
+        self.assertEqual(masked["stats"].get("phone"), 1)
+        self.assertEqual(masked["stats"].get("email"), 1)
+        path, new, console = self.write(masked)
+        with open(os.path.join(self.tmp, "old", "Chat-1", "Chat-1.md"), "rb") as f:
+            old = f.read()
+        self.assertEqual(new, old)
+        self.assertIn(b"[phone]", new)
+        self.assertIn(b"[email]", new)
+        self.assertIn("masked:", console)
+        self.assertEqual(os.listdir(os.path.dirname(path)), ["Chat-1.md"])
+
+    def test_boundary_round_new_then_none(self):
+        def go(page):
+            first = self.round(page, boundary={"last5": [], "last_iso": "2026-11-14T15:00"}, date_from="2026-11-14")
+            again = self.round(page, boundary={"last5": first["last5"], "last_iso": first["last_iso"]}, date_from="2026-11-14")
+            return first, again
+        first, again = self.flow(go)
+        self.assertEqual((first["state"], first["n_new"], first["boundary_kind"], first["first_iso"]),
+                         ("new", 11, "time", "2026-11-14T15:10"))
+        self.assertEqual(len(first["chat"]["msgs"]), 11)
+        self.assertEqual((again["state"], again["n_new"], again["boundary_kind"]), ("none", 0, "hash"))
+        self.assertNotIn("chat", again)
+        self.assert_nothing_raw_crossed()
+
+    def test_a_planted_leak_returns_the_state_leak_and_no_chat(self):
+        # test hook of the fixture: a word of the chat name inside a message (the anonymizer masks the chat name only in
+        # the title and in system lines), so the masked text would show it: the check in the page must refuse the chat
+        p = self.flow(lambda page: self.round(page, boundary=ALL_NEW), {8: "bugun liman kapali"})
+        self.assertEqual(p["state"], "leak")
+        self.assertGreaterEqual(p["leak"], 1)
+        self.assertNotIn("chat", p)
+        self.assertEqual(p["media_files"], {})
+        self.assert_nothing_raw_crossed()
+        with self.assertRaises(ValueError):
+            wa_web.write_masked(p, os.path.join(self.tmp, "leak"))
+
+    def test_media_leaves_under_neutral_names_and_join_keys_are_stable(self):
+        media = os.path.join(self.tmp, "media-in")
+
+        def go(page):
+            plain = self.round(page, boundary=ALL_NEW)
+            return plain, self.round(page, boundary=ALL_NEW, media_dir=media)
+        plain, with_media = self.flow(go, TEXTS)
+        self.assert_nothing_raw_crossed()
+        keys = [m["k"] for m in with_media["chat"]["msgs"]]
+        self.assertEqual([m["k"] for m in plain["chat"]["msgs"]], keys)          # the join of the two passes
+        self.assertRegex(keys[3], r"^4-202611130830-image$")
+        self.assertEqual(with_media["collect"]["media"], 16)
+        names = sorted(os.listdir(media))
+        self.assertEqual(len(names), 16)
+        self.assertTrue(all(re.fullmatch(r"media-\d+\.png", n) for n in names), names)
+        self.assertEqual(sorted(with_media["media_files"].values()), names)
+        path, md, console = self.write(with_media, "m", media)
+        folder = os.path.dirname(path)
+        self.assertEqual(sorted(os.listdir(os.path.join(folder, "media"))), names)
+        self.assertEqual(md.count(b"![](media/media-"), 16)
+        self.assertNotIn(b"_(media not included)_", md)
+        self.assertTrue(os.path.isfile(os.path.join(folder, "attachments.md")))
+        _, md_plain, _ = self.write(plain, "p")
+        self.assertEqual(md_plain.count(b"_(media not included)_"), 16)
+
+    def test_checkpoints_are_masked_snapshots(self):
+        p = self.flow(lambda page: self.round(page, boundary=ALL_NEW, checkpoint_minutes=0.0001), TEXTS)
+        self.assertEqual((p["state"], p["n_new"]), ("new", 40))
+        parts = self.parts()
+        snaps = [x for x in parts if x.get("snapshot")]
+        self.assertGreaterEqual(len(snaps), 2, [sorted(x) for x in parts])
+        for x in parts:
+            self.assertTrue(x.get("masked"))
+            self.assertNotIn("rows", x)
+            self.assertNotIn("chat", x)
+            self.assertNotIn("sealed", x)
+        self.assertTrue(all(x["round"]["state"] == "new" for x in snaps))
+        self.assert_nothing_raw_crossed()
+
+    def test_errors_and_status_carry_no_name(self):
+        def go(page):
+            with self.assertRaises(wa_web.TabRoundError) as c:
+                self.round(page, chat="deneme grup")
+            return c.exception, page.evaluate("() => window.__waStatus")
+        err, status = self.flow(go)
+        self.assertEqual(err.kind, "collect")
+        self.assertIn("More than one", err.detail)
+        self.assertIn("2 candidates", err.detail)
+        self.assertEqual([sorted(r) for r in status["results"]], [["error"]])
+        text = "\n".join(self.crossed)
+        self.assertNotIn("Deneme", text)
+        self.assertNotIn("deneme", text)
+
+    # ---- the export command
+    def test_export_command_masks_in_the_tab_by_default(self):
+        out = os.path.join(self.tmp, "out")
+        args = Args(out=out, user_data_dir=self.udd, chats=CHAT + ",Sohbet 03", anonim=True, no_media=True)
+        state = os.environ.get("XDG_STATE_HOME")
+        os.environ["XDG_STATE_HOME"] = os.path.join(self.tmp, "state")
+        try:
+            with mock.patch.object(wa_web, "export_chat_cdp", side_effect=AssertionError("the sealed path was used")), \
+                    mock.patch.object(wa_web, "import_bundles", side_effect=AssertionError("import was used")), \
+                    contextlib.redirect_stdout(io.StringIO()) as o, contextlib.redirect_stderr(io.StringIO()) as e:
+                rc = wa_web.cmd_export(args)
+        finally:
+            if state is None:
+                os.environ.pop("XDG_STATE_HOME", None)
+            else:
+                os.environ["XDG_STATE_HOME"] = state
+        self.assertEqual(rc, 0, e.getvalue())
+        self.assertEqual(sorted(os.listdir(out)), ["Chat-1", "Chat-2"])
+        with open(os.path.join(out, "Chat-2", "Chat-2.md"), encoding="utf-8") as f:
+            md = f.read()
+        self.assertIn("# Chat-2", md)
+        self.assertIn("Message count: 40", md)
+        self.assertIn("**Person 1** 08:00\nMesaj 0", md)
+        self.assertIn("Done: 2 chats written, 0 skipped/failed.", o.getvalue())
+        self.assertIn("masked:", o.getvalue())
+        self.assertNotIn("Naime", o.getvalue() + e.getvalue())
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

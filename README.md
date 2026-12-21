@@ -59,7 +59,7 @@ wa2md --help        # same as python wa2md.py
 wa2md-web --help    # same as python wa_web.py (WhatsApp Web helper)
 ```
 
-The dictionaries (`adlar/`), the collector (`wa2md_assets/wa_collect.js`) and the masking engine module are installed with it and found at run time. The experimental direct Chrome connection (`wa2md-web list` / `export`) needs the optional extra: `pip install ".[browser]"` (Playwright). Nothing is published to PyPI.
+The dictionaries (`adlar/`), the collector (`wa2md_assets/wa_collect.js`) and the masking engine module are installed with it and found at run time. The experimental direct Chrome connection (`wa2md-web list` / `export`) needs the optional extra: `pip install ".[browser]"` (Playwright); when anonymizing, `export` masks the chat inside the WhatsApp Web tab, so the raw text never reaches Python ([docs/whatsapp-web.md](docs/whatsapp-web.md)). Nothing is published to PyPI.
 
 ## Tests
 
@@ -68,7 +68,7 @@ python -m unittest discover -s tests -v
 .venv\Scripts\python -m unittest discover -s tests -v
 ```
 
-The second (venv) also runs the real-Chrome tests: it runs `wa_collect.js` in a real (headless) Chrome on invented fixtures that imitate the real WhatsApp Web DOM structure; it also starts its own temporary Chrome with a separate profile and tries the CDP `list`/`export` flow on a fake WhatsApp page. It does not touch your Chrome. If there is no venv/Chrome those tests are skipped.
+The second (venv) also runs the real-Chrome tests: it runs `wa_collect.js` in a real (headless) Chrome on invented fixtures that imitate the real WhatsApp Web DOM structure; it also starts its own temporary Chrome with a separate profile and tries the CDP `list`/`export` flow on a fake WhatsApp page, including the masked round (the masking engine running inside the page under WhatsApp Web's script policy; only masked text may cross to Python). It does not touch your Chrome. If there is no venv/Chrome those tests are skipped.
 
 ## Privacy
 

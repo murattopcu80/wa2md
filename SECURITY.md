@@ -10,6 +10,8 @@ wa2md handles private chats and its main purpose is to remove personal data from
 
 Best-effort misses that the README and [docs/anonymization.md](docs/anonymization.md) list under "What this tool does not find automatically" are not vulnerabilities; please report them as an "Anonymization miss or over-masking" issue instead (that form is public, so use invented data only).
 
+On the direct Chrome path (`wa2md-web export` when anonymizing, and `wa_web.tab_round`), the same module runs inside the WhatsApp Web tab and only its reply leaves the tab: masked text, neutral labels, times, direction, media kinds, counts and boundary hashes; media bytes leave unchanged under the names `media-<n>`. Raw message text, a name, a number, the chat name, a row id or an original file name crossing from the tab to Python on that path is a vulnerability, as is a chat handed over although the tab's own check found raw names or numbers in its masked text. The console path (`snippet` + `import`) and `export --no-anonymize` hand the rows to Python (sealed, [docs/whatsapp-web.md](docs/whatsapp-web.md)); that is their documented behaviour.
+
 The masking engine is one WebAssembly module (`wa2md_assets/wa2md_core.wasm`, source in `core/`), run by the Python tool through `wasmtime`. The module has no imports: it cannot read files, the network, the clock or the environment, and it only sees the text handed to it. The committed module is rebuilt by CI from the source and compared byte for byte; a committed module that does not match its source is a vulnerability. `wasmtime` keeps a compiled copy of the module (code only, never chat text) in the user's cache folder.
 
 ## How to report

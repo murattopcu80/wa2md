@@ -39,7 +39,23 @@ Seçenekler: `--from` / `--to` tarih aralığı, `--max-messages N` en yeni N me
 .venv\Scripts\python wa_web.py export --chats "Ali Veli" --out C:\Users\kullanici\wa-out
 ```
 
-Aynı `wa_collect.js`'i Playwright ile çalışan Chrome'a bağlanarak çalıştırır ve paketleri doğrudan `import` koduna verir. Toplama başarısız olursa ya da sekme kapanırsa o ana kadar toplananlar (ara kayıtlar) her zamanki gibi maskelenerek dönüştürülür; dönüştürülemeyen parçalar yolu yazılan geçici bir klasörde kalır; **Durdur ve kaydet** yalnız o sohbeti değil, tüm çalışmayı bitirir. Chrome'da `chrome://inspect/#remote-debugging` sayfasında "Bu tarayıcı örneği için uzaktan hata ayıklamaya izin ver" kutusu açık olmalı ve ilk bağlanışta çıkan izin penceresinde **İzin ver**'e tıklanmalı. **Gerçek Chrome'a bağlantı doğrulanmadı**: bakımcının test ortamında, Chrome 157'de, uç nokta WebSocket el sıkışmasını yanıtlamadı (üç deneme zaman aşımı). Betiğin kendi geçici Chrome'unla çalıştığı testlerle gösterilmiştir. Bağlanamazsa komut hata verir ve konsol yolunu önerir.
+Aynı `wa_collect.js`'i Playwright ile çalışan Chrome'a bağlanarak çalıştırır. **Anonimleştirme açıkken (varsayılan) sohbet WhatsApp Web sekmesinin içinde maskelenir**: toplayıcı maskeleme motorunu (`wa2md_core.wasm`, Python aracının çalıştırdığı modülün aynısı) sayfaya yükler, toplanan satırları orada maskeler ve yalnız maskelenmiş metni, etiketleri ve sayıları verir. Ham mesaj metni, adlar, numaralar ve sohbet adı sekmeden çıkmaz; Python yalnız Markdown'ı biçimlendirir (aşağıda "Sekmede maskeleme"). `--no-anonymize` ile paketler eskisi gibi doğrudan `import` koduna gider. Toplama başarısız olursa ya da sekme kapanırsa o ana kadar toplananlar (en yeni ara kayıt; o da sekmede maskelenmiştir) yazılır; **Durdur ve kaydet** yalnız o sohbeti değil, tüm çalışmayı bitirir. Chrome'da `chrome://inspect/#remote-debugging` sayfasında "Bu tarayıcı örneği için uzaktan hata ayıklamaya izin ver" kutusu açık olmalı ve ilk bağlanışta çıkan izin penceresinde **İzin ver**'e tıklanmalı. **Gerçek Chrome'a bağlantı doğrulanmadı**: bakımcının test ortamında, Chrome 157'de, uç nokta WebSocket el sıkışmasını yanıtlamadı (üç deneme zaman aşımı). Betiğin kendi geçici Chrome'unla çalıştığı testlerle gösterilmiştir. Bağlanamazsa komut hata verir ve konsol yolunu önerir.
+
+## Sekmede maskeleme (`export`, anonimleştirme açık)
+
+Bu yolda sekmeden Python'a geçenler: nötr etiketleriyle (`Kişi N`, `[telefon]`, ...) maskelenmiş mesaj parçaları, her mesajın günü ve dakikası, yönü (kendi / karşı), medya türleri, maskelenenlerin sayıları, şüpheli sözcük sayısı ve beş sınır özeti (satır kimliği, dakika ve metnin SHA-256'sı; artımlı okuyucular kullanır, metne geri çevrilemez). Fotoğraf ve diğer medya metin değildir ve hiçbir yolda maskelenmez: medya istenirse baytları sekmeden değişmeden, `media-<n>.<uzantı>` adlarıyla çıkar (kaydetme sırası; adda satır kimliği ya da özgün dosya adı yoktur). Durum, konsol satırları ve parça adları yalnız sayı ve durum taşır.
+
+Bunun `import`'a göre sonuçları:
+
+- Markdown, aynı mesajlar için `import --no-media` çıktısıyla bayt bayt aynıdır; medya istenince bir mesajın kaydedilen dosyaları o metindeki yer tutucunun yerine yazılır; kaydedilmeyen belge, video ya da ses öğesi "indirilemedi" satırı yerine `_(medya dahil edilmemiş)_` yer tutucusunu gösterir (dosya adı sekmede kalır).
+- **İnceleme listesi (şüpheli sözcükler) yazılmaz**: maskelenmemiş sözcük içereceği için sekmede kalır; yalnız sayısı yazdırılır. `--review-dir` burada etkisizdir. Listeye ihtiyacın varsa konsol yolunu (`snippet` + `import`) kullan.
+- Hiçbir şey verilmeden önce sekme, maskelenmiş metni ham satırlarla karşılaştırır (gönderen adları, sohbet adı, e-posta adresleri, kullanıcı adları, rakam dizileri). Bunlardan biri hâlâ görünüyorsa **o sohbet için hiçbir şey yazılmaz** ve sayı yazdırılır; konsol yolu böyle bir sohbeti ve inceleme listesini yazar.
+- Sekmedeki motorun sözlükleri her zaman vardır (modüle gömülüdür); `--no-dictionary` bu yolda bir şey değiştirmez.
+- Modül sayfaya DevTools bağlantısı üzerinden argüman olarak verilir (base64 olarak yaklaşık 2,5 MB); ağdan hiçbir şey çekilmez ve `eval` kullanılmaz: sayfanın betik politikasında yalnız `'wasm-unsafe-eval'` gerekir, WhatsApp Web bunu gönderir.
+
+Konsol yolu (`snippet` + `import`) ve `export --no-anonymize` hâlâ [#21](../../issues/21)'deki mühürlü paketi kullanır: satırlar sekmeden şifreli çıkar, Python'da açılıp maskelenir.
+
+Playwright sayfasını kendisi tutan çağıranlar için `wa_web.tab_round(page, chat, boundary=...)` tek bir maskeli tur çalıştırır (artımlı da: yalnız bir sınırdan sonraki mesajlar), `wa_web.write_masked(payload, out_dir)` yazar; `write_masked` ne `wasmtime` ne de motor ister.
 
 ## Salt okunur, ama okundu bilgisi gider
 

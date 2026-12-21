@@ -113,11 +113,12 @@ What runs in the page so that Python never needs the raw rows. New files only; `
 |---|---|
 | `wa_web.py` `parse_pre_plain`, `fold`, `parse_divider`, `meta_time`, `resolve_when`, `build_messages`, `short_id`, `doc_name`, `_media_parts`, `filter_messages`; `wa2md.detect_mdy`, `to_datetime`, `output_labels` | `web.rs` (`Web` = the patterns of the active pack set, `WebLabels`, `Date` / `Dt`); op `web` |
 | the reader round (`tools/reader_ref.py`): `msg_hash`, boundary cut, the `import --from --max-messages` selection, header count, `leak_input` / `leak_count` | `tab.rs`; op `tab_round` |
-| `render()` for `--no-media`, from masked parts | `tab.rs` `render_md`; in Python `tools/render_masked.py` |
+| `render()` for `--no-media`, from masked parts | `tab.rs` `render_md`; in Python `wa2md_masked.py` (package root) |
 | categories Mn / Nd of `unicodedata` | `web_tables.rs` (generated: `tools/gen_web_tables.py`, `--check`) |
 
 ### `tab_round`
-Request `{op, rows, chat, sid?, today, lang, packs: [codes]|null, boundary: {last5: [sha256 | {sha256}], last_iso}, opts: {md}}`.
+Request `{op, rows, chat, sid?, today, lang, packs: [codes]|null, boundary: {last5: [sha256 | {sha256}], last_iso}, opts: {md}}`
+(more options: "Page wiring" below).
 Reply: `state` = `none` (no new message: `n_new`, `boundary_kind`, `collected`, `last_iso` of the last collected
 message) | `new` | `leak` | `mismatch`; then also `first_iso`, `last_iso` (of the new messages), `last5: [{iso, sha256}]`
 (of all collected messages), `n_real`, `review_count`, `stats`, and `leak` (not for `mismatch`). Only `new` carries
@@ -157,13 +158,43 @@ Both recorders run on the core-backed `wa2md.py` (they use public functions of `
 `Anonymizer` handle): run after step R4 they wrote `web.jsonl.gz` and `tab.jsonl.gz` byte for byte as committed.
 `tests/wasm_smoke.py` reads the committed `wa2md_assets/wa2md_core.wasm` (`WA2MD_WASM` names another file).
 
-### What the reader's media pass needs (not designed here)
-Today it collects the chat a second time with media and joins the two passes by the raw row id; it writes per new
-message: day, time, direction (`out`), person label, media kinds, the files saved and how many were expected
-(everything except `document`). From the tab payload it gets day/time (`dt`), direction (`own`), label (`s`) and
-kinds (`mk`). Still open: a join key that is not the raw row id (the id stays in the page), and neutral file names
-(today `<YYYYMMDD-HHMM>-<last 8 characters of the row id>[-n].<ext>`, built in `_media_parts`).
+### Page wiring (step R5b)
+Additions to `tab_round`, all optional (the reader records do not use them; tests/tab_options.rs):
+- `select {from, to, max}` instead of a boundary: the selection of `wa_web import --from --to --max-messages` (an
+  export). `boundary_kind` is `select`, `n_new` the real messages selected. tests/test_masked.py compares the Markdown
+  with `import` byte for byte.
+- `boundary.until_iso`: the new messages end before that minute (a window of the past); nothing after the last new
+  message belongs to the round. `last5` / `last_iso` of a `none` reply still describe everything collected.
+- `extra` (names) and `chat_no` go to the anonymizer; the reply names the pack set (`pack`, e.g. `tr+en@tr`).
+- Per message `k`, the neutral join key `<position in the round>-<YYYYMMDDHHMM>-<media kinds joined by + | 0>`: two
+  rounds over the same boundary give the same key to the same message (the earlier round's messages are a prefix of
+  the later one's). With `opts.media`, `mf`: per media item the key the collector gave it, only if it has the form
+  `media-<n>` (a key built from a row id, as outside mask mode, is dropped), else null.
+
+Where it runs:
+- `wa2md_assets/wa_collect.js`, `opts.mask` (mask mode): `loadCore` (the ONE browser loader; the sketch
+  `tools/tab_loader.js` is gone) instantiates the module in the page; the bundler's row parts (final, checkpoint)
+  carry `{masked: true, rowCount, round: <reply>}` instead of rows; media keys are `media-<n>` (order of saving; the
+  id-based key stays in page memory for the retries). Results, status, console, errors and part names carry counts,
+  states and fixed texts only (`errText`). No seal in this mode.
+- `wa_web.py`: `read_core`, `tab_round(page, ...)` (injects with page.evaluate, the module as a base64 argument; the
+  page queues the emitted parts and Python drains the queue by polling, so there is no exposed binding and no
+  evaluate call open for the whole collection; a part with `rows`, `sealed` or `chat` is refused), `write_masked`
+  (Markdown through `wa2md_masked.render`, the former `tools/render_masked.py`; no engine import), and `export`
+  when anonymizing.
+- Proof in a browser: tests/test_browser_masked.py (CI, ubuntu, the runner's Chrome; page served with
+  `script-src 'self' blob: 'wasm-unsafe-eval'`).
+
+Media: bytes leave unchanged in media parts as they are saved (bounded page memory), named `media-<n>`; Python keeps
+only the files a returned message references (`mf`) and removes the others. Media of a round whose state is not
+`new` is therefore dropped.
+
+Still on the sealed raw path (#21): the console path (`snippet` + `import`, the bundle is downloaded and opened in
+Python) and `export --no-anonymize`. The review list exists only there.
 
 ### Not done
-- `tools/tab_loader.js` is a sketch: not run in a browser, not wired into wa_collect.js.
-- `tab_round` is not called by any Python code yet; `tools/reader_ref.py` goes away when it is.
+- `tools/reader_ref.py` (parity oracle of the reader round) stays while tests/data/tab.jsonl.gz is re-recordable; it
+  mirrors the private reader as it was before that reader moved to `wa_web.tab_round`.
+- The real WhatsApp Web page: CSP of the logged-in page, the size of the base64 argument over the DevTools
+  connection and the time to instantiate were tested only on the fake page in CI.
+- A masked console path (the snippet would have to carry the module, about 2.5 MB of base64, through the clipboard).
