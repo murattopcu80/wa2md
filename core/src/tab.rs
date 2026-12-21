@@ -1,7 +1,8 @@
 //! The tab round (issue #26): everything the reader does today in Python on the raw rows of ONE chat, done inside the
 //! page so that only masked data leaves it. rows -> `build_messages` -> boundary hashes and cut -> the selection of
 //! `wa_web import --from <day of first new> --max-messages <n_new>` -> `mark_system_lines` / `select_packs` /
-//! Anonymizer (`api::mask_chat`) -> Markdown of the masked payload -> leak check on that Markdown.
+//! Anonymizer (`api::mask_chat`) -> the masked payload -> leak check on every string of that payload (`leak_text`).
+//! No Markdown is written here: the one writer is wa2md_masked.py, on the Python side.
 //! Python reference: tools/reader_ref.py; parity: tests/tab_parity.rs (tests/data/tab.jsonl.gz).
 
 use crate::api;
@@ -13,6 +14,9 @@ use crate::web::{self, filter_messages, truthy, Date, Dt, WMsg, WebLabels};
 use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeSet, HashMap, HashSet};
+
+/// What a round answers when a pattern ran out of steps (pyre step budget): no state, no chat, no count.
+pub use crate::api::STEP_ERROR;
 
 type R = Result<Value, String>;
 
@@ -129,7 +133,8 @@ fn norm(s: &str) -> String {
     uni::py_casefold(&c).into_iter().collect()
 }
 
-/// `sizinti_say`: how many raw names / e-mails / handles / numbers the Markdown text shows (a count only)
+/// `sizinti_say`: how many raw names / e-mails / handles / numbers a text shows (a count only). The reader ran it over
+/// the Markdown file; the round runs it over `leak_text` of the payload.
 pub fn leak_count(md: &str, input: &LeakInput) -> Result<u64, String> {
     let rx = LeakRx::new()?;
     // the reader reads the file in text mode: universal newlines
@@ -145,58 +150,41 @@ pub fn leak_count(md: &str, input: &LeakInput) -> Result<u64, String> {
     Ok((hit_tok + hit_dig + email + phone) as u64)
 }
 
-// ---------------------------------------------------------------- Markdown of a masked chat payload
-/// The Markdown `wa2md.render` writes for `--no-media`, from the masked payload `{code, people, msgs: [{dt, s,
-/// parts}]}` and the output labels (wa2md_masked.py in the package is the same function in Python).
-pub fn render_md(labels: &Value, chat: &Value) -> String {
-    let l = |k: &str| labels.get(k).and_then(|x| x.as_str()).unwrap_or("");
+// ---------------------------------------------------------------- the text the leak check reads
+/// Every string the Markdown file of this payload will contain, one per line: the header labels of the writer, the
+/// chat code, the people, and per message its day, sender label, time, parts and media keys. This is not the Markdown
+/// (the ONE writer is wa2md_masked.py, outside the page): it is the payload itself, laid out so that the check sees at
+/// least what a check over the file would see. A line with U+0000 stands where the file has text between two strings
+/// that a number cannot run across (a heading, `**`, `_`); where the file has only white space between two strings
+/// (time and first part, part and part) they follow each other directly, so a number split over two parts is one run
+/// here as it is there. NOTES-port.md ("Leak check") lists the differences from a check over the file.
+pub fn leak_text(labels: &Value, chat: &Value) -> String {
+    const CUT: &str = "\u{0}";
     let empty = Vec::new();
-    let msgs = chat["msgs"].as_array().unwrap_or(&empty);
-    let people: Vec<&str> = chat["people"].as_array().unwrap_or(&empty).iter().map(|p| p.as_str().unwrap_or("")).collect();
-    let dt = |m: &Value| m["dt"].as_str().unwrap_or("").split_once('T').map(|(d, t)| (d.to_string(), t.to_string())).unwrap_or_default();
-    let mut out = vec![format!("# {}\n", chat["code"].as_str().unwrap_or(""))];
-    out.push(format!("- {}: {}", l("participants"), if people.is_empty() { "-".to_string() } else { people.join(", ") }));
-    out.push(format!("- {}: {}", l("message_count"), msgs.iter().filter(|m| !m["s"].is_null()).count()));
-    if let (Some(a), Some(b)) = (msgs.first(), msgs.last()) {
-        out.push(format!("- {}: {} \u{2013} {}", l("date_range"), dt(a).0, dt(b).0));
+    let mut out: Vec<&str> = Vec::new();
+    let omitted = labels.get("media_omitted").and_then(|x| x.as_str()).unwrap_or("");
+    for k in ["participants", "message_count", "date_range"] {
+        out.push(labels.get(k).and_then(|x| x.as_str()).unwrap_or(""));
+        out.push(CUT);
     }
-    out.push(String::new());
-    let mut day = String::new();
-    for m in msgs {
-        let (d, hm) = dt(m);
-        if d != day {
-            out.push(format!("## {d}\n"));
-            day = d;
-        }
-        let mut rendered: Vec<String> = Vec::new();
-        let mut quoted: HashSet<usize> = HashSet::new();
-        for p in m["parts"].as_array().unwrap_or(&empty) {
-            let v = p[1].as_str().unwrap_or("");
-            match p[0].as_str().unwrap_or("") {
-                "text" => rendered.push(v.to_string()),
-                "quote" => {
-                    quoted.insert(rendered.len());
-                    rendered.push(v.split('\n').map(|x| format!("> {x}")).collect::<Vec<_>>().join("\n"));
-                }
-                "note" => rendered.push(format!("_{v}_")),
-                _ => rendered.push(l("media_omitted").to_string()),   // omitted, and a file with --no-media
-            }
-        }
+    out.push(chat["code"].as_str().unwrap_or(""));
+    out.push(CUT);
+    out.extend(chat["people"].as_array().unwrap_or(&empty).iter().filter_map(|p| p.as_str()));
+    for m in chat["msgs"].as_array().unwrap_or(&empty) {
+        let (day, hm) = m["dt"].as_str().unwrap_or("").split_once('T').unwrap_or_default();
+        out.extend([CUT, day, CUT]);
         match m["s"].as_str() {
-            None => out.push(format!("_{hm} \u{2013} {}_\n", rendered.join(" "))),
-            Some(s) => {
-                out.push(format!("**{s}** {hm}"));
-                if !rendered.is_empty() {
-                    let mut body = rendered[0].clone();
-                    for i in 1..rendered.len() {
-                        body.push_str(if quoted.contains(&(i - 1)) { "\n\n" } else { "  \n" });
-                        body.push_str(&rendered[i]);
-                    }
-                    out.push(body);
-                }
-                out.push(String::new());
+            Some(s) => out.extend([s, hm]),          // `**label** HH:MM`, then the parts on the next line
+            None => out.extend([hm, CUT]),           // `_HH:MM – text_`
+        }
+        for p in m["parts"].as_array().unwrap_or(&empty) {
+            match p[1].as_str() {
+                Some(v) => out.push(v),
+                None => out.push(omitted),           // the writer's placeholder of left-out media stands here
             }
         }
+        out.push(CUT);
+        out.extend(m["mf"].as_array().unwrap_or(&empty).iter().filter_map(|k| k.as_str()));
     }
     out.join("\n")
 }
@@ -359,9 +347,8 @@ fn round(q: &Value, raw: bool) -> R {
         v
     }).collect();
     let chat = json!({"code": masked["code"], "people": masked["people"], "msgs": rows});
-    // `_L` after select_packs: the labels render() writes with
+    // `_L` after select_packs: the labels the writer will use
     let (labels, pack) = api::with_engine(|e| Ok((e.active.p.v.get("labels").cloned().unwrap_or(Value::Null), e.active.set_key.clone())))?;
-    let md = render_md(&labels, &chat);
     let o = out.as_object_mut().unwrap();
     o.insert("first_iso".into(), json!(p.first_iso));
     o.insert("last_iso".into(), json!(p.new_last_iso));
@@ -375,28 +362,25 @@ fn round(q: &Value, raw: bool) -> R {
         o.insert("state".into(), json!("mismatch"));
         return Ok(out);
     }
-    let leak = leak_count(&md, &p.leak)?;
+    let leak = leak_count(&leak_text(&labels, &chat), &p.leak)?;
     o.insert("state".into(), json!(if leak > 0 { "leak" } else { "new" }));
     o.insert("leak".into(), json!(leak));
     if leak == 0 {
         o.insert("chat".into(), chat);
-        if truthy(&q["opts"]["md"]) {
-            o.insert("md".into(), json!(md));
-        }
     }
     Ok(out)
 }
 
 /// `tab_round {rows, chat, today, lang, packs, boundary: {last5, last_iso, until_iso?} | select: {from, to, max}, extra?,
-/// chat_no?, opts: {md, media}}` -> see the module text and NOTES-port.md ("Tab round"). Raw names, raw text, the review words and the name -> label map are never returned;
+/// chat_no?, opts: {media}}` -> see the module text and NOTES-port.md ("Tab round"). Raw names, raw text, the review words and the name -> label map are never returned;
 /// with `leak > 0` (state "leak") or a message count that differs from `n_new` (state "mismatch") neither is the
 /// masked chat.
 pub fn op(q: &Value) -> R {
-    round(q, false)
+    api::guarded(|| round(q, false))
 }
 
 /// Test hook (not reachable through `api::call` or the C ABI): the same round with message text left unmasked, the
 /// planted leak that the leak check must catch (tests/tab_parity.rs).
 pub fn round_unmasked_for_test(q: &Value) -> R {
-    round(q, true)
+    api::guarded(|| round(q, true))
 }

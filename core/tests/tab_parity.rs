@@ -1,8 +1,9 @@
 //! Parity replay of the tab round (issue #26): `tab_round` against the Python reference of the reader round
 //! (core/tools/reader_ref.py on today's wa_web.py / wa2md.py; recorded by core/tools/record_tab.py), in recording order
 //! from a fresh engine (the pack state of a round is the starting state of the next, as in the Python process).
-//! Then the Markdown that wa2md_masked.py writes from each returned masked chat must equal the Markdown
-//! today's path wrote. Env: PARITY_SHOW=<n> prints the first n differences; PYTHON=<interpreter> (default python3).
+//! The recorded `leak` is the reader's count over the Markdown FILE; `tab_round` counts over the payload (`leak_text`):
+//! the generic comparison below holds the two equal for every record. Then the Markdown that wa2md_masked.py (the one
+//! writer) writes from each returned masked chat must equal the Markdown the recorded path wrote. Env: PARITY_SHOW=<n> prints the first n differences; PYTHON=<interpreter> (default python3).
 
 mod common;
 use common::{call, records, Run};
@@ -13,7 +14,7 @@ use std::process::{Command, Stdio};
 /// the output must not carry anything of the raw rows next to the masked chat
 fn only_known_fields(got: &Value) -> bool {
     const TOP: &[&str] = &["state", "n_new", "first_iso", "last_iso", "boundary_kind", "last5", "leak", "review_count", "stats", "chat",
-                           "collected", "n_real", "md", "pack"];
+                           "collected", "n_real", "pack"];
     const MSG: &[&str] = &["dt", "s", "own", "mk", "k", "parts"];
     got.as_object().map_or(false, |o| o.keys().all(|k| TOP.contains(&k.as_str())))
         && got["chat"]["msgs"].as_array().map_or(true, |a| {
@@ -56,7 +57,6 @@ fn tab_parity() {
         if exp["state"] != "new" {
             continue;
         }
-        run.diff(idx, &format!("{name} md"), &r["md"], &got["md"]);
         let real: Vec<Value> = got["chat"]["msgs"].as_array().unwrap().iter().filter(|m| !m["s"].is_null())
             .map(|m| json!({"dt": m["dt"], "own": m["own"], "s": m["s"], "mk": m["mk"]})).collect();
         run.diff(idx, &format!("{name} meta"), &r["meta"], &json!(real));
@@ -64,7 +64,12 @@ fn tab_parity() {
     }
     println!("tab parity: records={n} mismatches={} ({})", run.mismatches,
              states.iter().map(|(k, v)| format!("{k}={v}")).collect::<Vec<_>>().join(", "));
-    assert!(n > 0, "no records");
+    println!("pyre max steps: {} (limit {})", wa2md_core::pyre::max_steps_seen(), wa2md_core::pyre::step_limit());
+    // the replay cannot pass empty: the recorded file has 115 rounds, of every state
+    assert!(n >= 115, "tab parity: only {n} records read");
+    for (state, least) in [("new", 67), ("none", 31), ("leak", 8), ("leak-raw", 7), ("mismatch", 1)] {
+        assert!(states.get(state).copied().unwrap_or(0) >= least, "tab parity: too few {state:?} records: {states:?}");
+    }
     assert_eq!(run.mismatches, 0, "tab parity mismatches");
 
     // render parity: wa2md_masked.py on the returned payloads
@@ -85,5 +90,7 @@ fn tab_parity() {
         run.diff(*idx, "wa2md_masked.py", &json!(md), &got["md"]);
     }
     println!("render parity: records={} mismatches={}", rendered.len(), run.mismatches);
+    assert!(rendered.len() >= 68, "render parity: only {} payloads rendered", rendered.len());
+    assert!(rendered.iter().all(|(_, md, _)| md.len() > 20), "render parity: a record without recorded Markdown");
     assert_eq!(run.mismatches, 0, "render parity mismatches");
 }

@@ -40,6 +40,10 @@ fn web_parity() {
         }
     }
     println!("web parity: records={n} mismatches={}", run.mismatches);
+    println!("pyre max steps: {} (limit {})", wa2md_core::pyre::max_steps_seen(), wa2md_core::pyre::step_limit());
+    if only_f.is_none() {
+        assert!(n >= 3807, "web parity: only {n} records read");   // the recorded file has 3807 calls
+    }
     assert!(n > 0, "no records");
     assert_eq!(run.mismatches, 0, "web parity mismatches");
 }

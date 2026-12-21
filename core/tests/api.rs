@@ -25,7 +25,7 @@ fn mask_chat_makes_the_calls_of_render() {
     assert_eq!(r["people"], json!(["Kişi 1", "Kişi 2"]));
     assert_eq!(r["msgs"][0], json!({"s": null, "parts": [["text", "Kişi 1 grubu oluşturdu"]]}));
     assert_eq!(r["msgs"][1], json!({"s": "Kişi 1", "parts": [["text", "Merhaba, numaram [telefon]"],
-                                                             ["file", "IMG-20261114-WA0001.jpg"]]}));
+                                                             ["file", "IMG-20261114-WA0001.jpg"]], "fk": ["image"]}));
     assert_eq!(r["msgs"][2], json!({"s": "Kişi 2", "parts": [["quote", "Kişi 1 yazdı"], ["text", "Tamam Kişi 1"],
                                                              ["omitted", null]]}));
     assert_eq!(r["stats"]["phone"], 1);
@@ -44,7 +44,105 @@ fn mask_chat_makes_the_calls_of_render() {
     assert_eq!(t("Naime yazdı", Value::Null, false), r["msgs"][2]["parts"][0][1]);
     assert_eq!(t("Tamam Naime", json!(2), false), r["msgs"][2]["parts"][1][1]);
     assert_eq!(call(json!({"op": "anon_state", "id": id}))["stats"], r["stats"]);
+    // mask_chat on that handle (what the Python host's render() does): same parts, the handle stays and keeps counting
+    let mut q = chat.clone();
+    q["op"] = json!("mask_chat");
+    q["id"] = id.clone();
+    q["no_media"] = json!(true);
+    let again = call(q);
+    assert_eq!(again["msgs"], r["msgs"]);
+    assert_eq!(call(json!({"op": "anon_state", "id": id}))["stats"]["phone"], 2);
     assert_eq!(call(json!({"op": "anon_free", "id": id}))["r"], true);
+}
+
+/// File parts: the host says which file of the export a part names (`f`); the kind comes back in `fk`.
+#[test]
+fn mask_chat_file_parts() {
+    assert!(call(json!({"op": "config", "lang": "en", "packs": ["en"], "pinned": null, "missing": []}))["error"].is_null());
+    let msgs = json!([{"s": "Brin Tamsel", "p": [["file", "sub/Brin Tamsel notes.PDF"], ["file", "gone.jpg"], ["text", "see above"]]}]);
+    let q = |no_media: bool| json!({"op": "mask_chat", "chat": "Brin Tamsel", "msgs": msgs, "chat_no": 1, "group": false,
+                                    "no_media": no_media, "f": [["Brin Tamsel notes.mp4", null]]});
+    let r = call(q(false));
+    assert!(r["error"].is_null(), "{r}");
+    // the real name decides the neutral name's extension and the kind; an absent file keeps its own
+    assert_eq!(r["msgs"][0]["parts"], json!([["file", "media-1.mp4"], ["file", "gone.jpg"], ["text", "see above"]]));
+    assert_eq!(r["msgs"][0]["fk"], json!(["video", "image"]));
+    assert_eq!(call(q(true))["msgs"][0]["fk"], json!(["pdf", "image"]));
+}
+
+/// Step budget of the regex engine: a request during which a pattern runs out of steps is an error without any text.
+#[test]
+fn step_budget_fails_closed() {
+    let cfg = |steps: u64| json!({"op": "config", "lang": "tr", "packs": ["tr"], "pinned": null, "missing": [], "regex_steps": steps});
+    let msgs = json!([{"s": "Naime Xandor", "l": ["Merhaba, numaram 0500 000 00 00"]}, {"s": "Orhan Plimm", "l": ["Tamam Naime"]}]);
+    let chat = json!({"chat": "Deneme Grubu", "msgs": msgs, "chat_no": 1, "group": true});
+    let with_op = |op: &str, extra: Value| {
+        let mut q = chat.clone();
+        q["op"] = json!(op);
+        for (k, v) in extra.as_object().unwrap() {
+            q[k] = v.clone();
+        }
+        call(q)
+    };
+    assert!(call(cfg(0))["error"].is_null());
+    let a = with_op("anon_new", json!({}));
+    assert!(a["error"].is_null(), "{a}");
+    // a budget far too small for the engine's own patterns on this line
+    let c = call(cfg(40));
+    assert!(c["error"].is_null() || c["error"] == "regex step limit exceeded", "{c}");
+    let line = "Merhaba, numaram 0500 000 00 00 ve e-posta brin.tamsel@example.com ".repeat(20);
+    let r = call(json!({"op": "anon_text", "id": a["id"], "s": line, "m": 0, "title": false, "cred": true, "count": true}));
+    assert_eq!(r, json!({"error": "regex step limit exceeded", "reset": true}), "anon_text must fail closed");
+    // the engine was dropped with everything it held: the handle is void
+    assert!(call(cfg(0))["error"].is_null());
+    assert!(!call(json!({"op": "anon_state", "id": a["id"]}))["error"].is_null());
+    call(cfg(40));
+    let r = with_op("mask_chat", json!({"no_media": true}));
+    assert_eq!(r, json!({"error": "regex step limit exceeded", "reset": true}), "mask_chat must fail closed");
+    call(cfg(40));
+    let row = json!({"id": "3EB0000000000001", "system": null, "out": false, "stamp": "[10:01, 19.12.2026] Naime Xandor: ", "meta": "10:01",
+                     "author": "Naime Xandor", "text": line, "quote": null, "deleted": false, "forwarded": false, "media": [], "divider": null});
+    let r = call(json!({"op": "tab_round", "rows": [row], "chat": "Naime Xandor", "today": "2026-12-21", "lang": "tr", "packs": null,
+                        "select": {"from": null, "to": null, "max": null}, "opts": {}}));
+    assert_eq!(r, json!({"error": "regex step limit exceeded", "reset": true}), "tab_round must fail closed: no state, no chat");
+    // with the default budget the same requests answer
+    assert!(call(cfg(0))["error"].is_null());
+    let r = with_op("mask_chat", json!({"no_media": true}));
+    assert_eq!(r["msgs"][0]["parts"][0][1], "Merhaba, numaram [telefon]");
+}
+
+/// A 200,000-character line through `tab_round` with the default budget: the round answers (masked) or fails closed.
+#[test]
+fn long_line_through_tab_round() {
+    let unit = "bugün 0500 000 11 22 numarasından brin.tamsel@example.com yazdı, IBAN TR00 0000 0000 0000 0000 0000 00 ";
+    let mut line = String::new();
+    while line.chars().count() < 200_000 {
+        line.push_str(unit);
+    }
+    let adversarial: String = "a".repeat(100_000) + &"1 ".repeat(50_000);
+    for (name, text) in [("ordinary", line), ("adversarial", adversarial)] {
+        let row = json!({"id": "3EB0000000000001", "system": null, "out": false, "stamp": "[10:01, 19.12.2026] Naime Xandor: ", "meta": "10:01",
+                         "author": "Naime Xandor", "text": text, "quote": null, "deleted": false, "forwarded": false, "media": [], "divider": null});
+        let t0 = std::time::Instant::now();
+        let r = call(json!({"op": "tab_round", "rows": [row], "chat": "Naime Xandor", "today": "2026-12-21", "lang": "tr", "packs": null,
+                            "select": {"from": null, "to": null, "max": null}, "opts": {}}));
+        let secs = t0.elapsed().as_secs_f64();
+        let outcome = r["state"].as_str().or(r["error"].as_str()).unwrap_or("?").to_string();
+        println!("long line ({name}, {} chars): {outcome} in {secs:.2}s, pyre max steps {}", text.chars().count(),
+                 wa2md_core::pyre::max_steps_seen());
+        if r["error"].is_null() {
+            assert!(["new", "leak"].contains(&outcome.as_str()), "{outcome}");
+            if outcome == "new" {
+                let shown = r["chat"].to_string();
+                assert!(!shown.contains("0500 000 11 22") && !shown.contains("brin.tamsel"), "raw text in the reply");
+            } else {
+                assert!(r["chat"].is_null());
+            }
+        } else {
+            assert_eq!(r, json!({"error": "regex step limit exceeded", "reset": true}));
+        }
+        assert!(secs < 120.0, "the round must end within the budget ({secs:.1}s)");
+    }
 }
 
 #[test]

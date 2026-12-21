@@ -478,15 +478,17 @@ impl Web {
     /// `_media_parts`; `media`: key -> extension of the media files at hand (a file is used once: Python moves it)
     #[allow(clippy::too_many_arguments)]
     fn media_parts(&self, l: &WebLabels, md: &Value, idx: usize, total: usize, when: &Dt, id: &str,
-                   media: &mut Map<String, Value>) -> Vec<Part> {
+                   media: &mut Map<String, Value>, moves: &mut Vec<(String, String)>) -> Vec<Part> {
         let kind_of = |k: &str| l.web_kinds.get(k).and_then(|x| x.as_str()).map(|s| s.to_string());
         let kind = md.get("kind").and_then(|x| x.as_str()).filter(|k| l.web_kinds.contains_key(*k)).unwrap_or("document");
         let mut stem = format!("{}-{}", when.stem(), self.short_id(id));
         if total > 1 {
             stem.push_str(&format!("-{}", idx + 1));
         }
-        if let Some(ext) = tstr(md, "key").and_then(|k| media.remove(k)) {
-            return vec![("file".into(), Some(format!("{stem}{}", ext.as_str().unwrap_or(""))))];
+        if let Some((key, ext)) = tstr(md, "key").and_then(|k| media.remove(k).map(|e| (k, e))) {
+            let name = format!("{stem}{}", ext.as_str().unwrap_or(""));
+            moves.push((key.to_string(), name.clone()));
+            return vec![("file".into(), Some(name))];
         }
         if kind == "image" {
             return vec![("file".into(), Some(format!("{stem}.jpg")))];
@@ -503,7 +505,16 @@ impl Web {
     #[allow(clippy::too_many_arguments)]
     pub fn build_messages(&self, l: &WebLabels, rows: &[Value], title: &str, today: Date, media: &Map<String, Value>,
                           no_media: bool, own_name: Option<&str>) -> Result<Vec<WMsg>, String> {
+        self.build_messages_moves(l, rows, title, today, media, no_media, own_name).map(|x| x.0)
+    }
+
+    /// `build_messages`, and which media file got which name: [(media key, file name)] in message order (the host
+    /// renames the files; the core has no file system)
+    #[allow(clippy::too_many_arguments, clippy::type_complexity)]
+    pub fn build_messages_moves(&self, l: &WebLabels, rows: &[Value], title: &str, today: Date, media: &Map<String, Value>,
+                                no_media: bool, own_name: Option<&str>) -> Result<(Vec<WMsg>, Vec<(String, String)>), String> {
         let mut media = media.clone();
+        let mut moves = Vec::new();
         let mut own_name = own_name.unwrap_or(&l.own_name).to_string();
         let whens = self.resolve_when(rows, today)?;
         for r in rows {   // your own name: from the stamp of an outgoing row
@@ -564,7 +575,7 @@ impl Web {
                 m.parts.push(("omitted".into(), None));
             } else {
                 for (i, md) in items.iter().enumerate() {
-                    let p = self.media_parts(l, md, i, items.len(), &when, &m.id, &mut media);
+                    let p = self.media_parts(l, md, i, items.len(), &when, &m.id, &mut media, &mut moves);
                     m.parts.extend(p);
                 }
             }
@@ -578,7 +589,7 @@ impl Web {
                 msgs.push(m);
             }
         }
-        Ok(msgs)
+        Ok((msgs, moves))
     }
 }
 
@@ -630,7 +641,8 @@ fn raw_json(r: &Raw7) -> Value {
     json!([r.0, r.1, r.2, r.3, r.4, r.5, r.6])
 }
 
-/// `web {f, a, labels?}` -> `{r}`; `labels` replaces `output_labels()` (the recorder's value)
+/// `web {f, a, labels?}` -> `{r}` (`build_messages` also `moves`: [[media key, file name]]); `labels` replaces
+/// `output_labels()` (the recorder's value). The host's rows -> messages path (`wa_web import`) runs through here.
 pub fn op(e: &mut Engine, q: &Value) -> Result<Value, String> {
     let w = web_of(e)?;
     let args = q["a"].as_array().cloned().unwrap_or_default();
@@ -654,8 +666,10 @@ pub fn op(e: &mut Engine, q: &Value) -> Result<Value, String> {
         "build_messages" => {
             let l = WebLabels::from_json(&if q["labels"].is_object() { q["labels"].clone() } else { output_labels(e)? });
             let media = arg(3).as_object().cloned().unwrap_or_default();
-            let msgs = w.build_messages(&l, &rows(0), arg(1).as_str().unwrap_or(""), today(2)?, &media, truthy(&arg(4)), arg(5).as_str())?;
-            json!(msgs.iter().map(|m| m.to_json()).collect::<Vec<_>>())
+            let (msgs, moves) = w.build_messages_moves(&l, &rows(0), arg(1).as_str().unwrap_or(""), today(2)?, &media, truthy(&arg(4)),
+                                                       arg(5).as_str())?;
+            return Ok(json!({"r": msgs.iter().map(|m| m.to_json()).collect::<Vec<_>>(),
+                             "moves": moves.iter().map(|(k, n)| json!([k, n])).collect::<Vec<_>>()}));
         }
         "filter_messages" => {
             let msgs = rows(0).iter().map(WMsg::from_json).collect::<Result<Vec<_>, _>>()?;

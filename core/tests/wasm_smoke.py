@@ -79,8 +79,6 @@ def main():
             continue
         n += 1
         exp = dict(r["r"])
-        if exp["state"] == "new":
-            exp["md"] = r["md"]
         d = [k for k, v in exp.items() if got.get(k) != v]
         if exp["state"] != "new" and ("chat" in got or "md" in got):
             d.append("chat present")

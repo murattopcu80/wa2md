@@ -11,13 +11,53 @@
 //! `finditer`/`sub`/`split`. Text is a `&[char]`; every index is a code-point
 //! index, like Python.
 //!
+//! Step budget: a match attempt (one `match`/`fullmatch`/`search` call, all start positions of a search included)
+//! may take at most `step_limit()` steps (one per executed instruction, context switch and character consumed by a
+//! single-character repeat). An attempt that runs out stops with "no match" and raises the thread's `exhausted` flag;
+//! from then on every attempt of the thread returns "no match" at once until `take_exhausted()` clears the flag. The
+//! caller that owns the request (`api::call`) reads the flag and turns the whole request into an error: a result
+//! computed with a cut-short match never leaves the core (fail closed).
+//!
 //! Unsupported constructs (back-references, conditionals, atomic groups,
 //! possessive quantifiers, `\N{...}`, VERBOSE/ASCII/LOCALE flags) give `Err`.
 
 use crate::uni;
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
+
+/// Default step budget of one match attempt: more than 100 times the largest attempt of the recorded data
+/// (`cargo test --release -- --nocapture` prints "pyre max steps" per test; the numbers are in NOTES-port.md).
+pub const DEFAULT_STEP_LIMIT: u64 = 5_000_000_000;
+
+thread_local! {
+    static STEP_LIMIT: Cell<u64> = const { Cell::new(DEFAULT_STEP_LIMIT) };
+    static EXHAUSTED: Cell<bool> = const { Cell::new(false) };
+    static MAX_STEPS: Cell<u64> = const { Cell::new(0) };
+}
+
+/// Set the step budget of a match attempt for this thread (0: the default).
+pub fn set_step_limit(n: u64) {
+    STEP_LIMIT.with(|l| l.set(if n == 0 { DEFAULT_STEP_LIMIT } else { n }));
+}
+
+pub fn step_limit() -> u64 {
+    STEP_LIMIT.with(|l| l.get())
+}
+
+/// Did an attempt of this thread run out of steps since the last call? Clears the flag.
+pub fn take_exhausted() -> bool {
+    EXHAUSTED.with(|e| e.replace(false))
+}
+
+fn exhausted() -> bool {
+    EXHAUSTED.with(|e| e.get())
+}
+
+/// The largest number of steps one attempt of this thread took so far (a measurement for choosing the default).
+pub fn max_steps_seen() -> u64 {
+    MAX_STEPS.with(|m| m.get())
+}
 
 /// re.IGNORECASE
 pub const I: u32 = 2;
@@ -1399,6 +1439,9 @@ struct Machine<'a> {
     match_all: bool,
     must_advance: bool,
     s: &'a mut Scratch,
+    steps: Cell<u64>,
+    limit: u64,
+    dead: bool,
 }
 
 impl<'a> Machine<'a> {
@@ -1488,6 +1531,12 @@ impl<'a> Machine<'a> {
 
     /// SRE(count): how many times the single-character item at `item` matches from `ptr`.
     fn count(&self, item: usize, ptr: usize, maxcount: u32) -> isize {
+        let n = self.count_chars(item, ptr, maxcount);
+        self.steps.set(self.steps.get() + n.max(0) as u64);
+        n
+    }
+
+    fn count_chars(&self, item: usize, ptr: usize, maxcount: u32) -> isize {
         let mut end = self.end;
         if maxcount != MAXREPEAT && (maxcount as isize) < end as isize - ptr as isize {
             end = ptr + maxcount as usize;
@@ -1547,6 +1596,13 @@ impl<'a> Machine<'a> {
         let mut ptr = self.ptr;
         let mut f = F::Dispatch;
         loop {
+            self.steps.set(self.steps.get() + 1);
+            if self.dead || self.steps.get() > self.limit {
+                // out of steps: the attempt ends as "no match" and is reported through the thread's flag
+                self.dead = true;
+                self.s.ctxs.truncate(base);
+                return false;
+            }
             f = match f {
                 F::Dispatch => self.dispatch(&mut pc, &mut ptr),
                 F::Call(next, j, tl) => {
@@ -1589,6 +1645,11 @@ impl<'a> Machine<'a> {
         let mut pc = *pcr;
         let mut ptr = *ptrr;
         loop {
+            self.steps.set(self.steps.get() + 1);
+            if self.steps.get() > self.limit {
+                self.dead = true;
+                return F::Ret(false);
+            }
             match &p.code[pc] {
                 Op::Mark(i) => {
                     let i = *i;
@@ -2281,7 +2342,19 @@ impl Regex {
             match_all: false,
             must_advance: false,
             s,
+            steps: Cell::new(0),
+            limit: step_limit(),
+            dead: false,
         }
+    }
+
+    /// Book the steps of a finished attempt; true when it ran out of steps (its result must not be used).
+    fn finish(m: &Machine) -> bool {
+        MAX_STEPS.with(|x| x.set(x.get().max(m.steps.get().min(m.limit))));
+        if m.dead {
+            EXHAUSTED.with(|e| e.set(true));
+        }
+        m.dead
     }
 
     fn make_match(&self, m: &Machine) -> Match {
@@ -2304,6 +2377,9 @@ impl Regex {
 
     fn do_match(&self, t: &[char], pos: usize, endpos: usize, all: bool) -> Option<Match> {
         let (start, end) = Self::clamp(t, pos, endpos);
+        if exhausted() {
+            return None;
+        }
         self.with_scratch(|s| {
             let mut m = self.machine(s, t, start, end);
             m.match_all = all;
@@ -2311,7 +2387,8 @@ impl Regex {
             if minw > 0 && end >= start && end - start < minw {
                 return None;
             }
-            if m.run(0, true) {
+            let hit = m.run(0, true);
+            if !Self::finish(&m) && hit {
                 Some(self.make_match(&m))
             } else {
                 None
@@ -2331,7 +2408,7 @@ impl Regex {
 
     /// SRE(search) from `start` (already clamped) with the scanner's must_advance flag.
     fn search_from(&self, s: &mut Scratch, t: &[char], start: usize, end: usize, must_advance: bool) -> Option<Match> {
-        if start > end {
+        if start > end || exhausted() {
             return None;
         }
         let prog = &*self.prog;
@@ -2360,6 +2437,7 @@ impl Regex {
                     p += 1;
                 }
                 if p >= end || p > last {
+                    Self::finish(&m);
                     return None;
                 }
             }
@@ -2372,13 +2450,19 @@ impl Regex {
             if !toplevel {
                 m.must_advance = false;
             }
-            if m.run(0, toplevel) {
+            let hit = m.run(0, toplevel);
+            if m.dead {
+                break;
+            }
+            if hit {
+                Self::finish(&m);
                 return Some(self.make_match(&m));
             }
             m.must_advance = false;
             first = false;
             p += 1;
         }
+        Self::finish(&m);
         None
     }
 
@@ -2479,6 +2563,38 @@ mod tests {
         assert!(Regex::new(r"(a)\1", 0).is_err());
         let r = Regex::new(r"a{,2}b{", 0).unwrap();
         assert_eq!(spans(&r, "aaab{"), vec![vec![Some((1, 5))]]);
+    }
+
+    #[test]
+    fn step_budget_fails_closed() {
+        // nested repeats that cannot match: the number of ways to split the run of 'a' doubles with every character
+        let t = v(&("a".repeat(40) + "b"));
+        let r = Regex::new(r"(a+)+$", 0).unwrap();
+        set_step_limit(100_000);
+        assert!(!take_exhausted());
+        assert!(r.search(&t, 0, t.len()).is_none());
+        assert!(exhausted(), "the attempt must report that it ran out of steps");
+        // while the flag is up nothing matches, not even a pattern that would
+        let easy = Regex::new("a", 0).unwrap();
+        assert!(easy.search(&t, 0, t.len()).is_none());
+        assert!(easy.match_at(&t, 0, t.len()).is_none());
+        assert!(easy.find_iter(&t, 0, t.len()).is_empty());
+        assert!(take_exhausted());
+        assert!(!take_exhausted());
+        assert_eq!(easy.find_iter(&t, 0, t.len()).len(), 40);
+        // a match that would have been found with more steps is not returned as "found" either
+        let t2 = v(&"a".repeat(5000));
+        set_step_limit(1000);
+        assert!(Regex::new(r"(?:a|b)+$", 0).unwrap().match_at(&t2, 0, t2.len()).is_none());
+        assert!(take_exhausted());
+        // the single-character repeat counts the characters it consumes (quadratic scans are bounded too)
+        let t3 = v(&"1".repeat(3000));
+        assert!(Regex::new(r"\d*x", 0).unwrap().search(&t3, 0, t3.len()).is_none());
+        assert!(take_exhausted());
+        set_step_limit(0);
+        assert_eq!(step_limit(), DEFAULT_STEP_LIMIT);
+        assert!(Regex::new(r"(?:a|b)+$", 0).unwrap().match_at(&t2, 0, t2.len()).is_some());
+        assert!(!take_exhausted());
     }
 
     #[test]

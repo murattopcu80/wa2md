@@ -1,8 +1,8 @@
 """Host of the masking core (issue #26).
 
 Every masking rule of wa2md lives in ONE engine: the Rust crate in core/, built to wa2md_assets/wa2md_core.wasm
-(core/build.sh). This file runs that module under the `wasmtime` runtime (the same bytes are meant to run inside the
-WhatsApp Web tab too); it only loads the module and passes JSON in and out, and holds no rule.
+(core/build.sh). This file runs that module under the `wasmtime` runtime (the same bytes run inside the WhatsApp Web
+tab, loaded by wa2md_assets/wa_collect.js); it only loads the module and passes JSON in and out, and holds no rule.
 
     call("unit", f="_key", a=["Çelik"])   ->  {"r": "celik"}
 
@@ -102,6 +102,8 @@ def call(op, **args):
         raise CoreError(f"masking core stopped ({type(e).__name__})") from None
     reply = json.loads(out)
     if isinstance(reply, dict) and reply.get("error") is not None:
+        if reply.get("reset"):      # the core dropped its engine state (regex step budget): start from a fresh instance,
+            _CORE.clear()           # so that the configuration is sent again and older handles are void
         raise CoreError(str(reply["error"]))
     return reply
 

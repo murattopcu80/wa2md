@@ -28,7 +28,7 @@ fn rows() -> Value {
 
 fn req(extra: Value) -> Value {
     let mut q = json!({"op": "tab_round", "rows": rows(), "chat": "Naime Xandor", "today": "2026-12-21", "lang": "tr", "packs": null,
-                       "opts": {"md": true, "media": true}});
+                       "opts": {"media": true}});
     for (k, v) in extra.as_object().unwrap() {
         q[k] = v.clone();
     }
@@ -96,10 +96,10 @@ fn chat_no_and_extra_names_reach_the_anonymizer() {
     q["rows"] = rs.clone();
     let r = call(q.clone());
     assert_eq!(r["chat"]["code"], "Sohbet-4");
-    assert!(r["md"].as_str().unwrap().contains("Qwyrtle"));
+    assert!(r["chat"]["msgs"].to_string().contains("Qwyrtle"));
     q["extra"] = json!(["Qwyrtle"]);
     let r = call(q);
     assert_eq!(r["state"], "new", "{r}");
-    assert!(!r["md"].as_str().unwrap().contains("Qwyrtle"));
+    assert!(!r["chat"]["msgs"].to_string().contains("Qwyrtle"));
     assert_eq!(r["stats"]["extra_name"], 1);
 }

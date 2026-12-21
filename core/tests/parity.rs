@@ -142,5 +142,12 @@ fn parity() {
     }
     println!("parity: anon={anon} calls={calls} unit={unit} skipped={skipped} mismatches={} ({:.1}s)", run.mismatches,
              t0.elapsed().as_secs_f64());
+    println!("pyre max steps: {} (limit {})", wa2md_core::pyre::max_steps_seen(), wa2md_core::pyre::step_limit());
+    // the replay cannot pass empty: the frozen corpus has 1573 anonymizers, 45186 calls and 32541 unit oracles, and no
+    // record may be skipped
+    assert_eq!(skipped, 0, "parity: {skipped} records skipped");
+    if only_t.is_none() && only_f.is_none() {
+        assert!(anon >= 1573 && calls >= 45186 && unit >= 32541, "parity: too few records (anon={anon} calls={calls} unit={unit})");
+    }
     assert_eq!(run.mismatches, 0, "parity mismatches");
 }

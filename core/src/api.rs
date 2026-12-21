@@ -16,6 +16,22 @@ thread_local! {
 
 type R = Result<Value, String>;
 
+/// The error of a request during which a pattern ran out of steps (`pyre` step budget). Fixed text.
+pub const STEP_ERROR: &str = "regex step limit exceeded";
+
+/// Run one request fail-closed against the step budget of the regex engine: when a match attempt ran out of steps
+/// while `f` ran, whatever `f` computed is dropped, the engine of this thread is discarded (its anonymizers and caches
+/// may hold results of the cut-short match) and the request ends with `STEP_ERROR`.
+pub(crate) fn guarded(f: impl FnOnce() -> R) -> R {
+    crate::pyre::take_exhausted();
+    let r = f();
+    if crate::pyre::take_exhausted() {
+        ENGINE.with(|e| *e.borrow_mut() = None);
+        return Err(STEP_ERROR.to_string());
+    }
+    r
+}
+
 fn with<F: FnOnce(&mut Engine) -> R>(f: F) -> R {
     ENGINE.with(|e| {
         let mut e = e.borrow_mut();
@@ -54,9 +70,13 @@ fn id_of(q: &Value) -> Result<u64, String> {
 }
 
 /// `config {lang, packs: "auto"|[codes], pinned: setKey|null, pack: <custom pack JSON>|null, missing: [files],
-/// reset: bool}`; `reset` with `pinned: null` is `use_pack(None)`: back to the default pack until the next chat
+/// reset: bool, regex_steps?: n}`; `regex_steps` sets the step budget of one match attempt (0: the default; it stays
+/// until it is set again, also across an engine reset); `reset` with `pinned: null` is `use_pack(None)`: back to the default pack until the next chat
 /// selects its packs, also when no pack was pinned.
 pub fn config(q: &Value) -> R {
+    if let Some(n) = q["regex_steps"].as_u64() {
+        crate::pyre::set_step_limit(n);
+    }
     with(|e| {
         if truthy(&q["reset"]) && q["pinned"].is_null() && !q["pack"].is_object() {
             e.pinned = true;
@@ -282,9 +302,16 @@ fn part_files(parts: &[crate::engine::system::Part]) -> HashSet<String> {
     files
 }
 
-/// `mask_chat {chat, msgs:[{s, p|l, sys}], chat_no, code, extra, group, no_media: true}` ->
-/// `{code, people, msgs:[{s, parts:[[kind, masked]]}], stats, review_count}`: the Anonymizer calls of `render()`
-/// (export absent), returning the masked parts instead of Markdown.
+/// `mask_chat {chat, msgs:[{s, p|l, sys}], chat_no, code, extra, group, no_media}` ->
+/// `{code, people, msgs:[{s, parts:[[kind, masked]], fk?}], stats, review_count}`: every Anonymizer call the Markdown of
+/// a chat needs, in the order the writer walks the chat (people, then per message its parts and its sender), returning
+/// the masked parts. The Markdown itself is written by the ONE writer, wa2md_masked.py.
+/// - `id` (the host's Anonymizer handle): mask with that anonymizer instead of a new one; it stays alive and keeps the
+///   counts. A message is then known by `i` (its index in the handle; default: its position), and one the handle has
+///   not seen carries `mx: true` (as in `anon_text`).
+/// - `f`: per message the real file name of each of its file parts in the export, or null (not in the export): the
+///   name that `media_name` gets (else the basename of the part). A message with file parts gets `fk`, per file part
+///   the kind id (`media_kind`) of the real name, or of the part's own name when the file is absent or `no_media`.
 pub fn mask_chat(q: &Value) -> R {
     mask_chat_with(q, false)
 }
@@ -293,8 +320,15 @@ pub fn mask_chat(q: &Value) -> R {
 pub(crate) fn mask_chat_with(q: &Value, raw: bool) -> R {
     with(|e| {
         let msgs = msgs_of(&q["msgs"]);
-        let id = e.anon_new(anon_args(q, &msgs))?;
+        let handle = q["id"].as_u64();
+        let id = match handle {
+            Some(id) => { e.anon(id)?; id }
+            None => e.anon_new(anon_args(q, &msgs))?,
+        };
         let act = e.active.clone();
+        let no_media = truthy(&q["no_media"]);
+        let empty = Vec::new();
+        let (qm, qf) = (q["msgs"].as_array().unwrap_or(&empty), q["f"].as_array().unwrap_or(&empty));
         let mut people: Vec<String> = Vec::new();
         for m in &msgs {
             if let Some(s) = m.who() {
@@ -305,11 +339,17 @@ pub(crate) fn mask_chat_with(q: &Value, raw: bool) -> R {
         }
         let people: Vec<Option<String>> = { let an = e.anon(id)?; people.iter().map(|p| an.sender(Some(p))).collect() };
         let mut out = Vec::new();
-        for (i, m) in msgs.iter().enumerate() {
+        for (pos, m) in msgs.iter().enumerate() {
+            let i = if handle.is_some() { qm[pos]["i"].as_u64().map_or(pos, |x| x as usize) } else { pos };
+            if handle.is_some() && truthy(&qm[pos]["mx"]) {
+                e.anon(id)?.register_msg(i, m);
+            }
             let parts = act.message_parts(m);
             let files = part_files(&parts);
             let sysline = m.sender.is_none();
             let mut rendered = Vec::new();
+            let mut kinds: Vec<&str> = Vec::new();
+            let found = qf.get(pos).and_then(|x| x.as_array()).unwrap_or(&empty);
             for (kind, val) in &parts {
                 let v = val.as_deref().unwrap_or("");
                 match kind.as_str() {
@@ -321,17 +361,28 @@ pub(crate) fn mask_chat_with(q: &Value, raw: bool) -> R {
                     "quote" => rendered.push(json!(["quote", e.anon(id)?.text(v, None, false, true, true)])),
                     "note" => rendered.push(json!(["note", e.anon(id)?.text(v, None, sysline, true, true)])),
                     "omitted" => rendered.push(json!(["omitted", null])),
-                    _ => rendered.push(json!(["file", e.anon(id)?.media_name(&basename_any(v))])),
+                    _ => {
+                        let real = found.get(kinds.len()).and_then(|x| x.as_str());
+                        kinds.push(crate::engine::media_kind(match real { Some(r) if !no_media => r, _ => v }));
+                        let name = real.map_or_else(|| basename_any(v), |r| r.to_string());
+                        rendered.push(json!(["file", e.anon(id)?.media_name(&name)]));
+                    }
                 }
             }
             let s = if sysline { None } else { e.anon(id)?.sender(m.sender.as_deref()) };
-            out.push(json!({"s": s, "parts": rendered}));
+            let mut o = json!({"s": s, "parts": rendered});
+            if !kinds.is_empty() {
+                o["fk"] = json!(kinds);
+            }
+            out.push(o);
         }
         let an = e.anon(id)?;
         let (stats, review) = state(an);
         let r = json!({"code": an.code, "people": people, "msgs": out, "stats": stats,
                        "review_count": review.as_object().map_or(0, |o| o.len())});
-        e.anons.remove(&id);
+        if handle.is_none() {
+            e.anons.remove(&id);
+        }
         Ok(r)
     })
 }
@@ -353,7 +404,7 @@ pub fn call(json_text: &str) -> String {
         Ok(v) => v,
         Err(e) => return json!({"error": format!("json: {e}")}).to_string(),
     };
-    let r = match q["op"].as_str().unwrap_or("") {
+    let r = guarded(|| match q["op"].as_str().unwrap_or("") {
         "config" => config(&q),
         "anon_new" => anon_new(&q),
         "select_packs" => select_packs(&q),
@@ -367,9 +418,11 @@ pub fn call(json_text: &str) -> String {
         "web" => with(|e| crate::web::op(e, &q)),
         "tab_round" => crate::tab::op(&q),
         other => Err(format!("unknown op {other:?}")),
-    };
+    });
     match r {
         Ok(v) => v.to_string(),
+        // `reset`: the engine state is gone (step budget): the host must configure again and its handles are void
+        Err(e) if e == STEP_ERROR => json!({"error": e, "reset": true}).to_string(),
         Err(e) => json!({"error": e}).to_string(),
     }
 }

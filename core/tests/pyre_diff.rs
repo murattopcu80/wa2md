@@ -256,6 +256,10 @@ fn pyre_diff() {
         checks,
         secs
     );
+    println!("pyre max steps: {} (limit {})", wa2md_core::pyre::max_steps_seen(), wa2md_core::pyre::step_limit());
+    // the comparison cannot pass empty: the frozen data has 34589 cases of 3456 supported patterns
+    assert!(cases >= 34589 && patterns.len() - unsupported.len() >= 3456 && checks >= cases,
+            "pyre diff: too few cases ({cases} cases, {} patterns, {checks} checks)", patterns.len() - unsupported.len());
     assert_eq!(mismatches, 0, "pyre differs from CPython re");
 }
 
@@ -370,5 +374,7 @@ fn uni_all_code_points() {
         mismatches,
         started.elapsed().as_secs_f64()
     );
+    // every code point outside the surrogates, and the recorded number of checks
+    assert!(points >= 1_112_064 && checks >= 13_344_819, "uni diff: too few checks ({points} code points, {checks} checks)");
     assert_eq!(mismatches, 0, "uni differs from CPython str");
 }
