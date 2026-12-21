@@ -1,0 +1,262 @@
+//! Public API of the core: JSON in, JSON out. One function per op and `call` dispatching on `"op"`.
+//! The engine state lives in one thread-local `Engine` (the module globals of wa2md.py).
+
+use crate::engine::anonymizer::{iban_valid, AnonArgs};
+use crate::engine::patterns::part_combos;
+use crate::engine::system::{pv, Msg};
+use crate::engine::Engine;
+use crate::pystr::*;
+use serde_json::{json, Map, Value};
+use std::cell::RefCell;
+use std::collections::HashSet;
+
+thread_local! {
+    static ENGINE: RefCell<Option<Engine>> = const { RefCell::new(None) };
+}
+
+type R = Result<Value, String>;
+
+fn with<F: FnOnce(&mut Engine) -> R>(f: F) -> R {
+    ENGINE.with(|e| {
+        let mut e = e.borrow_mut();
+        if e.is_none() {
+            *e = Some(Engine::new()?);
+        }
+        f(e.as_mut().unwrap())
+    })
+}
+
+fn msgs_of(v: &Value) -> Vec<Msg> {
+    v.as_array().map(|a| a.iter().map(Msg::from_json).collect()).unwrap_or_default()
+}
+
+fn s_of(v: &Value) -> String {
+    v.as_str().unwrap_or("").to_string()
+}
+
+fn strs_of(v: &Value) -> Vec<String> {
+    v.as_array().map(|a| a.iter().map(s_of).collect()).unwrap_or_default()
+}
+
+fn truthy(v: &Value) -> bool {
+    match v {
+        Value::Null => false,
+        Value::Bool(b) => *b,
+        Value::Number(n) => n.as_f64().map_or(false, |x| x != 0.0),
+        Value::String(s) => !s.is_empty(),
+        Value::Array(a) => !a.is_empty(),
+        Value::Object(o) => !o.is_empty(),
+    }
+}
+
+fn id_of(q: &Value) -> Result<u64, String> {
+    q["id"].as_u64().ok_or_else(|| "id missing".to_string())
+}
+
+/// `config {lang, packs: "auto"|[codes], pinned: setKey|null, pack: <custom pack JSON>|null, missing: [files]}`
+pub fn config(q: &Value) -> R {
+    with(|e| {
+        let packs = if q["packs"].is_array() { Some(strs_of(&q["packs"])) } else { None };
+        let custom = if q["pack"].is_object() { Some(&q["pack"]) } else { None };
+        e.config(q["lang"].as_str().unwrap_or("en"), packs, q["pinned"].as_str(), custom, strs_of(&q["missing"]))?;
+        Ok(json!({"pack": e.active.set_key}))
+    })
+}
+
+fn anon_args<'a>(q: &'a Value, msgs: &'a [Msg]) -> AnonArgs<'a> {
+    let chat_no = match &q["chat_no"] {
+        Value::Null => "1".to_string(),
+        Value::String(s) => s.clone(),
+        v => v.to_string(),
+    };
+    AnonArgs { chat: q["chat"].as_str().unwrap_or(""), msgs, chat_no, code: q["code"].as_str().map(|s| s.to_string()),
+               extra: strs_of(&q["extra"]), group: if q["group"].is_null() { None } else { Some(truthy(&q["group"])) } }
+}
+
+/// `anon_new {chat, msgs, chat_no, code, extra, group}` -> `{id, code, group, pack, dom, title_in_text, labels}`
+pub fn anon_new(q: &Value) -> R {
+    with(|e| {
+        let msgs = msgs_of(&q["msgs"]);
+        let id = e.anon_new(anon_args(q, &msgs))?;
+        let pack = e.active.set_key.clone();
+        let an = e.anon(id)?;
+        let mut labels = Map::new();
+        for m in &msgs {
+            if let Some(s) = m.who() {
+                if !labels.contains_key(s) {
+                    labels.insert(s.to_string(), an.labels.get(s).map_or(Value::Null, |l| json!(l)));
+                }
+            }
+        }
+        Ok(json!({"id": id, "code": an.code, "group": an.group, "pack": pack, "dom": an.dom,
+                  "title_in_text": an.title_in_text, "labels": labels}))
+    })
+}
+
+/// `anon_text {id, s, m: idx|null, mx: msg|null, title, cred, count}` -> `{r}`
+pub fn anon_text(q: &Value) -> R {
+    with(|e| {
+        let an = e.anon(id_of(q)?)?;
+        let m = q["m"].as_u64().map(|x| x as usize);
+        if let (Some(i), true) = (m, q["mx"].is_object()) {
+            an.register_msg(i, &Msg::from_json(&q["mx"]));
+        }
+        let cred = if q["cred"].is_null() { true } else { truthy(&q["cred"]) };
+        Ok(json!({"r": an.text(q["s"].as_str().unwrap_or(""), m, truthy(&q["title"]), cred, truthy(&q["count"]))}))
+    })
+}
+
+/// `anon_sender {id, s}` -> `{r}`
+pub fn anon_sender(q: &Value) -> R {
+    with(|e| Ok(json!({"r": e.anon(id_of(q)?)?.sender(q["s"].as_str())})))
+}
+
+/// `anon_media_name {id, s}` -> `{r}`
+pub fn anon_media_name(q: &Value) -> R {
+    with(|e| Ok(json!({"r": e.anon(id_of(q)?)?.media_name(q["s"].as_str().unwrap_or(""))})))
+}
+
+fn state(an: &crate::engine::anonymizer::Anonymizer) -> (Value, Value) {
+    let mut stats = Map::new();
+    for (k, v) in &an.stats {
+        stats.insert(k.clone(), json!(v));
+    }
+    let mut review = Map::new();
+    for (k, v) in &an.review {
+        review.insert(k.clone(), json!([v.0, v.1, v.2, v.3]));
+    }
+    (Value::Object(stats), Value::Object(review))
+}
+
+/// `anon_state {id}` -> `{stats, review}`
+pub fn anon_state(q: &Value) -> R {
+    with(|e| {
+        let (stats, review) = state(e.anon(id_of(q)?)?);
+        Ok(json!({"stats": stats, "review": review}))
+    })
+}
+
+/// `anon_free {id}`
+pub fn anon_free(q: &Value) -> R {
+    with(|e| Ok(json!({"r": e.anons.remove(&id_of(q)?).is_some()})))
+}
+
+/// `unit {f, a}` -> `{r}`: the pure engine functions recorded as unit oracles
+pub fn unit(q: &Value) -> R {
+    with(|e| {
+        let a = e.active.clone();
+        let args = q["a"].as_array().cloned().unwrap_or_default();
+        let arg = |i: usize| args.get(i).cloned().unwrap_or(Value::Null);
+        let s0 = s_of(&arg(0));
+        let num = |v: &Value| match v {
+            Value::Bool(b) => *b as u32,
+            v => v.as_u64().unwrap_or(0) as u32,
+        };
+        let r = match q["f"].as_str().unwrap_or("") {
+            "_key" => json!(a.key(&s0)),
+            "_name_regex" => json!(a.name_regex(&s0, truthy(&arg(1)))),
+            "_iban_valid" => json!(iban_valid(&a, &s0)),
+            "_tokens" => {
+                let c = cv(&s0);
+                json!(a.tokens(&c).iter().map(|t| json!([t.st, t.en, t.w, t.ini, t.men])).collect::<Vec<_>>())
+            }
+            "_ordinary" => json!(a.ordinary(&s0)),
+            "_is_sector" => json!(a.is_sector(&s0)),
+            "_is_strong_sector" => json!(a.is_strong_sector(&s0)),
+            "_concat_forms" => json!(a.concat_forms(&s0)),
+            "_part_combos" => json!(part_combos(&strs_of(&arg(0)))),
+            "_cred_like" => json!(a.cred_like(&s0, num(&arg(1)))),
+            "_next_line_value" => json!(a.next_line_value(&s0)),
+            "system_people" => json!(a.system_people(&s0).iter().map(|(x, same)| json!([x, same])).collect::<Vec<_>>()),
+            "group_only_event" => json!(a.group_only_event(&s0, truthy(&arg(1)))),
+            "title_event_line" => json!(a.title_event_line(&s0)),
+            "split_line" => json!(a.split_line(&s0).iter().map(|(k, v)| json!([k, v])).collect::<Vec<_>>()),
+            "is_group" => json!(a.is_group(&msgs_of(&arg(0)), arg(1).as_str().unwrap_or(""))),
+            "detect_packs" => {
+                let av = if arg(1).is_array() { Some(strs_of(&arg(1))) } else { None };
+                json!(e.detect_packs(&msgs_of(&arg(0)), av)?)
+            }
+            "mark_system_lines" => {
+                let group = if arg(2).is_null() { None } else { Some(truthy(&arg(2))) };
+                json!(a.mark_system_lines(arg(0).as_str().unwrap_or(""), &msgs_of(&arg(1)), group))
+            }
+            "_sources" => json!(a.sources().into_iter().map(|(n, s)| json!([n, s])).collect::<Vec<_>>()),
+            other => return Err(format!("unknown unit function {other:?}")),
+        };
+        Ok(json!({"r": r}))
+    })
+}
+
+/// `mask_chat {chat, msgs:[{s, p|l, sys}], chat_no, code, extra, group, no_media: true}` ->
+/// `{code, people, msgs:[{s, parts:[[kind, masked]]}], stats, review_count}`: the Anonymizer calls of `render()`
+/// (export absent), returning the masked parts instead of Markdown.
+pub fn mask_chat(q: &Value) -> R {
+    with(|e| {
+        let msgs = msgs_of(&q["msgs"]);
+        let id = e.anon_new(anon_args(q, &msgs))?;
+        let act = e.active.clone();
+        let mut people: Vec<String> = Vec::new();
+        for m in &msgs {
+            if let Some(s) = m.who() {
+                if !people.iter().any(|p| p == s) {
+                    people.push(s.to_string());
+                }
+            }
+        }
+        let people: Vec<Option<String>> = { let an = e.anon(id)?; people.iter().map(|p| an.sender(Some(p))).collect() };
+        let mut out = Vec::new();
+        for (i, m) in msgs.iter().enumerate() {
+            let parts = act.message_parts(m);
+            let mut files: HashSet<String> = parts.iter().filter(|p| p.0 == "file").filter_map(pv).map(|v| nfc(strip(v))).collect();
+            let more: Vec<String> = files.iter().map(|v| basename_any(v)).collect();
+            files.extend(more);
+            let sysline = m.sender.is_none();
+            let mut rendered = Vec::new();
+            for (kind, val) in &parts {
+                let v = val.as_deref().unwrap_or("");
+                match kind.as_str() {
+                    "text" => {
+                        let ttl = e.is_title_line(v, &files);
+                        rendered.push(json!(["text", e.anon(id)?.text(v, Some(i), sysline || ttl, !ttl, true)]));
+                    }
+                    "quote" => rendered.push(json!(["quote", e.anon(id)?.text(v, None, false, true, true)])),
+                    "note" => rendered.push(json!(["note", e.anon(id)?.text(v, None, sysline, true, true)])),
+                    "omitted" => rendered.push(json!(["omitted", null])),
+                    _ => rendered.push(json!(["file", e.anon(id)?.media_name(&basename_any(v))])),
+                }
+            }
+            let s = if sysline { None } else { e.anon(id)?.sender(m.sender.as_deref()) };
+            out.push(json!({"s": s, "parts": rendered}));
+        }
+        let an = e.anon(id)?;
+        let (stats, review) = state(an);
+        let r = json!({"code": an.code, "people": people, "msgs": out, "stats": stats,
+                       "review_count": review.as_object().map_or(0, |o| o.len())});
+        e.anons.remove(&id);
+        Ok(r)
+    })
+}
+
+/// Dispatch on `"op"`; errors come back as `{"error": text}`.
+pub fn call(json_text: &str) -> String {
+    let q: Value = match serde_json::from_str(json_text) {
+        Ok(v) => v,
+        Err(e) => return json!({"error": format!("json: {e}")}).to_string(),
+    };
+    let r = match q["op"].as_str().unwrap_or("") {
+        "config" => config(&q),
+        "anon_new" => anon_new(&q),
+        "anon_text" => anon_text(&q),
+        "anon_sender" => anon_sender(&q),
+        "anon_media_name" => anon_media_name(&q),
+        "anon_state" => anon_state(&q),
+        "anon_free" => anon_free(&q),
+        "unit" => unit(&q),
+        "mask_chat" => mask_chat(&q),
+        other => Err(format!("unknown op {other:?}")),
+    };
+    match r {
+        Ok(v) => v.to_string(),
+        Err(e) => json!({"error": e}).to_string(),
+    }
+}
