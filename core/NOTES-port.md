@@ -183,7 +183,11 @@ Where it runs:
   (Markdown through `wa2md_masked.render`, the former `tools/render_masked.py`; no engine import), and `export`
   when anonymizing.
 - Proof in a browser: tests/test_browser_masked.py (CI, ubuntu, the runner's Chrome; page served with
-  `script-src 'self' blob: 'wasm-unsafe-eval'`).
+  `script-src 'self' blob: 'wasm-unsafe-eval'`, and a control page without `'wasm-unsafe-eval'` that must refuse the
+  module). The collector yields one turn of the event loop before `loadCore`, so the module is compiled as page code
+  under the page's policy and not inside the DevTools evaluation that started the run. Two traps met while writing
+  the tests: a Playwright route handler that accepts two arguments receives the request as the second one, and a
+  whole-chat round waits about a minute at the top of the chat unless a message limit stops the scrolling first.
 
 Media: bytes leave unchanged in media parts as they are saved (bounded page memory), named `media-<n>`; Python keeps
 only the files a returned message references (`mf`) and removes the others. Media of a round whose state is not
