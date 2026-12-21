@@ -27,7 +27,8 @@ class Module(unittest.TestCase):
         import wasmtime
         module = wasmtime.Module.from_file(wasmtime.Engine(), wa2md_core.WASM)
         self.assertEqual(list(module.imports), [])
-        self.assertEqual(sorted(e.name for e in module.exports), ["memory", "wa2md_alloc", "wa2md_call", "wa2md_free"])
+        self.assertEqual(sorted(e.name for e in module.exports),
+                         ["memory", "wa2md_alloc", "wa2md_call", "wa2md_call_keep", "wa2md_free"])
 
     def test_a_refused_request_is_an_error_without_stopping_the_core(self):
         with self.assertRaises(wa2md_core.CoreError):
@@ -35,6 +36,11 @@ class Module(unittest.TestCase):
         with self.assertRaises(wa2md_core.CoreError):
             wa2md_core.unit("no_such_function")
         self.assertEqual(wa2md._key("ÇELİK"), wa2md_core.unit("_key", "ÇELİK"))
+
+    def test_a_request_larger_than_the_request_buffer(self):
+        big = "merhaba " * 40000                       # 320 kB: the kept request buffer grows
+        self.assertEqual(wa2md_core.unit("split_line", big), [["text", big.strip()]])
+        self.assertEqual(wa2md_core.unit("split_line", "kısa"), [["text", "kısa"]])
 
     def test_pack_data_in_the_core_is_the_export_of_the_packs(self):
         r = subprocess.run([sys.executable, os.path.join(ROOT, "core", "tools", "export_data.py"), "--check"],

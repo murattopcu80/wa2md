@@ -50,3 +50,25 @@ pub unsafe extern "C" fn wa2md_call(ptr: *const u8, len: usize) -> u64 {
     let p = Box::into_raw(exact) as *mut u8;
     ((p as u64) << 32) | (n as u64)
 }
+
+thread_local! {
+    static REPLY: std::cell::RefCell<Vec<u8>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// Like `wa2md_call`, but the reply stays owned by the module: it is valid until the next `wa2md_call_keep` and is
+/// not freed by the caller. One call per request for hosts where a call into the module is expensive (Python).
+/// # Safety
+/// `ptr` must point to `len` readable bytes.
+#[no_mangle]
+pub unsafe extern "C" fn wa2md_call_keep(ptr: *const u8, len: usize) -> u64 {
+    let req = std::slice::from_raw_parts(ptr, len);
+    let reply = match std::str::from_utf8(req) {
+        Ok(s) => api::call(s),
+        Err(_) => "{\"error\":\"request is not UTF-8\"}".to_string(),
+    };
+    REPLY.with(|r| {
+        let mut r = r.borrow_mut();
+        *r = reply.into_bytes();
+        ((r.as_ptr() as u64) << 32) | (r.len() as u64)
+    })
+}

@@ -203,6 +203,19 @@ pub fn unit(q: &Value) -> R {
             // ---- what the Python host and its tests ask besides the recorded oracles
             "_first_alt" => json!(a.first_alt(&strs_of(&arg(0)))),
             "message_parts" => json!(a.message_parts(&Msg::from_json(&arg(0))).iter().map(|(k, v)| json!([k, v])).collect::<Vec<_>>()),
+            // the parts of every message as `render()` walks them: [kind, value, title line? (text parts)]
+            "render_parts" => {
+                let mut out = Vec::new();
+                for m in msgs_of(&arg(0)) {
+                    let parts = a.message_parts(&m);
+                    let files = part_files(&parts);
+                    out.push(parts.iter().map(|(kind, val)| {
+                        let ttl = if kind == "text" { json!(e.is_title_line(val.as_deref().unwrap_or(""), &files)) } else { Value::Null };
+                        json!([kind, val, ttl])
+                    }).collect::<Vec<_>>());
+                }
+                json!(out)
+            }
             "is_title_line" => json!(e.is_title_line(&s0, &strs_of(&arg(1)).into_iter().collect())),
             "media_kind" => json!(crate::engine::media_kind(&s0)),
             "pack_scores" => {
@@ -261,6 +274,14 @@ fn after_words(words: &[String], links: &[String], never: &str) -> String {
     format!("(?:{})", alts.join("|"))
 }
 
+/// The attachment names of a message as `render()` collects them (each name and its basename)
+fn part_files(parts: &[crate::engine::system::Part]) -> HashSet<String> {
+    let mut files: HashSet<String> = parts.iter().filter(|p| p.0 == "file").filter_map(pv).map(|v| nfc(strip(v))).collect();
+    let more: Vec<String> = files.iter().map(|v| basename_any(v)).collect();
+    files.extend(more);
+    files
+}
+
 /// `mask_chat {chat, msgs:[{s, p|l, sys}], chat_no, code, extra, group, no_media: true}` ->
 /// `{code, people, msgs:[{s, parts:[[kind, masked]]}], stats, review_count}`: the Anonymizer calls of `render()`
 /// (export absent), returning the masked parts instead of Markdown.
@@ -281,9 +302,7 @@ pub fn mask_chat(q: &Value) -> R {
         let mut out = Vec::new();
         for (i, m) in msgs.iter().enumerate() {
             let parts = act.message_parts(m);
-            let mut files: HashSet<String> = parts.iter().filter(|p| p.0 == "file").filter_map(pv).map(|v| nfc(strip(v))).collect();
-            let more: Vec<String> = files.iter().map(|v| basename_any(v)).collect();
-            files.extend(more);
+            let files = part_files(&parts);
             let sysline = m.sender.is_none();
             let mut rendered = Vec::new();
             for (kind, val) in &parts {

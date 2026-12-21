@@ -35,6 +35,10 @@ after a change to `wa2md_lang/` run `python core/tools/export_data.py`, after an
   `_dominant`, `name_lists`, `_value` (a pattern source, word list or number by its Python name), and the building
   blocks of a pack's phone shapes (`_blocks`, `_dl`, `_after_words`), which `wa2md_core.pack_json` uses to export a pack.
 - A custom pack can only name dictionary files that the module embeds (`src/lists.rs`).
+- `wa2md_call_keep` (lib.rs) is `wa2md_call` with the reply kept by the module until the next request: the host
+  keeps one request buffer and makes one call into the module per request (a call costs about 40 microseconds under
+  wasmtime's Python binding, the former four calls per request were most of the run time of a large chat).
+  `render_parts` gives `render()` the parts and title-line decisions of every message in one request.
 - A panic is a trap (`panic=abort`): the host drops the instance and loads a fresh one on the next call; handles of
   the old instance are gone.
 
@@ -85,4 +89,6 @@ after a change to `wa2md_lang/` run `python core/tools/export_data.py`, after an
   `mask_chat`; it makes the single calls of `render()` through the `Anonymizer` handle.
 - `mask_chat` ignores a `files` field of a message: on this path `export` is absent, every attachment goes through
   `media_name(basename)`.
-- Speed (issue #8): `render()` makes about three core calls per message (parts, title line, text).
+- Speed (issue #8): `render()` still makes one core call per text part, sender line and attachment name. A
+  50,000-line synthetic export of a low-masking chat takes about 24 s here (former Python engine: 5 s); the test
+  suite takes 40 s (former: 87 s).

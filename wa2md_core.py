@@ -23,7 +23,7 @@ except ImportError:     # run as a script in isolated mode (python -I wa2md.py):
     import wa2md_lang
 
 WASM = os.path.join(os.path.dirname(os.path.abspath(__file__)), "wa2md_assets", "wa2md_core.wasm")
-_CORE = []          # [(store, memory, alloc, free, call)] once loaded
+_CORE = []          # [[store, memory, alloc, free, call, request buffer, its size]] once loaded
 GENERATION = [0]    # counts the loads: handles and state of an earlier instance are gone after a reload
 
 
@@ -55,7 +55,7 @@ def _load():
         store = wasmtime.Store(engine)
         ex = wasmtime.Instance(store, module, []).exports(store)
         GENERATION[0] += 1
-        return store, ex["memory"], ex["wa2md_alloc"], ex["wa2md_free"], ex["wa2md_call"]
+        return [store, ex["memory"], ex["wa2md_alloc"], ex["wa2md_free"], ex["wa2md_call_keep"], 0, 0]
     except Exception as e:  # noqa: BLE001 - missing or damaged module file, runtime refusal
         raise CoreUnavailable("module", type(e).__name__) from None
 
@@ -82,16 +82,21 @@ def call(op, **args):
     """One request to the core: op and its arguments -> the reply dict. A refusal raises CoreError."""
     if not _CORE:
         _CORE.append(_load())
-    store, memory, alloc, free, run = _CORE[0]
+    core = _CORE[0]
+    store, memory, alloc, free, run, buf, cap = core
     data = _encode(dict(args, op=op))
     try:
-        ptr = alloc(store, len(data))
-        memory.write(store, data, ptr)
-        packed = run(store, ptr, len(data))
-        free(store, ptr, len(data))
+        if len(data) > cap:         # one request buffer, kept and grown: a call into the module is the expensive part
+            if cap:
+                free(store, buf, cap)
+            core[6] = 0
+            cap = max(len(data) * 2, 1 << 16)
+            buf = core[5] = alloc(store, cap)
+            core[6] = cap
+        memory.write(store, data, buf)
+        packed = run(store, buf, len(data))         # the reply stays in the module until the next request
         rptr, rlen = (packed >> 32) & 0xFFFFFFFF, packed & 0xFFFFFFFF
         out = bytes(memory.read(store, rptr, rptr + rlen))
-        free(store, rptr, rlen)
     except Exception as e:  # noqa: BLE001 - a trap leaves the instance unusable: the next call loads a fresh one
         _CORE.clear()
         raise CoreError(f"masking core stopped ({type(e).__name__})") from None

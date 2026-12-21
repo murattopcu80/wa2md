@@ -1093,20 +1093,18 @@ def render(title, msgs, export, media_dir_name="media", anon=None, no_media=Fals
         out.append(f"- {L.date_range}: {msgs[0]['dt']:%Y-%m-%d} – {msgs[-1]['dt']:%Y-%m-%d}")
     out.append("")
     day = None
-    for m in msgs:
+    # parts of every message and, for a text part, whether it is an attachment title (no password rules): one request
+    plan = _unit("render_parts", [_jmsg(m) for m in msgs])
+    for m, parts in zip(msgs, plan):
         d = m["dt"].date()
         if d != day:
             day = d
             out.append(f"## {d:%Y-%m-%d}\n")
         rendered = []
         quoted = []  # index of rendered items that are quotes
-        parts = message_parts(m)
-        files = {nfc(v.strip()) for k, v in parts if k == "file" and v}
-        files |= {os.path.basename(v.replace("\\", "/")) for v in files}
         sysline = m["sender"] is None      # sistem satiri: sohbet adi da maskelenir (konu degisti, grubu olusturdu)
-        for kind, val in parts:
+        for kind, val, ttl in parts:        # ttl: ek basligi ya da siradan sozcuklu dosya adi: parola sanilmaz
             if kind == "text":
-                ttl = is_title_line(val, files)   # ek basligi ya da siradan sozcuklu dosya adi: parola sanilmaz
                 rendered.append(T(val, m, title=sysline or ttl, cred=not ttl))
             elif kind == "quote":
                 quoted.append(len(rendered))
