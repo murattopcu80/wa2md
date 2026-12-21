@@ -475,7 +475,7 @@
   function maskRequest(mask, title, rows, opts, chatNo) {
     const q = { op: "tab_round", rows, chat: title, today: mask.today || new Date().toLocaleDateString("sv-SE"),
       lang: mask.lang || LANG, packs: mask.packs || null, extra: mask.extra || null, chat_no: chatNo,
-      opts: { media: !opts.noMedia } };
+      opts: { media: !opts.noMedia, regex_steps: mask.regexSteps || null } };   // null: the core's budget for a tab round
     if (mask.boundary) q.boundary = mask.boundary;
     else q.select = { from: opts.from || null, to: opts.to || null, max: opts.max || null };
     return q;

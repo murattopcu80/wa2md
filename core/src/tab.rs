@@ -372,15 +372,29 @@ fn round(q: &Value, raw: bool) -> R {
 }
 
 /// `tab_round {rows, chat, today, lang, packs, boundary: {last5, last_iso, until_iso?} | select: {from, to, max}, extra?,
-/// chat_no?, opts: {media}}` -> see the module text and NOTES-port.md ("Tab round"). Raw names, raw text, the review words and the name -> label map are never returned;
+/// chat_no?, opts: {media, regex_steps}}` -> see the module text and NOTES-port.md ("Tab round"). Raw names, raw text, the review words and the name -> label map are never returned;
 /// with `leak > 0` (state "leak") or a message count that differs from `n_new` (state "mismatch") neither is the
 /// masked chat.
 pub fn op(q: &Value) -> R {
-    api::guarded(|| round(q, false))
+    budgeted(q, false)
+}
+
+/// Step budget of ONE MATCH ATTEMPT inside a tab round (not of the round): `opts.regex_steps`, default
+/// `TAB_STEP_LIMIT`. Smaller than the host default (`pyre::DEFAULT_STEP_LIMIT`) because the round runs in the
+/// owner's live tab: a text that makes a pattern rescan must fail closed in seconds, not in a minute. About 20 times
+/// the largest attempt of the recorded data (NOTES-port.md, "Regex step budget").
+pub const TAB_STEP_LIMIT: u64 = 1_000_000_000;
+
+fn budgeted(q: &Value, raw: bool) -> R {
+    let host = crate::pyre::step_limit();
+    crate::pyre::set_step_limit(q["opts"]["regex_steps"].as_u64().filter(|n| *n > 0).unwrap_or(TAB_STEP_LIMIT));
+    let r = api::guarded(|| round(q, raw));
+    crate::pyre::set_step_limit(host);
+    r
 }
 
 /// Test hook (not reachable through `api::call` or the C ABI): the same round with message text left unmasked, the
 /// planted leak that the leak check must catch (tests/tab_parity.rs).
 pub fn round_unmasked_for_test(q: &Value) -> R {
-    api::guarded(|| round(q, true))
+    budgeted(q, true)
 }

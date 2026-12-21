@@ -1,7 +1,7 @@
 //! WhatsApp Web rows -> messages: the port of `wa_web.py` (`parse_pre_plain`, `fold`, `parse_divider`, `meta_time`,
 //! `resolve_when`, `build_messages`, `short_id`, `doc_name`, `_media_parts`, `filter_messages`) for the tab path
 //! (issue #26). Dates are plain validated records (no time zone, no clock): `today` always comes from the caller.
-//! Parity with Python: tests/web_parity.rs replays tests/data/web.jsonl.gz (recorded by tools/record_web.py).
+//! Parity with Python: tests/web_parity.rs replays tests/data/web.jsonl.gz (a frozen record of the former Python functions of wa_web.py, see NOTES-port.md).
 
 use crate::engine::rx::Rx;
 use crate::engine::system::Part;

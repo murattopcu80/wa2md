@@ -103,15 +103,18 @@ fn step_budget_fails_closed() {
     let row = json!({"id": "3EB0000000000001", "system": null, "out": false, "stamp": "[10:01, 19.12.2026] Naime Xandor: ", "meta": "10:01",
                      "author": "Naime Xandor", "text": line, "quote": null, "deleted": false, "forwarded": false, "media": [], "divider": null});
     let r = call(json!({"op": "tab_round", "rows": [row], "chat": "Naime Xandor", "today": "2026-12-21", "lang": "tr", "packs": null,
-                        "select": {"from": null, "to": null, "max": null}, "opts": {}}));
+                        "select": {"from": null, "to": null, "max": null}, "opts": {"regex_steps": 40}}));
     assert_eq!(r, json!({"error": "regex step limit exceeded", "reset": true}), "tab_round must fail closed: no state, no chat");
+    // the round has a budget of its own and leaves the host's as it was
+    assert_eq!(wa2md_core::pyre::step_limit(), 40);
     // with the default budget the same requests answer
     assert!(call(cfg(0))["error"].is_null());
     let r = with_op("mask_chat", json!({"no_media": true}));
     assert_eq!(r["msgs"][0]["parts"][0][1], "Merhaba, numaram [telefon]");
 }
 
-/// A 200,000-character line through `tab_round` with the default budget: the round answers (masked) or fails closed.
+/// A 200,000-character line through `tab_round` with the round's default budget (`tab::TAB_STEP_LIMIT` per match
+/// attempt): the round answers (masked) or fails closed.
 #[test]
 fn long_line_through_tab_round() {
     let unit = "bugün 0500 000 11 22 numarasından brin.tamsel@example.com yazdı, IBAN TR00 0000 0000 0000 0000 0000 00 ";

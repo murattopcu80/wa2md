@@ -1,5 +1,5 @@
 //! Parity replay of the rows -> messages code (issue #26): every call recorded from wa_web.py by
-//! core/tools/record_web.py must give the identical result in core/src/web.rs.
+//! the former core/tools/record_web.py (frozen data, see NOTES-port.md) must give the identical result in core/src/web.rs.
 //! Env: PARITY_SHOW=<n> prints the first n differing records; PARITY_F=<function> filters.
 
 mod common;
