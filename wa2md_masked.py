@@ -1,10 +1,17 @@
-"""Markdown of a masked chat (issue #26): the ONE writer of the text for the payload that the core's `tab_round`
-returns from the WhatsApp Web tab, {"code", "people", "msgs": [{"dt": "YYYY-MM-DDTHH:MM", "s": label or null,
-"parts": [[kind, masked text]], "mk": [media kinds], "mf": [media key or null]}]}.
+"""The ONE Markdown writer of wa2md (issue #26). Every path writes its chat text here:
 
-Without media it is byte for byte the text `wa2md.render` writes for `--no-media` (proof: core/tests/tab_parity.rs,
-"render parity", which runs this file as a filter, and tests/test_masked.py). Standard library and the label strings
-of the language packs only: no masking engine and no `wasmtime` on this path (the masking already happened in the tab).
+- the phone export and `wa_web import` (wa2md.render): the parts come masked from the core (`mask_chat`) or, with
+  --no-anonymize, as they are; attachments are the export's files (`attach`);
+- the masked round of the WhatsApp Web tab (wa_web.write_masked): the payload the core's `tab_round` returned, media
+  under the neutral keys the collector gave (`files`).
+
+Input: {"code", "people", "msgs": [{"dt": "YYYY-MM-DDTHH:MM", "s": sender label or null, "parts": [[kind, text]],
+"mk": [media kinds], "mf": [media key or null], "fk": [kind id per file part], "fr": [real file name or null per file
+part]}]}; `mk` / `mf` come from the tab, `fk` / `fr` from the export path.
+
+Standard library and the label strings of the language packs only: no masking engine and no `wasmtime` here (for the
+tab's payload the masking already happened in the tab). Proof that the tab path and the export path give the same
+text: core/tests/tab_parity.rs ("render parity", which runs this file as a filter) and tests/test_masked.py.
 
 As a filter: one JSON object {"lang", "chat"} per input line -> one {"md"} per output line.
 """
@@ -20,7 +27,9 @@ except ImportError:     # run as a script from another folder: the package sits 
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     import wa2md_lang
 
-IMAGE_EXT = {".jpg", ".jpeg", ".png", ".webp", ".gif"}   # as wa2md.IMAGE_EXT: shown inline
+IMAGE_EXT = {".jpg", ".jpeg", ".png", ".webp", ".gif"}   # shown inline
+COPY_KINDS = {"image", "video", "audio"}    # kinds copied by default when anonymizing (allow list); the others (contact
+#                                             card, PDF, office, archive, unknown) only with --copy-documents
 
 
 def media_files(m, files):
@@ -32,15 +41,39 @@ def media_files(m, files):
     return out
 
 
-def render(chat, lang, files=None, media_dir_name="media"):
-    """-> the Markdown text. files ({media key: file name in the media folder}, only when media was requested): a
-    message's saved files are referenced where the `--no-media` text has its placeholder; the placeholder stays for a
-    message none of whose media was saved."""
-    L = wa2md_lang.load_pack(lang).labels
+def _attachment(m, n, shown, L, media_dir_name, attach):
+    """The text of file part number n of a message on the export path, and its row in the attachments list.
+    attach: {"masked", "no_media", "copy_docs", "manifest": {shown name: (kind, status)}, "used": {real name: True},
+    "missing": count}; the last three are filled here."""
+    real, kind = m["fr"][n], L.kinds[m["fk"][n]]
+    manifest = attach["manifest"]
+    if attach["no_media"]:
+        manifest.setdefault(shown, (kind, L.status_no_media))
+        return L.media_omitted
+    if real is None:                # not in the export: its name is shown (masked like the name of a present file)
+        attach["missing"] += 1
+        manifest.setdefault(shown, (kind, L.status_missing))
+        return L.file_missing.format(name=shown)
+    if attach["masked"] and m["fk"][n] not in COPY_KINDS and not attach["copy_docs"]:
+        manifest.setdefault(shown, (kind, L.status_not_copied))
+        return L.attachment_not_copied.format(name=shown, kind=kind)
+    attach["used"][real] = True
+    manifest.setdefault(shown, (kind, L.status_copied))
+    url = "%s/%s" % (media_dir_name, quote(shown))
+    return "![](%s)" % url if os.path.splitext(real)[1].lower() in IMAGE_EXT else "[%s](%s)" % (shown, url)
+
+
+def render(chat, lang=None, files=None, media_dir_name="media", labels=None, attach=None):
+    """-> the Markdown text. labels: the label set to write with (default: that of the pack `lang`).
+    files ({media key: file name in the media folder}; the tab's payload, only when media was requested): a message's
+    saved files are referenced where the `--no-media` text has its placeholder; the placeholder stays for a message
+    none of whose media was saved.
+    attach (the export path, see _attachment): how the file parts of the messages are shown and listed."""
+    L = labels or wa2md_lang.load_pack(lang).labels
     msgs, people = chat["msgs"], chat["people"]
     out = ["# %s\n" % chat["code"],
            "- %s: %s" % (L.participants, ", ".join(people) if people else "-"),
-           "- %s: %d" % (L.message_count, sum(1 for m in msgs if m["s"] is not None))]
+           "- %s: %d" % (L.message_count, sum(1 for m in msgs if m["s"]))]
     if msgs:
         out.append("- %s: %s – %s" % (L.date_range, msgs[0]["dt"][:-6], msgs[-1]["dt"][:-6]))
     out.append("")
@@ -50,7 +83,7 @@ def render(chat, lang, files=None, media_dir_name="media"):
         if d != day:
             day = d
             out.append("## %s\n" % d)
-        rendered, quoted = [], set()
+        rendered, quoted, n_file = [], set(), 0
         for kind, val in m["parts"]:
             if kind == "text":
                 rendered.append(val)
@@ -59,7 +92,10 @@ def render(chat, lang, files=None, media_dir_name="media"):
                 rendered.append("\n".join("> " + l for l in val.split("\n")))
             elif kind == "note":
                 rendered.append("_%s_" % val)
-            else:                       # omitted, and a file: without media the placeholder
+            elif attach is not None and kind != "omitted":
+                rendered.append(_attachment(m, n_file, val, L, media_dir_name, attach))
+                n_file += 1
+            else:                       # media left out; the tab's payload: the files saved for this message
                 saved = media_files(m, files) if files else []
                 if not saved:
                     rendered.append(L.media_omitted)

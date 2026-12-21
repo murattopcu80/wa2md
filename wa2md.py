@@ -24,7 +24,6 @@ import sys
 import tempfile
 import unicodedata
 import zipfile
-from urllib.parse import quote
 
 try:
     import wa2md_lang
@@ -32,6 +31,7 @@ except ImportError:     # run as a script in isolated mode (python -I wa2md.py):
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     import wa2md_lang
 import wa2md_core       # host of the masking core (wa2md_assets/wa2md_core.wasm); loads it on first use
+import wa2md_masked     # the ONE Markdown writer (no engine)
 
 # ---------------------------------------------------------------- message language (command line, help, console)
 # ONE table for every user-facing command-line string of wa2md.py and wa_web.py. Selection order: --lang, then the
@@ -580,6 +580,13 @@ def _unit(f, *a):
     return wa2md_core.unit(f, *a)
 
 
+def _web(f, *a):
+    """One function of the core's rows -> messages code (op `web`, core/src/web.rs) on the current engine state ->
+    its reply dict. wa_web.py builds the messages of a WhatsApp Web bundle through it."""
+    _sync()
+    return wa2md_core.call("web", f=f, a=list(a))
+
+
 def _jmsg(m):
     d = {"s": m.get("sender")}
     if "parts" in m:
@@ -659,7 +666,7 @@ def use_pack(pack):
     return _P
 
 
-IMAGE_EXT = {".jpg", ".jpeg", ".png", ".webp", ".gif"}
+IMAGE_EXT = wa2md_masked.IMAGE_EXT
 # yon isaretleri ve BOM silinir. Sifir genislikli karakterler ve yumusak tire metinde kalir (main gibi; ad
 # eslesmesinde sozcuk siniridir); telefon kalibi rakamlar arasindakileri atlar (_ZWP). Bolunmus adlar kapsam disi.
 INVISIBLE = re.compile("[\u200e\u200f\u202a-\u202e\ufeff]")
@@ -1026,6 +1033,24 @@ class Anonymizer:
     def sender(self, s):
         return self._call("anon_sender", s=s) if s else s
 
+    def mask_chat(self, msgs, found=None, no_media=False):
+        """Every masking call the Markdown of msgs needs, in ONE request (core op `mask_chat` on this anonymizer), in
+        the order the writer walks the chat. found: per message the real name in the export of each of its file parts
+        (None: not in the export). -> {"code", "people": [labels], "msgs": [{"s": label | None, "parts": [[kind,
+        masked text or shown file name]], "fk": [kind id per file part]}], ...}; the counts stay on this anonymizer."""
+        js = []
+        for m in msgs:
+            d = _jmsg(m)
+            d["i"] = self._ids.get(id(m))
+            if d["i"] is None:
+                d["i"] = self._ids[id(m)] = len(self._ids) + 100000
+                self._keep.append(m)
+                d["mx"] = True
+            js.append(d)
+        self._state = None
+        _sync()
+        return wa2md_core.call("mask_chat", id=self._id, msgs=js, f=found, no_media=bool(no_media))
+
     def media_name(self, real):
         """Adinda ad/telefon/e-posta/sohbet adi varsa notr 'medya-N.uzanti' adi (sohbet icinde sirayla).
         Parola/kod algilama dosya adina uygulanmaz (ek adi parola sanilip degistirilmez)."""
@@ -1063,7 +1088,7 @@ def message_parts(m):
 
 # ---- ekler: tur ve kopyalama politikasi (anonim modda anonimlestirilemeyen belge turleri varsayilan kopyalanmaz)
 # tur kimlikleri dilden bagimsiz (media_kind: cekirdek); gosterilen ad dil paketinin etiketidir (_L.kinds)
-COPY_KINDS = {"image", "video", "audio"}   # anonim modda varsayilan yalniz bunlar kopyalanir (izin listesi); digerleri
+COPY_KINDS = wa2md_masked.COPY_KINDS       # anonim modda varsayilan yalniz bunlar kopyalanir (izin listesi); digerleri
 #                                            (kisi karti, PDF, ofis, arsiv, bilinmeyen/uzantisiz) --belgeleri-kopyala ile
 
 
@@ -1084,90 +1109,47 @@ def is_title_line(val, file_names):
 
 
 def render(title, msgs, export, media_dir_name="media", anon=None, no_media=False, copy_docs=False, manifest=None):
-    """-> (md_text, set(referenced existing files), missing_count). anon: Anonymizer veya None.
-    manifest (dict) verilirse her ek icin gosterilen ad -> (tur, durum) doldurulur."""
-    T = (lambda x, m=None, **kw: anon.text(x, m, count=True, **kw)) if anon else (lambda x, m=None, **kw: x)
-    used, missing = {}, 0
+    """-> (md_text, [referenced existing files], missing_count). anon: Anonymizer or None.
+    manifest (dict), when given, is filled per attachment: shown name -> (kind, status).
+
+    The Markdown has ONE writer, wa2md_masked.render. This function only prepares its input: which file of the export
+    each attachment names (export.find), and the parts of every message, masked by the core in one request
+    (Anonymizer.mask_chat) or, without an anonymizer, as they are."""
     manifest = {} if manifest is None else manifest
-    out = []
-    people = []
-    for m in msgs:
-        if m["sender"] and m["sender"] not in people:
-            people.append(m["sender"])
-    real = [m for m in msgs if m["sender"]]
+    jm = [_jmsg(m) for m in msgs]
+    found = None
+    if anon is None or (export is not None and export.files):
+        # the parts of every message as the core splits them; a part that is no text, quote, note or placeholder is a file
+        plan = _unit("render_parts", jm)
+        found = [[export.find(val) if export is not None else None for kind, val, _ in parts if kind not in _PLAIN_PARTS]
+                 for parts in plan]
     if anon:
-        title, people = anon.code, [anon.sender(p) for p in people]
-    out.append(f"# {title}\n")
-    L = _L
-    out.append(f"- {L.participants}: {', '.join(people) if people else '-'}")
-    out.append(f"- {L.message_count}: {len(real)}")
-    if msgs:
-        out.append(f"- {L.date_range}: {msgs[0]['dt']:%Y-%m-%d} – {msgs[-1]['dt']:%Y-%m-%d}")
-    out.append("")
-    day = None
-    # parts of every message and, for a text part, whether it is an attachment title (no password rules): one request
-    plan = _unit("render_parts", [_jmsg(m) for m in msgs])
-    for m, parts in zip(msgs, plan):
-        d = m["dt"].date()
-        if d != day:
-            day = d
-            out.append(f"## {d:%Y-%m-%d}\n")
-        rendered = []
-        quoted = []  # index of rendered items that are quotes
-        sysline = m["sender"] is None      # sistem satiri: sohbet adi da maskelenir (konu degisti, grubu olusturdu)
-        for kind, val, ttl in parts:        # ttl: ek basligi ya da siradan sozcuklu dosya adi: parola sanilmaz
-            if kind == "text":
-                rendered.append(T(val, m, title=sysline or ttl, cred=not ttl))
-            elif kind == "quote":
-                quoted.append(len(rendered))
-                rendered.append("\n".join("> " + l for l in T(val).split("\n")))
-            elif kind == "note":
-                rendered.append(f"_{T(val, title=sysline)}_")
-            elif kind == "omitted":
-                rendered.append(L.media_omitted)
-            else:
-                real_name = export.find(val) if export is not None else None
-                if no_media:
-                    shown = ((anon.media_name(real_name) if anon else real_name) if real_name
-                             else (anon.media_name(os.path.basename(val.replace("\\", "/"))) if anon else val))
-                    manifest.setdefault(shown, (L.kinds[media_kind(val)], L.status_no_media))
-                    rendered.append(L.media_omitted)
-                    continue
-                if real_name is None:      # eksik ek: adi var olan medyayla ayni kuralla notr (medya-N) olur
-                    missing += 1
-                    shown = anon.media_name(os.path.basename(val.replace("\\", "/"))) if anon else val
-                    manifest.setdefault(shown, (L.kinds[media_kind(val)], L.status_missing))
-                    rendered.append(L.file_missing.format(name=shown))
-                    continue
-                shown = anon.media_name(real_name) if anon else real_name
-                kind_ = media_kind(real_name)
-                if anon and kind_ not in COPY_KINDS and not copy_docs:
-                    manifest.setdefault(shown, (L.kinds[kind_], L.status_not_copied))
-                    rendered.append(L.attachment_not_copied.format(name=shown, kind=L.kinds[kind_]))
-                else:
-                    used[real_name] = True
-                    manifest.setdefault(shown, (L.kinds[kind_], L.status_copied))
-                    url = f"{media_dir_name}/{quote(shown)}"
-                    if os.path.splitext(real_name)[1].lower() in IMAGE_EXT:
-                        rendered.append(f"![]({url})")
-                    else:
-                        rendered.append(f"[{shown}]({url})")
-        if m["sender"] is None:
-            out.append(f"_{m['dt']:%H:%M} – {' '.join(r for r in rendered)}_\n")
-        else:
-            out.append(f"**{anon.sender(m['sender']) if anon else m['sender']}** {m['dt']:%H:%M}")
-            if rendered:
-                out.append(join_rendered(rendered, quoted))
-            out.append("")
-    return "\n".join(out), list(used), missing
+        r = anon.mask_chat(msgs, found, no_media)
+        code, people, out = r["code"], r["people"], r["msgs"]
+    else:
+        code, people, out = title, [], []
+        for m, parts, real in zip(msgs, plan, found):
+            if m["sender"] and m["sender"] not in people:
+                people.append(m["sender"])
+            o = {"s": m["sender"], "parts": [], "fk": []}
+            for kind, val, _ in parts:
+                if kind not in _PLAIN_PARTS:
+                    name = real[len(o["fk"])]
+                    o["fk"].append(media_kind(val if no_media or name is None else name))
+                    val = name or val
+                o["parts"].append([kind, val])
+            out.append(o)
+    for i, (m, o) in enumerate(zip(msgs, out)):
+        o["dt"] = f"{m['dt']:%Y-%m-%d}T{m['dt']:%H:%M}"
+        if o.get("fk"):
+            o["fr"] = found[i] if found else [None] * len(o["fk"])
+    attach = {"masked": bool(anon), "no_media": no_media, "copy_docs": copy_docs, "manifest": manifest, "used": {}, "missing": 0}
+    md = wa2md_masked.render({"code": code, "people": people, "msgs": out}, labels=_L, media_dir_name=media_dir_name,
+                             attach=attach)
+    return md, list(attach["used"]), attach["missing"]
 
 
-def join_rendered(rendered, quoted):
-    """Parcalari birlestirir; alinti blogundan sonra bos satir (yoksa sonraki satir alintiya yapisir)."""
-    out = rendered[0]
-    for i in range(1, len(rendered)):
-        out += ("\n\n" if (i - 1) in quoted else "  \n") + rendered[i]
-    return out
+_PLAIN_PARTS = ("text", "quote", "note", "omitted")
 
 
 def copy_media(export, names, dest, rename=None):
