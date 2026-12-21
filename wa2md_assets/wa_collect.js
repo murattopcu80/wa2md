@@ -17,6 +17,13 @@
  *         `import` Python'da acar ve tek maskeleyiciyle (wa2md.write_chat) maskeler. Medya (fotograf) eskisi gibi kalir.
  *         Playwright yolu: opts.emit = window.waEmit (Python parcalari alir). Ikisi de ayni parcalari uretir;
  *         `wa_web.py import` Markdown'a cevirir (tek yazici wa2md.write_chat).
+ *         Mask mode (issue #26): opts.mask = {core: <base64 | ArrayBuffer | Uint8Array of wa2md_core.wasm>, lang, packs,
+ *         today, boundary: {last5, last_iso, until_iso}, extra, chatNo}. The rows stay in page memory; the masking core
+ *         runs IN THE PAGE (loadCore below: WebAssembly.instantiate, no eval, no network) and only its reply leaves
+ *         through emit: one part {masked: true, round: <tab_round reply>} with no rows, no chat name and no row id. Media
+ *         parts are named media-<n> (the order of saving). Without mask.boundary the round selects like `import`
+ *         (opts.from / to / max). Checkpoints are masked snapshots. Status, console and file names carry counts and
+ *         states only. No seal in this mode (nothing unmasked is emitted).
  * Dosya ASCII'dir (Windows panosu icin): Turkce karakterler \u kacislaridir.
  */
 (() => {
@@ -419,15 +426,82 @@
     return { alg: "wa2md-seal-2", kid: cfg.kid, nonce: b64of(iv), ct: b64of(ct), tag: b64of(await hmac(kMac, macIn)) };
   }
 
+  // ------------------------------------------------------------------ mask mode: the core in the page (issue #26)
+  // The ONE loader of wa2md_core.wasm for a browser. The module imports nothing and exports `memory` and the C ABI of
+  // core/src/lib.rs: wa2md_alloc(len) -> ptr, wa2md_free(ptr, len), wa2md_call(ptr, len) -> (ptr << 32 | len) as i64;
+  // requests and replies are UTF-8 JSON (core/tests/wasm_smoke.py drives the same ABI under wasmtime). No eval, no
+  // new Function, no network: the caller hands in the bytes. The page needs 'wasm-unsafe-eval' in its script-src (WhatsApp
+  // Web has it). `call` throws when the core reports an error (fixed texts, no row content) or traps; after a trap the
+  // instance is unusable. A lone surrogate in a string becomes U+FFFD (TextEncoder).
+  function coreBytes(c) {
+    if (typeof c === "string") {
+      const bin = atob(c), u8 = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+      return u8;
+    }
+    return c instanceof ArrayBuffer ? new Uint8Array(c) : c;
+  }
+  async function loadCore(bytes) {
+    const { instance } = await WebAssembly.instantiate(coreBytes(bytes), {});
+    const x = instance.exports;
+    const enc = new TextEncoder();
+    const dec = new TextDecoder("utf-8", { fatal: true });
+    let dead = false;
+    function call(obj) {
+      if (dead) throw new Error("wa2md core: instance is unusable after a trap");
+      const req = enc.encode(JSON.stringify(obj));
+      let text;
+      try {
+        const ptr = x.wa2md_alloc(req.length);
+        // take the view after the allocation: growing the memory detaches older views
+        new Uint8Array(x.memory.buffer, ptr, req.length).set(req);
+        const packed = BigInt.asUintN(64, x.wa2md_call(ptr, req.length));
+        x.wa2md_free(ptr, req.length);
+        const rptr = Number(packed >> 32n);
+        const rlen = Number(packed & 0xffffffffn);
+        text = dec.decode(new Uint8Array(x.memory.buffer, rptr, rlen));
+        x.wa2md_free(rptr, rlen);
+      } catch (e) {
+        dead = true;
+        throw new Error("wa2md core: stopped (" + (e && e.name || "Error") + ")");
+      }
+      const reply = JSON.parse(text);
+      if (reply && typeof reply.error === "string") throw new Error("wa2md core: " + reply.error);
+      return reply;
+    }
+    return { call };
+  }
+  /** The tab_round request of one chat: a boundary (incremental round) or, without one, the selection of `import`. */
+  function maskRequest(mask, title, rows, opts, chatNo) {
+    const q = { op: "tab_round", rows, chat: title, today: mask.today || new Date().toLocaleDateString("sv-SE"),
+      lang: mask.lang || LANG, packs: mask.packs || null, extra: mask.extra || null, chat_no: chatNo,
+      opts: { media: !opts.noMedia } };
+    if (mask.boundary) q.boundary = mask.boundary;
+    else q.select = { from: opts.from || null, to: opts.to || null, max: opts.max || null };
+    return q;
+  }
+  // An error text that may leave the page in mask mode: the collector's own fixed texts and the core's fixed texts; of
+  // anything else (a browser exception whose message could quote page content) only the type name.
+  let maskMode = false;
+  const OWN_ERR = new Set();
+  const ownErr = (text) => { OWN_ERR.add(text); return new Error(text); };
+  function errText(e) {
+    const m = String(e && e.message || e);
+    if (!maskMode) return m;
+    return OWN_ERR.has(m) || m.startsWith("wa2md core: ") ? m : (e && e.name) || "Error";
+  }
+
   // ------------------------------------------------------------------ paketleme
   // run: {asked, index, started} of the whole run (run()); the final part of a sealed chat carries runChats = the number of
   // chats the run started (known once no further chat will start: stop pressed or the last requested chat), else the number
   // requested (an upper bound). `import` uses it to know when every session of the run is imported (issue #21).
-  function makeBundler(emit, chat, maxPartMb, sealCfg, run) {
+  // maskFn (mask mode, issue #26): rows -> the core's tab_round reply. With it the row parts (checkpoint, final) carry that
+  // reply under `round` and neither rows nor the chat name; the file name says "masked".
+  function makeBundler(emit, chat, maxPartMb, sealCfg, run, maskFn) {
     const session = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
     // muhurlu pakette dosya adinda da sohbet adi yok
-    const slug = sealCfg ? "sealed" : (fold(chat).replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 24) || "sohbet");
-    let n = 0, buf = [], size = 0;
+    const slug = maskFn ? "masked" : sealCfg ? "sealed" : (fold(chat).replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 24) || "sohbet");
+    let n = 0, buf = [], size = 0, this_reply = null;
     const mediaParts = []; // medya tasiyan parca numaralari: snapshot/final yalniz bunlara dayanir (eski ara kayitlar gerekmez)
     const limit = maxPartMb * 1024 * 1024;
     const emitPart = async (part) => {
@@ -436,7 +510,14 @@
       const name = `wa-bundle-${slug}-${session}-${String(n).padStart(3, "0")}.json`;
       let body = Object.assign({}, part, part.rows ? { mediaParts: mediaParts.slice() } : {});
       if (n === 1 && run) run.started += 1;   // the chat has a session from its first part on
-      if (sealCfg) { // satirlar + sohbet adi yalniz muhurlu yukte; baslikta ad yok
+      if (maskFn) {
+        if (body.rows) { // the rows never leave: the core masks them here and only its reply goes into the part
+          const rowCount = body.rows.length;
+          this_reply = maskFn(body.rows);
+          delete body.rows;
+          body = Object.assign(body, { masked: true, rowCount, round: this_reply });
+        }
+      } else if (sealCfg) { // satirlar + sohbet adi yalniz muhurlu yukte; baslikta ad yok
         if (body.rows) {
           if (body.final && run) body.runChats = stopRequested || run.index >= run.asked ? run.started : run.asked;
           const aad = headerAad(Object.assign({ session, part: n }, body));
@@ -450,6 +531,7 @@
     };
     return {
       count: () => n,
+      reply: () => this_reply,   // mask mode: the reply of the newest row part
       async addMedia(key, mime, b64) {
         buf.push({ key, mime, b64 });
         size += b64.length;
@@ -599,7 +681,7 @@
       if (SEL.chat_list_scroller.some((s) => document.querySelector(s))) return;
       await sleep(500);
     }
-    throw new Error(T("err_list"));
+    throw ownErr(T("err_list"));
   }
 
   async function listChats() {
@@ -641,7 +723,7 @@
   async function openChat(query) {
     await waitReady();
     const inp = qf(document, "search_input");
-    if (!inp) throw new Error(T("err_search"));
+    if (!inp) throw ownErr(T("err_search"));
     try {
       let pick = { status: "none" };
       let rows = [];
@@ -728,8 +810,8 @@
 
   async function collectChat(title, opts, bundler) {
     const sc = document.querySelector(SEL.msg_scroller[0]);
-    if (!sc) throw new Error(T("err_scroller"));
-    const st = { order: [], rows: new Map(), divBefore: new Map(), saved: new Set(), tries: new Map(), olderPrompt: false };
+    if (!sc) throw ownErr(T("err_scroller"));
+    const st = { order: [], rows: new Map(), divBefore: new Map(), saved: new Set(), tries: new Map(), olderPrompt: false, seq: 0 };
     const fromNum = isoNum(opts.from);
     let mdy = false;
 
@@ -768,8 +850,10 @@
         st.tries.set(k, tries + 1);
         const res = await saveItem(it, sc, tries >= 1 || last, k);
         if (res) {
-          m.key = k; m.mime = res.mime;
-          await bundler.addMedia(k, res.mime, res.b64);
+          // mask mode: the key that leaves the page is media-<n> (the order of saving); k (built from the row id) stays here
+          const outKey = opts.mask ? "media-" + (st.seq += 1) : k;
+          m.key = outKey; m.mime = res.mime;
+          await bundler.addMedia(outKey, res.mime, res.b64);
         }
       }
     };
@@ -900,13 +984,16 @@
 
   async function exportChat(name, opts, emit, run) {
     const pick = await openChat(name);
-    if (pick.status === "none") return { chat: name, error: T("err_none") };
-    if (pick.status === "ambiguous") return { chat: name, error: T("err_ambiguous") + pick.count + T("err_ambiguous_end") };
-    if (pick.status === "error") return { chat: name, error: pick.message };
+    const who = opts.mask ? {} : { chat: name };   // mask mode: a result carries counts and states only
+    if (pick.status === "none") return Object.assign(who, { error: T("err_none") });
+    if (pick.status === "ambiguous") return Object.assign(who, { error: T("err_ambiguous") + pick.count + T("err_ambiguous_end") });
+    if (pick.status === "error") return Object.assign(who, { error: pick.message });
     const title = pick.title;
     beat({ phase: "opened" });
     await pause(1.0, 2.0);
-    const bundler = makeBundler(emit, title, opts.maxPartMb, opts.seal && opts.seal.kid && opts.seal.key ? opts.seal : null, run);
+    const chatNo = opts.mask ? (+opts.mask.chatNo || 1) + run.written : 0;
+    const maskFn = opts.mask ? (rows) => run.core.call(maskRequest(opts.mask, title, rows, opts, chatNo)) : null;
+    const bundler = makeBundler(emit, title, opts.maxPartMb, !maskFn && opts.seal && opts.seal.kid && opts.seal.key ? opts.seal : null, run, maskFn);
     const st = await collectChat(title, opts, bundler);
     const rows = rowsOf(st);
     const empty = st.order.length - rows.length;
@@ -914,6 +1001,12 @@
     const missing = rows.reduce((n, r) => n + r.media.filter((m) => !m.key && m.kind !== "document").length, 0);
     const stopped = stopRequested;
     const parts = await bundler.finish(rows, infoOf(st, opts, stopped ? { stopped: true } : {}));
+    if (maskFn) {
+      const r = bundler.reply() || {};
+      if (r.state === "new") run.written += 1;
+      return { rows: rows.length, media, missing, parts, emptyRows: empty, olderOnPhone: st.olderPrompt, stopped,
+        round: r.state || null, newCount: r.n_new || 0 };
+    }
     return { chat: title, rows: rows.length, media, missing, parts, emptyRows: empty, olderOnPhone: st.olderPrompt, stopped };
   }
 
@@ -923,7 +1016,8 @@
     stopRequested = false;
     state.pace = opts.pace;
     LANG = opts.lang === "tr" ? "tr" : "en";
-    if (opts.log) state.log = opts.log;
+    state.log = opts.log || ((m) => console.log("[wa] " + m));
+    maskMode = !!opts.mask;
     const rawEmit = opts.emit || downloadEmit;
     status = window.__waStatus = { state: "running", results: [], startedAt: Date.now(), heartbeat: Date.now(), alive: Date.now(),
       phase: "start", chatIndex: 0, parts: [] };
@@ -937,18 +1031,22 @@
     // olay dongusu canli mi: asili kalmada alive de durur; yavas ilerlemede alive akar, heartbeat gec kalir
     const alive = setInterval(() => { status.alive = Date.now(); }, 2000);
     renderPanel();
-    const runInfo = { asked: opts.chats.length, index: 0, started: 0 };
+    const runInfo = { asked: opts.chats.length, index: 0, started: 0, written: 0, core: null };
     try {
+      if (opts.mask) { // load the core first: a page that refuses WebAssembly fails here, before anything is collected
+        try { runInfo.core = await loadCore(opts.mask.core); } catch (e) { throw new Error("wa2md core: cannot load (" + (e && e.name || "Error") + ")"); }
+        opts.mask = Object.assign({}, opts.mask, { core: null });
+      }
       await waitReady();
       for (const name of opts.chats) {
         if (stopRequested) break; // durdurma: kalan sohbetlere gecilmez
         status.chatIndex += 1;
         runInfo.index = status.chatIndex;
-        state.log(T("log_chat") + name);
+        state.log(T("log_chat") + (opts.mask ? "#" + status.chatIndex : name));   // mask mode: no name on the console
         try {
           status.results.push(await exportChat(name, opts, emit, runInfo));
         } catch (e) {
-          status.results.push({ chat: name, error: T("err_collect") + String(e && e.message || e).slice(0, 200) });
+          status.results.push(Object.assign(opts.mask ? {} : { chat: name }, { error: T("err_collect") + errText(e).slice(0, 200) }));
         }
         await pause(1.5, 3.0);
       }
@@ -956,7 +1054,7 @@
       if (stopRequested) status.stopped = true;
     } catch (e) {
       status.state = "error";
-      status.error = String(e && e.message || e);
+      status.error = errText(e);
     } finally {
       clearInterval(alive);
       beat({ phase: "end" });
@@ -966,7 +1064,7 @@
     return status;
   }
 
-  window.__waCollect = { SEL, run, stop, stopped: () => stopRequested, seal, headerAad, listChats, openChat, parseRow, pickChat, normName, squash, partBlob, blobToB64, textOf, quoteText, shortId, mergeOrder, stampDay };
+  window.__waCollect = { SEL, run, stop, loadCore, stopped: () => stopRequested, seal, headerAad, listChats, openChat, parseRow, pickChat, normName, squash, partBlob, blobToB64, textOf, quoteText, shortId, mergeOrder, stampDay };
   if (window.__WA_OPTS) {
     const o = window.__WA_OPTS;
     delete window.__WA_OPTS;

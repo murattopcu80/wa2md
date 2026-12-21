@@ -1,5 +1,5 @@
 """Smoke test of the WebAssembly build of the core (issue #26) under wasmtime, through the C ABI the browser loader
-(core/tools/tab_loader.js) uses. Run from anywhere with a Python that has the `wasmtime` package, after
+(loadCore in wa2md_assets/wa_collect.js) uses. Run from anywhere with a Python that has the `wasmtime` package, after
 
     cargo build --release --example call      (in core/; the module is the committed wa2md_assets/wa2md_core.wasm,
                                                built by core/build.sh; WA2MD_WASM names another file)

@@ -204,6 +204,18 @@ MSG = {
                        "tr": "   şüpheli kalan: {n} sözcük ({first} öncelikli), {passes} geçiş -> {path} (çıktının "
                              "dışında; olası gerçek adlar içerir, paylaşma, yalnız sen bak)"},
     "review_zero": {"en": "   suspect remaining: 0", "tr": "   şüpheli kalan: 0"},
+    "review_count_only": {"en": "   suspect remaining: {n} words (masked in the browser tab: the word list stays there and "
+                                "is not written; for the list use the console path, `snippet` + `import`)",
+                          "tr": "   şüpheli kalan: {n} sözcük (maskeleme tarayıcı sekmesinde yapıldı: sözcük listesi orada "
+                                "kalır, yazılmaz; liste için konsol yolunu kullan, `snippet` + `import`)"},
+    "web_masked_leak": {"en": "the masked text still shows {n} raw name / number / e-mail match(es): nothing was written "
+                              "(the check runs in the browser tab; the console path, `snippet` + `import`, writes the "
+                              "file and the review list).",
+                        "tr": "maskelenmiş metinde hâlâ {n} ham ad / numara / e-posta eşleşmesi var: hiçbir şey "
+                              "yazılmadı (denetim tarayıcı sekmesinde yapılır; konsol yolu, `snippet` + `import`, "
+                              "dosyayı ve inceleme listesini yazar)."},
+    "web_masked_mismatch": {"en": "the masked chat has {got} messages, {want} were expected: nothing was written.",
+                            "tr": "maskelenmiş sohbette {got} mesaj var, {want} bekleniyordu: hiçbir şey yazılmadı."},
     "limit_note": {"en": "Mode: removal of direct identifiers. In the legal sense (for example under the Turkish KVKK) "
                          "the result is NOT anonymous while content that identifies people remains in the text or photos, "
                          "or while the original chat exists: names that are not in a dictionary and nicknames, photo "
@@ -1303,15 +1315,17 @@ def anonim_preflight(args, out_dir):
     return None
 
 
-def write_manifest(folder, manifest):
-    """Sohbet-N/ekler.md: her ek (anonim ad), turu ve durumu. -> (kopyalanan Counter, kopyalanmayan Counter)."""
+def write_manifest(folder, manifest, labels=None):
+    """Sohbet-N/ekler.md: her ek (anonim ad), turu ve durumu. -> (kopyalanan Counter, kopyalanmayan Counter).
+    labels: the label set to write with (default: the active one; the masked web path passes the payload's)."""
+    L = labels or _L
     copied, skipped = {}, {}
-    lines = list(_L.manifest_head)
+    lines = list(L.manifest_head)
     for shown, (kind, status) in manifest.items():
         lines.append(f"| {shown.replace('|', '/')} | {kind} | {status} |")
-        d = copied if status == _L.status_copied else skipped
+        d = copied if status == L.status_copied else skipped
         d[kind] = d.get(kind, 0) + 1
-    with open(os.path.join(folder, _L.manifest_file), "w", encoding="utf-8", newline="\n") as f:
+    with open(os.path.join(folder, L.manifest_file), "w", encoding="utf-8", newline="\n") as f:
         f.write("\n".join(lines) + "\n")
     return copied, skipped
 

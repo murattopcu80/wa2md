@@ -1,19 +1,41 @@
-"""Markdown of a masked chat (issue #26): the text `wa2md.render` writes for `--no-media`, built from the payload
-the core's `tab_round` / `mask_chat` returns, {"code", "people", "msgs": [{"dt": "YYYY-MM-DDTHH:MM", "s": label or
-null, "parts": [[kind, masked text]]}]}. Standard library only; from the tool it reads only the output label strings.
+"""Markdown of a masked chat (issue #26): the ONE writer of the text for the payload that the core's `tab_round`
+returns from the WhatsApp Web tab, {"code", "people", "msgs": [{"dt": "YYYY-MM-DDTHH:MM", "s": label or null,
+"parts": [[kind, masked text]], "mk": [media kinds], "mf": [media key or null]}]}.
 
-As a filter (the parity test uses it): one JSON object {"lang", "chat"} per input line -> one {"md"} per output line.
+Without media it is byte for byte the text `wa2md.render` writes for `--no-media` (proof: core/tests/tab_parity.rs,
+"render parity", which runs this file as a filter, and tests/test_masked.py). Standard library and the label strings
+of the language packs only: no masking engine and no `wasmtime` on this path (the masking already happened in the tab).
+
+As a filter: one JSON object {"lang", "chat"} per input line -> one {"md"} per output line.
 """
 import io
 import json
 import os
 import sys
+from urllib.parse import quote
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
-import wa2md_lang  # noqa: E402
+try:
+    import wa2md_lang
+except ImportError:     # run as a script from another folder: the package sits next to this file
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import wa2md_lang
+
+IMAGE_EXT = {".jpg", ".jpeg", ".png", ".webp", ".gif"}   # as wa2md.IMAGE_EXT: shown inline
 
 
-def render(chat, lang):
+def media_files(m, files):
+    """The saved media files of one message, in the order of its media items: [(kind, file name)]."""
+    out = []
+    for kind, key in zip(m.get("mk") or [], m.get("mf") or []):
+        if key and files.get(key):
+            out.append((kind, files[key]))
+    return out
+
+
+def render(chat, lang, files=None, media_dir_name="media"):
+    """-> the Markdown text. files ({media key: file name in the media folder}, only when media was requested): a
+    message's saved files are referenced where the `--no-media` text has its placeholder; the placeholder stays for a
+    message none of whose media was saved."""
     L = wa2md_lang.load_pack(lang).labels
     msgs, people = chat["msgs"], chat["people"]
     out = ["# %s\n" % chat["code"],
@@ -37,8 +59,13 @@ def render(chat, lang):
                 rendered.append("\n".join("> " + l for l in val.split("\n")))
             elif kind == "note":
                 rendered.append("_%s_" % val)
-            else:                       # omitted, and a file: media is not part of this output
-                rendered.append(L.media_omitted)
+            else:                       # omitted, and a file: without media the placeholder
+                saved = media_files(m, files) if files else []
+                if not saved:
+                    rendered.append(L.media_omitted)
+                for _, name in saved:
+                    url = "%s/%s" % (media_dir_name, quote(name))
+                    rendered.append("![](%s)" % url if os.path.splitext(name)[1].lower() in IMAGE_EXT else "[%s](%s)" % (name, url))
         if m["s"] is None:
             out.append("_%s – %s_\n" % (hm, " ".join(rendered)))
         else:

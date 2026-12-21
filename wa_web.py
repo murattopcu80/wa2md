@@ -5,10 +5,13 @@ Collection (DOM reading, scrolling, photo blobs) lives in ONE JavaScript file: w
 
   1) CONSOLE (the working path): `snippet` prints / copies the ready-made JS; you paste it into F12 -> Console in the
      WhatsApp tab; bundles (wa-bundle-*.json) land in Downloads; `import` converts them to Markdown.
-  2) CDP (experimental, connection not verified): `export` attaches to a running Chrome with Playwright, runs the same
-     wa_collect.js, takes the bundles directly and writes them through the same import code.
+  2) CDP (experimental, connection not verified): `export` attaches to a running Chrome with Playwright and runs the same
+     wa_collect.js. When anonymizing (the default) the chat is masked INSIDE the tab by the masking core
+     (tab_round, write_masked: only the masked text reaches Python, issue #26); with --no-anonymize it takes the
+     bundles directly and writes them through the same import code.
 
-Both paths write the Markdown with wa2md.write_chat (one writer).
+`import` and the unmasked export write the Markdown with wa2md.write_chat; the masked round writes the same text
+from the masked payload (wa2md_masked.render).
 
     python wa_web.py snippet --chats "Ali Veli,Sample Group" [--from YYYY-MM-DD] [--to YYYY-MM-DD] [--max-messages N] [--no-media]
     python wa_web.py import <bundle files or folder> --out <folder>
@@ -35,10 +38,12 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unicodedata
 
 import wa2md
 import wa2md_lang  # noqa: E402 - importable once wa2md has set up its path
+import wa2md_masked  # noqa: E402 - the Markdown of a masked payload (no engine)
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 COLLECT_JS = os.path.join(HERE, "wa2md_assets", "wa_collect.js")
@@ -774,6 +779,239 @@ def export_chat_cdp(page, name, args, staging, seal_cfg=None):
         " return await window.__waCollect.run(o); }", opts)
 
 
+# ------------------------------------------------------------------ SECTION: masked round in the tab (issue #26)
+# The collector's mask mode runs the masking core inside the WhatsApp Web tab (wa_collect.js, loadCore): the raw rows,
+# names and numbers stay in the page; what crosses to Python is the core's `tab_round` reply (masked parts, labels,
+# boundary hashes, counts) and, when media is asked for, the media bytes under the names media-<n>. No seal on this
+# path: nothing unmasked is emitted. Python needs no masking engine here (no wasmtime): write_masked only formats.
+CORE_WASM = os.path.join(HERE, "wa2md_assets", "wa2md_core.wasm")
+MEDIA_KEY_RE = re.compile(r"^media-\d{1,9}$")
+WEB_TO_KIND = {"image": "image", "gif": "video", "video": "video", "audio": "audio"}   # web media kind -> Labels.kinds key
+
+
+def read_core():
+    """The bytes of the masking core module (the same file wa2md_core.py runs under wasmtime)."""
+    with open(CORE_WASM, "rb") as f:
+        return f.read()
+
+
+class TabRoundError(RuntimeError):
+    """The masked round gave no usable reply. kind: 'collect' (the collector reported an error; detail = its text, which
+    in mask mode is a fixed text without chat content), 'timeout', 'protocol' (a part that is not a masked part: refused,
+    not stored). partial: the payload of the newest masked checkpoint when one arrived, else None."""
+
+    def __init__(self, kind, detail="", partial=None):
+        super().__init__(f"masked round failed ({kind}){': ' + detail if detail else ''}")
+        self.kind, self.detail, self.partial = kind, detail, partial
+
+
+# The page keeps the emitted parts (masked reply, media) in a queue that Python drains by polling: no binding to expose,
+# no evaluate call that stays open for the whole collection.
+_RUN_JS = """(o) => { const out = window.__waOut = []; window.__waRunDone = false;
+  o.emit = (p, n) => { out.push(JSON.stringify(p)); };
+  window.__waCollect.run(o).then(() => { window.__waRunDone = true; }, () => { window.__waRunDone = true; });
+  return true; }"""
+_POLL_JS = "() => ({done: !!window.__waRunDone, parts: (window.__waOut || []).splice(0, 4)})"
+_STATUS_JS = """() => { const s = window.__waStatus || {}; return {state: s.state || null, error: s.error || null,
+  stopped: !!s.stopped, results: (s.results || []).map(x => ({error: x.error || null, rows: x.rows || 0,
+  media: x.media || 0, missing: x.missing || 0, emptyRows: x.emptyRows || 0, round: x.round || null}))}; }"""
+
+
+def _iso_day(d):
+    return d.isoformat() if hasattr(d, "isoformat") else (d or None)
+
+
+def _masked_payload(part, files, media_dir, lang, packs, complete):
+    """A masked row part -> the payload: the core's reply plus `lang`, `packs` (the option, None = auto), `collect`
+    (counts and flags of the collection) and `media_files` {media key: file name in media_dir} of the files that the
+    returned messages reference. Media files that no returned message references are removed."""
+    p = dict(part.get("round") or {})
+    used = {k for m in (p.get("chat") or {}).get("msgs", []) for k in (m.get("mf") or []) if k}
+    for key, name in files.items():
+        if key not in used:
+            try:
+                os.remove(os.path.join(media_dir, name))
+            except OSError:
+                pass
+    p["lang"], p["packs"] = lang, packs
+    p["media_files"] = {k: files[k] for k in sorted(used) if k in files}
+    p["collect"] = {"rows": part.get("rowCount") or 0, "emptyRows": part.get("emptyRows") or 0, "part": part.get("part"),
+                    "olderOnPhone": bool(part.get("olderOnPhone")), "stopped": bool(part.get("stopped")), "complete": complete}
+    return p
+
+
+def tab_round(page, chat, boundary=None, lang="tr", packs=None, media_dir=None, extra=None, chat_no=1, date_from=None,
+              date_to=None, max_messages=0, today=None, older_from_phone=False, checkpoint_minutes=10, pace=None,
+              timeout=1800, poll_ms=2000, core=None):
+    """One masked round of one chat on an open WhatsApp Web page (a Playwright page the caller holds): inject the
+    collector and the core (the module bytes travel as a base64 argument of page.evaluate, never as page source),
+    collect, mask IN THE PAGE and return the reply. The chat name goes in as an argument; no row, name or number
+    comes back.
+
+    boundary {last5: [sha256 | {sha256}], last_iso[, until_iso]}: an incremental round (messages after the boundary).
+    Without it: the selection of `import` (date_from / date_to / max_messages). date_from also limits the scrolling.
+    media_dir: a folder to receive the media of the returned messages as media-<n>.<ext> (None: no media is read).
+    -> payload dict: the core's reply (`state` new | none | leak | mismatch, `n_new`, `first_iso`, `last_iso`, `last5`,
+    `stats`, `review_count`, `pack`, and for `new` the masked `chat`) plus `lang`, `packs`, `collect`, `media_files`.
+    Raises TabRoundError when the collection failed or timed out."""
+    packs = list(packs) if packs else None
+    opts = {"chats": [chat], "from": _iso_day(date_from), "to": _iso_day(date_to), "max": int(max_messages or 0),
+            "noMedia": media_dir is None, "olderFromPhone": bool(older_from_phone),
+            "pace": float(os.environ.get("WA_PACE", "1")) if pace is None else float(pace), "lang": lang,
+            "checkpointMin": max(0.0, float(checkpoint_minutes or 0)), "maxPartMb": 8,
+            "mask": {"core": base64.b64encode(core or read_core()).decode("ascii"), "lang": lang, "packs": packs,
+                     "today": _iso_day(today), "boundary": boundary, "extra": list(extra) if extra else None,
+                     "chatNo": int(chat_no)}}
+    if media_dir is not None:
+        os.makedirs(media_dir, exist_ok=True)
+    inject_collector(page)
+    page.evaluate(_RUN_JS, opts)
+    final = snap = None
+    files = {}
+    deadline = time.monotonic() + timeout
+
+    def partial():
+        return _masked_payload(snap, files, media_dir, lang, packs, False) if snap else None
+
+    while True:
+        page.wait_for_timeout(poll_ms)
+        got = page.evaluate(_POLL_JS)
+        for text in got["parts"]:
+            part = json.loads(text)
+            if part.get("format") != "wa-web-bundle" or any(part.get(k) is not None for k in ("rows", "sealed", "chat")):
+                raise TabRoundError("protocol")       # not a part of mask mode: its content is not stored anywhere
+            for item in part.get("media") or []:
+                key = str(item.get("key", ""))
+                if media_dir is None or not MEDIA_KEY_RE.match(key):
+                    continue
+                name = key + ext_for(item.get("mime"))
+                fd = os.open(os.path.join(media_dir, name), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+                with os.fdopen(fd, "wb") as f:
+                    f.write(base64.b64decode(item.get("b64", "")))
+                files[key] = name
+            if part.get("masked"):
+                if part.get("final"):
+                    final = part
+                else:
+                    snap = part
+        if got["done"] and not got["parts"]:
+            break
+        if time.monotonic() > deadline:
+            try:
+                page.evaluate("() => { window.__waCollect && window.__waCollect.stop(); }")
+            except Exception:  # noqa: BLE001 - the tab may be gone
+                pass
+            raise TabRoundError("timeout", partial=partial())
+    status = page.evaluate(_STATUS_JS)
+    res = (status.get("results") or [{}])[0]
+    if status.get("state") != "done" or res.get("error") or final is None:
+        raise TabRoundError("collect", str(status.get("error") or res.get("error") or ""), partial())
+    payload = _masked_payload(final, files, media_dir, lang, packs, True)
+    payload["collect"].update(media=res.get("media", 0), missing=res.get("missing", 0), run_stopped=bool(status.get("stopped")))
+    return payload
+
+
+def write_masked(payload, out_dir, media_dir=None):
+    """Write a masked payload (tab_round, state 'new') as <out_dir>/<Chat-N>/<Chat-N>.md, byte for byte the text
+    `import --no-media` writes for the same messages (wa2md_masked.render). With media_dir (the folder tab_round filled)
+    the referenced files move to <Chat-N>/media/ and are listed in the attachments file. The console lines are those
+    of wa2md.write_chat, from the payload's counts; the review list is not written on this path (it never left the
+    tab): only its count is printed. No masking engine is loaded. -> md_path"""
+    chat = payload.get("chat")
+    if payload.get("state") != "new" or not chat:
+        raise ValueError("masked payload without a chat (state %s)" % payload.get("state"))
+    lang = payload.get("lang") or wa2md.current_lang()
+    L = wa2md_lang.load_pack(lang).labels
+    shown = wa2md.sanitize(chat["code"])
+    folder = os.path.join(out_dir, shown)
+    os.makedirs(folder, exist_ok=True)
+    files, manifest, copied, missing = {}, {}, 0, 0
+    if media_dir is not None:
+        avail = payload.get("media_files") or {}
+        for m in chat["msgs"]:
+            kinds, keys = m.get("mk") or [], m.get("mf") or []
+            for j, kind in enumerate(kinds):
+                name = avail.get(keys[j]) if j < len(keys) and keys[j] else None
+                if name and os.path.isfile(os.path.join(media_dir, name)):
+                    os.makedirs(os.path.join(folder, "media"), exist_ok=True)
+                    shutil.move(os.path.join(media_dir, name), os.path.join(folder, "media", name))
+                    files[keys[j]] = name
+                    manifest[name] = (L.kinds[WEB_TO_KIND.get(kind, "other")], L.status_copied)
+                    copied += 1
+                elif kind != "document":          # documents are never downloaded by the collector
+                    missing += 1
+    md = wa2md_masked.render(chat, lang, files or None)
+    md_path = os.path.join(folder, shown + ".md")
+    with open(md_path, "w", encoding="utf-8", newline="\n") as f:
+        f.write(md)
+    real = sum(1 for m in chat["msgs"] if m["s"] is not None)
+    print(wa2md.t("summary", shown=shown, real=real, copied=copied, missing=missing, path=md_path))
+    if payload.get("packs") is None and payload.get("pack"):
+        codes = str(payload["pack"]).split("@")[0].split("+")
+        print(wa2md.t("packs_auto", codes=", ".join(codes), n=len(codes), total=len(wa2md_lang.PACKS)))
+    if manifest:
+        c, sk = wa2md.write_manifest(folder, manifest, L)
+        fmt = lambda d: ", ".join(f"{k} {v}" for k, v in sorted(d.items(), key=lambda x: -x[1])) or "-"
+        print(wa2md.t("attach_warn", c=sum(c.values()), cd=fmt(c), s=sum(sk.values()), sd=fmt(sk),
+                      path=os.path.join(folder, L.manifest_file)))
+        print(wa2md.t("media_warn", n=copied))
+    print(wa2md.t("masked", counts=wa2md._count_line(payload.get("stats") or {}) or "-"))
+    n = int(payload.get("review_count") or 0)
+    print(wa2md.t("review_count_only", n=n) if n else wa2md.t("review_zero"))
+    print("   " + wa2md.t("limit_note"))
+    return md_path
+
+
+def _export_masked(page, name, args, ref_no, chat_no):
+    """One chat of `export` through the masked round. -> (chats written: 0 | 1, stop pressed)"""
+    ref = wa2md.t("ref_input", n=ref_no)
+    media_dir = None if getattr(args, "no_media", False) else tempfile.mkdtemp(prefix="wa_cdp_media_")
+    packs = wa2md.current_packs()
+    try:
+        salvaged = False
+        try:
+            p = tab_round(page, name, lang=wa2md.current_lang(), packs=None if packs == "auto" else packs,
+                          media_dir=media_dir, extra=getattr(args, "extra_names", None), chat_no=chat_no,
+                          date_from=args.date_from, date_to=args.date_to, max_messages=args.max_messages or 0,
+                          older_from_phone=getattr(args, "older_from_phone", False),
+                          checkpoint_minutes=getattr(args, "checkpoint_minutes", 10))
+        except TabRoundError as e:
+            print(f"{wa2md.t('err')} [{ref}]: {e.detail or wa2md.t('web_collect_failed_kind', kind=e.kind)}", file=sys.stderr)
+            p = e.partial
+            if not p or p.get("state") != "new":
+                return 0, False
+            print(wa2md.t("web_salvage"))      # a masked checkpoint arrived before the failure (issue #20)
+            salvaged = True
+        except NotReady:
+            raise
+        except Exception as e:  # noqa: BLE001 - no trace on the console (it could quote page content)
+            print(f"{wa2md.t('err')} [{ref}]: " + wa2md.t("web_collect_failed_kind", kind=type(e).__name__), file=sys.stderr)
+            return 0, False
+        col = p.get("collect") or {}
+        stopped = bool(col.get("stopped") or col.get("run_stopped"))
+        if p.get("state") == "none":
+            print(f"{wa2md.t('warn')} [{ref}]: " + wa2md.t("empty_range_web"), file=sys.stderr)
+            return 0, stopped
+        if p.get("state") == "leak":
+            print(f"{wa2md.t('err')} [{ref}]: " + wa2md.t("web_masked_leak", n=p.get("leak")), file=sys.stderr)
+            return 0, stopped
+        if p.get("state") != "new":
+            print(f"{wa2md.t('err')} [{ref}]: " + wa2md.t("web_masked_mismatch", got=p.get("n_real"), want=p.get("n_new")),
+                  file=sys.stderr)
+            return 0, stopped
+        write_masked(p, args.out, media_dir)
+        if col.get("olderOnPhone"):
+            print(wa2md.t("web_older_on_phone"))
+        if salvaged:
+            print(wa2md.t("web_incomplete", no=col.get("part")))
+        elif stopped:
+            print(wa2md.t("web_stopped"))
+        return 1, stopped
+    finally:
+        if media_dir:
+            shutil.rmtree(media_dir, ignore_errors=True)
+
+
 def run_with_page(args, fn):
     try:
         from playwright.sync_api import sync_playwright
@@ -843,6 +1081,9 @@ def cmd_export(args):
         if rc:
             return rc
 
+    # Anonymizing (the default): the masked round, the chat is masked inside the tab and no raw row reaches Python
+    # (issue #26). --no-anonymize: the sealed-bundle path as before (the output is unmasked by request).
+    masked = bool(getattr(args, "anonim", True))
     seal_cfg = new_seal(store=False)
     keys = {seal_cfg["kid"]: bytes.fromhex(seal_cfg["key"])}
 
@@ -853,6 +1094,15 @@ def cmd_export(args):
             if i > 1 and _stop_pressed(page):
                 print(wa2md.t("web_run_stopped", n=len(wanted) - i + 1))
                 break
+            if masked:
+                wrote, stopped = _export_masked(page, name, args, i, done + 1)
+                done += wrote
+                failed += 1 - wrote
+                if stopped:
+                    if i < len(wanted):
+                        print(wa2md.t("web_run_stopped", n=len(wanted) - i))
+                    break
+                continue
             staging = tempfile.mkdtemp(prefix="wa_cdp_")
             collected = False   # collection finished without error: the normal import below converts it
             stopped = False

@@ -46,12 +46,12 @@ Homepage = "https://github.com/murattopcu80/wa2md"
 Issues = "https://github.com/murattopcu80/wa2md/issues"
 Changelog = "https://github.com/murattopcu80/wa2md/blob/main/CHANGELOG.md"
 
-# Flat layout on purpose (three modules, the language-pack package and two data packages). The language packs
+# Flat layout on purpose (four modules, the language-pack package and two data packages). The language packs
 # (wa2md_lang/, issue #2) are imported; the dictionaries (adlar/), the collector (wa2md_assets/wa_collect.js) and the
 # masking core (wa2md_assets/wa2md_core.wasm, built from core/ and committed, issue #26) are installed next to the
 # modules, so the run-time lookups relative to the module file work in a checkout and when installed.
 [tool.setuptools]
-py-modules = ["wa2md", "wa2md_core", "wa_web"]
+py-modules = ["wa2md", "wa2md_core", "wa2md_masked", "wa_web"]
 packages = ["adlar", "wa2md_assets", "wa2md_lang"]
 
 [tool.setuptools.dynamic]
