@@ -267,13 +267,14 @@ fn prepare(q: &Value) -> Result<Prep, String> {
         p.group = e.active.is_group(&to_engine(&all), &title);
         p.msgs = filter_messages(all, Some(from), None, Some(n_new));
         p.senders = e.active.mark_system_lines(&title, &to_engine(&p.msgs), Some(p.group));
-        // direction and media kinds of every message, from its row (the reader's yon.json: 'kimden', 'medya_turleri')
+        // direction and media kinds of every message, from its row (the reader keeps both next to the Markdown for its
+        // media pass); a kind that is not one of the collector's five ids is reported as "other", never as its raw text
         let by_id: HashMap<&str, &Value> = rows.iter().filter_map(|r| r.get("id").and_then(|x| x.as_str()).map(|i| (i, r))).collect();
         for m in &p.msgs {
             let r = by_id.get(m.id.as_str());
             p.own.push(r.map_or(false, |r| truthy(r.get("out").unwrap_or(&Value::Null))));
             p.kinds.push(r.and_then(|r| r.get("media")).and_then(|x| x.as_array()).map(|a| {
-                a.iter().map(|x| x.get("kind").and_then(|k| k.as_str()).filter(|k| l.web_kinds.contains_key(*k)).unwrap_or("document").to_string())
+                a.iter().map(|x| x.get("kind").and_then(|k| k.as_str()).filter(|k| l.web_kinds.contains_key(*k)).unwrap_or("other").to_string())
                     .collect()
             }).unwrap_or_default());
         }

@@ -111,6 +111,11 @@ def scenarios():
     rows = web_rows.chat_rows(c, dt.datetime(2026, 12, 20, 9, 0), extras=False, n=12, seq=6)
     rows.append(web_rows.row(6901, stamp="[11:58, 21.12.2026] %s: " % c["k"][1], author=c["k"][1], text="sipariş kodu 48151623 4211 oldu"))
     out.append(("leak-digits", "tr", None, "Vexlar Depo", T, rows, ("all-new", "time"), False))
+    kinds = ("image", "video", "audio", "gif", "document")
+    rows = [web_rows.row(7000 + i, stamp=None if i % 2 else "[10:%02d, 21.12.2026] %s: " % (i, c["k"][i % 2]), meta="10:%02d" % i,
+                         divider="21.12.2026", out=i % 2 == 0, author=None if i % 2 == 0 else c["k"][1], text="" if i % 2 else "dosya %d" % i,
+                         media=[{"kind": k, "key": None, "mime": None, "label": ""} for k in kinds[i % 5:i % 5 + 1 + i % 3]]) for i in range(10)]
+    out.append(("media-kinds", "tr", None, "Vexlar Kayıt", T, rows, ("all-new", "hash", "time"), False))
     big = [m for i in (11, 12, 13, 14, 15, 16, 17, 18) for m in chats[i]["m"]][:200]
     rows = web_rows.chat_rows({"k": chats[11]["k"], "m": [[w % len(chats[11]["k"]), t] for w, t in big]}, dt.datetime(2026, 12, 1, 8, 0),
                               step=3, seq=900)

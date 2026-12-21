@@ -477,11 +477,10 @@ impl Web {
 
     /// `_media_parts`; `media`: key -> extension of the media files at hand (a file is used once: Python moves it)
     #[allow(clippy::too_many_arguments)]
-    fn media_parts(&self, l: &WebLabels, r: &Value, md: &Value, idx: usize, total: usize, when: &Dt, id: &str,
+    fn media_parts(&self, l: &WebLabels, md: &Value, idx: usize, total: usize, when: &Dt, id: &str,
                    media: &mut Map<String, Value>) -> Vec<Part> {
         let kind_of = |k: &str| l.web_kinds.get(k).and_then(|x| x.as_str()).map(|s| s.to_string());
         let kind = md.get("kind").and_then(|x| x.as_str()).filter(|k| l.web_kinds.contains_key(*k)).unwrap_or("document");
-        let _ = r;
         let mut stem = format!("{}-{}", when.stem(), self.short_id(id));
         if total > 1 {
             stem.push_str(&format!("-{}", idx + 1));
@@ -565,7 +564,7 @@ impl Web {
                 m.parts.push(("omitted".into(), None));
             } else {
                 for (i, md) in items.iter().enumerate() {
-                    let p = self.media_parts(l, r, md, i, items.len(), &when, &m.id, &mut media);
+                    let p = self.media_parts(l, md, i, items.len(), &when, &m.id, &mut media);
                     m.parts.extend(p);
                 }
             }

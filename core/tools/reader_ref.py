@@ -1,7 +1,7 @@
 """Python reference of one incremental reader round (issue #26). PARITY ORACLE ONLY.
 
 This file mirrors, as of 2026-12-21, the pure parts of the operator's incremental reader (a private script that is
-not part of this repository; state of that day: sha256 prefix 6f78cca758fc): the message hash, the boundary cut, the
+not part of this repository; state of that day: sha256 prefix d11f5dee30a3): the message hash, the boundary cut, the
 `wa_web import` call it makes, the header count and the leak check. It exists so that the Rust op `tab_round`
 (core/src/tab.rs) can be proven against today's Python path (core/tools/record_tab.py records it, core/tests/
 tab_parity.rs replays it). Nothing imports it at run time. When `tab_round` has replaced the Python path, delete it.
