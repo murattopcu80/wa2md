@@ -1,10 +1,17 @@
 """Python reference of one incremental reader round (issue #26). PARITY ORACLE ONLY.
 
-This file mirrors, as of 2026-12-21, the pure parts of the operator's incremental reader (a private script that is
-not part of this repository; state of that day: sha256 prefix d11f5dee30a3): the message hash, the boundary cut, the
-`wa_web import` call it makes, the header count and the leak check. It exists so that the Rust op `tab_round`
-(core/src/tab.rs) can be proven against today's Python path (core/tools/record_tab.py records it, core/tests/
-tab_parity.rs replays it). Nothing imports it at run time. When `tab_round` has replaced the Python path, delete it.
+This file mirrors, as of 2026-12-21, the pure parts of the operator's incremental reader as it was before it moved
+to `wa_web.tab_round` (a private script that is not part of this repository; state of that day: sha256 prefix
+d11f5dee30a3): the message hash, the boundary cut, the `wa_web import` call it made, the header count and the leak
+check over the written Markdown FILE. It exists so that the Rust op `tab_round` (core/src/tab.rs) can be compared
+with that round (core/tools/record_tab.py records it, core/tests/tab_parity.rs replays it). Nothing imports it at run
+time.
+
+What it is independent of the core in: the hash, the cut, the header count and the leak check over the file (the
+core checks the payload, see NOTES-port.md "Leak check"). What it is NOT independent in since the single-code-path
+fix: the rows become messages in the core (wa_web.messages_from_rows) and `import` masks through the core and writes
+through the one writer. core/tests/data/tab.jsonl.gz was recorded while those two were still Python code (commit
+afc3471); this file reproduces it byte for byte on the core-backed path.
 
 Differences from the reader, all outside the logic under test: the bundle is read unsealed from a folder the caller
 prepared; the label language (`lang`) and an optional `--packs` value are parameters (the reader always uses 'tr' and
@@ -36,7 +43,7 @@ def read_messages(stage):
     if not complete:
         raise ValueError('incomplete bundle')
     today = dt.date.fromisoformat(final['today']) if final.get('today') else dt.date.today()
-    msgs = wa_web.build_messages(final['rows'], final.get('chat') or sid, today, files, media, True)
+    msgs = wa_web.messages_from_rows(final['rows'], final.get('chat') or sid, today, files, media, True)
     return final, msgs
 
 
@@ -46,7 +53,7 @@ def leak_input(rows, title):
         if r.get('author'):
             names.add(r['author'])
         if r.get('stamp'):
-            g = wa_web.parse_pre_plain(r['stamp'])
+            g = wa_web.core_web('parse_pre_plain', r['stamp'])
             if g and g[1]:
                 names.add(g[1])
     if title:

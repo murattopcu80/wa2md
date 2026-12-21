@@ -10,8 +10,9 @@ Collection (DOM reading, scrolling, photo blobs) lives in ONE JavaScript file: w
      (tab_round, write_masked: only the masked text reaches Python, issue #26); with --no-anonymize it takes the
      bundles directly and writes them through the same import code.
 
-`import` and the unmasked export write the Markdown with wa2md.write_chat; the masked round writes the same text
-from the masked payload (wa2md_masked.render).
+The rows of a bundle become messages in the core (messages_from_rows: the code that also runs in the tab). `import`
+and the unmasked export write the Markdown with wa2md.write_chat, the masked round with write_masked: both through
+the one writer, wa2md_masked.render.
 
     python wa_web.py snippet --chats "Ali Veli,Sample Group" [--from YYYY-MM-DD] [--to YYYY-MM-DD] [--max-messages N] [--no-media]
     python wa_web.py import <bundle files or folder> --out <folder>
@@ -39,7 +40,6 @@ import subprocess
 import sys
 import tempfile
 import time
-import unicodedata
 
 import wa2md
 import wa2md_lang  # noqa: E402 - importable once wa2md has set up its path
@@ -52,225 +52,53 @@ KEY_RE = re.compile(r"^[A-Za-z0-9-]{1,40}$")
 BUNDLE_RE = re.compile(r"^wa-bundle-.+-([0-9a-z]+)-(\d{3})(?: \(\d+\))?\.json$")
 EXT_BY_KIND = {"image": ".jpg", "gif": ".mp4", "video": ".mp4", "audio": ".ogg", "document": ".bin"}
 
-# ------------------------------------------------------------------ SECTION: tarih/saat ayristirma
-_PRE_A = re.compile(r"^\[" + wa2md.TIME + r",?\s*" + wa2md.DATE + r"\]\s*(.*?):\s*$")
-_PRE_B = re.compile(r"^\[" + wa2md.DATE + r",?\s*" + wa2md.TIME + r"\]\s*(.*?):\s*$")
-_TIME_ONLY = re.compile(wa2md.TIME)
+# ------------------------------------------------------------------ SECTION: rows -> wa2md messages (the core)
+# The rows of a bundle become messages in ONE place: the core (core/src/web.rs, op `web`), the same code that runs
+# inside the tab for the masked round. Reading the stamps and day dividers, resolving the dates, building the parts and
+# naming the media files all happen there; this file only passes the rows in and renames the media files.
+def core_web(f, *a):
+    """One function of the core's rows -> messages code by its name (parse_pre_plain, parse_divider, doc_name,
+    short_id, ...; dates as 'YYYY-MM-DD') -> its result."""
+    return wa2md._web(f, *a)["r"]
 
 
-def parse_pre_plain(s):
-    """'[14:05, 14.11.2026] Ad: ' -> (raw7, ad) | None"""
-    s = wa2md.INVISIBLE.sub("", s or "").strip()
-    m = _PRE_A.match(s)
-    if m:
-        H, M, S, ap, a, b, y, name = m.groups()
-    else:
-        m = _PRE_B.match(s)
-        if not m:
-            return None
-        a, b, y, H, M, S, ap, name = m.groups()
-    return (int(a), int(b), int(y), int(H), int(M), int(S or 0), ap), name.strip()
+def _iso(d):
+    return d.isoformat() if d is not None else None
 
 
-def fold(s):
-    """Accent-free lower case (day dividers); the i-letters of every shipped pack (Turkish dotless i) fold to 'i' (the
-    dividers are the export's own words: they do not depend on the chat's pack selection)."""
-    s = unicodedata.normalize("NFKD", s)
-    s = "".join(c for c in s if unicodedata.category(c) != "Mn")
-    return s.lower().translate(_FOLD_I_TABLE)
+def _jmsg(m):
+    d = m["dt"]
+    return {"dt": [d.year, d.month, d.day, d.hour, d.minute], "s": m["sender"], "p": [[k, v] for k, v in m["parts"]], "id": m["id"]}
 
 
-_FOLD_I_TABLE = {ord(c): "i" for code in wa2md_lang.PACKS for c in wa2md_lang.load_pack(code).fold_i if c.islower()}
+def _msg(j):
+    return {"dt": dt.datetime(*j["dt"]), "sender": j["s"], "parts": [tuple(x) for x in j["p"]], "id": j["id"]}
 
 
-def parse_divider(text, today):
-    """Gun basligi -> ('raw', (a, b, y)) | ('date', date) | None (tarih degilse)."""
-    t = fold((text or "").strip())
-    P = wa2md.active_pack()
-    m = re.match(r"^" + wa2md.DATE + r"$", t)
-    if m:
-        return "raw", tuple(int(x) for x in m.groups())
-    if t in P.web_today:
-        return "date", today
-    if t in P.web_yesterday:
-        return "date", today - dt.timedelta(days=1)
-    if t in P.web_weekdays:
-        wd = list(P.web_weekdays).index(t) % 7
-        back = (today.weekday() - wd) % 7 or 7
-        return "date", today - dt.timedelta(days=back)
-    return None
-
-
-def meta_time(meta):
-    """Mesaj alt bilgisi ('17:17' + tik simgesi metni) -> (H, M, S, ampm) | None"""
-    tm = _TIME_ONLY.search(wa2md.INVISIBLE.sub("", meta or ""))
-    if not tm:
-        return None
-    H, M, S, ap = tm.groups()
-    return int(H), int(M), int(S or 0), ap
-
-
-# ------------------------------------------------------------------ SECTION: satirlar -> wa2md mesajlari
-def resolve_when(rows, today):
-    """Her satirin (tarih, (saat, dakika)) bilgisi. Kaynak sirasi: data-pre-plain-text (tam damga) >
-    gun basligi (+ alt bilgi saati) > komsu satirlar (saat geriye gidiyorsa sonraki gune ait)."""
-    pres = [parse_pre_plain(r["stamp"]) if r.get("stamp") else None for r in rows]
-    divs, cache = [], {}
-    for r in rows:
-        t = r.get("divider")
-        if t is not None and t not in cache:
-            cache[t] = parse_divider(t, today)
-        divs.append(cache.get(t))
-    raws = [p[0] for p in pres if p]
-    raws += [d[1] + (0, 0, 0, None) for d in divs if d and d[0] == "raw"]
-    mdy = wa2md.detect_mdy(raws)
-    out = []
-    for r, p, dv in zip(rows, pres, divs):
-        d = hm = None
-        if p:
-            full = wa2md.to_datetime(p[0], mdy)
-            if full:
-                d, hm = full.date(), (full.hour, full.minute)
-        else:
-            if dv:
-                if dv[0] == "date":
-                    d = dv[1]
-                else:
-                    f = wa2md.to_datetime(dv[1] + (0, 0, 0, None), mdy)
-                    d = f.date() if f else None
-            tm = meta_time(r.get("meta"))
-            if tm:
-                f = wa2md.to_datetime((1, 1, 2000) + tm, False)
-                hm = (f.hour, f.minute) if f else None
-        out.append([d, hm, bool(p)])
-    # tarihi olmayanlar: komsu satirlardan (once onceki bilinen, sonra sonraki)
-    n = len(out)
-    prev = [None] * n
-    last = None
-    for i, o in enumerate(out):
-        prev[i] = last
-        if o[0] is not None:
-            last = (o[0], o[1])
-    nxt = [None] * n
-    last = None
-    for i in range(n - 1, -1, -1):
-        nxt[i] = last
-        if out[i][0] is not None:
-            last = (out[i][0], out[i][1])
-    for i, o in enumerate(out):
-        if o[0] is not None:
-            continue
-        p, q = prev[i], nxt[i]
-        if p and q and p[0] != q[0] and o[1] is not None and p[1] is not None and o[1] < p[1]:
-            o[0] = q[0]  # saat geriye gitti: gun degisti
-        else:
-            o[0] = (p or q or (None,))[0]
-    return [(o[0], o[1]) for o in out]
-
-
-def build_messages(rows, title, today, media_files=None, staging=None, no_media=False, own_name=None):
-    """Paket satirlari -> wa2md mesaj listesi (parts modeli). media_files: {anahtar: (yol, uzanti)} (staging icinde).
-    Medya dosyalari <YYYYMMDD-HHMM>-<kisa id>[-n].<uzanti> adina tasinir."""
+def messages_from_rows(rows, title, today, media_files=None, staging=None, no_media=False, own_name=None):
+    """Bundle rows -> list of wa2md messages (parts model), built by the core. media_files: {key: (path, extension)}
+    (inside staging); the files the messages reference are renamed to <YYYYMMDD-HHMM>-<short id>[-n].<extension>."""
     media_files = media_files or {}
-    L = wa2md.output_labels()
-    own_name = L.own_name if own_name is None else own_name
-    whens = resolve_when(rows, today)
-    for r in rows:  # kendi adin: giden bir satirdaki damgadan
-        if r.get("out") and r.get("stamp"):
-            got = parse_pre_plain(r["stamp"])
-            if got:
-                own_name = got[1] or own_name
-                break
-    msgs, prev_dt = [], None
-    for r, (d, hm) in zip(rows, whens):
-        if r.get("system") is not None and re.search(wa2md.active_pack().web_system_skip, r["system"], re.I):
-            continue
-        if d is None:
-            continue
-        if hm is None:
-            hm = (prev_dt.hour, prev_dt.minute) if prev_dt and prev_dt.date() == d else (0, 0)
-        when = dt.datetime(d.year, d.month, d.day, hm[0], hm[1])
-        prev_dt = when
-        m = {"dt": when, "sender": None, "parts": [], "id": r["id"]}
-        if r.get("system") is not None:
-            if r["system"]:
-                m["parts"] = [("text", r["system"])]
-                msgs.append(m)
-            continue
-        pre = parse_pre_plain(r["stamp"]) if r.get("stamp") else None
-        m["sender"] = (pre[1] if pre and pre[1] else None) or (own_name if r.get("out") else (r.get("author") or title))
-        parts = m["parts"]
-        text = wa2md.INVISIBLE.sub("", r.get("text") or "").strip()
-        if r.get("deleted") and not text:
-            parts.append(("note", L.deleted))
-        if r.get("forwarded"):
-            parts.append(("note", L.forwarded))
-        if r.get("quote"):
-            parts.append(("quote", wa2md.INVISIBLE.sub("", r["quote"]).strip()))
-        media = r.get("media") or []
-        if media and no_media:
-            parts.append(("omitted", None))
-        else:
-            for i, md in enumerate(media):
-                parts.extend(_media_parts(r, md, i, len(media), when, media_files, staging))
-        for line in text.split("\n"):
-            if line.strip():
-                parts.append(("text", line.strip()))
-        if parts:
-            msgs.append(m)
-    return msgs
+    have = {k: v[1] for k, v in media_files.items() if os.path.isfile(v[0])}
+    r = wa2md._web("build_messages", rows, title, _iso(today), have, bool(no_media), own_name)
+    for key, name in r["moves"]:
+        src, target = media_files[key][0], os.path.join(staging, name)
+        if os.path.abspath(src) != os.path.abspath(target):
+            os.replace(src, target)
+    return [_msg(m) for m in r["r"]]
 
 
-def short_id(msg_id):
-    tail = re.split(r"_", msg_id)
-    tail = tail[-1] if tail and len(tail[-1]) >= 6 else msg_id
-    return re.sub(r"[^A-Za-z0-9]", "", tail)[-8:] or "x"
-
-
-_QUOTED = re.compile(r'^["“](.+?)["”](?:\s|$)')
+def select_messages(msgs, date_from=None, date_to=None, max_messages=None):
+    """Apply --from / --to / --max-messages (the newest N real messages): the core's selection, the one the masked
+    round uses in the tab."""
+    return [_msg(m) for m in core_web("filter_messages", [_jmsg(m) for m in msgs], _iso(date_from), _iso(date_to),
+                                      max_messages or None)]
 
 
 def _download_failed_rx():
     """Pattern of the pack's 'download failed' note (the fixed text between its placeholders)."""
     t = wa2md.output_labels().download_failed
     return re.compile(".*".join(re.escape(x) for x in re.split(r"\{\w+\}", t) if x.strip()))
-
-
-def doc_name(label):
-    """Belge baslik ozniteligi ('"ad.ext" <indirme ipucu>') -> yalniz dosya adi."""
-    label = wa2md.INVISIBLE.sub("", label or "").strip()
-    m = _QUOTED.match(label)
-    return (m.group(1) if m else label).strip()
-
-
-def _media_parts(r, md, idx, total, when, media_files, staging):
-    kinds = wa2md.output_labels().web_kinds
-    kind = md.get("kind") if md.get("kind") in kinds else "document"
-    stem = f"{when:%Y%m%d-%H%M}-{short_id(r['id'])}" + (f"-{idx + 1}" if total > 1 else "")
-    got = media_files.get(md.get("key")) if md.get("key") else None
-    if got and os.path.isfile(got[0]):
-        name = stem + got[1]
-        target = os.path.join(staging, name)
-        if os.path.abspath(got[0]) != os.path.abspath(target):
-            os.replace(got[0], target)
-        return [("file", name)]
-    if kind == "image":  # yazicinin mevcut "dosya eksik" isaretcisi
-        return [("file", stem + EXT_BY_KIND["image"])]
-    label = doc_name(md.get("label")) or kinds[kind]
-    return [("note", wa2md.output_labels().download_failed.format(kind=kinds[kind], label=label))]
-
-
-def filter_messages(msgs, date_from=None, date_to=None, max_messages=None):
-    """--from/--to/--max-messages (en yeni N gercek mesaj) uygular."""
-    if date_from:
-        msgs = [m for m in msgs if m["dt"].date() >= date_from]
-    if date_to:
-        msgs = [m for m in msgs if m["dt"].date() <= date_to]
-    if max_messages:
-        real_idx = [i for i, m in enumerate(msgs) if m["sender"]]
-        if len(real_idx) > max_messages:
-            msgs = msgs[real_idx[-max_messages]:]
-    return msgs
 
 
 # ------------------------------------------------------------------ SECTION: muhur (issue #21)
@@ -584,9 +412,9 @@ def import_bundles(inputs, out_dir, date_from=None, date_to=None, max_messages=N
             d_from = date_from or (dt.date.fromisoformat(o["from"]) if o.get("from") else None)
             d_to = date_to or (dt.date.fromisoformat(o["to"]) if o.get("to") else None)
             maxm = max_messages or o.get("max") or None
-            msgs = build_messages(final["rows"], title, today, files, staging, bool(o.get("noMedia")) or no_media)
+            msgs = messages_from_rows(final["rows"], title, today, files, staging, bool(o.get("noMedia")) or no_media)
             group = wa2md.is_group(msgs, title)
-            msgs = filter_messages(msgs, d_from, d_to, maxm)
+            msgs = select_messages(msgs, d_from, d_to, maxm)
             if not msgs:
                 print(f"{wa2md.t('warn')} [{ref if red else title}]: " + wa2md.t("empty_range_web"), file=sys.stderr)
                 failed += 1

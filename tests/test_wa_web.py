@@ -73,7 +73,9 @@ def synth(i, **kw):
 # ------------------------------------------------------------------ saf Python
 class Dividers(unittest.TestCase):
     def test_formats(self):
-        p = wa_web.parse_divider
+        def p(text, today):      # the core's parse_divider through the host function
+            r = wa_web.core_web("parse_divider", text, today.isoformat())
+            return None if r is None else (r[0], tuple(r[1]) if r[0] == "raw" else dt.date.fromisoformat(r[1]))
         self.assertEqual(p("07.11.2026", TODAY), ("raw", (7, 11, 2026)))
         self.assertEqual(p("BUGÜN", TODAY), ("date", TODAY))
         self.assertEqual(p("Dün", TODAY), ("date", dt.date(2026, 11, 15)))
@@ -85,29 +87,29 @@ class Dividers(unittest.TestCase):
 
     def test_media_only_gets_date_from_divider_and_time_from_meta(self):
         rows = [synth(1, meta="14:20wds-ic-read", out=True, divider="13.11.2026", media=[{"kind": "image", "key": None, "label": ""}])]
-        (m,) = wa_web.build_messages(rows, "Grup", TODAY, no_media=True)
+        (m,) = wa_web.messages_from_rows(rows, "Grup", TODAY, no_media=True)
         self.assertEqual(m["dt"], dt.datetime(2026, 11, 13, 14, 20))
 
     def test_divider_word_resolves_relative_to_export_day(self):
         rows = [synth(1, meta="09:05", divider="Dün", text="x")]
-        (m,) = wa_web.build_messages(rows, "G", TODAY)
+        (m,) = wa_web.messages_from_rows(rows, "G", TODAY)
         self.assertEqual(m["dt"], dt.datetime(2026, 11, 15, 9, 5))
 
     def test_media_only_between_rows_inherits_neighbour_date(self):
         rows = [synth(1, stamp="[14:05, 14.11.2026] Naime: ", text="a"), synth(2, meta="14:20", text="b"),
                 synth(3, stamp="[14:30, 14.11.2026] Naime: ", text="c")]
-        msgs = wa_web.build_messages(rows, "G", TODAY)
+        msgs = wa_web.messages_from_rows(rows, "G", TODAY)
         self.assertEqual(msgs[1]["dt"], dt.datetime(2026, 11, 14, 14, 20))
 
     def test_media_only_after_midnight_goes_to_next_day(self):
         rows = [synth(1, stamp="[23:50, 14.11.2026] Naime: ", text="a"), synth(2, meta="00:10", text="b"),
                 synth(3, stamp="[00:30, 15.11.2026] Naime: ", text="c")]
-        msgs = wa_web.build_messages(rows, "G", TODAY)
+        msgs = wa_web.messages_from_rows(rows, "G", TODAY)
         self.assertEqual(msgs[1]["dt"], dt.datetime(2026, 11, 15, 0, 10))
 
     def test_us_date_order_detected(self):
         rows = [synth(1, stamp="[2:05 PM, 11/14/2026] Jane: ", text="x")]
-        (m,) = wa_web.build_messages(rows, "J", TODAY)
+        (m,) = wa_web.messages_from_rows(rows, "J", TODAY)
         self.assertEqual(m["dt"], dt.datetime(2026, 11, 14, 14, 5))
 
 
@@ -118,14 +120,14 @@ class Build(unittest.TestCase):
                 synth(3, meta="14:07", author="Mehmet Kaya", media=[{"kind": "image", "key": None, "label": ""}], divider="14.11.2026"),
                 synth(4, meta="14:08", out=True, divider="14.11.2026", media=[{"kind": "image", "key": None, "label": ""}]),
                 synth(5, meta="14:09", divider="14.11.2026", media=[{"kind": "image", "key": None, "label": ""}])]
-        msgs = wa_web.build_messages(rows, "Sohbet", TODAY, no_media=True)
+        msgs = wa_web.messages_from_rows(rows, "Sohbet", TODAY, no_media=True)
         # giden damgasiz satir: kendi ad (giden damgadan), gelen damgasiz: etiket yoksa sohbet basligi
         self.assertEqual([m["sender"] for m in msgs], ["Naime", "Deniz Test", "Mehmet Kaya", "Deniz Test", "Sohbet"])
 
     def test_system_rows_and_encryption_note(self):
         rows = [synth(1, stamp="[14:05, 14.11.2026] Naime: ", text="a"),
                 synth(2, system="Bu sohbetteki mesajlar uçtan uca şifrelidir."), synth(3, system="Mehmet gruba katıldı")]
-        msgs = wa_web.build_messages(rows, "Sohbet", TODAY)
+        msgs = wa_web.messages_from_rows(rows, "Sohbet", TODAY)
         self.assertEqual([m["sender"] for m in msgs], ["Naime", None])
         self.assertEqual(msgs[1]["parts"], [("text", "Mehmet gruba katıldı")])
 
@@ -134,7 +136,7 @@ class Build(unittest.TestCase):
         rows = [synth(1, stamp="[14:05, 14.11.2026] A: ", text="Cevap", quote="Naime: Merhaba", forwarded=True),
                 synth(2, stamp="[14:06, 14.11.2026] A: ", deleted=True),
                 synth(3, stamp="[14:07, 14.11.2026] A: ", media=[doc])]
-        msgs = wa_web.build_messages(rows, "S", TODAY)
+        msgs = wa_web.messages_from_rows(rows, "S", TODAY)
         self.assertEqual(msgs[0]["parts"], [("note", "Yönlendirilmiş mesaj"), ("quote", "Naime: Merhaba"), ("text", "Cevap")])
         self.assertEqual(msgs[1]["parts"], [("note", "Bu mesaj silindi")])
         self.assertEqual(msgs[2]["parts"], [("note", "belge indirilemedi: rapor.pdf")])
@@ -142,30 +144,30 @@ class Build(unittest.TestCase):
     def test_no_media_flag(self):
         img = {"kind": "image", "key": None, "label": ""}
         rows = [synth(1, stamp="[14:05, 14.11.2026] A: ", text="Açıklama", media=[img, img])]
-        (m,) = wa_web.build_messages(rows, "S", TODAY, no_media=True)
+        (m,) = wa_web.messages_from_rows(rows, "S", TODAY, no_media=True)
         self.assertEqual(m["parts"], [("omitted", None), ("text", "Açıklama")])
 
     def test_album_files_get_numbered_stems_and_missing_marker(self):
         img = {"kind": "image", "key": None, "label": ""}
         rows = [synth(1, stamp="[14:05, 14.11.2026] A: ", media=[img, img])]
-        (m,) = wa_web.build_messages(rows, "S", TODAY)
+        (m,) = wa_web.messages_from_rows(rows, "S", TODAY)
         self.assertEqual([k for k, _ in m["parts"]], ["file", "file"])
         self.assertTrue(m["parts"][0][1].endswith("-1.jpg") and m["parts"][1][1].endswith("-2.jpg"))
 
     def test_filter_from_to_max(self):
         rows = [synth(1, stamp="[14:05, 14.11.2026] Naime: ", text="a"), synth(2, stamp="[14:06, 14.11.2026] B: ", text="b"),
                 synth(3, stamp="[10:00, 15.11.2026] Naime: ", text="c")]
-        msgs = wa_web.build_messages(rows, "S", TODAY)
-        f = wa_web.filter_messages
+        msgs = wa_web.messages_from_rows(rows, "S", TODAY)
+        f = wa_web.select_messages
         self.assertEqual(len(f(msgs, dt.date(2026, 11, 15))), 1)
         self.assertEqual(len(f(msgs, None, dt.date(2026, 11, 14))), 2)
         self.assertEqual([m["sender"] for m in f(msgs, max_messages=2)], ["B", "Naime"])
         self.assertEqual(len(f(msgs, dt.date(2026, 11, 16))), 0)
 
     def test_doc_name(self):
-        self.assertEqual(wa_web.doc_name('"a b.zip" dosyasını indir'), "a b.zip")
-        self.assertEqual(wa_web.doc_name("düz ad.pdf"), "düz ad.pdf")
-        self.assertEqual(wa_web.doc_name(None), "")
+        self.assertEqual(wa_web.core_web("doc_name", '"a b.zip" dosyasını indir'), "a b.zip")
+        self.assertEqual(wa_web.core_web("doc_name", "düz ad.pdf"), "düz ad.pdf")
+        self.assertEqual(wa_web.core_web("doc_name", None), "")
 
 
 class Attach(unittest.TestCase):
@@ -951,7 +953,7 @@ class CollectorDom(unittest.TestCase):
         self.assertEqual(self.page.evaluate("() => __waCollect.stampDay('[2:05 PM, 11/14/2026] A: ', true)"), 20261114)
 
     def test_fixtures_to_markdown_through_the_single_writer(self):
-        """Gercek-yapi fixture'larindan (JS ayristirma) -> build_messages -> wa2md.write_chat."""
+        """Gercek-yapi fixture'larindan (JS ayristirma) -> messages_from_rows -> wa2md.write_chat."""
         names = ["text_in", "multiline", "quote", "forwarded", "image_in_no_stamp", "image_caption", "album", "document",
                  "text_next_day"]
         rows, keys = [], {}
@@ -976,7 +978,7 @@ class CollectorDom(unittest.TestCase):
                 files[k] = (p, ".jpg")
             ids = {r["id"] for r in rows}
             self.assertEqual(len(ids), len(rows))
-            msgs = wa_web.build_messages(rows, "Naime", TODAY, files, staging)
+            msgs = wa_web.messages_from_rows(rows, "Naime", TODAY, files, staging)
             export = wa2md.Export("web", "", b"", wa2md.scan_files(staging))
             with redirect_stdout(io.StringIO()):
                 path, real, copied, missing = wa2md.write_chat("Naime", msgs, export, os.path.join(tmp, "out"))

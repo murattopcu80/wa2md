@@ -1,5 +1,6 @@
 """Parity recorder of the tab round (issue #26): runs the Python reference of the reader round (reader_ref.py, on
-today's wa_web.py / wa2md.py) over synthetic row sets and records input and result. The Rust op `tab_round` replays
+today's wa_web.py / wa2md.py; what of it is independent of the core is said there) over synthetic row sets and records
+input and result. The Rust op `tab_round` replays
 the record in the same order (the pack state of one round is the starting state of the next, in Python as in the
 core) and must agree (core/tests/tab_parity.rs). Run from the repository root:
 
@@ -8,6 +9,7 @@ core) and must agree (core/tests/tab_parity.rs). Run from the repository root:
 One JSON object per line: {"t":"tab","name":..,"q":{the tab_round request},"raw":bool,"r":{expected reply fields},
 "md": the Markdown today's path writes (absent without new messages), "meta": per new message {dt, own, s, mk}}.
 "raw": the round ran with an anonymizer that leaves message text unmasked (the planted leak the check must catch).
+`opts.md` in the recorded requests is an option the core no longer has (it returned its own Markdown); it is ignored.
 Row sets: tools/web_rows.py (the web fixtures, invented chats of tests/fixtures/etkilesim_main.json, edge rows).
 """
 import datetime as dt
@@ -35,8 +37,24 @@ _Orig = wa2md.Anonymizer
 
 
 class Capture(_Orig):
-    """Keeps the last Anonymizer (its counts go into the record); with RAW set, a text call from outside returns
-    its input unchanged."""
+    """Keeps the last Anonymizer (its counts go into the record); with RAW set, message text stays unmasked: a text
+    call from outside returns its input unchanged, and mask_chat (what render() calls) makes the sender and file name
+    calls only, in the writer's order, as the core's test hook `round_unmasked_for_test` does."""
+
+    def mask_chat(self, msgs, found=None, no_media=False):
+        if not RAW[0]:
+            return _Orig.mask_chat(self, msgs, found, no_media)
+        people = []
+        for m in msgs:
+            if m["sender"] and m["sender"] not in people:
+                people.append(m["sender"])
+        people = [self.sender(p) for p in people]
+        out = []
+        for m in msgs:
+            parts = [[k, v if k in ("text", "quote", "note") else None if k == "omitted"
+                      else self.media_name(os.path.basename(v.replace("\\", "/")))] for k, v in wa2md.message_parts(m)]
+            out.append({"s": None if m["sender"] is None else self.sender(m["sender"]), "parts": parts})
+        return {"code": self.code, "people": people, "msgs": out}
 
     def __init__(self, *a, **kw):
         self.__dict__["_depth"] = 0
@@ -63,7 +81,7 @@ class Capture(_Orig):
 def hashes_of(rows, chat, today, lang):
     """[(iso, sha256)] of the real messages (to build boundaries); changes no pack state."""
     wa2md.init_lang(["--lang", lang])
-    msgs = [m for m in wa_web.build_messages(rows, chat, today, no_media=True) if m["sender"]]
+    msgs = [m for m in wa_web.messages_from_rows(rows, chat, today, no_media=True) if m["sender"]]
     return [(m["dt"].strftime("%Y-%m-%dT%H:%M"), reader_ref.msg_hash(m)) for m in msgs]
 
 
