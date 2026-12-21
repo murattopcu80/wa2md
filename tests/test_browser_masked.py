@@ -233,6 +233,34 @@ class MaskedRound(unittest.TestCase):
         with self.assertRaises(ValueError):
             wa_web.write_masked(p, os.path.join(self.tmp, "leak"))
 
+    def test_a_refused_chat_sends_no_media(self):
+        # the same planted leak with media asked for: the 16 pictures are read in the page, the final reply is `leak`,
+        # and not one media part (no picture byte) crosses to Python
+        media = os.path.join(self.tmp, "media-leak")
+        p = self.flow(lambda page: self.round(page, boundary=ALL_NEW, media_dir=media), {8: "bugun liman kapali"})
+        self.assertEqual(p["state"], "leak")
+        self.assertNotIn("chat", p)
+        self.assertEqual(p["collect"]["media"], 16)         # the collector did save them (page memory)
+        parts = self.parts()
+        self.assertEqual([bool(x.get("final")) for x in parts], [True])
+        self.assertEqual(sum(len(x.get("media") or []) for x in parts), 0, "media of a refused chat crossed")
+        self.assertNotIn("b64", "\n".join(self.crossed))
+        self.assertEqual(os.listdir(media), [])
+        self.assertEqual(p["media_files"], {})
+        self.assert_nothing_raw_crossed()
+
+    def test_media_follows_the_final_reply(self):
+        media = os.path.join(self.tmp, "media-order")
+        p = self.flow(lambda page: self.round(page, boundary=ALL_NEW, media_dir=media, checkpoint_minutes=0.0001), TEXTS)
+        self.assertEqual((p["state"], len(p["media_files"])), ("new", 16))
+        parts = self.parts()
+        first_media = min(i for i, x in enumerate(parts) if x.get("media"))
+        final = [i for i, x in enumerate(parts) if x.get("final")]
+        self.assertEqual(len(final), 1)
+        self.assertLess(final[0], first_media, "a media part crossed before the final reply")
+        self.assertTrue(all(not x.get("media") for x in parts if x.get("masked")))       # checkpoints and the reply carry none
+        self.assertEqual(parts[final[0]]["round"]["state"], "new")
+
     def test_media_leaves_under_neutral_names_and_join_keys_are_stable(self):
         media = os.path.join(self.tmp, "media-in")
 

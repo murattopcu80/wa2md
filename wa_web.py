@@ -610,7 +610,9 @@ def export_chat_cdp(page, name, args, staging, seal_cfg=None):
 # ------------------------------------------------------------------ SECTION: masked round in the tab (issue #26)
 # The collector's mask mode runs the masking core inside the WhatsApp Web tab (wa_collect.js, loadCore): the raw rows,
 # names and numbers stay in the page; what crosses to Python is the core's `tab_round` reply (masked parts, labels,
-# boundary hashes, counts) and, when media is asked for, the media bytes under the names media-<n>. No seal on this
+# boundary hashes, counts) and, when media is asked for, the media bytes under the names media-<n>. Media is held in
+# the page until the final reply is `new` (the leak check passed): a refused chat sends no media, and tab_round treats
+# media that arrives earlier as a protocol error. No seal on this
 # path: nothing unmasked is emitted. Python needs no masking engine here (no wasmtime): write_masked only formats.
 CORE_WASM = os.path.join(HERE, "wa2md_assets", "wa2md_core.wasm")
 MEDIA_KEY_RE = re.compile(r"^media-\d{1,9}$")
@@ -652,7 +654,7 @@ def _iso_day(d):
 def _masked_payload(part, files, media_dir, lang, packs, complete):
     """A masked row part -> the payload: the core's reply plus `lang`, `packs` (the option, None = auto), `collect`
     (counts and flags of the collection) and `media_files` {media key: file name in media_dir} of the files that the
-    returned messages reference. Media files that no returned message references are removed."""
+    returned messages reference (the page sends no others; a file no returned message references is removed)."""
     p = dict(part.get("round") or {})
     used = {k for m in (p.get("chat") or {}).get("msgs", []) for k in (m.get("mf") or []) if k}
     for key, name in files.items():
@@ -679,6 +681,8 @@ def tab_round(page, chat, boundary=None, lang="tr", packs=None, media_dir=None, 
     boundary {last5: [sha256 | {sha256}], last_iso[, until_iso]}: an incremental round (messages after the boundary).
     Without it: the selection of `import` (date_from / date_to / max_messages). date_from also limits the scrolling.
     media_dir: a folder to receive the media of the returned messages as media-<n>.<ext> (None: no media is read).
+    Media arrives after the final reply and only when its state is `new`; a payload salvaged from a checkpoint
+    (TabRoundError.partial) therefore has no media files.
     -> payload dict: the core's reply (`state` new | none | leak | mismatch, `n_new`, `first_iso`, `last_iso`, `last5`,
     `stats`, `review_count`, `pack`, and for `new` the masked `chat`) plus `lang`, `packs`, `collect`, `media_files`.
     Raises TabRoundError when the collection failed or timed out."""
@@ -696,6 +700,7 @@ def tab_round(page, chat, boundary=None, lang="tr", packs=None, media_dir=None, 
     page.evaluate(_RUN_JS, opts)
     final = snap = None
     files = {}
+    released = False        # the final reply is `new`: only then may media arrive
     deadline = time.monotonic() + timeout
 
     def partial():
@@ -708,6 +713,8 @@ def tab_round(page, chat, boundary=None, lang="tr", packs=None, media_dir=None, 
             part = json.loads(text)
             if part.get("format") != "wa-web-bundle" or any(part.get(k) is not None for k in ("rows", "sealed", "chat")):
                 raise TabRoundError("protocol")       # not a part of mask mode: its content is not stored anywhere
+            if part.get("media") and not released:
+                raise TabRoundError("protocol")       # media before the final reply said `new`: not stored
             for item in part.get("media") or []:
                 key = str(item.get("key", ""))
                 if media_dir is None or not MEDIA_KEY_RE.match(key):
@@ -720,6 +727,7 @@ def tab_round(page, chat, boundary=None, lang="tr", packs=None, media_dir=None, 
             if part.get("masked"):
                 if part.get("final"):
                     final = part
+                    released = (part.get("round") or {}).get("state") == "new"
                 else:
                     snap = part
         if got["done"] and not got["parts"]:

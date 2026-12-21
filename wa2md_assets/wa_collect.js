@@ -21,7 +21,7 @@
  *         today, boundary: {last5, last_iso, until_iso}, extra, chatNo}. The rows stay in page memory; the masking core
  *         runs IN THE PAGE (loadCore below: WebAssembly.instantiate, no eval, no network) and only its reply leaves
  *         through emit: one part {masked: true, round: <tab_round reply>} with no rows, no chat name and no row id. Media
- *         parts are named media-<n> (the order of saving). Without mask.boundary the round selects like `import`
+ *         items are named media-<n> (the order of saving) and leave only after the final reply is "new" (makeBundler). Without mask.boundary the round selects like `import`
  *         (opts.from / to / max). Checkpoints are masked snapshots. Status, console and file names carry counts and
  *         states only. No seal in this mode (nothing unmasked is emitted).
  * Dosya ASCII'dir (Windows panosu icin): Turkce karakterler \u kacislaridir.
@@ -496,7 +496,10 @@
   // chats the run started (known once no further chat will start: stop pressed or the last requested chat), else the number
   // requested (an upper bound). `import` uses it to know when every session of the run is imported (issue #21).
   // maskFn (mask mode, issue #26): rows -> the core's tab_round reply. With it the row parts (checkpoint, final) carry that
-  // reply under `round` and neither rows nor the chat name; the file name says "masked".
+  // reply under `round` and neither rows nor the chat name; the file name says "masked". Media is HELD in the page in this
+  // mode: no media part is emitted before the final round has answered "new" (its leak check passed), and then only the
+  // media that the returned messages reference (`mf`). A round that ends as leak, mismatch or none, an error or a closed
+  // tab emits no media at all; a checkpoint carries none either (page memory holds the chat's media until the end).
   function makeBundler(emit, chat, maxPartMb, sealCfg, run, maskFn) {
     const session = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
     // muhurlu pakette dosya adinda da sohbet adi yok
@@ -529,6 +532,20 @@
       await emit(Object.assign({ format: "wa-web-bundle", version: 2, session, part: n }, body), name);
       return name;
     };
+    /** Mask mode, after the final part: the held media of the messages a "new" reply returned, in parts of maxPartMb. */
+    const releaseMedia = async (reply) => {
+      const held = buf; buf = []; size = 0;
+      if (!reply || reply.state !== "new") return;
+      const used = new Set();
+      for (const m of (reply.chat && reply.chat.msgs) || []) for (const k of m.mf || []) if (k) used.add(k);
+      let items = [], sz = 0;
+      for (const it of held) {
+        if (!used.has(it.key)) continue;
+        items.push(it); sz += it.b64.length;
+        if (sz >= limit) { await emitPart({ final: false, media: items }); items = []; sz = 0; }
+      }
+      if (items.length) await emitPart({ final: false, media: items });
+    };
     return {
       count: () => n,
       reply: () => this_reply,   // mask mode: the reply of the newest row part
@@ -538,7 +555,7 @@
         if (size >= limit) await this.flush();
       },
       async flush() {
-        if (!buf.length) return;
+        if (maskFn || !buf.length) return;   // mask mode: held until the final round answers "new" (releaseMedia)
         const items = buf; buf = []; size = 0;
         await emitPart({ final: false, media: items });
       },
@@ -549,6 +566,11 @@
       },
       async finish(rows, info) {
         // artakalan medya son parcaya girer: kucuk sohbet = TEK dosya (Chrome ikinci otomatik indirmeyi sorar)
+        if (maskFn) {   // the masked reply first, alone; media follows only when that reply is "new"
+          await emitPart(Object.assign({ final: true, total: n + 1, rows, media: [] }, info));
+          await releaseMedia(this_reply);
+          return n;
+        }
         const items = buf; buf = []; size = 0;
         const total = n + 1;
         await emitPart(Object.assign({ final: true, total, rows, media: items }, info));

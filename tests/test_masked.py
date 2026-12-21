@@ -303,18 +303,19 @@ class TabRoundWithScriptedPage(unittest.TestCase):
 
     def test_reply_media_and_the_core_as_an_argument(self):
         media = os.path.join(self.tmp, "m")
-        page = ScriptedPage([part(1, media=[{"key": "media-1", "mime": "image/png", "b64": PNG},
+        # the page sends the masked reply first and media only after it (and only for a `new` reply)
+        page = ScriptedPage([part(1, final=True, masked=True, rowCount=3, emptyRows=0, round=self.reply()),
+                             part(2, media=[{"key": "media-1", "mime": "image/png", "b64": PNG},
                                             {"key": "media-2", "mime": "image/png", "b64": PNG},
                                             {"key": "../evil", "mime": "image/png", "b64": PNG}]),
-                             part(2, final=True, masked=True, rowCount=3, emptyRows=0, round=self.reply(),
-                                  media=[{"key": "media-5", "mime": "video/mp4", "b64": PNG}])], DONE)
+                             part(3, media=[{"key": "media-5", "mime": "video/mp4", "b64": PNG}])], DONE)
         p = wa_web.tab_round(page, "Some Chat", boundary={"last5": [], "last_iso": "2026-11-14T00:00"}, lang="en",
                              media_dir=media, date_from=dt.date(2026, 11, 14), poll_ms=1, core=b"\0asm-test")
         self.assertEqual(p["state"], "new")
         self.assertEqual(p["media_files"], {"media-2": "media-2.png", "media-5": "media-5.mp4"})
         self.assertEqual(sorted(os.listdir(media)), ["media-2.png", "media-5.mp4"])     # media-1: no message refers to it
         self.assertEqual(os.stat(os.path.join(media, "media-2.png")).st_mode & 0o077, 0 if os.name != "nt" else os.stat(os.path.join(media, "media-2.png")).st_mode & 0o077)
-        self.assertEqual(p["collect"], {"rows": 3, "emptyRows": 0, "part": 2, "olderOnPhone": False, "stopped": False,
+        self.assertEqual(p["collect"], {"rows": 3, "emptyRows": 0, "part": 1, "olderOnPhone": False, "stopped": False,
                                         "complete": True, "media": 2, "missing": 1, "run_stopped": False})
         (js, opts), = [c for c in page.calls if c[0] is wa_web._RUN_JS]
         self.assertEqual(base64.b64decode(opts["mask"]["core"]), b"\0asm-test")           # bytes travel as an argument
@@ -324,6 +325,19 @@ class TabRoundWithScriptedPage(unittest.TestCase):
         source = page.calls[0][0]                                                        # the injected collector source
         self.assertIn("__waCollect", source)
         self.assertNotIn(opts["mask"]["core"], source)
+
+    def test_media_before_a_new_final_reply_is_refused(self):
+        media = os.path.join(self.tmp, "m")
+        item = {"key": "media-2", "mime": "image/png", "b64": PNG}
+        refused = {k: v for k, v in self.reply().items() if k != "chat"}
+        refused["state"] = "leak"
+        for parts in ([part(1, media=[item]), part(2, final=True, masked=True, rowCount=3, round=self.reply())],
+                      [part(1, snapshot=True, masked=True, rowCount=2, round=self.reply()), part(2, media=[item])],
+                      [part(1, final=True, masked=True, rowCount=3, round=refused), part(2, media=[item])]):
+            with self.assertRaises(wa_web.TabRoundError) as c:
+                wa_web.tab_round(ScriptedPage(parts, DONE), "Some Chat", lang="en", media_dir=media, poll_ms=1, core=b"x")
+            self.assertEqual(c.exception.kind, "protocol")
+            self.assertEqual(os.listdir(media), [])         # nothing of it was stored
 
     def test_a_part_with_rows_a_seal_or_a_chat_name_is_refused(self):
         for bad in ({"rows": []}, {"sealed": {}}, {"chat": "Some Chat"}):
