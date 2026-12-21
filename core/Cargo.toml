@@ -1,0 +1,18 @@
+[package]
+name = "wa2md-core"
+version = "0.1.0"
+edition = "2021"
+description = "wa2md masking core: a CPython-re compatible regex engine (pyre) and Unicode helpers"
+license = "MIT"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+
+[dev-dependencies]
+serde_json = "1"
+
+[profile.release]
+opt-level = 3
