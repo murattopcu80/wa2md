@@ -566,7 +566,7 @@ impl Active {
         // ---- _build_phone_ids
         let ext = if p.s("phone_extension") == never { String::new() } else { format!("(?:{})?", p.s("phone_extension")) };
         let mut nat: Vec<String> = Vec::new();
-        let mut push = |x: String, nat: &mut Vec<String>| {
+        let push = |x: String, nat: &mut Vec<String>| {
             if !nat.contains(&x) {
                 nat.push(x);
             }

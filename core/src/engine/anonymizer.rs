@@ -102,13 +102,6 @@ pub struct AnonArgs<'a> {
     pub group: Option<bool>,
 }
 
-fn apos_head(w: &str) -> &str {
-    match w.find(|c| c == '\'' || c == '’') {
-        Some(i) => &w[..i],
-        None => w,
-    }
-}
-
 fn clen(s: &str) -> usize {
     s.chars().count()
 }
