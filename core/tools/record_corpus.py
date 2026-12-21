@@ -53,7 +53,14 @@ def cfg():
     packs = wa2md.current_packs()
     return {"lang": wa2md.current_lang(), "packs": packs if packs == "auto" else list(packs),
             "pinned": set_key(wa2md._P) if wa2md._PINNED[0] else None,
-            "missing": sorted(wa2md.missing_name_lists()), "phonenumbers": wa2md._phonenumbers is not None}
+            "missing": real_missing(), "phonenumbers": wa2md._phonenumbers is not None}
+
+
+def real_missing():
+    """Dictionary files the ENGINE did not find (its own state: tests replace wa2md.missing_name_lists to simulate a
+    missing dictionary for the preflight message while the name lists stay loaded)."""
+    wa2md.name_lists()
+    return sorted(wa2md._LISTS["missing"])
 
 
 def jmsg(m):
