@@ -267,8 +267,8 @@ Where it runs:
 Media: held in the page in mask mode. The final masked part goes out first, alone; when its reply is `new`, the
 media that the returned messages reference (`mf`) follows in parts of `maxPartMb`, bytes unchanged, named
 `media-<n>`. A round that ends as leak, mismatch or none, an error or a closed tab sends no media, and checkpoints
-carry none (a payload salvaged from a checkpoint is written without media). `wa_web.tab_round` refuses a media part
-that arrives before a `new` final reply (`protocol`). Cost: the page holds the media of the chat (base64) until the
+carry none (a payload salvaged from a checkpoint is written without media). `wa_web.tab_round` writes no media file
+before it has seen a `new` final reply (media arriving earlier waits in memory and is dropped otherwise). Cost: the page holds the media of the chat (base64) until the
 round ends.
 
 Still on the sealed raw path (#21): the console path (`snippet` + `import`, the bundle is downloaded and opened in

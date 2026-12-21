@@ -326,18 +326,24 @@ class TabRoundWithScriptedPage(unittest.TestCase):
         self.assertIn("__waCollect", source)
         self.assertNotIn(opts["mask"]["core"], source)
 
-    def test_media_before_a_new_final_reply_is_refused(self):
+    def test_no_media_file_is_stored_without_a_new_final_reply(self):
         media = os.path.join(self.tmp, "m")
         item = {"key": "media-2", "mime": "image/png", "b64": PNG}
         refused = {k: v for k, v in self.reply().items() if k != "chat"}
         refused["state"] = "leak"
-        for parts in ([part(1, media=[item]), part(2, final=True, masked=True, rowCount=3, round=self.reply())],
-                      [part(1, snapshot=True, masked=True, rowCount=2, round=self.reply()), part(2, media=[item])],
-                      [part(1, final=True, masked=True, rowCount=3, round=refused), part(2, media=[item])]):
-            with self.assertRaises(wa_web.TabRoundError) as c:
-                wa_web.tab_round(ScriptedPage(parts, DONE), "Some Chat", lang="en", media_dir=media, poll_ms=1, core=b"x")
-            self.assertEqual(c.exception.kind, "protocol")
-            self.assertEqual(os.listdir(media), [])         # nothing of it was stored
+        run = lambda parts, status=DONE: wa_web.tab_round(ScriptedPage(parts, status), "Some Chat", lang="en", media_dir=media,
+                                                          poll_ms=1, core=b"x")
+        # a refused chat: media around its reply is dropped (the collector sends none)
+        p = run([part(1, media=[item]), part(2, final=True, masked=True, rowCount=3, round=refused), part(3, media=[item])])
+        self.assertEqual((p["state"], p["media_files"], os.listdir(media)), ("leak", {}, []))
+        # a collection that ends without a final reply: the checkpoint is salvaged without media
+        with self.assertRaises(wa_web.TabRoundError) as c:
+            run([part(1, snapshot=True, masked=True, rowCount=2, round=self.reply()), part(2, media=[item])],
+                {"state": "error", "error": "TypeError", "stopped": False, "results": []})
+        self.assertEqual((c.exception.partial["state"], c.exception.partial["media_files"], os.listdir(media)), ("new", {}, []))
+        # media that arrived before a `new` final reply is stored once that reply is here
+        p = run([part(1, media=[item]), part(2, final=True, masked=True, rowCount=3, round=self.reply())])
+        self.assertEqual((p["state"], p["media_files"], os.listdir(media)), ("new", {"media-2": "media-2.png"}, ["media-2.png"]))
 
     def test_a_part_with_rows_a_seal_or_a_chat_name_is_refused(self):
         for bad in ({"rows": []}, {"sealed": {}}, {"chat": "Some Chat"}):
