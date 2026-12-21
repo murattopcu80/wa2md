@@ -36,8 +36,6 @@ dependencies = []               # standard library only
 [project.optional-dependencies]
 # only for the experimental direct Chrome connection (wa2md-web list / export) and the real-Chrome tests
 browser = ["playwright==1.65.2"]
-# optional validation of international phone candidates (Apache-2.0); wa2md works the same without it
-phone = ["phonenumbers>=8.13"]
 
 [project.scripts]
 wa2md = "wa2md:main"            # phone export (zip / folder) -> Markdown

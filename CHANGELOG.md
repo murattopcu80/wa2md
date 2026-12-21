@@ -16,7 +16,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Community files: security policy, contributing guide, code of conduct, issue forms and a pull request template.
 - Language packs ([#2](../../issues/2)): the engine reads every language-specific word, pattern and label from a pack (`wa2md_lang/`); Turkish (`tr`) and English (`en`) packs ship.
 - English pack: English given names (Wikidata, CC0), US surnames (US Census 2010, public domain), English names that are also ordinary words (masked only with context), titles (`Mr`, `Mrs`, `Dr`, ...), contact words, English trade names and legal forms (`Ltd`, `Inc`, `LLC`, ...), password and one-time-code words, UK/Irish IBAN, month and day names, a place list; `tools/build_en_lists.py` rebuilds the lists. Not yet included: US/UK national ids and card numbers.
-- Phones: UK and US/Canada national shapes in the English pack (ungrouped and space-only shapes only after a phone word), extensions, guards against dates, times, prices, measures, versions, coordinates, tracking and card-like numbers; optional `phonenumbers` validation of `+`/`00` candidates (`pip install "wa2md[phone]"`).
+- Phones: UK and US/Canada national shapes in the English pack (ungrouped and space-only shapes only after a phone word), extensions, guards against dates, times, prices, measures, versions, coordinates, tracking and card-like numbers.
 - Given names of more origins (`adlar/en-given-more.txt`, Wikidata, CC0) and ordinary-word lists per pack (`adlar/en-common.txt`: Wikidata Lexemes (CC0) and public-domain Project Gutenberg word counts; `adlar/tr-common.txt`: hand-compiled for this project; no share-alike data) for the cross-pack rule: with several packs, a given name of one pack that is an ordinary word of another is a word-name (`ben`, `kim` stay in a Turkish sentence; `Ben called` is masked).
 - A console line per chat with the automatically selected packs.
 - `--packs auto|en|tr|en,tr` and `WA2MD_PACKS`: packs used to find names in the chat text; `auto` (default) chooses per chat from the chat's own messages. The export's system lines and markers are always read with every pack.
@@ -30,6 +30,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Internal statistics and review-reason ids are English (`dictionary`, `honorific`, `place_unclear`, ...); the console shows them in the selected language as before.
 - Test data uses reserved example numbers and names only.
 - Documentation: `README.md` and `README.tr.md` are short entry pages; the long sections moved unchanged in substance to topic pages in `docs/` (English) and `docs/tr/` (Turkish, same file names): `whatsapp-web.md`, `phone-export.md`, `anonymization.md`, `language-support.md`, `options.md`, `blind-run.md`, `output-format.md`, `data-sources.md`. Help texts that pointed at the README now point at these pages; the source distribution includes `docs/`.
+
+### Removed
+
+- The optional `phonenumbers` validation of `+`/`00` phone candidates and the `phone` extra (`pip install "wa2md[phone]"`): the masking core has no such validation, so every candidate of the phone pattern is masked, also one with an unknown country code or an impossible length ([#26](../../issues/26)).
 
 ### Fixed
 

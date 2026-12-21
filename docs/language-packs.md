@@ -62,10 +62,9 @@ Phone shapes per pack:
   `my number is`, `call me on`, ...) also `202 555 0147` and ungrouped `2025550147` / `01619460123`. Never inside a
   word or a link, after a decimal point, before a further digit group or before a unit (`250 300 1500 kg`).
 * A digit group inside a phone is never a one-time code (`+44 7700 900789 for the gate code`).
-* Optional `phonenumbers` package (`pip install "wa2md[phone]"`, Apache-2.0): when it is installed, a `+`/`00`
-  candidate is masked only when the package says a number of that length is possible for that country code
-  (`is_possible_number`); national shapes of the packs are always masked. Without the package every candidate is
-  masked. The tests that need the package skip when it is absent.
+* Every candidate of the phone pattern is masked, also a `+`/`00` number whose country code is unknown or whose
+  length is impossible for that country (over-masking is the safe side). The optional `phonenumbers` validation
+  that left such numbers as text was removed with issue #26.
 
 ## Selection: which packs and which labels
 

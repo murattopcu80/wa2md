@@ -21,4 +21,4 @@ licence (CC BY-SA and similar) is copied in.** Each file's header repeats its so
 
 Test fixtures under `tests/fixtures/` are synthetic (invented names and numbers); no real chat or person was used.
 
-The Python packages `phonenumbers` (Apache-2.0) and `playwright` are optional extras that are not bundled.
+The Python package `playwright` is an optional extra that is not bundled.
