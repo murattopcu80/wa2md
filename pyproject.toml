@@ -31,7 +31,7 @@ classifiers = [
     "Topic :: Text Processing",
     "Topic :: Utilities",
 ]
-dependencies = []               # standard library only
+dependencies = ["wasmtime>=51"]     # the one runtime dependency: runs the masking core (wa2md_assets/wa2md_core.wasm)
 
 [project.optional-dependencies]
 # only for the experimental direct Chrome connection (wa2md-web list / export) and the real-Chrome tests

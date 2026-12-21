@@ -51,7 +51,7 @@ An AI agent can run `python wa2md.py <input-folder> --out <output-folder>/<YYYYM
 
 ## Install (optional)
 
-`python wa2md.py ...` works straight from a checkout. To get commands on your PATH instead, install from the checkout (Python 3.9 or later, no third-party dependency):
+wa2md needs Python 3.9 or later and has **one runtime dependency: [`wasmtime`](https://pypi.org/project/wasmtime/)** (Apache-2.0). It runs the masking engine, which is one WebAssembly module (`wa2md_assets/wa2md_core.wasm`, built from the Rust source in `core/`) shared by this tool and the WhatsApp Web tab; the module is in the repository, so no Rust is needed to use wa2md. `python wa2md.py ...` works straight from a checkout once that package is there (`python -m pip install "wasmtime>=51"`). To get the package and commands on your PATH in one step, install from the checkout:
 
 ```
 pip install .
@@ -59,7 +59,7 @@ wa2md --help        # same as python wa2md.py
 wa2md-web --help    # same as python wa_web.py (WhatsApp Web helper)
 ```
 
-The dictionaries (`adlar/`) and the collector (`wa2md_assets/wa_collect.js`) are installed with it and found at run time. The experimental direct Chrome connection (`wa2md-web list` / `export`) needs the optional extra: `pip install ".[browser]"` (Playwright). Nothing is published to PyPI.
+The dictionaries (`adlar/`), the collector (`wa2md_assets/wa_collect.js`) and the masking engine module are installed with it and found at run time. The experimental direct Chrome connection (`wa2md-web list` / `export`) needs the optional extra: `pip install ".[browser]"` (Playwright). Nothing is published to PyPI.
 
 ## Tests
 

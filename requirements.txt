@@ -1,4 +1,6 @@
-# OPTIONAL. wa2md itself needs only the Python standard library (Python 3.9 or later).
-# This file is only for the experimental direct Chrome connection (`wa2md-web list` / `export`) and the real-Chrome tests;
-# it is the same as `pip install ".[browser]"`.
+# wa2md itself needs Python 3.9 or later and ONE package: wasmtime, which runs the masking core
+# (`pip install .` installs it; from a checkout without installing: `python -m pip install "wasmtime>=51"`).
+# This file adds what the experimental direct Chrome connection (`wa2md-web list` / `export`) and the real-Chrome tests
+# need; it is the same as `pip install ".[browser]"`.
+wasmtime>=51
 playwright==1.65.2

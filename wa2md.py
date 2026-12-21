@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Converts WhatsApp "Export chat" output (zip / folder) to Markdown and anonymizes it.
 
-Python standard library only. Usage:
+One runtime dependency: wasmtime, which runs the masking core (wa2md_core.py). Usage:
     python wa2md.py <input> [<input>...] --out <folder> [--only "a,b"] [--from YYYY-MM-DD] [--to YYYY-MM-DD] [--name NAME]
                     [--no-media] [--copy-documents] [--extra-names "A B,C" | @file] [--review-dir DIR] [--no-dictionary]
                     [--no-anonymize] [--lang en|tr]

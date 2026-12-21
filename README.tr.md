@@ -51,7 +51,7 @@ Bir yapay zekâ ajanı gerçek dışa aktarmalar üzerinde `python wa2md.py <gir
 
 ## Kurulum (isteğe bağlı)
 
-`python wa2md.py ...` doğrudan depo klasöründen çalışır. Komutların PATH'te olmasını istersen depo klasöründen kur (Python 3.9+, üçüncü taraf bağımlılık yok):
+wa2md Python 3.9 veya üstünü ister ve **tek çalışma zamanı bağımlılığı vardır: [`wasmtime`](https://pypi.org/project/wasmtime/)** (Apache-2.0). Bu paket maskeleme motorunu çalıştırır; motor, bu araçla WhatsApp Web sekmesinin ortak kullandığı tek bir WebAssembly modülüdür (`wa2md_assets/wa2md_core.wasm`, `core/` içindeki Rust kaynağından derlenir). Modül depodadır; wa2md'yi kullanmak için Rust gerekmez. Paket kuruluysa (`python -m pip install "wasmtime>=51"`) `python wa2md.py ...` doğrudan depo klasöründen çalışır. Paketi ve PATH'teki komutları tek adımda almak için depo klasöründen kur:
 
 ```
 pip install .
@@ -59,7 +59,7 @@ wa2md --help        # python wa2md.py ile aynı
 wa2md-web --help    # python wa_web.py ile aynı (WhatsApp Web yardımcısı)
 ```
 
-Sözlükler (`adlar/`) ve toplayıcı (`wa2md_assets/wa_collect.js`) birlikte kurulur ve çalışma anında bulunur. Deneysel doğrudan Chrome bağlantısı (`wa2md-web list` / `export`) isteğe bağlı eklentiyi ister: `pip install ".[browser]"` (Playwright). PyPI'ye hiçbir şey yayımlanmaz.
+Sözlükler (`adlar/`), toplayıcı (`wa2md_assets/wa_collect.js`) ve maskeleme motoru modülü birlikte kurulur ve çalışma anında bulunur. Deneysel doğrudan Chrome bağlantısı (`wa2md-web list` / `export`) isteğe bağlı eklentiyi ister: `pip install ".[browser]"` (Playwright). PyPI'ye hiçbir şey yayımlanmaz.
 
 ## Test
 
