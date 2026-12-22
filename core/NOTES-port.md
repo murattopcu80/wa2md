@@ -255,6 +255,30 @@ labels) is `leak` as before. The reply of such a round has `cleared` (replacemen
 round without a hit has neither field and is unchanged. `tab::round_uncleared_for_test` is the check alone: the recorded
 rounds are compared with it, and the full round may differ from it only where the check counted something.
 
+### Plain form (issue #37; deliberate difference from the Python engine)
+`plain.rs`: characters that show nothing, combining marks and NFKC look-alikes inside or next to a word are left out or
+resolved for the comparison only. A chat in which a text, a sender or the title has such characters gets a second engine
+(`Reader`) that is built from the whole chat in its plain form, that is the chat as a person reads it, with the language
+packs that this form selects. `Anonymizer::text`
+masks with the engine itself (exactly the behaviour before, it never sees a plain form) and with the readers, reads the
+replaced places off each result (`plain::subs`, Myers' diff over words and labels; a replacement keeps labels and
+punctuation only, never a word) and unites them in the original text. So what the engine masked before stays masked, what
+it masks in the plain text is masked too, and everything else keeps its characters. The readers' person labels are
+translated to those of the engine (`own_labels`). `Anonymizer::glued` joins the pieces of a run that hidden characters split
+and glue at once. Two forms: `Composed` (letter + mark is the composed letter) and, only in a chat with marks, `Bare` (all
+letters of a word with a mark of its own without marks). A chat without such characters has no reader and no extra cost.
+The leak check takes the higher count of the forms, and `clear_leaks` masks the finds of all of them. Message hashes and
+`visible` are unchanged (boundaries stay valid).
+Limits: letters of another script that only look alike (Cyrillic `а`) are not resolved; ZWNJ and ZWJ between letters of a
+script that spells with them (Arabic, Indic) stay; a run of more than 12 pieces is compared as a whole only (the leak
+check of the tab round still sees a participant's name in it). A single keycap emoji is no plain form.
+A word with a decoration mark that also composes with its letter (an acute on the `i` of `şifre`) is read as `şífre` and as
+`sifre`, not as `şifre`: a keyword of the password rule is then not seen, as before. Of two masks
+over one place the longer one names it, of two equally long ones the one with fewer numbered labels (`unite`). Two limits: a
+reader that is made by a text that comes after the start does not know names learned from other late texts; and of two
+senders who differ only in an accent, one whose own name holds a hidden character can get the label of the other. The frozen corpus replays its records with such characters without the
+readers (`plain_forms_off_for_test`); tests/hidden.rs covers them and compares both.
+
 ### Order and state (kept as in Python)
 `config(lang, packs)` (= `init_lang`) -> `build_messages`, hashes, cut, `is_group`, `mark_system_lines` on the pack
 state the previous round left (`active_pack()`) -> `select_packs` inside `mask_chat` -> labels of the new state for

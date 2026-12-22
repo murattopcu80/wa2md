@@ -6,6 +6,7 @@ pub mod api;
 pub mod engine;
 pub mod lists;
 pub mod packs;
+pub mod plain;
 pub mod pystr;
 pub mod tab;
 pub mod web;

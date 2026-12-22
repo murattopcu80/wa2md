@@ -8,6 +8,7 @@
 use crate::api;
 use crate::engine::rx::Rx;
 use crate::engine::system::Msg;
+use crate::plain::{self, Form};
 use crate::pystr::*;
 use crate::uni;
 use crate::web::{self, filter_messages, truthy, Date, Dt, WMsg, WebLabels};
@@ -92,6 +93,14 @@ pub struct LeakInput {
     digits: BTreeSet<String>,
     /// those of `tokens` that only the chat title gave (they are masked with a label of their own)
     title: BTreeSet<String>,
+    /// the names of `tokens` by their letters alone, for a text read in `Form::Bare`
+    bare: BTreeSet<String>,
+}
+
+impl LeakInput {
+    fn tokens(&self, form: Option<Form>) -> impl Iterator<Item = &String> {
+        self.tokens.iter().chain(self.bare.iter().filter(move |_| form == Some(Form::Bare)))
+    }
 }
 
 /// `sizinti_girdisi(rows, title)`
@@ -112,8 +121,10 @@ pub fn leak_input(w: &web::Web, rows: &[Value], title: Option<&str>) -> Result<L
     }
     let words = |names: &BTreeSet<String>| {
         let mut tokens = BTreeSet::new();
-        for n in names {
-            let v = w.visible(n);
+        // a name as it is written and as it is read (crate::plain)
+        let read = names.iter().flat_map(|n| plain::FORMS.iter().filter_map(|f| plain::plain_str(n, *f)));
+        for n in names.iter().cloned().chain(read) {
+            let v = w.visible(&n);
             let n = strip(&v);
             if n.chars().count() >= 3 {
                 tokens.insert(n.to_string());
@@ -134,11 +145,16 @@ pub fn leak_input(w: &web::Web, rows: &[Value], title: Option<&str>) -> Result<L
     let title = tokens.difference(&members).cloned().collect();
     let all: Vec<String> = rows.iter().map(|r| format!("{}\n{}\n{}", field(r, "text"), field(r, "quote"), field(r, "stamp"))).collect();
     let all = cv(&all.join("\n"));
-    for m in rx.email.find_iter(&all).iter().chain(rx.user.find_iter(&all).iter()) {
-        tokens.insert(st(&all[m.start()..m.end()]));
+    let mut digits = BTreeSet::new();
+    let read = plain::FORMS.iter().filter_map(|f| plain::plain(&all, *f)).map(|p| p.c).collect::<Vec<_>>();
+    for all in std::iter::once(&all).chain(&read) {
+        for m in rx.email.find_iter(all).iter().chain(rx.user.find_iter(all).iter()) {
+            tokens.insert(st(&all[m.start()..m.end()]));
+        }
+        digits.extend(rx.runs(all).into_iter().filter(|d| d.chars().count() >= 7));
     }
-    let digits = rx.runs(&all).into_iter().filter(|d| d.chars().count() >= 7).collect();
-    Ok(LeakInput { tokens, digits, title })
+    let bare = tokens.iter().map(|t| plain::bare_name(t)).filter(|t| !tokens.contains(t)).collect();
+    Ok(LeakInput { tokens, digits, title, bare })
 }
 
 /// the reader's `norm`
@@ -153,11 +169,17 @@ pub fn leak_count(md: &str, input: &LeakInput) -> Result<u64, String> {
     Ok(leak_count_with(&LeakRx::new()?, md, input))
 }
 
+/// The text is counted as it is written and as it is read (crate::plain); the higher count holds.
 fn leak_count_with(rx: &LeakRx, md: &str, input: &LeakInput) -> u64 {
+    let read = plain::FORMS.iter().filter_map(|f| plain::plain_str(md, *f).map(|t| leak_count_in(rx, &t, input, Some(*f)))).max();
+    leak_count_in(rx, md, input, None).max(read.unwrap_or(0))
+}
+
+fn leak_count_in(rx: &LeakRx, md: &str, input: &LeakInput, form: Option<Form>) -> u64 {
     // the reader reads the file in text mode: universal newlines
     let text = md.replace("\r\n", "\n").replace('\r', "\n");
     let nt = norm(&text);
-    let hit_tok: usize = input.tokens.iter().map(|t| count_sub(&nt, &norm(t))).sum();
+    let hit_tok: usize = input.tokens(form).map(|t| count_sub(&nt, &norm(t))).sum();
     let c = cv(&text);
     let seqs = rx.runs(&c);
     let long: Vec<&String> = seqs.iter().filter(|s| s.chars().count() >= 7).collect();
@@ -230,24 +252,15 @@ struct ClearLabels<'a> {
     message: &'a str,
 }
 
-/// The texts of one message with everything the leak check counts in them replaced: e-mail addresses, digit runs, and the
-/// whole word (or label) around a name, handle or title word. The texts are searched as the check reads them, one under
-/// the other after `head` (the time, or a cut): a number split over two lines is one find, and each piece is replaced.
-/// -> number of finds
-fn clear_texts(rx: &LeakRx, head: &str, texts: &mut [Option<String>], input: &LeakInput, l: &ClearLabels) -> u64 {
-    let mut c = cv(head);
-    let mut lines = Vec::new();     // (start, end) of each text in `c`
-    for t in texts.iter() {
-        c.push('\n');
-        let a = c.len();
-        match t {
-            Some(t) => c.extend(t.chars()),
-            None => c.push('\u{0}'),
-        }
-        lines.push((a, c.len()));
-    }
-    let mut spans: Vec<(usize, usize, &str)> = rx.email.find_iter(&c).iter().map(|m| (m.start(), m.end(), l.email)).collect();
-    for m in rx.digits.find_iter(&c) {
+/// combining marks and invisible characters belong to the word they stand in
+fn word(x: char) -> bool {
+    uni::is_alnum(x) || x == '_' || (!x.is_ascii() && uni::is_case_ignorable(x) && !matches!(x, '\u{2018}' | '\u{2019}' | '\u{b7}'))
+}
+
+/// The finds of the leak check in a text: (start, end, label)
+fn leak_spans<'a>(rx: &LeakRx, c: &[char], input: &LeakInput, form: Option<Form>, l: &ClearLabels<'a>) -> Vec<(usize, usize, &'a str)> {
+    let mut spans: Vec<(usize, usize, &'a str)> = rx.email.find_iter(c).iter().map(|m| (m.start(), m.end(), l.email)).collect();
+    for m in rx.digits.find_iter(c) {
         let d: String = c[m.start()..m.end()].iter().filter(|x| uni::is_decimal(**x)).collect();
         let n = d.chars().count();
         if n >= 10 || (n >= 7 && input.digits.iter().any(|x| d.contains(x.as_str()) || x.contains(d.as_str()))) {
@@ -262,10 +275,7 @@ fn clear_texts(rx: &LeakRx, head: &str, texts: &mut [Option<String>], input: &Le
             at.push(i);
         }
     }
-    // combining marks and invisible characters belong to the word they stand in
-    let word = |x: char| uni::is_alnum(x) || x == '_'
-        || (!x.is_ascii() && uni::is_case_ignorable(x) && !matches!(x, '\u{2018}' | '\u{2019}' | '\u{b7}'));
-    for t in &input.tokens {
+    for t in input.tokens(form) {
         let want: Vec<char> = norm(t).chars().collect();
         if want.is_empty() || want.len() > folded.len() {
             continue;
@@ -290,6 +300,34 @@ fn clear_texts(rx: &LeakRx, head: &str, texts: &mut [Option<String>], input: &Le
             let label = if t.chars().any(uni::is_decimal) && !t.chars().any(uni::is_alpha) { l.number } else if input.title.contains(t) { l.group } else { l.name };
             spans.push((a, b, label));
             i += want.len();
+        }
+    }
+    spans
+}
+
+/// The texts of one message with everything the leak check counts in them replaced: e-mail addresses, digit runs, and the
+/// whole word (or label) around a name, handle or title word. The texts are searched as the check reads them, one under
+/// the other after `head` (the time, or a cut): a number split over two lines is one find, and each piece is replaced.
+/// -> number of finds
+fn clear_texts(rx: &LeakRx, head: &str, texts: &mut [Option<String>], input: &LeakInput, l: &ClearLabels) -> u64 {
+    let mut c = cv(head);
+    let mut lines = Vec::new();     // (start, end) of each text in `c`
+    for t in texts.iter() {
+        c.push('\n');
+        let a = c.len();
+        match t {
+            Some(t) => c.extend(t.chars()),
+            None => c.push('\u{0}'),
+        }
+        lines.push((a, c.len()));
+    }
+    let mut spans = leak_spans(rx, &c, input, None, l);
+    for f in plain::FORMS {
+        if let Some(p) = plain::plain(&c, f) {
+            spans.extend(leak_spans(rx, &p.c, input, Some(f), l).into_iter().map(|(a, b, label)| {
+                let (a, b) = plain::origin(&c, &p, a, b);
+                (a, b, label)
+            }));
         }
     }
     // overlapping finds are one; its label is that of the longest
@@ -598,7 +636,7 @@ fn prepare(q: &Value) -> Result<Prep, String> {
         let mut p = Prep { title: title.clone(), collected, undated, kind, last5, last_iso, steps_back, most_back, n_dated: 0,
                            n_new: new.len(), first_iso: String::new(), new_last_iso: String::new(), group: false, msgs: Vec::new(),
                            senders: Vec::new(), own: Vec::new(), kinds: Vec::new(), keys: Vec::new(),
-                           leak: LeakInput { tokens: BTreeSet::new(), digits: BTreeSet::new(), title: BTreeSet::new() } };
+                           leak: LeakInput { tokens: BTreeSet::new(), digits: BTreeSet::new(), title: BTreeSet::new(), bare: BTreeSet::new() } };
         if new.is_empty() {
             return Ok(p);
         }
