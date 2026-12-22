@@ -281,7 +281,7 @@ fn clear_texts(rx: &LeakRx, head: &str, texts: &mut [Option<String>], input: &Le
                 a -= 1;
                 b += 1;
             }
-            let label = if !t.chars().any(uni::is_alpha) { l.number } else if input.title.contains(t) { l.group } else { l.name };
+            let label = if t.chars().any(uni::is_decimal) && !t.chars().any(uni::is_alpha) { l.number } else if input.title.contains(t) { l.group } else { l.name };
             spans.push((a, b, label));
             i += want.len();
         }
@@ -306,9 +306,10 @@ fn clear_texts(rx: &LeakRx, head: &str, texts: &mut [Option<String>], input: &Le
             None => continue,
         };
         let (mut out, mut pos) = (String::new(), start);
-        for (a, b, _, label) in &joined {
-            let (a, b) = ((*a).max(start), (*b).min(end));
-            if a < b && c[a..b].iter().any(|x| word(*x)) {
+        for (from, to, _, label) in &joined {
+            let (a, b) = ((*from).max(start), (*to).min(end));
+            // a piece of a find that goes on in another text needs a label only when something readable is in it
+            if a < b && ((a, b) == (*from, *to) || c[a..b].iter().any(|x| word(*x))) {
                 out.extend(&c[pos..a]);
                 out.push_str(label);
                 pos = b;

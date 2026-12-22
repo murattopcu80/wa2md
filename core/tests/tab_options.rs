@@ -283,3 +283,10 @@ fn the_fixed_strings_of_the_output_do_not_refuse_a_round() {
     let r = call(group_round("Sohbet Grubu 2026", &["tamam"]));
     assert_eq!(r["state"], "new", "{r}");
 }
+
+/// A title word without letters is replaced like any other, the rest of the message stays.
+#[test]
+fn a_title_of_signs_does_not_hide_the_message() {
+    let r = call(group_round("🔥🔥🔥 İndirim", &["yarın 10 palet geliyor 🔥🔥🔥"]));
+    assert_eq!((r["state"].as_str(), text_of(&r, 0), r["hidden"].as_u64()), (Some("new"), "yarın 10 palet geliyor [başlık]", Some(0)), "{r}");
+}
