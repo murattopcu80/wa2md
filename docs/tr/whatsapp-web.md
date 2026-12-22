@@ -43,7 +43,7 @@ Aynı `wa_collect.js`'i Playwright ile çalışan Chrome'a bağlanarak çalışt
 
 ## Sekmede maskeleme (`export`, anonimleştirme açık)
 
-Bu yolda sekmeden Python'a geçenler: nötr etiketleriyle (`Kişi N`, `[telefon]`, ...) maskelenmiş mesaj parçaları, her mesajın günü ve dakikası, yönü (kendi / karşı), medya türleri, maskelenenlerin sayıları, şüpheli sözcük sayısı ve beş sınır özeti (satır kimliği, dakika ve metnin SHA-256'sı; artımlı okuyucular kullanır, metne geri çevrilemez). Fotoğraf ve diğer medya metin değildir ve hiçbir yolda maskelenmez: medya istenirse baytları sekmeden değişmeden, `media-<n>.<uzantı>` adlarıyla çıkar (kaydetme sırası; adda satır kimliği ya da özgün dosya adı yoktur). Medya, sohbetin maskelenmiş metni sekmenin kendi denetiminden geçene kadar sekmede tutulur: reddedilen (ham ad ya da numara hâlâ görünüyor, sayı uyuşmuyor) ya da yeni mesajı olmayan bir sohbet hiç medya göndermez; yalnız dönen mesajların medyası gönderilir. Sekme o ana kadar sohbetin medyasını bellekte tutar. Durum, konsol satırları ve parça adları yalnız sayı ve durum taşır.
+Bu yolda sekmeden Python'a geçenler: nötr etiketleriyle (`Kişi N`, `[telefon]`, ...) maskelenmiş mesaj parçaları, her mesajın günü ve dakikası, yönü (kendi / karşı), medya türleri, maskelenenlerin sayıları, şüpheli sözcük sayısı ve son beş mesajın sınır özetleri (satır kimliği, dakika ve metnin SHA-256'sı ile yalnız satır kimliğinin kısa özeti; ikincisi beşin üstündeki mesaj için de verilir; artımlı okuyucular kullanır, metne geri çevrilemez). Fotoğraf ve diğer medya metin değildir ve hiçbir yolda maskelenmez: medya istenirse baytları sekmeden değişmeden, `media-<n>.<uzantı>` adlarıyla çıkar (kaydetme sırası; adda satır kimliği ya da özgün dosya adı yoktur). Medya, sohbetin maskelenmiş metni sekmenin kendi denetiminden geçene kadar sekmede tutulur: reddedilen (ham ad ya da numara hâlâ görünüyor, sayı uyuşmuyor) ya da yeni mesajı olmayan bir sohbet hiç medya göndermez; yalnız dönen mesajların medyası gönderilir. Sekme o ana kadar sohbetin medyasını bellekte tutar. Durum, konsol satırları ve parça adları yalnız sayı ve durum taşır.
 
 Bunun `import`'a göre sonuçları:
 
@@ -56,6 +56,20 @@ Bunun `import`'a göre sonuçları:
 Konsol yolu (`snippet` + `import`) ve `export --no-anonymize` hâlâ [#21](../../issues/21)'deki mühürlü paketi kullanır: satırlar sekmeden şifreli çıkar, Python'da açılıp maskelenir.
 
 Playwright sayfasını kendisi tutan çağıranlar için `wa_web.tab_round(page, chat, boundary=...)` tek bir maskeli tur çalıştırır (artımlı da: yalnız bir sınırdan sonraki mesajlar), `wa_web.write_masked(payload, out_dir)` yazar; `write_masked` ne `wasmtime` ne de motor ister.
+
+### Mesaj eksik olabilecek bir tur reddedilir
+
+Eksiksizlik kesin değilse tur `mismatch` durumuyla ve bir `reason` (neden) ile biter (sohbet de medya da dönmez):
+
+- `gap`: kaydırırken WhatsApp Web bazı satırları atladı ve geri kaydırınca iki yan birlikte görülemedi (`gaps` = kaç yerde).
+- `order`: satırlar tarih sırasında değil, bir mesaj üstündeki daha yeni bir mesajdan bir saat ya da daha eski (`order_back` = geriye adım sayısı). Birkaç dakika geç gelen mesajlar zaman sırasına konur.
+- `undated`: sayfadaki hiçbir mesajın tarihi yok (yalnız fotoğraf var, gün başlığı görülmedi). Daha yukarı kaydırmak (daha erken bir başlangıç tarihi) tura bir başlık ya da metin mesajı katar.
+- `count`: maskelenmiş sohbette beklenen sayıda mesaj yok (`n_real`, `n_new`).
+- `shrunk`: son geçiş, aynı çalışmanın önceki ara kaydından daha az tarihli yeni mesaj buldu (`n_dated`, `n_before`).
+
+`collect.emptyRows`, WhatsApp Web'in listelediği ama ikinci ziyarette de çizmediği satırların sayısıdır; bunlar bildirilir (`export` ve `import` uyarı yazar), tur reddedilmez.
+
+Art arda turlarda son `new` yanıtının `last5` ve `last_iso` değerlerini sınır olarak değiştirmeden geri verin. Her `last5` girdisinde mesaj düzenlenince değişen bir özet (`sha256`) ve değişmeyen bir özet (`rid`) vardır; böylece bilinen mesajların arasına geç gelen bir mesaj, bilinenlerden biri düzenlenmiş ya da silinmiş olsa da döner ve bilinenler yeniden gelmez. Düzenlenen bir mesaj yalnız altında değişmemiş bilinen bir mesaj yoksa yeniden gelir. WhatsApp'ın bilinen son altı mesajın üstünde gösterdiği geç bir mesaj fark edilmez. Bu altının en eski ikisi silinmişse bilinen birkaç mesaj yeniden gelebilir. Önceki bir sürümün sakladığı sınır (`rid` olmadan) çalışmaya devam eder.
 
 ## Salt okunur, ama okundu bilgisi gider
 

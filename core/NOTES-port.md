@@ -182,27 +182,39 @@ What runs in the page so that Python never needs the raw rows. New files only; `
 | categories Mn / Nd of `unicodedata` | `web_tables.rs` (generated: `tools/gen_web_tables.py`, `--check`) |
 
 ### `tab_round`
-Request `{op, rows, chat, sid?, today, lang, packs: [codes]|null, boundary: {last5: [sha256 | {sha256}], last_iso}, opts: {media}}`
+Request `{op, rows, chat, sid?, today, lang, packs: [codes]|null, boundary: {last5: [sha256 | {iso, sha256, rid, above}], last_iso}, opts: {media}}`
 (more options: "Page wiring" below).
 Reply: `state` = `none` (no new message: `n_new`, `boundary_kind`, `collected`, `last_iso` of the last collected
-message) | `new` | `leak` | `mismatch`; then also `first_iso`, `last_iso` (of the new messages), `last5: [{iso, sha256}]`
-(of all collected messages), `n_real`, `review_count`, `stats`, and `leak` (not for `mismatch`). Only `new` carries
+message) | `new` | `leak` | `mismatch`; then also `first_iso`, `last_iso` (of the new messages), `last5: [{iso, sha256, rid}]`
+(of all collected messages; `rid`, `above`: "Known and late messages" below), `n_real`, `review_count`, `stats`, and `leak` (not for `mismatch`). Only `new` carries
 `chat: {code, people, msgs: [{dt, s, own, mk, parts}]}`. An `opts.md` in a request is ignored (the core wrote its
 own Markdown until review round 1; the recorded requests still carry the option).
-- `mismatch`: the masked chat has `n_real` messages with a sender, not `n_new` (the reader's count check, which comes
-  before its leak check and ends the round with its error 6).
-- `mismatch` with `reason` (issue #36; then `gaps`, `order_back`, no `n_real`): the rows may miss messages, checked
+- `mismatch` with `reason` `count`: the masked chat has `n_real` messages with a sender, not `n_new` (the reader's count
+  check, which comes before its leak check and ends the round with its error 6).
+- `mismatch` with another `reason` (issue #36; then `gaps`, `order_back`, no `n_real`): the rows may miss messages, checked
   before anything else, also when nothing looks new. `gap`: the request's `gaps` > 0 (the collector could not see two
   runs of rows side by side). `order`: a message stands 60 minutes or more before a newer one above it. Smaller steps
   back are messages that arrived late: they are put in time order (stable), those after a known boundary message stay
   new. `order_back` = number of steps back. Messages without a stamp of their own (their
   date is borrowed) do not count in the check. Sorting, the time boundary and `until_iso` use one time per message
   (`order_times`): the minute of its stamp; without one, its borrowed time held between the messages above and below it.
-  An unknown message between the known `last5` is new, unless a `last5` entry of the same minute (`iso`) is missing: that
-  one was edited. Entries without `iso` cannot tell, so every unknown one is new (a repeat, no loss). A late message above
-  all five is not seen.
+  `undated`: no row has a date (only photos, no day heading on the page), so not one message can be placed. Rows that
+  give no message anyway (a system notice, nothing at all) are still `none`.
   `shrunk` is set by the collector (`complete` in wa_collect.js): a later pass has a smaller `n_dated` (new messages with
   a stamp of their own; in the reply only when the request has `gaps`).
+- Known and late messages. `sha256` of a `last5` entry changes when the message is edited; `rid` does not: the first 16 hex
+  digits of a SHA-256 over a fixed prefix and the row id. The first entry also has `above`, the `rid` of the message above
+  the five. The round starts after the last known message that is unchanged, so an edit of the newest one still comes again;
+  without a stamp the row hash alone decides (its date is borrowed and can move). When all five are edited it starts after
+  the last of them, when all are gone after `above`. An unknown message above that point is late, so it is new, when it
+  stands below `above` (below the oldest of the five when `above` is missing). When both are gone, everything below the
+  last message older than the oldest entry is new (`boundary_kind` `time`: everything not older than it): messages of the
+  same minute can come again, rather twice than never. A late message above all six is not seen.
+  A boundary without `rid` (kept by an older version) works as before: an unknown message between the known ones is new,
+  unless an entry of the same minute (`iso`) is missing (that one was edited); without `iso` every unknown one is new.
+  tests/tab_property.rs follows random chats over several rounds and checks that nothing is lost or repeated.
+- The start day given to `filter_messages` is the earliest day of the new messages: a photo after midnight can stand above
+  a late text of the day before.
 - The leak count runs over the strings of exactly the returned payload (`leak_text`, see "Leak check"), with the
   tokens of ALL raw rows.
 - `own` = the row's `out` flag (the collector's `isOut`: tail-out icon, else tail-in, else a tick in the footer, else

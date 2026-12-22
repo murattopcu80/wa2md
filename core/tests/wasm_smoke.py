@@ -80,6 +80,9 @@ def main():
             continue
         n += 1
         exp = dict(r["r"])
+        for x in got.get("last5") or []:        # the row hashes of issue #36 (tab_parity.rs checks their form)
+            x.pop("rid", None)
+            x.pop("above", None)
         if exp["state"] == "leak" and got.get("state") == "new":
             if got["leak"] != 0:
                 diffs += 1

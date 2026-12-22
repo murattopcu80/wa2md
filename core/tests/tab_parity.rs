@@ -22,6 +22,22 @@ fn only_known_fields(got: &Value) -> bool {
         })
 }
 
+/// The reply without what the core adds to it on purpose since issue #36, after a check of its form: the row hashes `rid` (and
+/// `above` of the first entry) in `last5`, and the reason "count" of a refused count check.
+fn without_additions(mut got: Value) -> Value {
+    let hex = |v: Option<Value>| v.as_ref().and_then(|v| v.as_str()).map_or(false, |s| s.len() == 16 && s.bytes().all(|c| c.is_ascii_hexdigit()));
+    let all = got["collected"].as_u64().unwrap_or(0) as usize;
+    for (i, x) in got["last5"].as_array_mut().into_iter().flatten().enumerate() {
+        let o = x.as_object_mut().expect("last5 entry");
+        assert!(hex(o.remove("rid")), "rid of entry {i}");
+        assert_eq!(hex(o.remove("above")), i == 0 && all > 5, "above of entry {i}");
+    }
+    if got["state"] == "mismatch" {
+        assert_eq!(got.as_object_mut().unwrap().remove("reason"), Some(json!("count")));
+    }
+    got
+}
+
 #[test]
 fn tab_parity() {
     let mut run = Run::new();
@@ -63,6 +79,7 @@ fn tab_parity() {
             run.diff(idx, name, exp, &got);
             continue;
         }
+        let got = without_additions(got);
         *states.entry(format!("{}{}", exp["state"].as_str().unwrap_or(""), if raw { "-raw" } else { "" })).or_insert(0usize) += 1;
         for (k, v) in exp.as_object().unwrap() {
             run.diff(idx, &format!("{name} {k}"), v, &got[k]);

@@ -61,13 +61,18 @@ async function rowHtml(m) {
     '<div>' + label + '<div>' + body + meta + '</div></div></div></div></div></div></div>';
 }
 let opened = 0;         // number of the opening of a chat: what an earlier one was still loading is dropped
+// rows with the day heading above the first one of each day
+async function html(list) {
+  let out = '', lastDay = null;
+  for (const m of list) { if (m.day !== lastDay) { out += '<div><div><span>' + m.day + '</span></div></div>'; lastDay = m.day; } out += await rowHtml(m); }
+  return out;
+}
 async function prepend(count) {
   const mine = opened;
   const end = all.length - loaded, start = Math.max(0, end - count);
-  const slice = all.slice(start, end); let html = '', lastDay = null;
-  for (const m of slice) { if (m.day !== lastDay) { html += '<div><div><span>' + m.day + '</span></div></div>'; lastDay = m.day; } html += await rowHtml(m); }
+  const slice = all.slice(start, end), text = await html(slice);
   if (mine !== opened) return;
-  const old = msgsEl.scrollHeight; const wrap = document.createElement('div'); wrap.innerHTML = html;
+  const old = msgsEl.scrollHeight; const wrap = document.createElement('div'); wrap.innerHTML = text;
   msgsEl.prepend(...wrap.childNodes); loaded += slice.length;
   msgsEl.scrollTop += msgsEl.scrollHeight - old;
 }
@@ -77,7 +82,7 @@ let loading = false;
 // end is far away) shows the messages in between, 'stuck': never
 let jumped = true, downs = 0, lastTop = 0;      // jumped = false: armed, a chat is open and scrolled down
 window.jumps = 0;
-async function slice(from, to) { const wrap = document.createElement('div'); let html = ''; for (const m of all.slice(from, to)) html += await rowHtml(m); wrap.innerHTML = html; return [...wrap.childNodes]; }
+async function slice(from, to) { const wrap = document.createElement('div'); wrap.innerHTML = await html(all.slice(from, to)); return [...wrap.childNodes]; }
 msgsEl.addEventListener('scroll', async () => {
   const top = msgsEl.scrollTop; downs = top > lastTop ? downs + 1 : 0; lastTop = top;
   if (!window.fakeJump || loading) return;

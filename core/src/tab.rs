@@ -37,6 +37,12 @@ pub fn msg_hash(w: &web::Web, m: &WMsg) -> String {
     Sha256::digest(lines.join("\n").as_bytes()).iter().map(|b| format!("{b:02x}")).collect()
 }
 
+/// A short digest of the row id for a `last5` entry: the same row after an edit (`msg_hash` changes then). Like `msg_hash` it
+/// is a boundary value, the id itself never leaves the core.
+fn row_hash(id: &str) -> String {
+    Sha256::digest(format!("wa2md row\n{id}").as_bytes()).iter().take(8).map(|b| format!("{b:02x}")).collect()
+}
+
 /// `datetime.fromisoformat` for 'YYYY-MM-DDTHH:MM[:SS]' -> (time, seconds)
 fn parse_iso(s: &str) -> Option<(Dt, i64)> {
     let b = s.as_bytes();
@@ -365,9 +371,17 @@ fn clear_leaks(labels: &Value, chat: &mut Value, input: &LeakInput) -> Result<(u
 }
 
 // ---------------------------------------------------------------- the round
+/// An entry of `boundary.last5`: a hash, `{iso, sha256}`, or with the row hash `rid` (the first one also with `above`)
+struct Known<'a> {
+    iso: Option<&'a str>,
+    sha: &'a str,
+    rid: Option<&'a str>,
+}
+
 struct Prep {
     title: String,
     collected: usize,
+    undated: bool,
     steps_back: usize,
     n_dated: usize,
     most_back: i64,
@@ -454,11 +468,29 @@ fn prepare(q: &Value) -> Result<Prep, String> {
             r.get("stamp").and_then(|x| x.as_str()).map_or(false, |s| w.parse_pre_plain(s).is_some())
         }).filter_map(|r| r.get("id").and_then(|x| x.as_str())).collect();
         let (steps_back, most_back) = disorder(&all, &stamped);
+        // no row has a date (only photos, no day heading on the page): `build_messages` leaves all of them out
+        let undated = all.is_empty() && {
+            let dated: Vec<Value> = rows.iter().filter(|r| r.is_object() && r["system"].is_null()).map(|r| {
+                let mut r = r.clone();
+                (r["stamp"], r["divider"]) = (Value::Null, json!("1.1.2000"));
+                r
+            }).collect();
+            !w.build_messages(&l, &dated, &title, today, &Map::new(), true, None)?.is_empty()
+        };
         let real: Vec<&WMsg> = all.iter().filter(|m| m.who().is_some()).collect();
         let hashes: Vec<String> = real.iter().map(|m| msg_hash(&w, m)).collect();
+        let rids: Vec<String> = real.iter().map(|m| row_hash(&m.id)).collect();
         let b = &q["boundary"];
-        let old: HashSet<&str> = b["last5"].as_array().unwrap_or(&empty).iter()
-            .filter_map(|x| x.as_str().or_else(|| x["sha256"].as_str())).collect();
+        let known: Vec<Known> = b["last5"].as_array().unwrap_or(&empty).iter().filter_map(|x| {
+            let sha = x.as_str().or_else(|| x["sha256"].as_str())?;
+            Some(Known { iso: x["iso"].as_str(), sha, rid: x["rid"].as_str() })
+        }).collect();
+        // a boundary of an earlier version has no row hashes: then an edited message cannot be told from a new one
+        let by_row = !known.is_empty() && known.iter().all(|k| k.rid.is_some());
+        let above = if by_row { b["last5"][0]["above"].as_str() } else { None };
+        let same = |i: usize| known.iter().any(|k| k.sha == hashes[i]);
+        let row_of = |i: usize| by_row && known.iter().any(|k| k.rid == Some(rids[i].as_str()));
+        let at = |rid: Option<&str>| rid.and_then(|r| rids.iter().position(|x| x == r));
         // `select {from, to, max}`: no boundary, the selection of `wa_web import --from --to --max-messages` (an export)
         let select = q["select"].as_object();
         let day = |v: Option<&Value>, what: &'static str| -> Result<Option<Date>, String> {
@@ -468,37 +500,52 @@ fn prepare(q: &Value) -> Result<Prep, String> {
             }
         };
         let mut order = order_times(&all, &stamped);
-        let (cut, kind) = if select.is_some() {
-            (0, "select")
-        } else {
-            match (0..hashes.len()).rev().find(|i| old.contains(hashes[*i].as_str())) {
-                Some(i) => (i + 1, "hash"),
-                None => {
-                    let lim = parse_iso(b["last_iso"].as_str().unwrap_or("")).ok_or("boundary.last_iso missing (YYYY-MM-DDTHH:MM)")?;
-                    (all.iter().zip(&order).filter(|(m, t)| m.who().is_some() && (**t, 0) <= lim).count(), "time")
-                }
+        // the round starts after the last known message that is unchanged (one without a stamp has only a borrowed date and
+        // no text to edit, its row is enough); when all are changed after the last of them, when all are gone after the one
+        // that stood above them
+        let last_known = if select.is_some() { None } else {
+            (0..real.len()).rev().find(|i| same(*i) || row_of(*i) && !stamped.contains(real[*i].id.as_str()))
+                .or_else(|| (0..real.len()).rev().find(|i| row_of(*i))).or_else(|| at(above))
+        };
+        let (cut, kind) = match last_known {
+            _ if select.is_some() => (0, "select"),
+            Some(i) => (i + 1, "hash"),
+            None => {
+                let lim = parse_iso(b["last_iso"].as_str().unwrap_or("")).ok_or("boundary.last_iso missing (YYYY-MM-DDTHH:MM)")?;
+                // all known messages are gone: what is not older than the oldest of the five is new
+                let oldest = known.first().filter(|_| by_row).and_then(|k| parse_iso(k.iso?)).filter(|o| *o <= lim);
+                (all.iter().zip(&order).filter(|(m, t)| m.who().is_some() && oldest.map_or((**t, 0) <= lim, |o| (**t, 0) < o)).count(), "time")
             }
         };
         let k = real.len().saturating_sub(5);
-        let last5 = real[k..].iter().zip(&hashes[k..]).map(|(m, h)| json!({"iso": m.dt.iso(), "sha256": h})).collect();
+        let mut last5: Vec<Value> = (k..real.len()).map(|i| json!({"iso": real[i].dt.iso(), "sha256": hashes[i], "rid": rids[i]})).collect();
+        if k > 0 {
+            last5[0]["above"] = json!(rids[k - 1]);      // the row above the five: its place is known when the oldest one is gone
+        }
         // `boundary.until_iso`: the new messages end before this minute (a window of the past; the reader's request hook)
         let until = match &b["until_iso"] {
             Value::Null => None,
             v => Some(parse_iso(v.as_str().unwrap_or("")).ok_or("boundary.until_iso malformed (YYYY-MM-DDTHH:MM)")?),
         };
-        // An unknown message between the known ones (last5 stood next to each other) is a late one, so it is new, or a known
-        // one that was edited: that has the minute of a last5 entry that is missing now. With more unknown messages of a
-        // minute than missing ones, or without the minutes, all of them are new: rather twice than never.
+        // The five (and the row above them) stood next to each other, so an unknown message between them is a late one: new.
         let mut late: HashSet<String> = HashSet::new();
-        if kind == "hash" {
-            let known: Vec<(Option<&str>, &str)> = b["last5"].as_array().unwrap_or(&empty).iter()
-                .filter_map(|x| x.as_str().or_else(|| x["sha256"].as_str()).map(|h| (x["iso"].as_str(), h))).collect();
+        if kind == "hash" && by_row {
+            // the place of the oldest one that is still there; with the two oldest gone, below the last message that is
+            // older than the oldest of the five (rather twice than never)
+            let top = at(above).or_else(|| at(known[0].rid)).or_else(|| {
+                (0..cut).take_while(|i| !row_of(*i)).filter(|i| stamped.contains(real[*i].id.as_str()))
+                    .filter(|i| known[0].iso.map_or(false, |o| real[*i].dt.iso().as_str() < o)).last()
+            });
+            late = (top.map_or(0, |i| i + 1)..cut).filter(|i| !same(*i) && !row_of(*i)).map(|i| real[i].id.clone()).collect();
+        } else if kind == "hash" {
+            // without row hashes it may also be a known one that was edited: that has the minute of an entry that is missing
+            // now. With more unknown messages of a minute than missing ones, or without the minutes, all of them are new.
             let seen: HashSet<&str> = hashes.iter().map(|h| h.as_str()).collect();
-            let missing: Vec<&str> = known.iter().filter(|x| !seen.contains(x.1)).filter_map(|x| x.0).collect();
-            let first = hashes.iter().position(|h| old.contains(h.as_str())).unwrap_or(0);
+            let missing: Vec<&str> = known.iter().filter(|x| !seen.contains(x.sha)).filter_map(|x| x.iso).collect();
+            let first = (0..cut).find(|i| same(*i)).unwrap_or(0);
             // the oldest known one is missing: what stands above the next one and is newer than it was between them too
-            let oldest = known.first().filter(|x| !seen.contains(x.1)).and_then(|x| x.0);
-            let unknown: Vec<(usize, String)> = (0..cut).filter(|i| !old.contains(hashes[*i].as_str()))
+            let oldest = known.first().filter(|x| !seen.contains(x.sha)).and_then(|x| x.iso);
+            let unknown: Vec<(usize, String)> = (0..cut).filter(|i| !same(*i))
                 .map(|i| (i, real[i].dt.iso())).filter(|(i, t)| *i > first || oldest.map_or(false, |o| t.as_str() > o)).collect();
             late = unknown.iter().filter(|(_, t)| {
                 unknown.iter().filter(|x| x.1 == *t).count() > missing.iter().filter(|x| **x == t.as_str()).count()
@@ -535,7 +582,7 @@ fn prepare(q: &Value) -> Result<Prep, String> {
         let (sel_from, sel_to) = (day(select.and_then(|s| s.get("from")), "select.from malformed (YYYY-MM-DD)")?,
                                   day(select.and_then(|s| s.get("to")), "select.to malformed (YYYY-MM-DD)")?);
         let sel_max = select.and_then(|s| s.get("max")).and_then(|x| x.as_u64()).map(|x| x as usize);
-        let mut p = Prep { title: title.clone(), collected, kind, last5, last_iso, steps_back, most_back, n_dated: 0,
+        let mut p = Prep { title: title.clone(), collected, undated, kind, last5, last_iso, steps_back, most_back, n_dated: 0,
                            n_new: new.len(), first_iso: String::new(), new_last_iso: String::new(), group: false, msgs: Vec::new(),
                            senders: Vec::new(), own: Vec::new(), kinds: Vec::new(), keys: Vec::new(),
                            leak: LeakInput { tokens: BTreeSet::new(), digits: BTreeSet::new(), title: BTreeSet::new() } };
@@ -544,7 +591,8 @@ fn prepare(q: &Value) -> Result<Prep, String> {
         }
         p.first_iso = new[0].dt.iso();
         p.new_last_iso = new[new.len() - 1].dt.iso();
-        let from = new[0].dt.date;
+        // the first one need not have the earliest day (a photo after midnight above a late text of the day before)
+        let from = new.iter().map(|m| m.dt.date).min().unwrap_or(new[0].dt.date);
         let n_new = new.len();
         // with `until_iso` nothing after the last new message belongs to the round
         let keep = if until.is_some() { all.iter().position(|m| std::ptr::eq(m, new[n_new - 1])).map(|i| i + 1) } else { None };
@@ -593,9 +641,9 @@ fn round(q: &Value, raw: bool, clear: bool) -> R {
     let mut out = json!({"state": "none", "n_new": p.n_new, "boundary_kind": p.kind, "collected": p.collected, "last_iso": p.last_iso});
     // completeness first (issue #36), also when nothing looks new: a round whose rows may miss messages gives no chat
     let gaps = q["gaps"].as_u64().unwrap_or(0);
-    if gaps > 0 || p.most_back >= MAX_STEP_BACK {
+    if gaps > 0 || p.most_back >= MAX_STEP_BACK || p.undated {
         out["state"] = json!("mismatch");
-        out["reason"] = json!(if gaps > 0 { "gap" } else { "order" });
+        out["reason"] = json!(if gaps > 0 { "gap" } else if p.undated { "undated" } else { "order" });
         out["gaps"] = json!(gaps);
         out["order_back"] = json!(p.steps_back);
         return Ok(out);
@@ -645,6 +693,7 @@ fn round(q: &Value, raw: bool, clear: bool) -> R {
     if n_real != p.n_new {
         // the reader's count check (message headers in the Markdown == new messages) comes before its leak check
         o.insert("state".into(), json!("mismatch"));
+        o.insert("reason".into(), json!("count"));
         return Ok(out);
     }
     let mut leak = leak_count(&leak_text(&labels, &chat), &p.leak)?;

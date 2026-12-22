@@ -43,7 +43,7 @@ This runs the same `wa_collect.js` by attaching to a running Chrome with Playwri
 
 ## Masked in the tab (`export`, anonymizing)
 
-What crosses from the tab to Python on this path: the masked message parts with their neutral labels (`Person N`, `[phone]`, ...), day and minute of each message, the direction (own / other), the media kinds, the counts of what was masked, the number of suspect words, and five boundary hashes (SHA-256 of row id, minute and text; used by incremental readers, not reversible to the text). Photos and other media are not text and are not masked on any path: with media requested their bytes leave the tab unchanged, under the names `media-<n>.<ext>` (the order of saving; no row id and no original file name in them). Media is held in the tab until the chat's masked text has passed the tab's own check: a chat that is refused (raw name or number still visible, count mismatch) or has no new message sends no media at all, and only the media of the returned messages is sent. The tab keeps a chat's media in memory until then. Status, console lines and part names carry counts and states only.
+What crosses from the tab to Python on this path: the masked message parts with their neutral labels (`Person N`, `[phone]`, ...), day and minute of each message, the direction (own / other), the media kinds, the counts of what was masked, the number of suspect words, and the boundary hashes of the last five messages (SHA-256 of row id, minute and text, and a short hash of the row id alone, also for the message above the five; used by incremental readers, not reversible to the text). Photos and other media are not text and are not masked on any path: with media requested their bytes leave the tab unchanged, under the names `media-<n>.<ext>` (the order of saving; no row id and no original file name in them). Media is held in the tab until the chat's masked text has passed the tab's own check: a chat that is refused (raw name or number still visible, count mismatch) or has no new message sends no media at all, and only the media of the returned messages is sent. The tab keeps a chat's media in memory until then. Status, console lines and part names carry counts and states only.
 
 Differences from `import` that follow from this:
 
@@ -63,9 +63,13 @@ The round ends as `mismatch` with a `reason` (no chat, no media) when completene
 
 - `gap`: while scrolling, WhatsApp Web jumped over rows and scrolling back did not show both sides together (`gaps` = how many places).
 - `order`: rows are not in date order, a message stands an hour or more before a newer one above it (`order_back` = number of steps back). Messages that arrived a few minutes late are put in time order.
+- `undated`: no message on the page has a date (only photos, and no day heading was seen). Scrolling further up (an earlier start date) brings a heading or a text message into the round.
+- `count`: the masked chat does not have the expected number of messages (`n_real`, `n_new`).
 - `shrunk`: the final pass found fewer new dated messages than an earlier checkpoint of the same run (`n_dated`, `n_before`).
 
 `collect.emptyRows` is the number of rows WhatsApp Web listed but did not draw even after a second visit; they are reported (`export` and `import` print a warning), not refused.
+
+For consecutive rounds, hand `last5` and `last_iso` of the last `new` reply back unchanged as the boundary. Each `last5` entry has a hash that changes when the message is edited (`sha256`) and one that does not (`rid`), so a message that arrived late among the known ones is returned also when one of them was edited or deleted, and the known ones do not come again. An edited message comes again only when no unchanged known one stands below it. A late message that WhatsApp shows above the last six known messages is not noticed. When the two oldest of those six were deleted, a few known messages can come again. A boundary saved by an earlier version (without `rid`) still works.
 
 ## Read-only, but the read receipt goes out
 

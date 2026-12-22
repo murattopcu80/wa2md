@@ -514,7 +514,7 @@
       if (n1 < mostNew && (reply.state === "new" || reply.state === "none")) {
         return { state: "mismatch", reason: "shrunk", n_new: reply.n_new, n_dated: n1, n_before: mostNew, boundary_kind: reply.boundary_kind, collected: reply.collected, last_iso: reply.last_iso };
       }
-      if (!(reply && reply.reason)) mostNew = Math.max(mostNew, n1);   // the count of a pass with a gap says nothing
+      if (!(reply && reply.reason && reply.reason !== "count")) mostNew = Math.max(mostNew, n1);   // the count of a pass with a gap says nothing
       return reply;
     };
     const emitPart = async (part) => {
