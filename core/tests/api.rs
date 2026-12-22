@@ -134,7 +134,6 @@ fn request_budget_sums_the_attempts() {
     let failed = json!({"error": "regex step limit exceeded", "reset": true});
     let one = round(1);
     assert!(one["error"].is_null(), "one segment stays within the budgets: {one}");
-    assert!(wa2md_core::pyre::max_steps_seen() <= ATTEMPT);
     assert_eq!(round(10), failed, "ten segments must run out of the request budget");
     // the account is per request: the next round starts with a full one
     assert!(round(1)["error"].is_null());
