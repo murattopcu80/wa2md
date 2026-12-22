@@ -77,6 +77,12 @@ fn returned(r: &Value) -> Vec<u32> {
     }).collect()
 }
 
+/// "2026-12-DDTHH:MM" as a `Msg::t`: the time the boundary recorded (the day of a photo without a heading can be a wrong guess)
+fn minutes(iso: &str) -> i64 {
+    let n = |a: usize| iso[a..a + 2].parse::<i64>().unwrap();
+    (n(8) - 10) * 1440 + n(11) * 60 + n(14)
+}
+
 fn show(chat: &[Msg]) -> String {
     chat.iter().map(|m| format!("{}@{:02}T{:02}:{:02}{}{}{}", m.n, 10 + m.t / 1440, m.t % 1440 / 60, m.t % 60, if m.photo { "p" } else { "" },
                                 if m.version > 0 { "e" } else { "" }, if m.gone { "x" } else { "" })).collect::<Vec<_>>().join(" ")
@@ -159,7 +165,7 @@ fn no_message_is_lost_or_repeated_over_consecutive_rounds() {
             // all known messages are gone: the reply says `boundary_kind` "time" although it was given a last5, and one that
             // arrived late with a time before the oldest of the five, or a photo without a day heading, cannot be told from an
             // old one
-            let oldest = known[five..].iter().filter_map(|n| chat.iter().find(|m| m.n == *n)).map(|m| m.t).min();
+            let oldest = boundary["last5"].as_array().unwrap().iter().map(|x| minutes(x["iso"].as_str().unwrap())).min();
             let all_gone = !known.is_empty() && known.iter().all(|n| chat.iter().any(|m| m.n == *n && m.gone));
             if all_gone && r["boundary_kind"] == "time" {
                 let (rest, late): (Vec<&Msg>, Vec<&Msg>) = lost.into_iter().partition(|m| {
