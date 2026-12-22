@@ -193,6 +193,8 @@ pub fn leak_text(labels: &Value, chat: &Value) -> String {
 struct Prep {
     title: String,
     collected: usize,
+    steps_back: usize,
+    most_back: i64,
     kind: &'static str,
     last5: Vec<Value>,
     last_iso: Option<String>,
@@ -214,6 +216,24 @@ fn neutral_key(k: &str) -> bool {
     k.strip_prefix("media-").map_or(false, |n| !n.is_empty() && n.len() <= 9 && n.bytes().all(|c| c.is_ascii_digit()))
 }
 
+/// A message may stand a few minutes before the one above it (it arrived late). A step back of this many minutes or more
+/// is not that: runs of rows were joined in the wrong order, and the date of a row without its own stamp (taken from its
+/// neighbours) cannot be trusted either.
+const MAX_STEP_BACK: i64 = 60;
+
+/// (number of steps back, the largest distance in minutes behind the newest message so far) of the rows in their order
+fn disorder(all: &[WMsg]) -> (usize, i64) {
+    let minute = |m: &WMsg| m.dt.date.ordinal() * 1440 + m.dt.h * 60 + m.dt.mi;
+    let (mut steps, mut most, mut newest, mut before) = (0, 0, i64::MIN, i64::MIN);
+    for t in all.iter().filter(|m| m.who().is_some()).map(minute) {
+        steps += (t < before) as usize;
+        newest = newest.max(t);
+        most = most.max(newest - t);
+        before = t;
+    }
+    (steps, most)
+}
+
 fn prepare(q: &Value) -> Result<Prep, String> {
     api::with_engine(|e| {
         // the reader's init_lang(['--lang', lang]) (+ --packs): language and pack option, no pin
@@ -227,7 +247,8 @@ fn prepare(q: &Value) -> Result<Prep, String> {
         let chat = q["chat"].as_str().filter(|s| !s.is_empty());
         let title = chat.or(q["sid"].as_str().filter(|s| !s.is_empty())).ok_or("chat name missing")?.to_string();
         let today = Date::parse(q["today"].as_str().unwrap_or("")).ok_or("today missing (YYYY-MM-DD)")?;
-        let all = w.build_messages(&l, rows, &title, today, &Map::new(), true, None)?;
+        let mut all = w.build_messages(&l, rows, &title, today, &Map::new(), true, None)?;
+        let (steps_back, most_back) = disorder(&all);
         let real: Vec<&WMsg> = all.iter().filter(|m| m.who().is_some()).collect();
         let hashes: Vec<String> = real.iter().map(|m| msg_hash(&w, m)).collect();
         let b = &q["boundary"];
@@ -259,6 +280,19 @@ fn prepare(q: &Value) -> Result<Prep, String> {
             Value::Null => None,
             v => Some(parse_iso(v.as_str().unwrap_or("")).ok_or("boundary.until_iso malformed (YYYY-MM-DDTHH:MM)")?),
         };
+        let collected = real.len();
+        let last_iso = real.last().map(|m| m.dt.iso());
+        if steps_back > 0 {
+            // late messages: everything below is cut by position, so the messages are put in time order first; those after
+            // a known boundary message stay after it, whatever their minute (a late one is new)
+            let known = if kind != "hash" || cut == 0 { 0 } else {
+                all.iter().position(|m| std::ptr::eq(m, real[cut - 1])).map_or(0, |i| i + 1)
+            };
+            let (old, late) = all.split_at_mut(known);
+            old.sort_by_key(|m| m.dt);
+            late.sort_by_key(|m| m.dt);
+        }
+        let real: Vec<&WMsg> = all.iter().filter(|m| m.who().is_some()).collect();
         let mut new = &real[cut.min(real.len())..];
         if let Some(u) = until {
             new = &new[..new.iter().take_while(|m| (m.dt, 0) < u).count()];
@@ -266,7 +300,7 @@ fn prepare(q: &Value) -> Result<Prep, String> {
         let (sel_from, sel_to) = (day(select.and_then(|s| s.get("from")), "select.from malformed (YYYY-MM-DD)")?,
                                   day(select.and_then(|s| s.get("to")), "select.to malformed (YYYY-MM-DD)")?);
         let sel_max = select.and_then(|s| s.get("max")).and_then(|x| x.as_u64()).map(|x| x as usize);
-        let mut p = Prep { title: title.clone(), collected: real.len(), kind, last5, last_iso: real.last().map(|m| m.dt.iso()),
+        let mut p = Prep { title: title.clone(), collected, kind, last5, last_iso, steps_back, most_back,
                            n_new: new.len(), first_iso: String::new(), new_last_iso: String::new(), group: false, msgs: Vec::new(),
                            senders: Vec::new(), own: Vec::new(), kinds: Vec::new(), keys: Vec::new(),
                            leak: LeakInput { tokens: BTreeSet::new(), digits: BTreeSet::new() } };
@@ -284,7 +318,6 @@ fn prepare(q: &Value) -> Result<Prep, String> {
             ms.iter().map(|m| Msg { sender: m.sender.clone(), parts: Some(m.parts.clone()), lines: None, system: false }).collect()
         };
         p.group = e.active.is_group(&to_engine(&all), &title);
-        let mut all = all;
         if let Some(n) = keep {
             all.truncate(n);
         }
@@ -322,6 +355,15 @@ fn prepare(q: &Value) -> Result<Prep, String> {
 fn round(q: &Value, raw: bool) -> R {
     let p = prepare(q)?;
     let mut out = json!({"state": "none", "n_new": p.n_new, "boundary_kind": p.kind, "collected": p.collected, "last_iso": p.last_iso});
+    // completeness first (issue #36), also when nothing looks new: a round whose rows may miss messages gives no chat
+    let gaps = q["gaps"].as_u64().unwrap_or(0);
+    if gaps > 0 || p.most_back >= MAX_STEP_BACK {
+        out["state"] = json!("mismatch");
+        out["reason"] = json!(if gaps > 0 { "gap" } else { "order" });
+        out["gaps"] = json!(gaps);
+        out["order_back"] = json!(p.steps_back);
+        return Ok(out);
+    }
     if p.n_new == 0 {
         return Ok(out);
     }

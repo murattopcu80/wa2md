@@ -103,3 +103,56 @@ fn chat_no_and_extra_names_reach_the_anonymizer() {
     assert!(!r["chat"]["msgs"].to_string().contains("Qwyrtle"));
     assert_eq!(r["stats"]["extra_name"], 1);
 }
+
+/// Issue #36: `n` messages of one day, a minute apart from 10:00 on.
+fn day_rows(day: u32, first: u32, n: u32) -> Vec<Value> {
+    (0..n).map(|i| row(first + i, day, i, i % 2 == 1, &format!("mesaj {}", first + i), json!([]))).collect()
+}
+
+#[test]
+fn blocks_of_rows_out_of_date_order_stop_the_round() {
+    let mut newer_first = day_rows(10, 6, 5);
+    newer_first.extend(day_rows(5, 1, 5));
+    let all = json!({"last5": [], "last_iso": "2026-12-01T00:00"});
+    // the silent case: a window of the past that starts inside the older block, and a window after everything
+    for b in [all.clone(), json!({"last5": [], "last_iso": "2026-12-01T00:00", "until_iso": "2026-12-06T00:00"}),
+              json!({"last5": [], "last_iso": "2026-12-05T10:01", "until_iso": "2026-12-11T00:00"}),
+              json!({"last5": [], "last_iso": "2026-12-20T00:00"})] {
+        let r = call(req(json!({"rows": newer_first, "boundary": b})));
+        assert_eq!((r["state"].as_str(), r["reason"].as_str(), r["order_back"].as_u64()), (Some("mismatch"), Some("order"), Some(1)), "{b} {r}");
+        assert!(r["chat"].is_null());
+    }
+    let mut ordered = day_rows(5, 1, 5);
+    ordered.extend(day_rows(10, 6, 5));
+    let r = call(req(json!({"rows": ordered, "boundary": all})));
+    assert_eq!((r["state"].as_str(), r["n_new"].as_u64(), r.get("reason")), (Some("new"), Some(10), None), "{r}");
+}
+
+/// A message that arrived late stands a few minutes out of order in WhatsApp itself: no message is lost, the reply is by time.
+#[test]
+fn a_late_message_is_put_in_time_order_and_not_lost() {
+    let mut rs = day_rows(20, 1, 6);            // 10:00 .. 10:05
+    rs.swap(1, 4);                              // 10:00 10:04 10:02 10:03 10:01 10:05
+    let window = |from: &str, until: &str| call(req(json!({"rows": rs, "boundary": {"last5": [], "last_iso": from, "until_iso": until}})));
+    let r = window("2026-12-20T10:00", "2026-12-20T10:04");
+    assert_eq!(times(&r), ["2026-12-20T10:01", "2026-12-20T10:02", "2026-12-20T10:03"], "{r}");
+    let r = window("2026-12-20T10:03", "2026-12-20T10:30");
+    assert_eq!(times(&r), ["2026-12-20T10:04", "2026-12-20T10:05"]);
+    // an incremental round: a message that arrived after the known ones is new although its minute is older
+    let known = call(req(json!({"rows": day_rows(20, 1, 6), "boundary": {"last5": [], "last_iso": "2026-12-01T00:00"}})));
+    let mut later = day_rows(20, 1, 6);
+    later.push(row(50, 20, 3, false, "geç gelen", json!([])));
+    let r = call(req(json!({"rows": later, "boundary": {"last5": known["last5"], "last_iso": known["last_iso"]}})));
+    assert_eq!((times(&r), r["n_new"].as_u64()), (vec!["2026-12-20T10:03".to_string()], Some(1)), "{r}");
+    // and it is known in the round after that
+    let r = call(req(json!({"rows": later, "boundary": {"last5": r["last5"], "last_iso": r["last_iso"]}})));
+    assert_eq!(r["state"], "none", "{r}");
+}
+
+/// `gaps`: places where the collector could not see that two runs of rows are neighbours.
+#[test]
+fn a_gap_in_the_collected_rows_stops_the_round() {
+    let r = call(req(json!({"rows": day_rows(20, 1, 6), "gaps": 2, "boundary": {"last5": [], "last_iso": "2026-12-01T00:00"}})));
+    assert_eq!((r["state"].as_str(), r["reason"].as_str(), r["gaps"].as_u64()), (Some("mismatch"), Some("gap"), Some(2)), "{r}");
+    assert!(r["chat"].is_null());
+}

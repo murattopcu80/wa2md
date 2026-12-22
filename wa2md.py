@@ -214,6 +214,8 @@ MSG = {
                         "tr": "maskelenmiş metinde hâlâ {n} ham ad / numara / e-posta eşleşmesi var: hiçbir şey "
                               "yazılmadı (denetim tarayıcı sekmesinde yapılır; konsol yolu, `snippet` + `import`, "
                               "dosyayı ve inceleme listesini yazar)."},
+    "web_masked_incomplete": {"en": "messages may be missing (reason: {reason}): nothing was written. Run it again, with a shorter date range if it repeats.",
+                              "tr": "mesaj eksik olabilir (neden: {reason}): hiçbir şey yazılmadı. Yeniden çalıştır; yinelenirse daha kısa bir tarih aralığı ver."},
     "web_masked_mismatch": {"en": "the masked chat has {got} messages, {want} were expected: nothing was written.",
                             "tr": "maskelenmiş sohbette {got} mesaj var, {want} bekleniyordu: hiçbir şey yazılmadı."},
     "limit_note": {"en": "Mode: removal of direct identifiers. In the legal sense (for example under the Turkish KVKK) "

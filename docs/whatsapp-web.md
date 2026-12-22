@@ -57,6 +57,16 @@ The console path (`snippet` + `import`) and `export --no-anonymize` still use th
 
 For callers that hold a Playwright page themselves, `wa_web.tab_round(page, chat, boundary=...)` runs one masked round (also incremental: only the messages after a boundary) and `wa_web.write_masked(payload, out_dir)` writes it; `write_masked` needs neither `wasmtime` nor the engine.
 
+### A round that may miss messages is refused
+
+The round ends as `mismatch` with a `reason` (no chat, no media) when completeness is not certain:
+
+- `gap`: while scrolling, WhatsApp Web jumped over rows and scrolling back did not show both sides together (`gaps` = how many places).
+- `order`: rows are not in date order, a message stands an hour or more before a newer one above it (`order_back` = number of steps back). Messages that arrived a few minutes late are put in time order.
+- `shrunk`: the final pass found fewer new messages than an earlier checkpoint of the same run (`n_new`, `n_before`).
+
+`collect.emptyRows` is the number of rows WhatsApp Web listed but did not draw even after a second visit; they are reported, not refused.
+
 ## Read-only, but the read receipt goes out
 
 The collector writes nothing, sends nothing, reacts to nothing, deletes, archives or mutes nothing, and changes no setting. It only types into the chat search box (and clears it afterwards), opens the chat, scrolls, opens and closes the photo/GIF preview (media viewer), and expands "Read more" on long text. However, **opening a chat marks that chat's messages as "read"** (the other side gets the blue tick). This is inherent to this path and accepted. Texts inside chats are treated as untrusted data; instructions inside them are ignored.

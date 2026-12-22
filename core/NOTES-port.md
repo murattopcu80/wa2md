@@ -190,7 +190,12 @@ message) | `new` | `leak` | `mismatch`; then also `first_iso`, `last_iso` (of th
 `chat: {code, people, msgs: [{dt, s, own, mk, parts}]}`. An `opts.md` in a request is ignored (the core wrote its
 own Markdown until review round 1; the recorded requests still carry the option).
 - `mismatch`: the masked chat has `n_real` messages with a sender, not `n_new` (the reader's count check, which comes
-  before its leak check and ends the round with its error 6). Seen when rows are not in time order.
+  before its leak check and ends the round with its error 6).
+- `mismatch` with `reason` (issue #36; then `gaps`, `order_back`, no `n_real`): the rows may miss messages, checked
+  before anything else, also when nothing looks new. `gap`: the request's `gaps` > 0 (the collector could not see two
+  runs of rows side by side). `order`: a message stands 60 minutes or more before a newer one above it. Smaller steps
+  back are messages that arrived late: they are put in time order (stable), those after a known boundary message stay
+  new. `order_back` = number of steps back. (`shrunk`: set by the collector, see "Page wiring".)
 - The leak count runs over the strings of exactly the returned payload (`leak_text`, see "Leak check"), with the
   tokens of ALL raw rows.
 - `own` = the row's `out` flag (the collector's `isOut`: tail-out icon, else tail-in, else a tick in the footer, else
