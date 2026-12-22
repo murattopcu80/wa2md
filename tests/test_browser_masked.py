@@ -333,6 +333,7 @@ class MaskedRound(unittest.TestCase):
             p = self.round(page, chat="Ekler Grubu", boundary=ALL_NEW, media_dir=media, attachments={"kinds": ["document"], "wait_seconds": 2})
             page.wait_for_function("() => window.downloads === 3", timeout=30000)
             counters = page.evaluate(self.COUNTERS)
+            page.evaluate("() => { window.__waHeldFiles.owed = []; }")     # else the page keeps holding files back for 10 minutes
             page.wait_for_function("() => HTMLAnchorElement.prototype.click === window.click0", timeout=15000)
             page.evaluate("() => { window.fakeLate = null; }")
             return p, counters

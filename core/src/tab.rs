@@ -459,6 +459,7 @@ fn transcripts(p: &Prep) -> Result<Vec<Vec<(usize, String)>>, String> {
     let mut out = vec![Vec::new(); p.msgs.len()];
     let given = match &p.transcripts {
         Value::Null => return Ok(out),
+        _ if !p.bound => return Err("transcripts: only with opts.attachments (the keys of both rounds need it)".to_string()),
         v => v.as_object().ok_or(TRANSCRIPT_ERROR)?,
     };
     // minute-kinds-hash

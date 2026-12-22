@@ -706,6 +706,8 @@ def tab_round(page, chat, boundary=None, lang="tr", packs=None, media_dir=None, 
     packs = list(packs) if packs else None
     if attachments is not None and set(attachments) - {"max_mb", "kinds", "wait_seconds"}:
         raise ValueError("attachments: only max_mb, kinds, wait_seconds")
+    if transcripts and attachments is None:
+        raise ValueError("transcripts: give attachments too, as in the round the keys come from")
     kinds = None if attachments is None else attachments.get("kinds")
     if kinds is not None and (isinstance(kinds, str) or not kinds or set(kinds) - set(ATTACHMENT_KINDS)):
         raise ValueError("attachments: kinds is a list of " + ", ".join(ATTACHMENT_KINDS))

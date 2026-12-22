@@ -352,15 +352,18 @@
     const rowEl = item.el.closest(SEL.row[0]);
     const idEl = rowEl && rowEl.querySelector("[" + SEL.row_id_attr + "]");
     const rid = idEl ? idEl.getAttribute(SEL.row_id_attr) : null;
-    const idx = rowEl ? qa(rowEl, "image_thumb").indexOf(item.el) : -1;
+    const sel = rowEl && ["image_thumb", "gif_thumb", "video"].find((s) => qa(rowEl, s).includes(item.el));
+    const idx = sel ? qa(rowEl, sel).indexOf(item.el) : -1;
+    if (state.att.late >= 3) return null;                              // three waits in vain: no more
     click(button);
     for (const end = Date.now() + state.att.waitMs; Date.now() < end;) {
       await sleep(250);
       const e2 = rid && document.querySelector("[" + SEL.row_id_attr + '="' + CSS.escape(rid) + '"]');
       const r2 = e2 && e2.closest(SEL.row[0]);
-      const el = item.el.isConnected ? item.el : (r2 && idx >= 0 ? qa(r2, "image_thumb")[idx] : null);   // the page draws it anew
+      const el = item.el.isConnected ? item.el : (r2 && idx >= 0 ? qa(r2, sel)[idx] : null);   // the page draws it anew
       if (el && !qf(el, "download_btn")) return Object.assign({}, item, { el });
     }
+    state.att.late += 1;
     return null;
   }
   async function saveItem(item, scroller, allowViewer, key, alone) {
@@ -428,15 +431,17 @@
   // menusundeki "Indir" ogesidir [V: belge; U: ses, video]. YALNIZ metni tam "Indir"/"Download" olan oge tiklanir (Sil vb. asla).
   // Sayfa blob'lu bir <a download> tiklar: bu tiklama yakalanir (tarayici indirmesi baslamaz, dosya diske ham adiyla inmez).
   // The state is on window, one per page: another injection of this file shares it. run: the run that reads attachments
-  // now {want(name), take(url)}; owed: downloads that were started and did not come in time {kind, label, until}. A late
-  // one is swallowed, also after the run; the hook goes when nothing is owed any more.
+  // now {want(name), take(url)}; owed: downloads that were started and did not come in time {kind, label, until}. Which of
+  // them a late file is cannot be told for certain, so while anything is owed every file is held back, also after the run
+  // and also one the owner asks for; an entry ends only by its time, then the hook goes.
   const DOWNLOAD_ITEM_RE = /^(\u0130ndir|Indir|Download)$/i;
   const OWED_MS = 600000;
   const owedNow = (D) => (D.owed = D.owed.filter((o) => o.until > Date.now()));
-  const owedOf = (D, name) => owedNow(D).find((o) => (o.kind === "document" && o.label ? !!name && o.label.includes(name) : true));
+  const fileName = (s) => String(s || "").replace(/[\\/:*?"<>|~]/g, "_");       // a browser or page may replace these in a file name
+  const names = (label, name) => !!name && fileName(label).includes(fileName(name));
   function hookDownloads() {
     const D = window.__waHeldFiles || (window.__waHeldFiles = { run: null, owed: [], off: null });
-    if (D.run) throw new Error("attachments: another run is still active");
+    if (D.run) throw ownErr("attachments: another run is still active");
     const me = D.run = { waiting: null };
     if (!D.off) {
       const proto = HTMLAnchorElement.prototype, click0 = proto.click, dispatch0 = proto.dispatchEvent;
@@ -444,9 +449,7 @@
         if (!a.hasAttribute("download") || !String(a.href).startsWith("blob:")) return false;
         const name = a.getAttribute("download") || "", w = D.run && D.run.waiting;
         if (w && w.want(name)) { D.run.waiting = null; w.take(name, a.href); return true; }
-        const late = owedOf(D, name);
-        if (late) D.owed.splice(D.owed.indexOf(late), 1);
-        return !!(late || D.run);                                      // between runs only what is owed is held back
+        return !!D.run || owedNow(D).length > 0;
       };
       proto.click = function () { if (!grab(this)) return click0.apply(this, arguments); };
       proto.dispatchEvent = function (ev) { return ev && ev.type === "click" && grab(this) ? true : dispatch0.apply(this, arguments); };
@@ -480,7 +483,7 @@
     const mine = D.run;
     const came = new Promise((res) => {
       mine.waiting = {
-        want: (name) => !(named(item) && name && !item.label.includes(name)) && !(D.owed.length && (!name || D.owed.some((o) => named(o) && o.label.includes(name)))),
+        want: (name) => !(named(item) && name && !names(item.label, name)) && !(D.owed.length && (!name || D.owed.some((o) => named(o) && names(o.label, name)))),
         take: (name, url) => res({ name, p: fetchBlob(url) }),            // read at once: the page revokes the address
       };
     });

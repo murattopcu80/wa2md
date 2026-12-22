@@ -152,6 +152,15 @@ fn invisible_characters_hide_nothing_in_a_transcript() {
     assert_eq!(r["chat"]["msgs"][3]["parts"][2], json!(["transcript", "[telefon] Kişi 1", 0]));
 }
 
+/// Without attachments a key has no hash: two photos of one minute could not be told apart.
+#[test]
+fn transcripts_need_attachments() {
+    let q = req(json!({"select": {}, "opts": {}}));
+    let mut q2 = q.clone();
+    q2["transcripts"] = json!({key_of(&q, 3): {"0": "x"}});
+    assert_eq!(call(q2), json!({"error": "transcripts: only with opts.attachments (the keys of both rounds need it)"}));
+}
+
 /// The key of a transcript belongs to its message: when the rows of the second round are others, the text goes to the same
 /// message or the round ends with an error, never to a neighbour of the same minute.
 #[test]
@@ -436,7 +445,7 @@ fn a_title_of_signs_does_not_hide_the_message() {
 /// Text for a message that is not in the round is an error, also when nothing is new.
 #[test]
 fn transcripts_without_a_new_message_are_an_error() {
-    let q = req(json!({"boundary": {"last5": [], "last_iso": "2026-12-30T00:00"}, "transcripts": {"1-202612201004-document": {"0": "x"}}}));
+    let q = req(json!({"opts": {"attachments": true}, "boundary": {"last5": [], "last_iso": "2026-12-30T00:00"}, "transcripts": {"1-202612201004-document": {"0": "x"}}}));
     assert_eq!(call(q), json!({"error": "transcripts: no such message or attachment in this round"}));
 }
 

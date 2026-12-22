@@ -908,8 +908,8 @@ class CollectorDom(unittest.TestCase):
             file('liste.pdf'); out.push(refused, real);
             D().owed.push({kind: 'document', label: 'liste.pdf', until: Date.now() + 60000});
             off(); out.push(P.click !== mine);
-            file('liste.pdf'); out.push(real);              // the late one is held back, once
-            file('liste.pdf'); out.push(real);
+            file('PTT.ogg'); file('liste.pdf'); file('liste.pdf'); out.push(real);     // all is held back while one is owed
+            D().owed[0].until = 0; file('liste.pdf'); out.push(real);                  // until its time is over
             D().owed = []; __waCollect.hookDownloads()(); out.push(P.click === mine);
             P.click = click0; return out;
         }""")
