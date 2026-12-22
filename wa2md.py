@@ -208,6 +208,8 @@ MSG = {
                                 "is not written; for the list use the console path, `snippet` + `import`)",
                           "tr": "   şüpheli kalan: {n} sözcük (maskeleme tarayıcı sekmesinde yapıldı: sözcük listesi orada "
                                 "kalır, yazılmaz; liste için konsol yolunu kullan, `snippet` + `import`)"},
+    "web_masked_cleared": {"en": "leak check: {n} more names or numbers masked, {hidden} messages left out.",
+                           "tr": "sızıntı denetimi: {n} ad ya da numara daha maskelendi, {hidden} mesaj çıkarıldı."},
     "web_masked_leak": {"en": "the masked text still shows {n} raw name / number / e-mail match(es): nothing was written "
                               "(the check runs in the browser tab; the console path, `snippet` + `import`, writes the "
                               "file and the review list).",
