@@ -508,7 +508,8 @@ class UnknownNameBeforeTitle(unittest.TestCase):
                 "teşekkürler hanımefendi", "müdürün hanımı aradı", "komşunun hanımı geldi", "evde hanım bekliyor",
                 "dün bey aradı", "Dün hanım aradı", "yarın hanım gelecek", "Bizim hanım evde", "gelen hanım kimdi",
                 "tamam geldi bey", "bakalım hanım", "buyurun hanım", "kiracı bey aramış", "evin sahibi bey yok",
-                "onaylandık abla", "kolay gelsin usta"):
+                "onaylandık abla", "kolay gelsin usta", "kapıda bey bekliyor", "markette hanım", "Bizimki bey", "Dediğim bey",
+                "görüşelim hanım", "merak etme hanım", "sipariş hanım nerede", "paketi teslim ettim hanım", "tatlım hanım"):
             with self.subTest(text=text):
                 self.assertEqual(self.mask(text), [text])
 

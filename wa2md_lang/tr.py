@@ -260,7 +260,8 @@ PACK = LanguagePack(
         "doktor dr av müh öğretmen kaptan komutan şef ekibimiz arkadaşlar arkadaşım dostum kanka reisim").split(),
     # issue #40: 'hava hanım', 'zelvo bey': the word directly before these titles is a name, whatever the lists say (singular;
     # 'iyi günler hanımlar' and 'beyefendi' are greetings as often as not). Kept readable: the ordinary words, the list below,
-    # and both with a genitive or locative ending ('müdürün hanımı', 'evde hanım').
+    # both with a genitive or locative ending or 'ki'
+    # ('müdürün hanımı', 'evde hanım') and verb forms.
     honorific_name=r"(?:bey|hanim)(?:imiz|miz|im|m)?(?:cigim|cim)?"
                    r"(?:['\u2019]?(?:yle|yla|nin|den|dan|ye|ya|yi|in|de|da|le|la|si|e|a|i))?",
     honorific_name_stop=(
@@ -292,8 +293,16 @@ PACK = LanguagePack(
         "bekle söyle yaz ara sor ver gir çık otur kalk geç aç kapat bakın durun olmaz gelir gelmez gider bilir "
         "bilmez bakar bakmaz arar aramaz ister istemez sorar yapar yapmaz bekler söyler verir vermez olsa der "
         "bakalım bakayım gelelim gidelim soralım sorayım arayalım arayayım yapalım olalım alalım görelim edelim "
-        "diyelim yazalım verelim lazım gerek mümkün hazır müsait meşgul burdayım tamamdır musun misin mıydı değilmi ").split(),
-    honorific_name_case=r"^(.{2,}?)(?:n?[iu]n|[dt][ae]n?)$",
+        "diyelim yazalım verelim lazım gerek mümkün hazır müsait meşgul burdayım tamamdır musun misin mıydı değilmi "
+        "sipariş teslim kapı yol hastane okul market dükkan ofis toplantı sınıf mahalle apartman site para borç "
+        "ücret fiyat evrak dosya rapor liste kayıt randevu resepsiyon kasa muhasebe depo araç kargo paket fatura "
+        "telefon banka fabrika şantiye atölye mağaza lokanta otel eczane yer taraf ev evim iş işim yemek çay içerde "
+        "dışarda ilerde yukarda aşağıda yanım adamcağız paşa birader kuzum canısı tatlım aşkım hayatım güzelim "
+        "şekerim efendi yavrum evladım yeğenim kayınvalidem kayınpederim eşi karısı kocası dostlar millet gençler "
+        "çocuklar herkese kimseye beyim etme gitme üzülme yapma deme sorma bakma gelme olma verme alma unutma "
+        "bekleme korkma kızma inan boşver neyse koy olmuş haklısınız harbi bilmiyorum ").split(),
+    # group 1: a case ending or 'ki', the stem decides ('evde', 'bizimki'); no group: a verb form ('dediğim', 'görelim')
+    honorific_name_ending=r"^(?:(.{2,}?)(?:n?[iu]n|[dt][ae]n?|k[iu])|.{2,}(?:[dt][iu]g[iu](?:m|n|miz|niz)?|[ae][ly][iu]m))$",
     title_before=frozenset({"sayin", "sn"}),
     title_not_name_suffix=r"(?:imiz|umuz|miz|muz|lar|ler|larimiz|lerimiz)$",
     title_stop=(

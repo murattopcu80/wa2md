@@ -152,7 +152,8 @@ class LanguagePack:
     #                                 it, in lower case and at the start of a sentence too (NEVER: no such rule)
     honorific_name_stop: Sequence[str]  # everyday words that are no names before such a title (adds to the ordinary words;
     #                                     honorific_name only, the other honorifics and rules do not read it)
-    honorific_name_case: str        # regex, key form: a case ending, group 1 the stem: an everyday stem stays ("evde")
+    honorific_name_ending: str      # regex, key form: endings read before such a title. With group 1 (a case ending) the stem
+    #                                 decides ("evde"); without it (a verb form) the word is ordinary
     title_before: frozenset         # key form: titles before a name ("sayin", "sn")
     title_not_name_suffix: str      # regex, key form: plural/possessive ending after a title: not a name
     title_stop: Sequence[str]       # words after a title that are no names
@@ -357,7 +358,7 @@ def check_pack(p):
     rx = [p.ampm, p.pm, p.attach_android, p.attach_ios, p.omitted, *p.strip_name, *p.system_patterns,
           p.subject_change, p.system_split, p.system_bad, p.system_notice, p.group_event, *p.group_only_patterns,
           p.group_weak, p.name_suffix_strip, p.web_system_skip, p.web_tld, p.web_tld_quick, p.legal_glued,
-          p.legal_special, p.hon_singular, p.honorific_after, p.honorific_org, p.honorific_name, p.honorific_name_case, p.title_not_name_suffix,
+          p.legal_special, p.hon_singular, p.honorific_after, p.honorific_org, p.honorific_name, p.honorific_name_ending, p.title_not_name_suffix,
           p.surname_suffix, p.landmark_before, p.org_unit, p.ordinary_suffix, p.route_from, p.route_to, p.otp_extra,
           p.otp_short, p.otp_units, p.units, p.code_context, p.iban, p.national_id, p.plate, p.secret_link, p.phone_extension, p.closing_phrases]
     rx.append(r"^(?P<s>.+?),? (?:" + p.group_weak + r")\.?$")

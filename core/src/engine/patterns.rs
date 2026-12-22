@@ -323,7 +323,7 @@ pub struct Active {
     pub hon_stop: HashSet<String>,
     pub hon_name: Rx,
     pub hon_name_stop: HashSet<String>,
-    pub hon_name_case: Rx,
+    pub hon_name_ending: Rx,
     pub inst_any: Rx,
     pub inst_cap: Rx,
     pub inst_any_k: Vec<String>,
@@ -801,7 +801,7 @@ impl Active {
             hon_stop: keyset("honorific_stop"),
             hon_name: Rx::new(p.s("honorific_name"))?,
             hon_name_stop: keyset("honorific_name_stop"),
-            hon_name_case: Rx::new(p.s("honorific_name_case"))?,
+            hon_name_ending: Rx::new(p.s("honorific_name_ending"))?,
             inst_any,
             inst_cap,
             inst_cap_k: inst_cap_l.into_iter().collect(),
@@ -1003,7 +1003,7 @@ impl Active {
     }
 
     /// Is `k` a name because of the title after it, though no list has it (issue #40)? Not an ordinary word and not on the
-    /// rule's stop list, also without a case ending ('müdürün hanımı', 'evde hanım').
+    /// rule's stop list, also without a case ending ('müdürün hanımı', 'evde hanım'), and no verb form.
     pub fn name_before_title(&self, k: &str, title: &str) -> bool {
         if BARE_OFF.with(|x| x.get()) || !self.hon_name.full_s(title) {
             return false;
@@ -1013,8 +1013,8 @@ impl Active {
             return false;
         }
         let c = cv(k);
-        match self.hon_name_case.search(&c).and_then(|m| m.span(1)) {
-            Some((from, to)) => !stays(&st(&c[from..to])),
+        match self.hon_name_ending.search(&c) {
+            Some(m) => m.span(1).map_or(false, |(from, to)| !stays(&st(&c[from..to]))),
             None => true,
         }
     }

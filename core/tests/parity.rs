@@ -18,7 +18,7 @@ fn call(q: Value) -> Value {
 const FIELDS_ADDED_SINCE: [&str; 6] = ["unit_names", "unit_subjects", "unit_after", "unit_before", "firm_category",
                                        "honorific_name_stop"];
 /// The same for regex fields: they never match
-const RULES_ADDED_SINCE: [&str; 2] = ["honorific_name", "honorific_name_case"];
+const RULES_ADDED_SINCE: [&str; 2] = ["honorific_name", "honorific_name_ending"];
 
 struct Run {
     show: usize,
