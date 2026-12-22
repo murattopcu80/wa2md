@@ -364,12 +364,13 @@ impl Anonymizer {
             if m.sender.is_none() {
                 continue;
             }
-            z.first_scan(CtxKey::Msg(mi), ps);
+            // the plain forms first: a whole name is learned before the pieces of a split one
             for &form in z.forms() {
                 if let Some(ps) = plain_parts(ps, form) {
                     z.first_scan(CtxKey::Plain(mi, form), &ps);
                 }
             }
+            z.first_scan(CtxKey::Msg(mi), ps);
         }
         z.actx = (CtxKey::None, Src::Text(String::new()));
         z.sigok = false;
