@@ -306,6 +306,25 @@ class MaskedRound(unittest.TestCase):
         self.assertTrue(all(x["round"]["state"] == "new" for x in snaps))
         self.assert_nothing_raw_crossed()
 
+    def test_rows_jumped_over_are_fetched_or_the_round_is_refused(self):
+        """Issue #36: the page jumps from messages 30-39 to 10-19 while the collector scrolls up."""
+        def go(page):
+            out = [self.round(page, boundary=ALL_NEW)]
+            page.evaluate("() => { window.jumps = 0; }")
+            for jump in ("back", "stuck"):
+                page.evaluate("""(j) => { window.fakeJump = j;
+                    document.querySelector('[data-testid=conversation-info-header-chat-title]').textContent = ''; }""", jump)
+                out.append(self.round(page, boundary=ALL_NEW))
+                self.assertEqual(page.evaluate("() => window.jumps"), len(out) - 1, "the page did not jump")
+            page.evaluate("() => { window.fakeJump = null; }")
+            return out
+        plain, back, stuck = self.flow(go, TEXTS)
+        self.assertEqual((back["state"], back["n_new"]), ("new", 40), {k: v for k, v in back.items() if k != "chat"})
+        self.assertEqual([m["k"] for m in back["chat"]["msgs"]], [m["k"] for m in plain["chat"]["msgs"]])
+        self.assertEqual((stuck["state"], stuck.get("reason"), stuck.get("gaps")), ("mismatch", "gap", 1), stuck["n_new"])
+        self.assertNotIn("chat", stuck)
+        self.assert_nothing_raw_crossed()
+
     def test_errors_and_status_carry_no_name(self):
         def go(page):
             with self.assertRaises(wa_web.TabRoundError) as c:

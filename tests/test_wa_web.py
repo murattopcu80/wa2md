@@ -947,6 +947,37 @@ class CollectorDom(unittest.TestCase):
             __waCollect.mergeOrder(o, ['a', 'b', 'c']); __waCollect.mergeOrder(o, ['d', 'e']); return o; }""")
         self.assertEqual(o, ["a", "b", "c", "d", "e"])
 
+    def test_rows_seen_without_a_known_neighbour_are_older_and_a_gap_until_joined(self):
+        """Issue #36: the collector scrolls up, so rows that share nothing with the known ones are older, not newer."""
+        got = self.page.evaluate("""() => { const out = [], s = [];
+            const see = (ids) => { __waCollect.mergeSegments(s, ids); out.push([s.flat().join(""), s.length - 1]); };
+            see(["m", "n", "o"]); see(["k", "l", "m"]);
+            see(["d", "e", "f"]);              // a jump: older rows, not next to the known ones
+            see(["c", "d"]);                   // further up
+            see(["f", "g", "h"]);              // back down: the gap gets smaller ...
+            see(["h", "i", "j", "k"]);         // ... and is closed
+            see(["o", "p"]); see([]);          // a new message at the bottom; nothing rendered
+            return out; }""")
+        self.assertEqual(got, [["mno", 0], ["klmno", 0], ["defklmno", 1], ["cdefklmno", 1], ["cdefghklmno", 1],
+                               ["cdefghijklmno", 0], ["cdefghijklmnop", 0], ["cdefghijklmnop", 0]])
+
+    def test_a_count_that_shrinks_between_two_passes_refuses_the_round(self):
+        got = self.page.evaluate("""async () => { const out = [];
+            const run = async (replies) => {
+                const sent = [], b = __waCollect.makeBundler(async (p) => sent.push(p.round), "x", 8, null, { started: 0 }, () => replies.shift());
+                await b.checkpoint([1], {}); await b.finish([1, 2], {});
+                out.push([sent.length, b.reply().state, b.reply().reason || null, b.reply().n_before || null, !!b.reply().chat]);
+            };
+            const r = (state, n, more) => Object.assign({ state, n_new: n, n_dated: n, chat: { msgs: [] } }, more);
+            await run([r("new", 5), r("new", 4)]);
+            await run([r("new", 5), r("none", 0)]);
+            await run([r("new", 5), r("new", 9)]);
+            await run([r("new", 6, { n_dated: 5 }), r("new", 5)]);              // a photo without a stamp moved to its real day
+            await run([r("mismatch", 7, { reason: "gap" }), r("new", 5)]);     // a pass with a gap is no measure
+            return out; }""")
+        self.assertEqual(got, [[2, "mismatch", "shrunk", 5, False], [2, "mismatch", "shrunk", 5, False],
+                               [2, "new", None, None, True], [2, "new", None, None, True], [2, "new", None, None, True]])
+
     def test_short_id_and_stamp_day(self):
         self.assertEqual(self.page.evaluate("() => __waCollect.shortId('AC000000000000000000000000000016')"), "00000016")
         self.assertEqual(self.page.evaluate("() => __waCollect.stampDay('[14:05, 14.11.2026] A: ', false)"), 20261114)

@@ -472,9 +472,9 @@
     return { call };
   }
   /** The tab_round request of one chat: a boundary (incremental round) or, without one, the selection of `import`. */
-  function maskRequest(mask, title, rows, opts, chatNo) {
+  function maskRequest(mask, title, rows, opts, chatNo, gaps) {
     const q = { op: "tab_round", rows, chat: title, today: mask.today || new Date().toLocaleDateString("sv-SE"),
-      lang: mask.lang || LANG, packs: mask.packs || null, extra: mask.extra || null, chat_no: chatNo,
+      lang: mask.lang || LANG, packs: mask.packs || null, extra: mask.extra || null, chat_no: chatNo, gaps,
       opts: { media: !opts.noMedia, regex_steps: mask.regexSteps || null } };   // null: the core's budget for a tab round
     if (mask.boundary) q.boundary = mask.boundary;
     else q.select = { from: opts.from || null, to: opts.to || null, max: opts.max || null };
@@ -507,6 +507,16 @@
     let n = 0, buf = [], size = 0, this_reply = null;
     const mediaParts = []; // medya tasiyan parca numaralari: snapshot/final yalniz bunlara dayanir (eski ara kayitlar gerekmez)
     const limit = maxPartMb * 1024 * 1024;
+    // mask mode: a later pass over more rows never finds fewer new messages (issue #36); if it does, the round is refused
+    let mostNew = 0;
+    const complete = (reply) => {
+      const n1 = (reply && reply.n_dated) || 0;   // messages with a stamp of their own: the others can move to another day
+      if (n1 < mostNew && (reply.state === "new" || reply.state === "none")) {
+        return { state: "mismatch", reason: "shrunk", n_new: reply.n_new, n_dated: n1, n_before: mostNew, boundary_kind: reply.boundary_kind, collected: reply.collected, last_iso: reply.last_iso };
+      }
+      if (!(reply && reply.reason && reply.reason !== "count")) mostNew = Math.max(mostNew, n1);   // the count of a pass with a gap says nothing
+      return reply;
+    };
     const emitPart = async (part) => {
       n += 1;
       if (part.media && part.media.length) mediaParts.push(n);
@@ -516,7 +526,7 @@
       if (maskFn) {
         if (body.rows) { // the rows never leave: the core masks them here and only its reply goes into the part
           const rowCount = body.rows.length;
-          this_reply = maskFn(body.rows);
+          this_reply = complete(maskFn(body.rows, body.gaps || 0));
           delete body.rows;
           body = Object.assign(body, { masked: true, rowCount, round: this_reply });
         }
@@ -830,10 +840,31 @@
     });
   }
 
+  /** Runs of rows that are known to be neighbours, oldest first (issue #36). The rows on the page are one run: it joins every
+   * run it shares a row with. One that shares none was reached by a jump; the collector scrolls up, so it goes before the
+   * run of the previous call (segs.cur), and the gap between them stays open until some page shows both sides. */
+  function mergeSegments(segs, ids) {
+    if (!ids.length) return;
+    const first = (s) => { const own = new Set(s); return ids.findIndex((x) => own.has(x)); };
+    const hit = segs.map((s) => ({ s, i: first(s) })).filter((h) => h.i >= 0);
+    let run;
+    if (!hit.length) {
+      run = ids.slice();
+      segs.splice(Math.max(0, segs.indexOf(segs.cur)), 0, run);
+    } else {
+      const at = segs.indexOf(hit[0].s);
+      run = hit.sort((a, b) => a.i - b.i).flatMap((h) => h.s);
+      for (const h of hit) segs.splice(segs.indexOf(h.s), 1);
+      mergeOrder(run, ids);
+      segs.splice(at, 0, run);
+    }
+    segs.cur = run;
+  }
+
   async function collectChat(title, opts, bundler) {
     const sc = document.querySelector(SEL.msg_scroller[0]);
     if (!sc) throw ownErr(T("err_scroller"));
-    const st = { order: [], rows: new Map(), divBefore: new Map(), saved: new Set(), tries: new Map(), olderPrompt: false, seq: 0 };
+    const st = { order: [], segs: [], rows: new Map(), divBefore: new Map(), saved: new Set(), tries: new Map(), olderPrompt: false, seq: 0 };
     const fromNum = isoNum(opts.from);
     let mdy = false;
 
@@ -898,7 +929,8 @@
           if (t && t.length < 40 && DIVIDER_RE.test(t)) cur = t;
         }
       }
-      mergeOrder(st.order, ids);
+      mergeSegments(st.segs, ids);
+      st.order = st.segs.flat();
       return ids.length;
     };
 
@@ -912,7 +944,7 @@
     sc.scrollTop = sc.scrollHeight;
     await pause(1.0, 1.6);
     await settle(sc);
-    let stale = 0, steps = 0;
+    let stale = 0, steps = 0, back = 0;
     // sayac kosulari O(satir sayisi): her 5 adimda bir hesaplanir, aradakilerde yalniz kalp atisi yenilenir
     const report = () => {
       if (steps % 5 !== 1) return beat({ phase: "collect", steps });
@@ -936,6 +968,15 @@
       report();
       if (stopRequested) { state.log(T("log_stopped")); break; }
       await checkpoint();
+      if (st.segs.length > 1 && back < 40) { // rows were jumped over: go back down until both sides are seen together
+        back += 1;
+        sc.scrollBy({ top: sc.clientHeight * 0.6 });
+        await settle(sc);
+        await yieldNow();
+        continue;
+      }
+      if (st.segs.length > 1 && opts.mask) break;   // not closed: the core refuses the round (reason "gap")
+      if (st.segs.length === 1) back = 0;
       if (opts.max && realCount() >= opts.max) break;
       if (fromNum && steps % 3 === 0) { const d = oldestDay(); if (d !== null && d < fromNum) break; }
       if (sc.scrollTop <= 5) {
@@ -1001,7 +1042,7 @@
   function infoOf(st, opts, extra) {
     return Object.assign({ exportedAt: new Date().toISOString(), today: new Date().toLocaleDateString("sv-SE"),
       opts: { from: opts.from, to: opts.to, max: opts.max, noMedia: opts.noMedia },
-      olderOnPhone: st.olderPrompt, emptyRows: st.order.length - st.order.filter((id) => st.rows.has(id)).length }, extra || {});
+      gaps: Math.max(0, st.segs.length - 1), olderOnPhone: st.olderPrompt, emptyRows: st.order.length - st.order.filter((id) => st.rows.has(id)).length }, extra || {});
   }
 
   async function exportChat(name, opts, emit, run) {
@@ -1014,7 +1055,7 @@
     beat({ phase: "opened" });
     await pause(1.0, 2.0);
     const chatNo = opts.mask ? (+opts.mask.chatNo || 1) + run.written : 0;
-    const maskFn = opts.mask ? (rows) => run.core.call(maskRequest(opts.mask, title, rows, opts, chatNo)) : null;
+    const maskFn = opts.mask ? (rows, gaps) => run.core.call(maskRequest(opts.mask, title, rows, opts, chatNo, gaps)) : null;
     const bundler = makeBundler(emit, title, opts.maxPartMb, !maskFn && opts.seal && opts.seal.kid && opts.seal.key ? opts.seal : null, run, maskFn);
     const st = await collectChat(title, opts, bundler);
     const rows = rowsOf(st);
@@ -1089,7 +1130,7 @@
     return status;
   }
 
-  window.__waCollect = { SEL, run, stop, loadCore, stopped: () => stopRequested, seal, headerAad, listChats, openChat, parseRow, pickChat, normName, squash, partBlob, blobToB64, textOf, quoteText, shortId, mergeOrder, stampDay };
+  window.__waCollect = { SEL, run, stop, loadCore, stopped: () => stopRequested, seal, headerAad, listChats, openChat, parseRow, pickChat, normName, squash, partBlob, blobToB64, textOf, quoteText, shortId, mergeOrder, mergeSegments, makeBundler, stampDay };
   if (window.__WA_OPTS) {
     const o = window.__WA_OPTS;
     delete window.__WA_OPTS;
