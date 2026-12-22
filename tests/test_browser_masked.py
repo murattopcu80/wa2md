@@ -362,13 +362,18 @@ class MaskedRound(unittest.TestCase):
         def go(page):
             counts = []
             for kw in ({"boundary": {"last5": [], "last_iso": "2026-11-14T15:00"}, "max_messages": 30},
-                       {"date_from": "2026-11-14", "max_messages": 30}, {"max_messages": 5}):
+                       {"date_from": "2026-11-14", "max_messages": 30}, {"max_messages": 5},
+                       # as for the messages, date_from does not apply after a boundary
+                       {"boundary": {"last5": [], "last_iso": "2026-11-14T15:00"}, "date_from": "2026-11-15", "max_messages": 30}):
                 page.evaluate("""() => { document.querySelector('[data-testid=conversation-info-header-chat-title]').textContent = '';
                     document.getElementById('msgs').innerHTML = ''; }""")
                 p = self.round(page, **kw)
                 counts.append((p["state"], p["collect"]["unreadRows"]))
             return counts
-        self.assertEqual(self.flow(go, rows=rows), [("new", 1), ("new", 2), ("new", 1)])
+        self.assertEqual(self.flow(go, rows=rows), [("new", 1), ("new", 2), ("new", 1), ("new", 1)])
+        sent = [x for x in self.parts() if x.get("masked")]
+        self.assertEqual([x["unreadRows"] for x in sent if x.get("final")], [1, 2, 1, 1])
+        self.assertFalse([x for x in sent if "unreadAt" in x], "the places of single rows left the page")
 
     def test_a_bare_row_that_fills_late_is_read_and_each_lost_row_is_counted_once(self):
         # with the second look (issue #28): 9 is never drawn; 33 (own) shows its time only and gets its pictures 2 s after its

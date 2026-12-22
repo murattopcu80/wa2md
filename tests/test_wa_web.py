@@ -926,6 +926,24 @@ class CollectorDom(unittest.TestCase):
                                "as wide as the list": None, "in the middle": None, "only the time": None,
                                "far from both edges": None})
 
+    def test_unread_rows_are_counted_in_the_page_for_what_the_round_returns(self):
+        # countUnread with a stand-in core: the first row was read, the others were not and stand where the core says
+        got = self.page.evaluate("""() => {
+            const at = [["2026-11-14", [13, 0]], ["2026-11-14", [14, 0]], ["2026-11-14", [15, 0]], ["2026-11-13", null],
+                        [null, null], ["2026-11-14", null], ["2026-11-14", [18, 0]]];
+            const core = { call: () => ({ r: [["2026-11-14", [1, 0]]].concat(at) }) };
+            const rows = [{}].concat(at.map(() => ({ unread: true })));
+            const reply = (...t) => ({ chat: { msgs: t.map((dt) => ({ s: "Person 1", dt })) } });
+            const count = (boundary, opts, r) => __waCollect.countUnread(core, rows, "2026-11-16", r || reply(), boundary, opts || {});
+            const after = { last_iso: "2026-11-14T14:00" };
+            return [count(after), count(Object.assign({ until_iso: "2026-11-14T17:00" }, after)),
+                    count(after, { from: "2026-11-15", to: "2026-11-15", max: 1 }),      // with a boundary they do not apply
+                    count(null, { from: "2026-11-14" }), count(null, { to: "2026-11-13" }),
+                    count(null, { max: 1 }, reply("2026-11-14T15:00")), count(null, { max: 2 }, reply("2026-11-14T15:00"))];
+        }""")
+        # the minute of the boundary, no day and no time of day are unclear places: counted
+        self.assertEqual(got, [5, 4, 5, 6, 2, 4, 7])
+
     def test_a_row_without_msg_meta_and_container_is_no_message(self):
         self.page.set_content('<body><div role="row"><div data-id="AC41"><span>3 okunmamış mesaj</span></div></div></body>')
         self.page.evaluate(wa_web.read_collector())

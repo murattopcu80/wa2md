@@ -362,19 +362,10 @@ class TabRoundWithScriptedPage(unittest.TestCase):
         self.assertIn("__waCollect", source)
         self.assertNotIn(opts["mask"]["core"], source)
 
-    def test_unread_rows_count_only_after_the_boundary_and_a_row_of_unclear_place_counts(self):
-        # unreadAt: the core's [day, [hour, minute]] of the rows the collector could not read
-        at = [["2026-11-14", [13, 0]], ["2026-11-14", [14, 0]], ["2026-11-14", [15, 0]], ["2026-11-13", None],
-              [None, None], ["2026-11-14", None], ["2026-11-14", [18, 0]]]
-
-        def count(**kw):
-            page = ScriptedPage([part(1, final=True, masked=True, rowCount=3, round=self.reply(), unreadAt=at)], DONE)
-            return wa_web.tab_round(page, "Some Chat", lang="en", poll_ms=1, core=b"x", **kw)["collect"]["unreadRows"]
-        after = {"last5": [], "last_iso": "2026-11-14T14:00"}
-        self.assertEqual(count(boundary=after), 5)       # the minute of the boundary, no day and no time: unclear, counted
-        self.assertEqual(count(boundary=dict(after, until_iso="2026-11-14T17:00")), 4)
-        self.assertEqual(count(date_from=dt.date(2026, 11, 14)), 6)
-        self.assertEqual(count(date_to=dt.date(2026, 11, 13)), 2)
+    def test_the_count_of_unread_rows_is_the_one_the_page_made(self):
+        page = ScriptedPage([part(1, final=True, masked=True, rowCount=3, round=self.reply(), unreadRows=4)], DONE)
+        p = wa_web.tab_round(page, "Some Chat", lang="en", poll_ms=1, core=b"x")
+        self.assertEqual(p["collect"]["unreadRows"], 4)
 
     def test_all_attachments_are_asked_for_and_stored_under_neutral_names(self):
         media = os.path.join(self.tmp, "m")
