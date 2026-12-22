@@ -13,7 +13,7 @@ document.getElementById('composer').addEventListener('input', () => window.typed
 const grid = document.getElementById('grid'), msgsEl = document.getElementById('msgs');
 const chats = Array.from({length: 30}, (_, i) => 'Sohbet ' + String(i + 1).padStart(2, '0'));
 // Uydurma ek sohbetler: emoji sarili grup, cift bosluklu baslik, Turkce buyuk/kucuk harf (I/i), belirsiz cift, yavas arama
-chats.push('🚛🚛Örnek ÇUKUROVA Nakliyat 🚛🚛', 'Merkezi  Test   hibu', 'ILIK Liman Grubu', 'Deneme Grup A', 'Deneme Grup B', 'Yavaş Arama Grubu', 'Person Liman');
+chats.push('🚛🚛Örnek ÇUKUROVA Nakliyat 🚛🚛', 'Merkezi  Test   hibu', 'ILIK Liman Grubu', 'Deneme Grup A', 'Deneme Grup B', 'Yavaş Arama Grubu', 'Person Liman', 'Ekler Grubu');
 // arama: WhatsApp gibi emoji/aksan/bosluk/buyuk-kucuk harfe duyarsiz; 'yavas' iceren sorguda sonuclar 2.6 sn gecikir (eski liste gorunur kalir)
 const fz = t => t.normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/ı/g, 'i').toLowerCase().replace(/[^a-z0-9]+/g, '');
 function renderChats(filter) {
@@ -37,6 +37,14 @@ function png(size) { return new Promise(res => { const c = document.createElemen
 const all = Array.from({length: 40}, (_, i) => ({i, day: i < 20 ? '13.11.2026' : '14.11.2026', out: i % 2 === 1,
   who: i % 2 ? 'Deniz Test' : 'Naime', img: i % 7 === 3, pending: i % 7 === 5, dlbtn: i % 7 === 6,
   hh: String(8 + Math.floor(i / 4)).padStart(2, '0'), mm: String((i % 4) * 10).padStart(2, '0')}));
+// Ek sohbeti (issue #34): belge, sesli mesaj, video, cikartma. Dosyalar yalniz baglam menusunun 'İndir' ogesiyle iner; menu oku
+// fare mesajin uzerindeyken vardir. gone: sunucuda yok (menude 'İndir' yok); load: once indirme dugmesi (sonra menude 'İndir' var); size: dosya boyu
+const attach = [['text'], ['doc', 'Naime Teklif.pdf'], ['audio', 'PTT-0001.ogg'], ['vthumb', 'Video Naime.mp4'], ['doc', 'Eski Liste.xlsx', {gone: 1}],
+  ['doc', 'Buyuk Dosya.zip', {size: 1300000}], ['sticker'], ['doc', 'teklif.naime'],
+  ['vthumb', 'Klip Naime.mp4', {load: 1}]].map(([k, f, x], i) => Object.assign({i, day: '14.11.2026', out: false,
+  who: 'Naime', kind: k, file: f || '', hh: '11', mm: String(i * 5).padStart(2, '0')}, x));
+window.downloads = 0; window.menuDeletes = 0; window.mediaTouches = 0; window.viewerOpens = 0; window.browserDownloads = 0;
+let cur = all;
 let loaded = 0;
 // test hook (tests/test_browser_masked.py): window.fakeTexts = {message index: text} replaces the text of a message
 const msgText = i => (window.fakeTexts && window.fakeTexts[i] != null ? window.fakeTexts[i] : 'Mesaj ' + i);
@@ -47,7 +55,15 @@ async function rowHtml(m) {
   const tick = m.out ? '<div><span aria-hidden="false" aria-label=" Okundu ">' + svg('wds-ic-read') + '</span></div>' : '';
   const meta = '<div><div data-testid="msg-meta" role="button"><span><span>' + t + '</span></span>' + tick + '</div></div>';
   let body;
-  if (m.dlbtn) {
+  if (m.kind === 'doc') {
+    body = '<div role="button" data-testid="document-thumb" title="“' + m.file + '” dosyasını indir"><span data-icon="document-icon"></span><img src="' + await png(120) + '"></div>';   // onizleme resmi dosya degildir
+  } else if (m.kind === 'vthumb') {
+    body = '<div role="button" data-testid="image-thumb" data-kind="video">' + (m.load && !m.loaded ? '<div data-testid="media-state-download"><span>991 kB</span></div>' : '') + '<div data-testid="media-url-provider"><div><img src="data:image/jpeg;base64,/9j/4AAQ"></div></div><span data-icon="media-play"></span></div>';
+  } else if (m.kind === 'audio') {
+    body = '<div data-kind="audio"><span role="button" data-icon="audio-play"></span></div>';
+  } else if (m.kind === 'sticker') {
+    body = '<div><img draggable="true" src="' + await png(64) + '"></div>';
+  } else if (m.dlbtn) {
     body = '<div role="button" data-testid="image-thumb" data-dl="1"><div data-testid="media-state-download"><span>136 kB</span></div><div data-testid="media-url-provider"><div><img src="data:image/jpeg;base64,/9j/4AAQ"></div></div></div>';
   } else if (m.img || m.pending) {
     const blob = m.img ? '<div><img draggable="true" src="' + await png(80) + '"></div>' : '';
@@ -69,8 +85,8 @@ async function html(list) {
 }
 async function prepend(count) {
   const mine = opened;
-  const end = all.length - loaded, start = Math.max(0, end - count);
-  const slice = all.slice(start, end), text = await html(slice);
+  const end = cur.length - loaded, start = Math.max(0, end - count);
+  const slice = cur.slice(start, end), text = await html(slice);
   if (mine !== opened) return;
   const old = msgsEl.scrollHeight; const wrap = document.createElement('div'); wrap.innerHTML = text;
   msgsEl.prepend(...wrap.childNodes); loaded += slice.length;
@@ -92,11 +108,12 @@ msgsEl.addEventListener('scroll', async () => {
     loading = true; window.fakeJump = null; msgsEl.append(...await slice(20, 40)); loading = false;
   }
 });
-msgsEl.addEventListener('scroll', async () => { if (msgsEl.scrollTop < 5 && loaded < all.length && !loading) { const mine = opened; loading = true; await new Promise(r => setTimeout(r, 300)); if (mine === opened) await prepend(10); if (mine === opened) loading = false; } });
+msgsEl.addEventListener('scroll', async () => { if (msgsEl.scrollTop < 5 && loaded < cur.length && !loading) { const mine = opened; loading = true; await new Promise(r => setTimeout(r, 300)); if (mine === opened) await prepend(10); if (mine === opened) loading = false; } });
 async function openChat(c) {
   // gercek baslik: emoji <img alt> olarak cizilir (textContent'te yok), ardisik bosluklar tek gorunur
   document.querySelector('[data-testid=conversation-info-header-chat-title]').innerHTML =
     c.replace(/\s+/g, ' ').replace(/\p{Extended_Pictographic}/gu, m => '<img alt="' + m + '" src="data:image/gif;base64,R0lGODlhAQABAAAAACw=">');
+  cur = c === 'Ekler Grubu' ? attach : all;
   // emptying the list is a scroll event at the top: nothing older is loaded before the chat is open
   const mine = ++opened; loading = true; msgsEl.innerHTML = ''; loaded = 0; jumped = true; await prepend(10);
   if (mine !== opened) return;
@@ -106,7 +123,9 @@ async function openChat(c) {
 document.addEventListener('click', async e => {
   const b = e.target.closest && e.target.closest('[data-testid=media-state-download]');
   if (!b) return;
-  const th = b.closest('[data-testid=image-thumb]'); const url = await png(120);
+  const th = b.closest('[data-testid=image-thumb]');
+  if (cur === attach) { const m = attach.find(x => x.load); await new Promise(r => setTimeout(r, 400)); m.loaded = 1; const w = document.createElement('div'); w.innerHTML = await rowHtml(m); th.replaceWith(w.querySelector('[data-testid=image-thumb]')); return; }
+  const url = await png(120);
   await new Promise(r => setTimeout(r, 400));
   const n = document.createElement('div'); n.setAttribute('role', 'button'); n.setAttribute('data-testid', 'image-thumb');
   n.innerHTML = '<div data-testid="media-url-provider"><div><img src="data:image/jpeg;base64,/9j/4AAQ"></div><div><img draggable="true" src="' + url + '"></div></div>';
@@ -120,4 +139,35 @@ document.addEventListener('click', async e => {
   v.innerHTML = '<div data-testid="media-canvas"><img data-testid="media-image" src="' + await png(300) + '"></div>'; document.body.appendChild(v);
 });
 document.addEventListener('keydown', e => { if (e.key === 'Escape') { const v = document.querySelector('[data-testid=media-viewer-modal]'); if (v) v.remove(); } });
+document.addEventListener('click', e => { if (e.target.closest && e.target.closest('[data-kind]') && !e.target.closest('[data-testid=media-state-download]')) window.mediaTouches++; }, true);
+new MutationObserver(ms => ms.forEach(m => m.addedNodes.forEach(n => { if (n.getAttribute && n.getAttribute('data-testid') === 'media-viewer-modal') window.viewerOpens++; })))
+  .observe(document.body, {childList: true});
+// menu oku: yalniz fare ustundeyken
+document.addEventListener('mouseover', e => {
+  const mc = cur === attach && e.target.closest && e.target.closest('[data-testid=msg-container]');
+  if (!mc || mc.querySelector('[data-testid=icon-down-context]')) return;
+  document.querySelectorAll('[data-testid=icon-down-context]').forEach(n => n.remove());
+  const b = document.createElement('span'); b.setAttribute('data-testid', 'icon-down-context'); b.setAttribute('role', 'button'); mc.appendChild(b);
+});
+document.addEventListener('click', e => {
+  const c = e.target.closest && e.target.closest('[data-testid=icon-down-context]');
+  if (c) {
+    document.querySelectorAll('#ctxmenu').forEach(n => n.remove());
+    const m = attach.find(x => c.closest('[data-id]').getAttribute('data-id').endsWith(String(x.i).padStart(30, '0')));
+    const ul = document.createElement('ul'); ul.id = 'ctxmenu'; ul.setAttribute('role', 'application'); ul._m = m;
+    ul.innerHTML = ['Cevapla', m.gone || (m.load && !m.loaded) ? null : 'İndir', 'İlet', 'Sil'].filter(Boolean).map(t => '<li><div>' + t + '</div></li>').join('');
+    document.body.appendChild(ul); return;
+  }
+  const li = e.target.closest && e.target.closest('#ctxmenu li'); if (!li) return;
+  const t = li.textContent.trim(), ul = li.closest('#ctxmenu'); ul.remove();
+  if (t === 'Sil') window.menuDeletes++;
+  if (t === 'İndir') setTimeout(() => {
+    window.downloads++;
+    const a = document.createElement('a'), url = URL.createObjectURL(new Blob(['uydurma-' + ul._m.i, new Uint8Array(ul._m.size || 0)], {type: 'application/octet-stream'}));
+    a.href = url; a.download = ul._m.file;
+    a.addEventListener('click', () => window.browserDownloads++);   // tiklama gercekten olustu: tarayici indirmesi baslardi
+    a.click(); URL.revokeObjectURL(url);
+  }, (window.fakeLate && window.fakeLate[ul._m.i]) || 200);      // test hook: {message index: ms}
+});
+document.addEventListener('keydown', e => { if (e.key === 'Escape') document.querySelectorAll('#ctxmenu').forEach(n => n.remove()); });
 </script></body></html>

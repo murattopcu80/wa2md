@@ -446,6 +446,12 @@ struct Prep {
     own: Vec<bool>,
     kinds: Vec<Vec<String>>,
     keys: Vec<Vec<Value>>,
+    /// the request's `transcripts` without invisible characters (as in every message text)
+    transcripts: Value,
+    /// join keys carry the hash of the row id
+    bound: bool,
+    exts: Vec<Vec<Value>>,
+    reasons: Vec<Vec<Value>>,
     leak: LeakInput,
 }
 
@@ -453,6 +459,83 @@ struct Prep {
 /// from a row id, as outside mask mode) is not passed on.
 fn neutral_key(k: &str) -> bool {
     k.strip_prefix("media-").map_or(false, |n| !n.is_empty() && n.len() <= 9 && n.bytes().all(|c| c.is_ascii_digit()))
+}
+
+/// File name extensions that may leave the page (issue #34). Only known ones: a free ending of a file name can itself be a
+/// name ("teklif.naime").
+const EXTENSIONS: &str = " pdf doc docx xls xlsx xlsm ppt pptx csv txt rtf odt ods odp zip rar 7z tar gz jpg jpeg png gif webp \
+    heic tif tiff bmp svg mp4 mov avi mkv webm 3gp mp3 ogg opus m4a aac wav amr flac dwg dxf step stp stl psd eps cdr xml \
+    json html vcf ics eml msg apk kml kmz ";
+/// Why an attachment was not saved: larger than the limit, not offered for download any more, tried without success,
+/// kind not asked for.
+const SKIP_REASONS: [&str; 4] = ["too_large", "not_on_server", "failed", "off"];
+const TRANSCRIPT_ERROR: &str = "transcripts: no such message or attachment in this round";
+
+/// The extension of a media item: that of its file name (`ext`, given by the collector) when known, else that of its
+/// media type, else `bin`; None for an item nothing is known of.
+fn extension(item: &Value) -> Option<String> {
+    let field = |k: &str| item.get(k).and_then(|x| x.as_str()).unwrap_or("").to_lowercase();
+    let known = |e: &str| !e.is_empty() && e.bytes().all(|c| c.is_ascii_alphanumeric()) && EXTENSIONS.contains(&format!(" {e} "));
+    let (ext, mime) = (field("ext"), field("mime"));
+    if known(&ext) {
+        return Some(ext);
+    }
+    let mime = mime.split(';').next().unwrap_or("").trim();
+    let sub = mime.rsplit('/').next().unwrap_or("");
+    let by_type = match mime {
+        "image/jpeg" => "jpg",
+        "audio/mpeg" => "mp3",
+        "audio/mp4" | "audio/x-m4a" => "m4a",
+        "video/quicktime" => "mov",
+        "video/3gpp" => "3gp",
+        "text/plain" => "txt",
+        "application/msword" => "doc",
+        "application/vnd.ms-excel" => "xls",
+        "application/vnd.ms-powerpoint" => "ppt",
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document" => "docx",
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" => "xlsx",
+        "application/vnd.openxmlformats-officedocument.presentationml.presentation" => "pptx",
+        "application/x-zip-compressed" => "zip",
+        _ if known(sub) => sub,
+        _ => "bin",
+    };
+    let saved = item.get("key").map_or(false, |k| !k.is_null());
+    (by_type != "bin" || saved || !ext.is_empty()).then(|| by_type.to_string())
+}
+
+/// `k`: the neutral join key of a message (position in the round, minute, media kinds): two rounds over the same boundary
+/// give the same key to the same message; nothing of the row id or the text is in it. With attachments (issue #34) also a
+/// hash of the row id: a transcript comes back in another round, where the positions can be others.
+fn join_key(p: &Prep, i: usize) -> String {
+    let mark = if p.bound { format!("-{}", id_mark(&p.msgs[i].id)) } else { String::new() };
+    format!("{}-{}-{}{mark}", i + 1, p.msgs[i].dt.iso().replace(['-', 'T', ':'], ""),
+            if p.kinds[i].is_empty() { "0".to_string() } else { p.kinds[i].join("+") })
+}
+
+fn id_mark(id: &str) -> String {
+    Sha256::digest(format!("wa2md-k\0{id}").as_bytes()).iter().take(8).map(|b| format!("{b:02x}")).collect()
+}
+
+/// `transcripts {k: {item number from 0: text}}` -> per message [(item number, text)] in item order. Every key must be a
+/// message and an attachment of this round: the hash and the media kinds count, the position does not.
+fn transcripts(p: &Prep) -> Result<Vec<Vec<(usize, String)>>, String> {
+    let mut out = vec![Vec::new(); p.msgs.len()];
+    let given = match &p.transcripts {
+        Value::Null => return Ok(out),
+        _ if !p.bound => return Err("transcripts: only with opts.attachments (the keys of both rounds need it)".to_string()),
+        v => v.as_object().ok_or(TRANSCRIPT_ERROR)?,
+    };
+    // minute-kinds-hash
+    let at: HashMap<String, usize> = (0..p.msgs.len()).filter_map(|i| join_key(p, i).split_once('-').map(|x| (x.1.to_string(), i))).collect();
+    for (k, items) in given {
+        let i = *k.split_once('-').and_then(|x| at.get(x.1)).ok_or(TRANSCRIPT_ERROR)?;
+        for (n, text) in items.as_object().ok_or(TRANSCRIPT_ERROR)? {
+            let n = n.parse::<usize>().ok().filter(|n| *n < p.kinds[i].len()).ok_or(TRANSCRIPT_ERROR)?;
+            out[i].push((n, text.as_str().ok_or(TRANSCRIPT_ERROR)?.to_string()));
+        }
+        out[i].sort();
+    }
+    Ok(out)
 }
 
 /// A message may stand a few minutes before the one above it (it arrived late). A step back of this many minutes or more
@@ -641,9 +724,16 @@ fn prepare(q: &Value) -> Result<Prep, String> {
         let (sel_from, sel_to) = (day(select.and_then(|s| s.get("from")), "select.from malformed (YYYY-MM-DD)")?,
                                   day(select.and_then(|s| s.get("to")), "select.to malformed (YYYY-MM-DD)")?);
         let sel_max = select.and_then(|s| s.get("max")).and_then(|x| x.as_u64()).map(|x| x as usize);
+        let mut seen = q["transcripts"].clone();
+        for t in seen.as_object_mut().into_iter().flat_map(|o| o.values_mut()).filter_map(|v| v.as_object_mut()).flat_map(|o| o.values_mut()) {
+            if let Some(v) = t.as_str().map(|x| w.visible(x)) {
+                *t = json!(v);
+            }
+        }
         let mut p = Prep { title: title.clone(), collected, undated, kind, last5, last_iso, steps_back, most_back, n_dated: 0,
                            n_new: new.len(), first_iso: String::new(), new_last_iso: String::new(), group: false, msgs: Vec::new(),
                            senders: Vec::new(), own: Vec::new(), kinds: Vec::new(), keys: Vec::new(),
+                           transcripts: seen, bound: truthy(&q["opts"]["attachments"]), exts: Vec::new(), reasons: Vec::new(),
                            leak: LeakInput { tokens: BTreeSet::new(), digits: BTreeSet::new(), title: BTreeSet::new(), bare: BTreeSet::new() } };
         if new.is_empty() {
             return Ok(p);
@@ -674,8 +764,11 @@ fn prepare(q: &Value) -> Result<Prep, String> {
             p.first_iso = sel[0].dt.iso();
             p.new_last_iso = sel[sel.len() - 1].dt.iso();
         }
+        // a number or address that only a transcript names is raw text too
+        let spoken = p.transcripts.as_object().into_iter().flat_map(|o| o.values()).filter_map(|v| v.as_object())
+            .flat_map(|o| o.values()).filter(|t| t.is_string()).map(|t| json!({"text": t}));
+        p.leak = leak_input(&w, &rows.iter().cloned().chain(spoken).collect::<Vec<_>>(), chat)?;
         p.n_dated = p.msgs.iter().filter(|m| m.who().is_some() && stamped.contains(m.id.as_str())).count();
-        p.leak = leak_input(&w, rows, chat)?;
         p.senders = e.active.mark_system_lines(&title, &to_engine(&p.msgs), Some(p.group));
         // direction and media kinds of every message, from its row (the reader keeps both next to the Markdown for its
         // media pass); a kind that is not one of the collector's five ids is reported as "other", never as its raw text
@@ -690,6 +783,14 @@ fn prepare(q: &Value) -> Result<Prep, String> {
             p.keys.push(r.and_then(|r| r.get("media")).and_then(|x| x.as_array()).map(|a| {
                 a.iter().map(|x| x.get("key").and_then(|k| k.as_str()).filter(|k| neutral_key(k)).map_or(Value::Null, |k| json!(k))).collect()
             }).unwrap_or_default());
+            let items = r.and_then(|r| r.get("media")).and_then(|x| x.as_array()).unwrap_or(&empty);
+            p.exts.push(items.iter().map(|x| json!(extension(x))).collect());
+            p.reasons.push(items.iter().zip(p.keys.last().unwrap()).map(|(x, key)| {
+                if !key.is_null() {
+                    return Value::Null;
+                }
+                json!(x.get("skip").and_then(|s| s.as_str()).filter(|s| SKIP_REASONS.contains(s)).unwrap_or("failed"))
+            }).collect());
         }
         Ok(p)
     })
@@ -707,6 +808,7 @@ fn round(q: &Value, raw: bool, clear: bool) -> R {
         out["order_back"] = json!(p.steps_back);
         return Ok(out);
     }
+    let spoken = transcripts(&p)?;       // also when nothing is new: text for a message that is not here is an error
     if p.n_new == 0 {
         if !q["gaps"].is_null() {
             out["n_dated"] = json!(0);
@@ -717,8 +819,12 @@ fn round(q: &Value, raw: bool, clear: bool) -> R {
         // for the collector: the new messages whose date is their own (a borrowed date can move when more rows are known)
         out["n_dated"] = json!(p.n_dated);
     }
-    let msgs: Vec<Value> = p.msgs.iter().zip(&p.senders)
-        .map(|(m, s)| json!({"s": s, "p": m.parts.iter().map(|(k, v)| json!([k, v])).collect::<Vec<_>>()})).collect();
+    // a transcript is masked as further text lines of its message: the engine learns names from it and applies the same rules
+    let msgs: Vec<Value> = p.msgs.iter().zip(&p.senders).zip(&spoken).map(|((m, s), tr)| {
+        let mut parts: Vec<Value> = m.parts.iter().map(|(k, v)| json!([k, v])).collect();
+        parts.extend(tr.iter().flat_map(|(_, t)| t.lines()).map(|line| json!(["text", line])));
+        json!({"s": s, "p": parts})
+    }).collect();
     let chat_no = if q["chat_no"].is_null() { json!(1) } else { q["chat_no"].clone() };
     let masked = api::mask_chat_with(&json!({"chat": p.title, "msgs": msgs, "chat_no": chat_no, "code": null, "extra": q["extra"],
                                              "group": p.group, "no_media": true}), raw)?;
@@ -727,12 +833,18 @@ fn round(q: &Value, raw: bool, clear: bool) -> R {
     let mut n_real = 0;
     let rows: Vec<Value> = masked["msgs"].as_array().unwrap_or(&empty).iter().enumerate().map(|(i, m)| {
         n_real += !m["s"].is_null() as usize;
-        // `k`: the neutral join key of a message (position in the round, minute, media kinds): two rounds over the same
-        // boundary give the same key to the same message; nothing of the row id or the text is in it
-        let k = format!("{}-{}-{}", i + 1, p.msgs[i].dt.iso().replace(['-', 'T', ':'], ""),
-                        if p.kinds[i].is_empty() { "0".to_string() } else { p.kinds[i].join("+") });
-        let mut v = json!({"dt": p.msgs[i].dt.iso(), "s": m["s"], "own": !m["s"].is_null() && p.own[i], "mk": p.kinds[i], "k": k,
-                           "parts": m["parts"]});
+        let mut parts = m["parts"].as_array().cloned().unwrap_or_default();
+        let mut lines = parts.split_off(p.msgs[i].parts.len().min(parts.len())).into_iter();
+        for (n, t) in &spoken[i] {      // the masked lines of a transcript, one part again
+            let text: Vec<String> = lines.by_ref().take(t.lines().count()).map(|x| x[1].as_str().unwrap_or("").to_string()).collect();
+            parts.push(json!(["transcript", text.join("\n"), n]));
+        }
+        let mut v = json!({"dt": p.msgs[i].dt.iso(), "s": m["s"], "own": !m["s"].is_null() && p.own[i], "mk": p.kinds[i],
+                           "k": join_key(&p, i), "parts": parts});
+        if truthy(&q["opts"]["attachments"]) {
+            v["mx"] = json!(p.exts[i]);
+            v["mr"] = json!(p.reasons[i]);
+        }
         if with_media {
             v["mf"] = json!(p.keys[i]);
         }
@@ -773,7 +885,7 @@ fn round(q: &Value, raw: bool, clear: bool) -> R {
 }
 
 /// `tab_round {rows, chat, today, lang, packs, boundary: {last5, last_iso, until_iso?} | select: {from, to, max}, extra?,
-/// chat_no?, opts: {media, regex_steps}}` -> see the module text and NOTES-port.md ("Tab round"). Raw names, raw text, the review words and the name -> label map are never returned;
+/// chat_no?, transcripts?, opts: {media, attachments, regex_steps}}` -> see the module text and NOTES-port.md ("Tab round"). Raw names, raw text, the review words and the name -> label map are never returned;
 /// with `leak > 0` (state "leak") or a message count that differs from `n_new` (state "mismatch") neither is the
 /// masked chat.
 pub fn op(q: &Value) -> R {

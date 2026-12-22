@@ -47,7 +47,10 @@ class Labels:
     deleted: str                    # WhatsApp Web path: note text of a deleted message
     download_failed: str            # WhatsApp Web path: "{kind}", "{label}"
     own_name: str                   # WhatsApp Web path: sender name of outgoing messages
-    web_kinds: Mapping[str, str]    # WhatsApp Web media kind id -> display (image gif video audio document)
+    web_kinds: Mapping[str, str]    # WhatsApp Web media kind id -> display (image gif video audio document sticker)
+    attachment: str                 # masked tab round, all attachments: "{kind}", "{ext}" ("[document: pdf]")
+    attachment_bare: str            # the same without a known extension: "{kind}"
+    attachment_text: str            # before the text taken from an attachment (speech, PDF): "{kind}"
     kinds: Mapping[str, str]        # attachment kind id -> display (image video audio contact pdf office archive other)
     manifest_file: str              # attachment list file name and content
     manifest_head: Sequence[str]

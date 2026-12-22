@@ -898,6 +898,23 @@ class CollectorDom(unittest.TestCase):
         norm = lambda s: self.page.evaluate("(s) => __waCollect.normName(s)", s)  # noqa: E731
         self.assertEqual(norm("  İSTANBUL‍  Işık (Siz)"), "istanbul isik")
 
+    def test_late_downloads_are_held_back_and_runs_do_not_overlap(self):
+        out = self.page.evaluate("""async () => {
+            const P = HTMLAnchorElement.prototype, click0 = P.click; let real = 0; P.click = function () { real++; }; const mine = P.click;
+            const file = (name) => P.click.call({hasAttribute: () => true, getAttribute: () => name, href: 'blob:x'});
+            const D = () => window.__waHeldFiles, out = [];
+            const off = __waCollect.hookDownloads();
+            let refused = false; try { __waCollect.hookDownloads(); } catch (e) { refused = true; }
+            file('liste.pdf'); out.push(refused, real);
+            D().owed.push({kind: 'document', label: 'liste.pdf', until: Date.now() + 60000});
+            off(); out.push(P.click !== mine);
+            file('PTT.ogg'); file('liste.pdf'); file('liste.pdf'); out.push(real);     // all is held back while one is owed
+            D().owed[0].until = 0; file('liste.pdf'); out.push(real);                  // until its time is over
+            D().owed = []; __waCollect.hookDownloads()(); out.push(P.click === mine);
+            P.click = click0; return out;
+        }""")
+        self.assertEqual(out, [True, 0, True, 0, 1, True])
+
     def test_part_blob_equals_json_stringify(self):
         out = self.page.evaluate("""async () => {
             const part = {format: 'wa-web-bundle', version: 1, part: 2, final: false, skip: undefined,

@@ -104,6 +104,109 @@ fn chat_no_and_extra_names_reach_the_anonymizer() {
     assert_eq!(r["stats"]["extra_name"], 1);
 }
 
+/// `opts.attachments` (issue #34): per media item the extension (`mx`, known extensions only) and the reason why it was
+/// not saved (`mr`, fixed words only). Off by default.
+#[test]
+fn attachments_report_extension_and_reason_without_the_file_name() {
+    let mut q = req(json!({"select": {}}));
+    q["rows"] = json!([
+        row(1, 19, 1, false, "", json!([{"kind": "document", "key": "media-1", "mime": "application/octet-stream", "label": "\"gizli ad.PDF\"", "ext": "PDF"}])),
+        row(2, 19, 2, false, "", json!([{"kind": "document", "key": "media-2", "mime": "application/pdf", "label": "teklif.naime", "ext": "naime"}])),
+        row(3, 19, 3, false, "", json!([{"kind": "document", "key": "media-3", "mime": "", "label": "teklif.xandor", "ext": "xandor"}])),
+        row(4, 19, 4, false, "", json!([{"kind": "video", "key": null, "mime": null, "label": "", "skip": "too_large"},
+                                        {"kind": "audio", "key": null, "mime": null, "label": "", "skip": "Naime Xandor"},
+                                        {"kind": "sticker", "key": "media-4", "mime": "image/webp", "label": ""},
+                                        {"kind": "Vexlar", "key": null, "mime": null, "label": "", "skip": "off"}])),
+    ]);
+    let plain = call(q.clone());
+    assert!(plain["chat"]["msgs"].as_array().unwrap().iter().all(|m| m.get("mx").is_none() && m.get("mr").is_none()), "{plain}");
+    q["opts"] = json!({"media": true, "attachments": true});
+    let r = call(q);
+    assert_eq!(r["state"], "new", "{r}");
+    let m = r["chat"]["msgs"].as_array().unwrap();
+    assert_eq!((&m[0]["mx"], &m[0]["mr"]), (&json!(["pdf"]), &json!([null])));
+    assert_eq!(m[1]["mx"], json!(["pdf"]), "an unknown ending could be a name: the media type decides");
+    assert_eq!(m[2]["mx"], json!(["bin"]));
+    assert_eq!(m[3]["mk"], json!(["video", "audio", "sticker", "other"]));
+    assert_eq!(m[3]["mx"], json!([null, null, "webp", null]));
+    assert_eq!(m[3]["mr"], json!(["too_large", "failed", null, "off"]), "a reason outside the list is 'failed', never its text");
+    assert_eq!(m[3]["mf"], json!([null, null, "media-4", null]));
+    let text = r.to_string();
+    for raw in ["gizli", "naime", "Naime", "xandor", "Xandor", "Vexlar"] {
+        assert!(!text.contains(raw), "{raw} in the reply");
+    }
+}
+
+fn key_of(q: &Value, i: usize) -> String {
+    call(q.clone())["chat"]["msgs"][i]["k"].as_str().unwrap().to_string()
+}
+
+/// Invisible characters are taken out of a transcript as they are out of a message text: they hide no number and no name.
+#[test]
+fn invisible_characters_hide_nothing_in_a_transcript() {
+    let mut q = req(json!({"select": {}, "opts": {"attachments": true}}));
+    let key = key_of(&q, 3);
+    q["transcripts"] = json!({key: {"0": "0532\u{200e}000\u{200e}00\u{200e}00 Nai\u{feff}me Xan\u{202a}dor"}});
+    let r = call(q);
+    assert_eq!(r["state"], "new", "{r}");
+    assert_eq!(r["chat"]["msgs"][3]["parts"][2], json!(["transcript", "[telefon] Kişi 1", 0]));
+}
+
+/// Without attachments a key has no hash: two photos of one minute could not be told apart.
+#[test]
+fn transcripts_need_attachments() {
+    let q = req(json!({"select": {}, "opts": {}}));
+    let mut q2 = q.clone();
+    q2["transcripts"] = json!({key_of(&q, 3): {"0": "x"}});
+    assert_eq!(call(q2), json!({"error": "transcripts: only with opts.attachments (the keys of both rounds need it)"}));
+}
+
+/// The key of a transcript belongs to its message: when the rows of the second round are others, the text goes to the same
+/// message or the round ends with an error, never to a neighbour of the same minute.
+#[test]
+fn a_transcript_never_moves_to_another_message() {
+    let audio = |n: u32| row(n, 20, 3, false, "", json!([{"kind": "audio", "key": null, "mime": null, "label": ""}]));
+    let rows = [row(1, 20, 1, true, "ilk", json!([])), audio(2), audio(3), row(4, 20, 4, false, "son", json!([]))];
+    let round = |rows: &[Value], tr: Value| call(req(json!({"rows": rows, "select": {}, "opts": {"attachments": true}, "transcripts": tr})));
+    let first = round(&rows, Value::Null);
+    let key = first["chat"]["msgs"][1]["k"].as_str().unwrap();
+    assert!(!first.to_string().contains("3EB0") && !first.to_string().contains("3eb0"), "{first}");
+    let tr = json!({key: {"0": "deneme metni"}});
+    let has = |r: &Value| r["chat"]["msgs"].as_array().unwrap().iter().map(|m| m["parts"].to_string().contains("deneme")).collect::<Vec<_>>();
+    assert_eq!(has(&round(&rows, tr.clone())), [false, true, false, false]);
+    assert_eq!(has(&round(&rows[1..], tr.clone())), [true, false, false], "a row above is gone");
+    let gone = [rows[0].clone(), rows[2].clone(), rows[3].clone()];
+    assert_eq!(round(&gone, tr), json!({"error": "transcripts: no such message or attachment in this round"}));
+}
+
+/// `transcripts` (issue #34): text the caller took from an attachment (speech, a PDF) is masked as text of its message and
+/// goes through the leak check.
+#[test]
+fn transcripts_are_masked_as_part_of_their_message() {
+    let mut q = req(json!({"select": {}, "opts": {"attachments": true}}));
+    let key = &key_of(&q, 3);
+    q["transcripts"] = json!({key: {"0": "Naime Xandor aradı\nnumarası 0500 000 00 00, posta naime@example.org\nVexlar bekliyor"}});
+    let r = call(q.clone());
+    assert_eq!(r["state"], "new", "{r}");
+    let m = &r["chat"]["msgs"][3];
+    assert_eq!(m["k"], *key);
+    let parts = m["parts"].as_array().unwrap();
+    assert_eq!(parts.iter().map(|p| p[0].as_str().unwrap()).collect::<Vec<_>>(), ["omitted", "text", "transcript"]);
+    assert_eq!(parts[2], json!(["transcript", "Kişi 1 aradı\nnumarası [telefon], posta [e-posta]\nKişi 2 bekliyor", 0]));
+    // the leak check sees it: with the masking switched off (test hook) the planted name and number are counted
+    let raw = wa2md_core::tab::round_unmasked_for_test(&q).unwrap();
+    let mut without = q.clone();
+    without["transcripts"] = Value::Null;
+    let base = wa2md_core::tab::round_unmasked_for_test(&without).unwrap();
+    assert_eq!(raw["state"], "leak", "{raw}");
+    assert!(raw["leak"].as_u64() > base["leak"].as_u64(), "{raw} {base}");
+    // a key or item the round does not have is an error, not a silent loss
+    for bad in [json!({"4-202612201004-document": {"0": "x"}}), json!({key: {"1": "x"}}), json!({key: {"a": "x"}}), json!({key: "x"})] {
+        q["transcripts"] = bad;
+        assert_eq!(call(q.clone()), json!({"error": "transcripts: no such message or attachment in this round"}));
+    }
+}
+
 /// Issue #36: `n` messages of one day, a minute apart from 10:00 on.
 fn day_rows(day: u32, first: u32, n: u32) -> Vec<Value> {
     (0..n).map(|i| row(first + i, day, i, i % 2 == 1, &format!("mesaj {}", first + i), json!([]))).collect()
@@ -460,4 +563,25 @@ fn the_fixed_strings_of_the_output_do_not_refuse_a_round() {
 fn a_title_of_signs_does_not_hide_the_message() {
     let r = call(group_round("🔥🔥🔥 İndirim", &["yarın 10 palet geliyor 🔥🔥🔥"]));
     assert_eq!((r["state"].as_str(), text_of(&r, 0), r["hidden"].as_u64()), (Some("new"), "yarın 10 palet geliyor [başlık]", Some(0)), "{r}");
+}
+
+/// Text for a message that is not in the round is an error, also when nothing is new.
+#[test]
+fn transcripts_without_a_new_message_are_an_error() {
+    let q = req(json!({"opts": {"attachments": true}, "boundary": {"last5": [], "last_iso": "2026-12-30T00:00"}, "transcripts": {"1-202612201004-document": {"0": "x"}}}));
+    assert_eq!(call(q), json!({"error": "transcripts: no such message or attachment in this round"}));
+}
+
+/// What the leak check counts in a transcript is masked like in any text (issue #35).
+#[test]
+fn a_transcript_is_cleared_too() {
+    let mut q = group_round("Lale Craft", &["belge"]);
+    q["rows"][5]["media"] = json!([{"kind": "document", "key": null, "mime": "application/pdf", "label": ""}]);
+    q["opts"] = json!({"attachments": true});
+    let key = key_of(&q, 5);
+    q["transcripts"] = json!({key: {"0": "handcraft teklifi\nhttps://www.example.com/p-41234567"}});
+    let r = call(q);
+    assert_eq!(r["state"], "new", "{r}");
+    let parts = r["chat"]["msgs"][5]["parts"].as_array().unwrap();
+    assert_eq!(parts.last().unwrap(), &json!(["transcript", "[başlık] teklifi\nhttps://www.example.com/p-[no]", 0]));
 }

@@ -7,7 +7,7 @@
 
 Input: {"code", "people", "msgs": [{"dt": "YYYY-MM-DDTHH:MM", "s": sender label or null, "parts": [[kind, text]],
 "mk": [media kinds], "mf": [media key or null], "fk": [kind id per file part], "fr": [real file name or null per file
-part]}]}; `mk` / `mf` come from the tab, `fk` / `fr` from the export path.
+part]}]}; `mk` / `mf` (and with all attachments `mx`, the extension per item, issue #34) come from the tab, `fk` / `fr` from the export path.
 
 Standard library and the label strings of the language packs only: no masking engine and no `wasmtime` here (for the
 tab's payload the masking already happened in the tab). Proof that the tab path and the export path give the same
@@ -39,6 +39,18 @@ def media_files(m, files):
         if key and files.get(key):
             out.append((kind, files[key]))
     return out
+
+
+def _items(m, L, files, media_dir_name):
+    """All attachments (issue #34): one line per media item, its kind and extension, and its file when it was saved."""
+    for kind, key, ext in zip(m["mk"], m.get("mf") or [None] * len(m["mk"]), m["mx"]):
+        name, shown = (files or {}).get(key) if key else None, L.web_kinds.get(kind, L.kinds["other"])
+        url = "%s/%s" % (media_dir_name, quote(name)) if name else ""
+        text = L.attachment.format(kind=shown, ext=ext) if ext else L.attachment_bare.format(kind=shown)
+        if name and os.path.splitext(name)[1].lower() in IMAGE_EXT:
+            yield "![](%s)" % url
+        else:
+            yield "%s [%s](%s)" % (text, name, url) if name else text
 
 
 def _attachment(m, n, shown, L, media_dir_name, attach):
@@ -84,7 +96,8 @@ def render(chat, lang=None, files=None, media_dir_name="media", labels=None, att
             day = d
             out.append("## %s\n" % d)
         rendered, quoted, n_file = [], set(), 0
-        for kind, val in m["parts"]:
+        for part in m["parts"]:
+            kind, val = part[0], part[1]
             if kind == "text":
                 rendered.append(val)
             elif kind == "quote":
@@ -92,6 +105,13 @@ def render(chat, lang=None, files=None, media_dir_name="media", labels=None, att
                 rendered.append("\n".join("> " + l for l in val.split("\n")))
             elif kind == "note":
                 rendered.append("_%s_" % val)
+            elif kind == "transcript":  # text taken from an attachment, masked with its message
+                of = (m.get("mk") or [])[part[2]]
+                quoted.update((len(rendered), len(rendered) + 1))
+                rendered.append(L.attachment_text.format(kind=L.web_kinds.get(of, L.kinds["other"])))
+                rendered.append("\n".join("> " + l for l in val.split("\n")))
+            elif kind == "omitted" and m.get("mx"):
+                rendered += _items(m, L, files, media_dir_name)
             elif attach is not None and kind != "omitted":
                 rendered.append(_attachment(m, n_file, val, L, media_dir_name, attach))
                 n_file += 1
