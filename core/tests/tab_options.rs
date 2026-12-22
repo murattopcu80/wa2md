@@ -146,7 +146,7 @@ fn key_of(q: &Value, i: usize) -> String {
 fn invisible_characters_hide_nothing_in_a_transcript() {
     let mut q = req(json!({"select": {}, "opts": {"attachments": true}}));
     let key = key_of(&q, 3);
-    q["transcripts"] = json!({key: {"0": "0532\u{200e}000\u{200e}00\u{200e}00 Nai\u{feff}me Xan\u{200b}dor"}});
+    q["transcripts"] = json!({key: {"0": "0532\u{200e}000\u{200e}00\u{200e}00 Nai\u{feff}me Xan\u{202a}dor"}});
     let r = call(q);
     assert_eq!(r["state"], "new", "{r}");
     assert_eq!(r["chat"]["msgs"][3]["parts"][2], json!(["transcript", "[telefon] Kişi 1", 0]));
