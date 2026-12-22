@@ -299,13 +299,13 @@ class MaskedRound(unittest.TestCase):
         def go(page):
             out = []
             for n, (spec, kw) in enumerate(rounds):
-                page.evaluate("""(a) => { window.fakeAlbum = a; window.shown = []; window.viewerOpens = window.menuDeletes = 0;
+                page.evaluate("""(a) => { window.fakeAlbum = a; window.shown = []; window.viewerOpens = window.badPress = 0;
                     document.querySelector('[data-testid=conversation-info-header-chat-title]').textContent = ''; }""", spec)
                 media = os.path.join(self.tmp, "album-%d" % n)
                 try:
                     p = self.round(page, **dict({"boundary": ALL_NEW, "media_dir": media, "max_messages": len(spec["msgs"])}, **kw))
                     end = page.evaluate("""() => ({viewers: document.querySelectorAll('[data-testid=media-viewer-modal]').length,
-                        opens: window.viewerOpens, bad: window.menuDeletes, shown: window.shown, back: window.topAtOpen === undefined ||
+                        opens: window.viewerOpens, bad: window.badPress, shown: window.shown, back: window.topAtOpen === undefined ||
                         Math.abs(document.getElementById('msgs').scrollTop - window.topAtOpen) < 2})""")
                 finally:
                     page.evaluate("() => { window.fakeAlbum = null; }")
@@ -313,7 +313,7 @@ class MaskedRound(unittest.TestCase):
                 for i, m in enumerate((p.get("chat") or {}).get("msgs", [])):
                     files = [p["media_files"].get(k) for k in m.get("mf") or [] if k]
                     if m["mk"]:
-                        got[i] = (m.get("album"), [png_size(os.path.join(media, f)) - 100 for f in files])
+                        got[i] = (m.get("album"), [png_size(os.path.join(media, f)) - 210 for f in files])
                 print("album round", spec, {i: "%d/%s" % (len(v[1]), (v[0] or {}).get("expected", len(v[1]))) for i, v in got.items()}, end)
                 self.assertEqual((end["viewers"], end["bad"], end["back"]), (0, 0, True), "viewer closed, nothing else pressed, list in place")
                 out.append((p, got, end))
@@ -327,42 +327,46 @@ class MaskedRound(unittest.TestCase):
         return {"expected": n, "fetched": n, "sure": True}, list(range(first, first + n))
 
     def test_albums_of_5_7_and_16_pictures_are_complete(self):
-        msgs = ["Merhaba", 5, 7, "ara", 16, "son"]
-        for p, got, _ in self.album_rounds(({"msgs": msgs}, {}), ({"msgs": msgs, "counts3": True}, {})):
-            self.assertEqual(got, {1: self.full(0, 5), 2: self.full(5, 7), 4: self.full(12, 16)})
-            self.assertEqual((p["collect"]["media"], p["collect"]["missing"]), (28, 0))
-            self.assertEqual(p["collect"]["albums"], {"messages": 3, "expected": 28, "fetched": 28, "unsure": 0})
+        (p, got, end), = self.album_rounds(({"msgs": ["Merhaba", 5, 7, "ara", 16, "son"]}, {}))
+        self.assertEqual(got, {1: self.full(0, 5), 2: self.full(5, 7), 4: self.full(12, 16)})
+        self.assertEqual((p["collect"]["media"], p["collect"]["missing"]), (28, 0))
+        self.assertEqual(p["collect"]["albums"], {"messages": 3, "expected": 28, "fetched": 28, "unsure": 0})
+        self.assertNotIn(" of ", _B64.sub(r"\1", "\n".join(json.dumps(x) for x in self.parts())))
 
-    def test_an_album_next_to_another_keeps_its_own_pictures(self):
-        (_, got, _), (_, other, _) = self.album_rounds(({"msgs": [7, 6]}, {}), ({"msgs": [6, 1, 9], "counts3": True}, {}))
-        self.assertEqual(got, {0: self.full(0, 7), 1: self.full(7, 6)})
-        self.assertEqual(other, {0: self.full(0, 6), 1: (None, [6]), 2: self.full(7, 9)})
-
-    def test_a_viewer_with_other_bytes_than_the_tiles_is_followed_too(self):
-        (_, got, _), = self.album_rounds(({"msgs": [7, 6], "newBytes": True}, {}))
-        self.assertEqual(got, {0: (self.full(0, 7)[0], [0, 1, 2, 3, 204, 205, 206]), 1: (self.full(0, 6)[0], [7, 8, 9, 10, 211, 212])})
+    def test_the_viewer_never_leaves_the_album(self):
+        (_, got, end), (_, other, end2) = self.album_rounds(({"msgs": [1, 7, 6, 1], "opensAt": 4}, {}), ({"msgs": [2, 6, 1, "a"]}, {}))
+        self.assertEqual(got, {0: (None, [0]), 1: self.full(1, 7), 2: self.full(8, 6), 3: (None, [14])})
+        self.assertEqual(end["shown"], [11, 10, 9, 8, 9, 10, 11, 12, 13] + [4, 3, 2, 1, 2, 3, 4, 5, 6, 7])
+        self.assertEqual(other, {0: (None, [0, 1]), 1: self.full(2, 6), 2: (None, [8])})
+        self.assertEqual(end2["shown"], [2, 3, 4, 5, 6, 7])
 
     def test_a_slow_picture_is_waited_for_and_one_that_never_comes_is_missing(self):
-        (p, got, _), = self.album_rounds(({"msgs": ["a", 8, "b"], "slow": {"4": 2500, "5": 0}}, {"attachments": {"kinds": ["image"]}}))
-        self.assertEqual(got, {1: ({"expected": 8, "fetched": 7, "sure": True}, [0, 1, 2, 3, 4, 6, 7])})
+        (p, got, _), = self.album_rounds(({"msgs": ["a", 8, "b"], "slow": {"4": 2500, "5": 0}, "other": {"6": 1}},
+                                          {"attachments": {"kinds": ["image"]}}))
+        self.assertEqual(got, {1: ({"expected": 8, "fetched": 6, "sure": True}, [0, 1, 2, 3, 4, 7])})
         m = p["chat"]["msgs"][1]
-        self.assertEqual(m["mr"], [None] * 5 + ["album_rest"] + [None] * 2)
-        self.assertEqual([k is None for k in m["mf"]], [False] * 5 + [True] + [False] * 2)
-        self.assertEqual(p["collect"]["missing"], 1)
+        self.assertEqual(m["mr"], [None] * 5 + ["album_rest"] * 2 + [None])
+        self.assertEqual([k is None for k in m["mf"]], [False] * 5 + [True] * 2 + [False])
+        self.assertEqual(p["collect"]["missing"], 2)
 
-    def test_a_viewer_that_ends_early_or_goes_the_wrong_way_leaves_the_rest_missing(self):
-        (p, got, _), (_, wrong, end) = self.album_rounds(({"msgs": ["a", 9, 2], "ends": 6}, {}), ({"msgs": [5, 9, 5], "wrong": True}, {}))
-        self.assertEqual(got[1], ({"expected": 9, "fetched": 6, "sure": False}, [0, 1, 2, 3, 4, 5]))
-        self.assertEqual((len(p["chat"]["msgs"][1]["mk"]), p["collect"]["missing"]), (9, 3))
-        self.assertEqual(wrong[1], ({"expected": 9, "fetched": 4, "sure": False}, [5, 6, 7, 8]))
+    def test_a_viewer_that_ends_early_or_moves_wrongly_leaves_the_rest_missing(self):
+        ends, wrong, jump, xx = self.album_rounds(({"msgs": ["a", 9, 2], "ends": 6}, {}), ({"msgs": [5, 9, 5], "wrong": True}, {}),
+                                                  ({"msgs": ["a", 9, 2], "jump": {"5": 1}}, {}), ({"msgs": ["a", 9, 2], "labels": "xx"}, {}))
+        rest = lambda got, first: ({"expected": 9, "fetched": got, "sure": True}, list(range(first, first + got)))
+        self.assertEqual(ends[1][1], rest(6, 0))
+        self.assertEqual((len(ends[0]["chat"]["msgs"][1]["mk"]), ends[0]["collect"]["missing"]), (9, 3))
+        self.assertEqual(wrong[1][1], rest(4, 5))
+        self.assertEqual(jump[1][1], rest(5, 0))
+        self.assertEqual((xx[1][1], xx[2]["shown"]), (rest(4, 0), [0]))      # an unknown language: nothing is pressed
 
-    def test_without_evidence_of_the_end_the_last_picture_is_reported_missing(self):
-        # the next message begins with a video: the viewer cannot show where the album ends
-        (p, got, _), (_, no_number, end) = self.album_rounds(({"msgs": [7, 6, "z"], "other": {"7": 1}}, {}),
-                                                             ({"msgs": ["a", 7], "noNumber": True}, {}))
-        self.assertEqual(got[0], ({"expected": 7, "fetched": 6, "sure": False}, [0, 1, 2, 3, 4, 5]))
-        self.assertEqual(no_number[1], ({"expected": None, "fetched": 4, "sure": False}, [0, 1, 2, 3]))
-        self.assertEqual(end["opens"], 0)
+    def test_the_number_comes_from_the_tile_and_the_counter_has_the_last_word(self):
+        tr, no_number, other, slash = self.album_rounds(({"msgs": ["a", 7], "labels": "tr"}, {}), ({"msgs": ["a", 7], "more": ""}, {}),
+                                                        ({"msgs": ["a", 7, 1], "more": 6}, {}), ({"msgs": ["a", 7, 1], "more": 6, "labels": "tr"}, {}))
+        for r in (tr, no_number, other):
+            self.assertEqual(r[1][1], self.full(0, 7))
+            self.assertEqual((len(r[0]["chat"]["msgs"][1]["mk"]), r[0]["collect"]["missing"]), (7, 0))
+        # '1 / 7' could be a date: with another number on the tile it is not taken
+        self.assertEqual(slash[1][1], ({"expected": 9, "fetched": 4, "sure": False}, [0, 1, 2, 3]))
 
     def test_albums_without_more_pictures_than_tiles_stay_as_they_were(self):
         (p, got, end), = self.album_rounds(({"msgs": [4, 2, "a", 1, 3]}, {}))
@@ -372,7 +376,7 @@ class MaskedRound(unittest.TestCase):
 
     def test_stop_in_the_middle_of_an_album_keeps_what_was_fetched(self):
         (p, got, end), = self.album_rounds(({"msgs": [6, 16, "b"], "stop": 12}, {}))
-        self.assertEqual(got[1], ({"expected": 16, "fetched": 6, "sure": False}, [6, 7, 8, 9, 10, 11]))
+        self.assertEqual(got[1], ({"expected": 16, "fetched": 6, "sure": True}, [6, 7, 8, 9, 10, 11]))
         self.assertEqual(got[0], ({"expected": 6, "fetched": 4, "sure": False}, [0, 1, 2, 3]))      # newest first
         self.assertTrue(p["collect"]["run_stopped"])
 

@@ -146,14 +146,16 @@ new MutationObserver(ms => ms.forEach(m => m.addedNodes.forEach(n => { if (n.get
   .observe(document.body, {childList: true});
 // test hook (issue #44): window.fakeAlbum = {msgs: [...], ...}: the chat consists of these messages: a string is a text, a number an
 // album (or a single picture) of so many pictures. Four tiles at most; with more the fourth one carries '+N' in
-// media-album-overflow-count-container: N = pictures - 4, with counts3: pictures - 3; noNumber: the element without digits.
-// The viewer goes through ALL pictures of the chat, as WhatsApp's does; its next button is disabled at the last one.
-// Every picture has bytes of its own (its size: 100 + its number in the chat). slow: {picture number: ms} (0: never);
-// ends: number of the picture at which the viewer closes itself; other: {number: 1}: a video; wrong: next goes back;
-// newBytes: the viewer shows other bytes than the tiles; stop: number of the picture at which Stop is pressed.
+// media-album-overflow-count-container, N = pictures - 3 (more: another number, '' = none). As seen on the real page: a click on any
+// tile opens the viewer at picture 1; it shows '1 of 6' in an album and no counter elsewhere; its buttons have only an aria-label;
+// next and previous go on into the neighbour messages; tile and viewer have the same address. Every picture has bytes of its own
+// (its size: 210 + its number in the chat). slow: {picture number: ms} (0: never); ends: number of the picture at which the viewer
+// closes itself; other: {number: 1}: a video; wrong: next goes back; jump: {number: 1}: this one is stepped over; opensAt: place
+// at which it opens; total: another total in the counter; labels: 'tr' | 'xx' (a language the collector does not know);
+// stop: number of the picture at which Stop is pressed. window.badPress counts every other button of the viewer.
 let shots = [];
 const shotUrl = {};
-const shot = async n => shotUrl[n] || (shotUrl[n] = await png(100 + n));
+const shot = async n => shotUrl[n] || (shotUrl[n] = await png(210 + n));
 function albumChat() {
   shots = [];
   return window.fakeAlbum.msgs.map((x, i) => {
@@ -166,38 +168,45 @@ function albumChat() {
 async function albumBody(m) {
   const n = m.shots.length; let out = '';
   for (let k = 0; k < Math.min(n, 4); k++) {
-    const more = k === 3 && n > 4 ? '<div data-testid="media-album-overflow-count-container"><span>' + (window.fakeAlbum.noNumber ? '' : '+' + (n - (window.fakeAlbum.counts3 ? 3 : 4))) + '</span></div>' : '';
+    const more = k === 3 && n > 4 ? '<div data-testid="media-album-overflow-count-container"><span>' + (window.fakeAlbum.more === '' ? '' : '+' + (window.fakeAlbum.more || n - 3)) + '</span></div>' : '';
     out += '<div><div role="button" data-testid="image-thumb" data-shot="' + m.shots[k] + '"><div data-testid="media-url-provider"><div><img src="data:image/jpeg;base64,/9j/4AAQ"></div><div><img draggable="true" src="' + await shot(m.shots[k]) + '"></div></div>' + more + '</div></div>';
   }
   return n > 1 ? '<div data-testid="media-album">' + out + '</div>' : out;
 }
-window.shown = [];      // the pictures the viewer showed, by number
+window.shown = []; window.badPress = 0;      // shown: the pictures the viewer showed, by number
+const LABELS = {en: ['Previous', 'Next', 'Close'], tr: ['Önceki', 'Sonraki', 'Kapat'], xx: ['Edellinen', 'Seuraava', 'Sulje']};
 async function showShot(v, n) {
-  const F = window.fakeAlbum; v.shot = n; window.shown.push(n);
+  const F = window.fakeAlbum, m = shots[n], small = '<img src="data:image/jpeg;base64,/9j/4AAQ">'; v.shot = n; window.shown.push(n);
   if (n === F.stop) document.querySelector('#wa-collect-panel button[data-wa=stop]').click();
   if (n === F.ends) { v.remove(); return; }
-  const canvas = v.querySelector('[data-testid=media-canvas]'), ms = (F.slow || {})[n];
-  v.querySelector('[data-testid=media-viewer-next]').setAttribute('aria-disabled', String(n === shots.length - 1));
-  canvas.innerHTML = F.other && F.other[n] ? '<video></video>' : '<img data-testid="media-image" src="data:image/jpeg;base64,/9j/4AAQ">';
+  const box = v.querySelector('[data-testid=media-url-provider]'), ms = (F.slow || {})[n], of = m.shots.length;
+  v.querySelector('[data-count]').textContent = of < 2 ? '' : (n - m.shots[0] + 1) + (F.labels === 'tr' ? ' / ' : ' of ') + (F.total || of);
+  v.querySelector('[data-testid=media-caption]').innerHTML = '<span>2 of 5</span>';
+  box.innerHTML = small + (F.other && F.other[n] ? '<video></video>' : '');
   if (ms === 0 || (F.other && F.other[n])) return;
   await new Promise(r => setTimeout(r, ms || 30));
-  const url = F.newBytes ? await png(300 + n) : await shot(n);
-  if (v.shot === n && v.isConnected) canvas.innerHTML = '<img data-testid="media-image" src="' + url + '">';
+  const url = await shot(n);
+  if (v.shot === n && v.isConnected) box.innerHTML = small + '<div data-testid="media-image"><img src="' + url + '"></div>';
 }
 document.addEventListener('click', e => {
   const th = e.target.closest && e.target.closest('[data-shot]');
   if (!th || document.querySelector('[data-testid=media-viewer-modal]')) return;
   e.stopImmediatePropagation();
+  const F = window.fakeAlbum, L = LABELS[F.labels || 'en'], m = shots[+th.dataset.shot];
   const v = document.createElement('div'); v.setAttribute('data-testid', 'media-viewer-modal');
-  v.innerHTML = '<div role="button" aria-label="İlet" data-bad="1"></div><div data-testid="media-canvas"></div><div role="button" data-testid="media-viewer-next" aria-label="Next"></div>';
-  v.querySelector('[data-testid=media-viewer-next]').addEventListener('click', ev => {
+  v.innerHTML = '<span>Naime</span><span>12/21</span><span data-count="1"></span>' + ['Zoom in', 'Reply', 'Star', 'React', 'Forward', 'Menu', L[2], L[0], L[1]]
+    .map(t => '<button aria-label="' + t + '"></button>').join('') + '<div data-testid="media-zoomable"><div data-testid="media-url-provider"></div></div><div data-testid="media-caption"></div>';
+  v.addEventListener('click', ev => {
+    const b = ev.target.closest('button'), t = b && b.getAttribute('aria-label');
     ev.stopPropagation();
-    if (ev.currentTarget.getAttribute('aria-disabled') === 'true') return;
-    showShot(v, v.shot + (window.fakeAlbum.wrong ? -1 : 1));
+    if (!b) return;
+    if (t !== L[0] && t !== L[1]) { window.badPress++; return; }
+    let to = v.shot + ((t === L[1]) === !F.wrong ? 1 : -1);
+    if (F.jump && F.jump[to]) to++;
+    if (shots[to]) showShot(v, to);
   });
-  v.querySelector('[data-bad]').addEventListener('click', () => window.menuDeletes++);
   window.topAtOpen = msgsEl.scrollTop; msgsEl.scrollTop = 0;     // the list moves behind the viewer
-  document.body.appendChild(v); showShot(v, +th.dataset.shot);
+  document.body.appendChild(v); showShot(v, m.shots[(F.opensAt || 1) - 1]);
 }, true);
 // menu oku: yalniz fare ustundeyken
 document.addEventListener('mouseover', e => {

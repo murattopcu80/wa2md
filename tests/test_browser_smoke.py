@@ -215,7 +215,7 @@ class Smoke(unittest.TestCase):
             media = os.path.join(out, "Sohbet 15", "media")
             names = sorted(os.listdir(media))
             self.assertEqual([n.rsplit("-", 1)[1] for n in names], ["%d.png" % i for i in (1, 2, 3, 4, 5, 6, 7, 1, 2)])
-            self.assertEqual([png_size(os.path.join(media, n)) - 100 for n in names], list(range(9)))
+            self.assertEqual([png_size(os.path.join(media, n)) - 210 for n in names], list(range(9)))
         finally:
             set_album(None)
             shutil.rmtree(out, ignore_errors=True)
