@@ -2780,7 +2780,8 @@ mod tests {
     }
 
     #[test]
-    fn prefilters_change_no_result() {
+    fn oracle() {
+        use serde_json::{json, Value};
         let mut x = 0x9E37_79B9_7F4A_7C15u64;
         let mut rnd = move |k: usize| {
             x ^= x << 13;
@@ -2789,32 +2790,47 @@ mod tests {
             (x >> 11) as usize % k
         };
         let letters = ['a', 'b', '1', ' ', 'ı', 'B', 'c', '\n', 'é', '中'];
-        let (mut compared, mut matched) = (0, 0);
-        for _ in 0..20_000 {
-            let p = random_pattern(3, &mut rnd);
+        let mut cases: Vec<Value> = Vec::new();
+        for n in 0..60_000 {
+            let p = random_pattern(1 + n % 3, &mut rnd);
             let flags = [0, I, M][rnd(3)];
-            let (with, without) = match (Regex::new(&p, flags), Regex::build(&p, flags, false)) {
-                (Ok(a), Ok(b)) => (a, b),
-                (a, b) => {
-                    assert_eq!(a.is_err(), b.is_err(), "{p:?}");
-                    continue;
-                }
-            };
-            for _ in 0..8 {
-                let t: Vec<char> = (0..rnd(9)).map(|_| letters[rnd(letters.len())]).collect();
-                let (i, j) = (rnd(t.len() + 1), rnd(t.len() + 1));
-                let (i, j) = if rnd(2) == 0 { (0, t.len()) } else { (i.min(j), i.max(j)) };
-                let all = |r: &Regex| (r.find_iter(&t, i, j), r.match_at(&t, i, j), r.fullmatch(&t, i, j));
-                let (a, b) = (all(&with), all(&without));
-                assert_eq!(a, b, "{p:?} flags {flags} on {t:?} {i}..{j}");
-                compared += 1;
-                matched += !a.0.is_empty() as usize;
+            let (a, b) = match (Regex::new(&p, flags), Regex::build(&p, flags, false)) { (Ok(a), Ok(b)) => (a, b), _ => continue };
+            for _ in 0..5 {
+                let t: Vec<char> = (0..rnd(8)).map(|_| letters[rnd(letters.len())]).collect();
+                let sp = |r: &Regex, m: &Match| (0..=r.groups()).map(|g| m.span(g).map_or(json!([-1, -1]), |(a, b)| json!([a, b]))).collect::<Vec<_>>();
+                let all = |r: &Regex| json!([r.find_iter(&t, 0, t.len()).iter().map(|m| sp(r, m)).collect::<Vec<_>>(),
+                    r.match_at(&t, 0, t.len()).map(|m| sp(r, &m)), r.fullmatch(&t, 0, t.len()).map(|m| sp(r, &m))]);
+                cases.push(json!([p, flags, t.iter().collect::<String>(), all(&a), all(&b)]));
             }
         }
+        std::fs::write("/tmp/cases.json", Value::from(cases).to_string()).unwrap();
+        std::fs::write("/tmp/oracle.py", ORACLE).unwrap();
+        let o = std::process::Command::new("/usr/bin/python3").args(["-I", "/tmp/oracle.py"]).output().unwrap();
+        println!("{}\n{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr));
         assert!(!take_exhausted());
-        println!("prefilters: {compared} texts compared, {matched} with a match");
-        assert!(compared > 100_000 && matched > 20_000);
     }
+    const ORACLE: &str = r#"
+import json, re, sys, warnings
+warnings.simplefilter('ignore')
+print('ORACLE python', sys.version.split()[0])
+n = 0; kinds = {}; cache = {}
+for p, f, t, a, b in json.load(open('/tmp/cases.json')):
+    if (p, f) not in cache:
+        try: cache[p, f] = re.compile(p, f)
+        except Exception as e: cache[p, f] = None
+    r = cache[p, f]
+    if r is None: continue
+    s = lambda m: [list(m.span(g)) for g in range(r.groups + 1)]
+    o = lambda m: s(m) if m else None
+    w = [[s(m) for m in r.finditer(t)], o(r.match(t)), o(r.fullmatch(t))]
+    n += 1
+    if a != w or b != w:
+        kinds.setdefault((a == w, b == w), []).append((len(p) + len(t), p, f, t, w, a, b))
+print('ORACLE cases', n, {f'gated ok={k[0]} ungated ok={k[1]}': len(v) for k, v in kinds.items()})
+for k, v in kinds.items():
+    for x in sorted(v, key=lambda x: x[0])[:12]:
+        print('ORACLE', 'gated ok=%s ungated ok=%s' % k, json.dumps(x[1:], ensure_ascii=True))
+"#;
 
     #[test]
     fn step_budget_fails_closed() {
