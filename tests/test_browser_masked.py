@@ -110,7 +110,7 @@ class MaskedRound(unittest.TestCase):
             try:
                 return fn(page)
             finally:
-                real("""() => { window.fakeTexts = window.fakeBurst = window.fakeOnThumb = window.fakeOnLook = null;
+                real("""() => { window.fakeTexts = window.fakeBurst = window.fakeOnThumb = window.fakeOnLook = window.fakeOnVisit = null;
                     window.fakeIdPrefix = window.fakeSwitched = null; }""")
 
     def round(self, page, **kw):
@@ -507,7 +507,8 @@ class MaskedRound(unittest.TestCase):
 
     # counts the visits (scrollIntoView) of each row in the second look: window.fakeVisits = {message number: visits};
     # window.fakeOnVisit(i, row) sees each of them
-    VISITS = """() => { window.fakeVisits = {}; const go = Element.prototype.scrollIntoView;
+    VISITS = """() => { window.fakeVisits = {};
+        const go = window.fakeScroll = window.fakeScroll || Element.prototype.scrollIntoView;    // the page is shared by the tests
         Element.prototype.scrollIntoView = function (...a) {
             const id = (window.__waStatus || {}).phase === 'revisit' && this.querySelector('[data-id]');
             if (id) { const i = Number(id.getAttribute('data-id').slice(2)); window.fakeVisits[i] = (window.fakeVisits[i] || 0) + 1;
