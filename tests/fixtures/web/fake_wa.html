@@ -120,7 +120,7 @@ async function rowHtml(m) {
     const blob = m.img ? '<div><img draggable="true" src="' + await png(80) + '"></div>' : '';
     body = '<div role="button" data-testid="image-thumb" data-pending="' + (m.pending ? 1 : 0) + '"><div data-testid="media-url-provider"><div><img src="data:image/jpeg;base64,/9j/4AAQ"></div>' + blob + '</div></div>';
   } else {
-    body = '<div class="copyable-text" data-pre-plain-text="[' + t + ', ' + m.day + '] ' + m.who + ': "><div><span class="selectable-text copyable-text" data-testid="selectable-text"><span>' + msgText(m.i) + '</span></span></div></div>';
+    body = '<div class="copyable-text" data-pre-plain-text="[' + t + ', ' + m.day + '] ' + m.who + ': "><div><span class="selectable-text copyable-text" data-testid="selectable-text"><span>' + (m.text || msgText(m.i)) + '</span></span></div></div>';
   }
   const label = '<span aria-label="' + (m.out ? 'Sen' : 'Naime') + ':"></span>';
   const id = (window.fakeIdPrefix || 'AC') + String(m.i).padStart(30, '0');
@@ -264,7 +264,7 @@ function albumChat() {
   shots = [];
   return window.fakeAlbum.msgs.map((x, i) => {
     const m = {i, day: '14.11.2026', bare: (window.fakeAlbum.bare || []).includes(i), out: (window.fakeAlbum.bare || []).includes(i), who: 'Naime', hh: '10', mm: String(i).padStart(2, '0')};
-    if (typeof x === 'string') { window.fakeTexts = Object.assign(window.fakeTexts || {}, {[i]: x}); return m; }
+    if (typeof x === 'string') return Object.assign(m, {text: x});
     m.shots = Array.from({length: x}, () => shots.push(m) - 1);
     return Object.assign(m, {kind: 'album'});
   });
