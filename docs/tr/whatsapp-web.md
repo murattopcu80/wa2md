@@ -57,6 +57,15 @@ Konsol yolu (`snippet` + `import`) ve `export --no-anonymize` hâlâ [#21](../..
 
 Playwright sayfasını kendisi tutan çağıranlar için `wa_web.tab_round(page, chat, boundary=...)` tek bir maskeli tur çalıştırır (artımlı da: yalnız bir sınırdan sonraki mesajlar), `wa_web.write_masked(payload, out_dir)` yazar; `write_masked` ne `wasmtime` ne de motor ister.
 
+### Bütün ekler (yalnız `tab_round`, varsayılan kapalı)
+
+`wa_web.tab_round(page, chat, media_dir=..., attachments={"max_mb": 25, "kinds": ["document", "audio"], "wait_seconds": 60})` belgeleri, sesli mesajları, ses ve video dosyalarını ve çıkartmaları da okur (üç anahtar da isteğe bağlıdır; `{}` = her tür, dosya başına en çok 80 MB).
+
+- Henüz yüklenmemiş ek, WhatsApp Web'in mesaj menüsündeki **İndir** ile alınır; henüz inmemiş videonun önce kendi indirme düğmesine basılır. Başka bir şeye tıklanmaz, hiçbir şey oynatılmaz ya da açılmaz. Tur boyunca ve süresinde gelmeyen bir dosyadan sonra 10 dakika daha sekme hiçbir dosyayı tarayıcıya indirmez, sizin istediğinizi de. Bu 10 dakikada yalnız fotoğraflar, zaten yüklenmiş ekler ve belgeler okunur, öbürleri `failed` olur.
+- Dosya adı `media-<n>.<uzantı>` olur; uzantı bilinen uzantılar listesinden gelir. **Asıl dosya adı sekmeden çıkmaz.**
+- Her mesajda `mx` (uzantı) ve `mr` (neden kaydedilmedi: `too_large`, `not_on_server`, `failed`, `off`) bulunur.
+- **Dosyaların kendisi anonimleştirilmez.** Onlardan sonradan çıkarılan metin (sesin yazıya dökümü, PDF metni) aynı sınırla ikinci bir turda `transcripts={k: {"<0'dan başlayan ek sırası>": metin}}` ile geri verilir; mesajıyla birlikte maskelenir ve aynı sızıntı denetiminden geçer.
+
 ### Mesaj eksik olabilecek bir tur reddedilir
 
 Eksiksizlik kesin değilse tur `mismatch` durumuyla ve bir `reason` (neden) ile biter (sohbet de medya da dönmez):

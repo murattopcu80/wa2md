@@ -68,6 +68,8 @@
     video: ["video", '[data-icon="media-play"]', '[data-testid="video-content"]'], // [U]
     audio: ["audio", '[data-icon="audio-play"]', '[data-testid="audio-play"]', '[data-icon="ptt-status"]'], // [U]
     document: ['[data-testid="document-thumb"]'], // [V] (title=dosya adi + ayrintilar)
+    msg_menu_btn: ['[data-testid="icon-down-context"]'], // [V] satirin baglam menusu oku (fareyle uzerine gelince gorunur)
+    menu_item: ['[role=application] li', '[role=menu] li', '[role=menuitem]'], // [V] baglam menusu ogeleri (Cevapla, Indir, Ilet, Sil...)
     reaction: ['[data-testid="reaction-bubble"]'], // [V] (yok sayilir)
   };
   // Tarih ayiraci (gun basligi): Python tarafi sert eler (wa_web.parse_divider).
@@ -75,6 +77,7 @@
   // "Telefonunuzdaki eski mesajlari almak icin buraya tiklayin." dugmesi [V] (varligi gorulde, tiklanmadi)
   const OLDER_RE = /(telefon\w*\s.*(eski|ge\u00e7mi)|eski\s.*telefon|older messages.*phone|get older messages|load older)/i;
   const BLOB_MAX = 80 * 1024 * 1024;
+  const HELD_MAX = 400 * 1024 * 1024; // all attachments: bytes one run keeps in the page until the final reply is "new"
 
   // ------------------------------------------------------------------ yardimcilar
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -113,7 +116,7 @@
   };
   let LANG = "en";
   const T = (k) => MSG[k][LANG];
-  const state = { pace: 1, log: (m) => console.log("[wa] " + m) };
+  const state = { pace: 1, log: (m) => console.log("[wa] " + m), att: null };
   const pause = (lo = 0.5, hi = 1.2) => sleep(rnd(lo, hi) * 1000 * state.pace);
   // Durdurma istegi (issue #20): kaydirma dongusu her adimda bakar; toplanan satirlarla son parca yazilir.
   let stopRequested = false;
@@ -264,7 +267,9 @@
     // medya (alintidaki gorsel sayilmaz)
     const items = [];
     const add = (kind, el, label) => { items.push({ kind, el, label: label || "" }); r.media.push({ kind, key: null, mime: null, label: label || "" }); };
-    for (const t of qa(mc, "image_thumb").filter((n) => !inQuote(n))) add("image", t);
+    // all attachments (issue #34): a thumbnail with a play mark is a video, not a picture
+    const looksVideo = (n) => !!state.att && SEL.video.some((s) => n.matches(s) || n.querySelector(s));
+    for (const t of qa(mc, "image_thumb").filter((n) => !inQuote(n))) add(looksVideo(t) ? "video" : "image", t);
     for (const g of qa(mc, "gif_thumb").filter((n) => !inQuote(n) && !items.some((i) => i.el.contains(n) || n.contains(i.el)))) add("gif", g);
     for (const d of qa(mc, "document").filter((n) => !inQuote(n))) add("document", d, (d.getAttribute("title") || "").trim());
     if (!items.length) {
@@ -272,6 +277,11 @@
       if (v) add("video", v);
       else { const a = qa(mc, "audio").find((n) => !inQuote(n)); if (a) add("audio", a); }
     }
+    if (state.att && !items.length) { // sticker [U]: the one loaded picture of a bubble that is none of the kinds above
+      const s = qa(mc, "image_blob").find((n) => !inQuote(n) && !previews.some((p) => p.contains(n)));
+      if (s) add("sticker", s);
+    }
+    if (state.att) for (const m of r.media) { const e = /\.([a-z0-9]{1,5})(?![a-z0-9])[^.]*$/i.exec(m.label); if (e) m.ext = e[1].toLowerCase(); }
     return { row: r, items };
   }
 
@@ -297,7 +307,9 @@
     try {
       const resp = await fetch(url);
       const b = await resp.blob();
+      if (state.att && (b.size > state.att.maxBytes || state.att.held + b.size > HELD_MAX)) return { skip: "too_large" };
       if (b.size > BLOB_MAX) return null;
+      if (state.att) state.att.held += b.size;
       return { mime: b.type || "", b64: await blobToB64(b), size: b.size };
     } catch (e) { return null; }
   }
@@ -335,7 +347,45 @@
   // Indirme dugmesine tiklayinca blob gelmeyen medya (sunucudan silinmis / telefon gerekli): bir daha denenmez
   // (yoksa her deneme ~15 sn kaybettirir ve eski bir sohbette saatler surer).
   const dead = new Set();
-  async function saveItem(item, scroller, allowViewer, key) {
+  /** Press the download button of a thumbnail and wait until it is gone -> the item with its new element | null. */
+  async function loadThumb(item, button) {
+    const rowEl = item.el.closest(SEL.row[0]);
+    const idEl = rowEl && rowEl.querySelector("[" + SEL.row_id_attr + "]");
+    const rid = idEl ? idEl.getAttribute(SEL.row_id_attr) : null;
+    const sel = rowEl && ["image_thumb", "gif_thumb", "video"].find((s) => qa(rowEl, s).includes(item.el));
+    const idx = sel ? qa(rowEl, sel).indexOf(item.el) : -1;
+    if (state.att.late >= 3) return null;                              // three waits in vain: no more
+    click(button);
+    for (const end = Date.now() + state.att.waitMs; Date.now() < end;) {
+      await sleep(250);
+      const e2 = rid && document.querySelector("[" + SEL.row_id_attr + '="' + CSS.escape(rid) + '"]');
+      const r2 = e2 && e2.closest(SEL.row[0]);
+      const el = item.el.isConnected ? item.el : (r2 && idx >= 0 ? qa(r2, sel)[idx] : null);   // the page draws it anew
+      if (el && !qf(el, "download_btn")) return Object.assign({}, item, { el });
+    }
+    state.att.late += 1;
+    return null;
+  }
+  async function saveItem(item, scroller, allowViewer, key, alone) {
+    if (state.att && item.kind !== "image") {
+      // already loaded: take the blob; else WhatsApp's own Download item. Nothing is opened or played (a played voice
+      // message tells its sender). The menu belongs to the message: with several attachments it is not used.
+      // (a picture inside a document or video is its preview, not the file)
+      const el = [item.el, ...item.el.querySelectorAll("*")].find((n) => String(n.src || "").startsWith("blob:") && (n.tagName !== "IMG" || item.kind === "sticker"));
+      if (el) return fetchBlob(el.src);
+      if (key && dead.has(key)) return null;
+      // a video that is not on this computer yet: its download button first (as for a photo), then the file as above
+      const button = item.kind !== "document" && qf(item.el, "download_btn");
+      if (button) {
+        item = await loadThumb(item, button);
+        const v = item && [item.el, ...item.el.querySelectorAll("*")].find((n) => n.tagName !== "IMG" && String(n.src || "").startsWith("blob:"));
+        if (v) return fetchBlob(v.src);
+      }
+      let res = item && alone ? await menuFetch(item) : null;
+      for (let i = 0; button && res && res.skip === "not_on_server" && i < 3; i++) { await sleep(2000); res = await menuFetch(item); }  // still loading
+      if (key && (!res || res.skip)) dead.add(key);
+      return res;
+    }
     if (item.kind === "image") {
       if (key && dead.has(key)) return null;
       const b = blobOf(item.el);
@@ -375,6 +425,80 @@
       if (el && el.src && el.src.startsWith("blob:")) return fetchBlob(el.src);
     }
     return null; // belge: indirilmez (tarayici indirmesi tetiklenir); yer tutucu satir yazilir
+  }
+
+  // Belge, ses, video (issue #34): balona tiklamak belgeyi indirmez [V]; WhatsApp Web'in kendi yolu satirin baglam
+  // menusundeki "Indir" ogesidir [V: belge; U: ses, video]. YALNIZ metni tam "Indir"/"Download" olan oge tiklanir (Sil vb. asla).
+  // Sayfa blob'lu bir <a download> tiklar: bu tiklama yakalanir (tarayici indirmesi baslamaz, dosya diske ham adiyla inmez).
+  // The state is on window, one per page: another injection of this file shares it. run: the run that reads attachments
+  // now {want(name), take(url)}; owed: downloads that were started and did not come in time {kind, label, until}. Which of
+  // them a late file is cannot be told for certain, so while anything is owed every file is held back, also after the run
+  // and also one the owner asks for; an entry ends only by its time, then the hook goes.
+  const DOWNLOAD_ITEM_RE = /^(\u0130ndir|Indir|Download)$/i;
+  const OWED_MS = 600000;
+  const owedNow = (D) => (D.owed = D.owed.filter((o) => o.until > Date.now()));
+  const fileName = (s) => String(s || "").replace(/[\\/:*?"<>|~]/g, "_");       // a browser or page may replace these in a file name
+  const names = (label, name) => !!name && fileName(label).includes(fileName(name));
+  function hookDownloads() {
+    const D = window.__waHeldFiles || (window.__waHeldFiles = { run: null, owed: [], off: null });
+    if (D.run) throw ownErr("attachments: another run is still active");
+    const me = D.run = { waiting: null };
+    if (!D.off) {
+      const proto = HTMLAnchorElement.prototype, click0 = proto.click, dispatch0 = proto.dispatchEvent;
+      const grab = (a) => {
+        if (!a.hasAttribute("download") || !String(a.href).startsWith("blob:")) return false;
+        const name = a.getAttribute("download") || "", w = D.run && D.run.waiting;
+        if (w && w.want(name)) { D.run.waiting = null; w.take(name, a.href); return true; }
+        return !!D.run || owedNow(D).length > 0;
+      };
+      proto.click = function () { if (!grab(this)) return click0.apply(this, arguments); };
+      proto.dispatchEvent = function (ev) { return ev && ev.type === "click" && grab(this) ? true : dispatch0.apply(this, arguments); };
+      D.off = () => { proto.click = click0; proto.dispatchEvent = dispatch0; D.off = null; };
+    }
+    const release = () => {
+      if (D.run || !D.off) return;
+      if (owedNow(D).length) setTimeout(release, 5000); else D.off();
+    };
+    return () => { if (D.run === me) D.run = null; release(); };
+  }
+  const escape = () => document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", code: "Escape", keyCode: 27, which: 27, bubbles: true }));
+  async function menuFetch(item) {
+    const rowEl = item.el.closest(SEL.row[0]);
+    const D = window.__waHeldFiles;
+    if (!rowEl || !D || !D.run || state.att.late >= 3) return null;       // three waits in vain: no more
+    // after a download that never came, a late file could be taken for this one: only a document can be told by its name
+    const named = (o) => o.kind === "document" && !!o.label;
+    if (owedNow(D).length && !(named(item) && D.owed.every((o) => o.kind !== "document" || (named(o) && o.label !== item.label)))) return null;
+    const mc = qf(rowEl, "container") || rowEl;
+    const wait = async (ms, fn) => { for (const end = Date.now() + ms; Date.now() < end;) { const x = fn(); if (x) return x; await sleep(150); } return null; };
+    const btn = await wait(2500, () => { // the arrow exists only while the mouse is over the message
+      for (const t of ["pointerover", "mouseover", "pointermove", "mousemove"]) mc.dispatchEvent(new MouseEvent(t, { bubbles: true, view: window, relatedTarget: document.body }));
+      return qf(rowEl, "msg_menu_btn");
+    });
+    if (!btn) return null;
+    click(btn);
+    if (!await wait(3000, () => qa(document, "menu_item").length)) { escape(); return null; }
+    const dl = await wait(600, () => qa(document, "menu_item").find((li) => DOWNLOAD_ITEM_RE.test((li.innerText || "").trim())));
+    if (!dl) { escape(); return { skip: "not_on_server" }; } // the menu is there and offers no download
+    const mine = D.run;
+    const came = new Promise((res) => {
+      mine.waiting = {
+        want: (name) => !(named(item) && name && !names(item.label, name)) && !(D.owed.length && (!name || D.owed.some((o) => named(o) && names(o.label, name)))),
+        take: (name, url) => res({ name, p: fetchBlob(url) }),            // read at once: the page revokes the address
+      };
+    });
+    click(dl);                                                         // once: a second click would bring a second file
+    const got = await Promise.race([came, sleep(state.att.waitMs).then(() => null)]);
+    mine.waiting = null;
+    if (got) {
+      const r = await got.p;
+      const e = /\.([a-z0-9]{1,5})$/i.exec(got.name);
+      return r ? Object.assign(r, e ? { ext: e[1].toLowerCase() } : {}) : null;
+    }
+    D.owed.push({ kind: item.kind, label: item.label || "", until: Date.now() + OWED_MS });
+    state.att.late += 1;
+    escape();
+    return null;
   }
 
   // ------------------------------------------------------------------ muhur (issue #21)
@@ -475,7 +599,8 @@
   function maskRequest(mask, title, rows, opts, chatNo, gaps) {
     const q = { op: "tab_round", rows, chat: title, today: mask.today || new Date().toLocaleDateString("sv-SE"),
       lang: mask.lang || LANG, packs: mask.packs || null, extra: mask.extra || null, chat_no: chatNo, gaps,
-      opts: { media: !opts.noMedia, regex_steps: mask.regexSteps || null } };   // null: the core's budget for a tab round
+      transcripts: mask.transcripts || null,
+      opts: { media: !opts.noMedia, attachments: !!state.att, regex_steps: mask.regexSteps || null } };   // null: the core's budget for a tab round
     if (mask.boundary) q.boundary = mask.boundary;
     else q.select = { from: opts.from || null, to: opts.to || null, max: opts.max || null };
     return q;
@@ -893,16 +1018,19 @@
       } else if (got.row.media.length > row.media.length) {
         row.media.push(...got.row.media.slice(row.media.length)); // albumun gec yuklenen kucuk resimleri
       }
+      if (state.att) for (const m of row.media) if (opts.noMedia || !state.att.kinds.has(m.kind)) m.skip = "off";
       if (opts.noMedia) return;
       for (let i = 0; i < row.media.length; i++) {
         const m = row.media[i], it = got.items[i];
-        if (m.key || !it) continue;
+        if (m.key || m.skip || !it) continue;
         const k = shortId(id) + "-" + (i + 1);
         const tries = st.tries.get(k) || 0;
         if (tries >= (last ? 8 : 4)) continue;
         st.tries.set(k, tries + 1);
-        const res = await saveItem(it, sc, tries >= 1 || last, k);
-        if (res) {
+        const res = await saveItem(it, sc, tries >= 1 || last, k, row.media.length === 1);
+        if (res && res.skip) m.skip = res.skip;
+        else if (res) {
+          if (res.ext) m.ext = res.ext;
           // mask mode: the key that leaves the page is media-<n> (the order of saving); k (built from the row id) stays here
           const outKey = opts.mask ? "media-" + (st.seq += 1) : k;
           m.key = outKey; m.mime = res.mime;
@@ -953,7 +1081,8 @@
       showCount(status ? status.messages : 0);
     };
     // Ara kayit (issue #20): her checkpointMin dakikada bir, yeni satir varsa o ana kadarki tum satirlar yazilir.
-    const cpEvery = (+opts.checkpointMin || 0) * 60000;
+    // none in a round with transcripts: their keys are positions among all rows of the round
+    const cpEvery = opts.mask && opts.mask.transcripts ? 0 : (+opts.checkpointMin || 0) * 60000;
     let cpAt = Date.now(), cpRows = 0;
     const checkpoint = async () => {
       if (!cpEvery || Date.now() - cpAt < cpEvery || st.rows.size <= cpRows) return;
@@ -1011,7 +1140,7 @@
     // icerigi eksik (sanal) satirlari ve medyasi eksik satirlari tek tek ziyaret et
     const needRows = () => st.order.filter((id) => {
       const r = st.rows.get(id);
-      return !r || (!opts.noMedia && r.media.some((m, i) => !m.key && !dead.has(shortId(id) + "-" + (i + 1)) && (st.tries.get(shortId(id) + "-" + (i + 1)) || 0) < 8));
+      return !r || (!opts.noMedia && r.media.some((m, i) => !m.key && !m.skip && !dead.has(shortId(id) + "-" + (i + 1)) && (st.tries.get(shortId(id) + "-" + (i + 1)) || 0) < 8));
     });
     for (let pass = 0; pass < 2 && !stopRequested; pass++) {
       const need = needRows();
@@ -1061,7 +1190,7 @@
     const rows = rowsOf(st);
     const empty = st.order.length - rows.length;
     const media = rows.reduce((n, r) => n + r.media.filter((m) => m.key).length, 0);
-    const missing = rows.reduce((n, r) => n + r.media.filter((m) => !m.key && m.kind !== "document").length, 0);
+    const missing = rows.reduce((n, r) => n + r.media.filter((m) => !m.key && (state.att ? m.skip !== "off" : m.kind !== "document")).length, 0);
     const stopped = stopRequested;
     const parts = await bundler.finish(rows, infoOf(st, opts, stopped ? { stopped: true } : {}));
     if (maskFn) {
@@ -1081,6 +1210,11 @@
     LANG = opts.lang === "tr" ? "tr" : "en";
     state.log = opts.log || ((m) => console.log("[wa] " + m));
     maskMode = !!opts.mask;
+    // all attachments {maxMb, kinds: [...] | null, waitSec} (issue #34): only in mask mode, where no file name leaves the page
+    const a = opts.mask && opts.attachments;
+    state.att = a ? { maxBytes: Math.min(+a.maxMb > 0 ? a.maxMb * 1024 * 1024 : BLOB_MAX, BLOB_MAX), held: 0, late: 0,
+      waitMs: (+a.waitSec > 0 ? +a.waitSec : 60) * 1000, kinds: new Set(a.kinds || ["image", "gif", "video", "audio", "document", "sticker"]) } : null;
+    let unhook = null;
     const rawEmit = opts.emit || downloadEmit;
     status = window.__waStatus = { state: "running", results: [], startedAt: Date.now(), heartbeat: Date.now(), alive: Date.now(),
       phase: "start", chatIndex: 0, parts: [] };
@@ -1100,6 +1234,7 @@
         // One turn of the event loop first: the module is then compiled as page code under the page's own script policy,
         // never inside the DevTools evaluation that started this run (which may be exempt from that policy).
         await yieldNow();
+        if (state.att && !opts.noMedia) unhook = hookDownloads();       // refuses while another run reads attachments
         try { runInfo.core = await loadCore(opts.mask.core); } catch (e) { throw new Error("wa2md core: cannot load (" + (e && e.name || "Error") + ")"); }
         opts.mask = Object.assign({}, opts.mask, { core: null });
       }
@@ -1122,6 +1257,7 @@
       status.state = "error";
       status.error = errText(e);
     } finally {
+      if (unhook) unhook();
       clearInterval(alive);
       beat({ phase: "end" });
       renderPanel();
@@ -1130,7 +1266,7 @@
     return status;
   }
 
-  window.__waCollect = { SEL, run, stop, loadCore, stopped: () => stopRequested, seal, headerAad, listChats, openChat, parseRow, pickChat, normName, squash, partBlob, blobToB64, textOf, quoteText, shortId, mergeOrder, mergeSegments, makeBundler, stampDay };
+  window.__waCollect = { SEL, run, stop, loadCore, hookDownloads, stopped: () => stopRequested, seal, headerAad, listChats, openChat, parseRow, pickChat, normName, squash, partBlob, blobToB64, textOf, quoteText, shortId, mergeOrder, mergeSegments, makeBundler, stampDay };
   if (window.__WA_OPTS) {
     const o = window.__WA_OPTS;
     delete window.__WA_OPTS;
