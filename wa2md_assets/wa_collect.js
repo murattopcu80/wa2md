@@ -510,9 +510,9 @@
     // mask mode: a later pass over more rows never finds fewer new messages (issue #36); if it does, the round is refused
     let mostNew = 0;
     const complete = (reply) => {
-      const n1 = (reply && reply.n_new) || 0;
+      const n1 = (reply && reply.n_dated) || 0;   // messages with a stamp of their own: the others can move to another day
       if (n1 < mostNew && (reply.state === "new" || reply.state === "none")) {
-        return { state: "mismatch", reason: "shrunk", n_new: n1, n_before: mostNew, boundary_kind: reply.boundary_kind, collected: reply.collected, last_iso: reply.last_iso };
+        return { state: "mismatch", reason: "shrunk", n_new: reply.n_new, n_dated: n1, n_before: mostNew, boundary_kind: reply.boundary_kind, collected: reply.collected, last_iso: reply.last_iso };
       }
       if (!(reply && reply.reason)) mostNew = Math.max(mostNew, n1);   // the count of a pass with a gap says nothing
       return reply;

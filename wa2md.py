@@ -214,6 +214,8 @@ MSG = {
                         "tr": "maskelenmiş metinde hâlâ {n} ham ad / numara / e-posta eşleşmesi var: hiçbir şey "
                               "yazılmadı (denetim tarayıcı sekmesinde yapılır; konsol yolu, `snippet` + `import`, "
                               "dosyayı ve inceleme listesini yazar)."},
+    "web_rows_missing": {"en": "{n} rows were listed by WhatsApp Web but not drawn, {gaps} places were jumped over: messages may be missing.",
+                         "tr": "WhatsApp Web {n} satırı listeledi ama çizmedi, {gaps} yer atlandı: mesaj eksik olabilir."},
     "web_masked_incomplete": {"en": "messages may be missing (reason: {reason}): nothing was written. Run it again, with a shorter date range if it repeats.",
                               "tr": "mesaj eksik olabilir (neden: {reason}): hiçbir şey yazılmadı. Yeniden çalıştır; yinelenirse daha kısa bir tarih aralığı ver."},
     "web_masked_mismatch": {"en": "the masked chat has {got} messages, {want} were expected: nothing was written.",

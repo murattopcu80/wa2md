@@ -156,3 +156,35 @@ fn a_gap_in_the_collected_rows_stops_the_round() {
     assert_eq!((r["state"].as_str(), r["reason"].as_str(), r["gaps"].as_u64()), (Some("mismatch"), Some("gap"), Some(2)), "{r}");
     assert!(r["chat"].is_null());
 }
+
+/// A photo without a stamp takes its day from a neighbour: a wrong guess is no disorder (the day heading is not on the page).
+#[test]
+fn a_borrowed_date_is_no_disorder() {
+    let mut photo = row(1, 19, 0, false, "", json!([{"kind": "image", "key": null, "mime": null, "label": ""}]));
+    photo["stamp"] = Value::Null;
+    photo["meta"] = json!("18:00");
+    let mut rs = vec![photo];
+    rs.extend(day_rows(20, 2, 5));
+    let r = call(req(json!({"rows": rs, "gaps": 0, "boundary": {"last5": [], "last_iso": "2026-12-20T10:02"}})));
+    assert_eq!((r["state"].as_str(), r.get("reason")), (Some("new"), None), "{r}");
+    let r = call(req(json!({"rows": rs, "gaps": 0, "boundary": {"last5": [], "last_iso": "2026-12-01T00:00"}})));
+    assert_eq!((r["state"].as_str(), r["n_new"].as_u64(), r["n_dated"].as_u64()), (Some("new"), Some(6), Some(5)), "{r}");
+}
+
+/// A late message that stands between the known ones is new; an edited known message is not.
+#[test]
+fn a_late_message_between_the_known_ones_is_new() {
+    let first = day_rows(20, 1, 6);
+    let known = call(req(json!({"rows": first, "boundary": {"last5": [], "last_iso": "2026-12-01T00:00"}})));
+    let boundary = json!({"last5": known["last5"], "last_iso": known["last_iso"]});
+    let mut rs = first.clone();
+    rs.insert(4, row(50, 20, 3, false, "geç gelen", json!([])));
+    let r = call(req(json!({"rows": rs, "boundary": boundary})));
+    assert_eq!((r["state"].as_str(), r["n_new"].as_u64(), times(&r)), (Some("new"), Some(1), vec!["2026-12-20T10:03".to_string()]), "{r}");
+    rs.push(row(51, 20, 9, false, "sonraki", json!([])));
+    let r = call(req(json!({"rows": rs, "boundary": boundary})));
+    assert_eq!(times(&r), ["2026-12-20T10:03", "2026-12-20T10:09"], "{r}");
+    let mut edited = first.clone();
+    edited[4]["text"] = json!("düzeltildi");
+    assert_eq!(call(req(json!({"rows": edited, "boundary": boundary})))["state"], "none");
+}

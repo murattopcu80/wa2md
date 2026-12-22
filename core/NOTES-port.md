@@ -195,7 +195,11 @@ own Markdown until review round 1; the recorded requests still carry the option)
   before anything else, also when nothing looks new. `gap`: the request's `gaps` > 0 (the collector could not see two
   runs of rows side by side). `order`: a message stands 60 minutes or more before a newer one above it. Smaller steps
   back are messages that arrived late: they are put in time order (stable), those after a known boundary message stay
-  new. `order_back` = number of steps back. (`shrunk`: set by the collector, see "Page wiring".)
+  new. `order_back` = number of steps back. Messages without a stamp of their own (their
+  date is borrowed) do not count in the check. More unknown messages between the known `last5` than known ones are
+  missing: a late message was put in between, they are new. A late one above all five is not seen.
+  `shrunk` is set by the collector (`complete` in wa_collect.js): a later pass has a smaller `n_dated` (new messages with
+  a stamp of their own; in the reply only when the request has `gaps`).
 - The leak count runs over the strings of exactly the returned payload (`leak_text`, see "Leak check"), with the
   tokens of ALL raw rows.
 - `own` = the row's `out` flag (the collector's `isOut`: tail-out icon, else tail-in, else a tick in the footer, else

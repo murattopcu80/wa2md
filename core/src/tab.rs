@@ -194,6 +194,7 @@ struct Prep {
     title: String,
     collected: usize,
     steps_back: usize,
+    n_dated: usize,
     most_back: i64,
     kind: &'static str,
     last5: Vec<Value>,
@@ -221,17 +222,31 @@ fn neutral_key(k: &str) -> bool {
 /// neighbours) cannot be trusted either.
 const MAX_STEP_BACK: i64 = 60;
 
-/// (number of steps back, the largest distance in minutes behind the newest message so far) of the rows in their order
-fn disorder(all: &[WMsg]) -> (usize, i64) {
+/// (number of steps back, the largest distance in minutes behind the newest message so far) of the rows in their order.
+/// Only messages with a stamp of their own count: the date of the others is borrowed from a neighbour or a day heading.
+fn disorder(all: &[WMsg], stamped: &HashSet<&str>) -> (usize, i64) {
     let minute = |m: &WMsg| m.dt.date.ordinal() * 1440 + m.dt.h * 60 + m.dt.mi;
     let (mut steps, mut most, mut newest, mut before) = (0, 0, i64::MIN, i64::MIN);
-    for t in all.iter().filter(|m| m.who().is_some()).map(minute) {
+    for t in all.iter().filter(|m| m.who().is_some() && stamped.contains(m.id.as_str())).map(minute) {
         steps += (t < before) as usize;
         newest = newest.max(t);
         most = most.max(newest - t);
         before = t;
     }
     (steps, most)
+}
+
+/// Stable time order; a message without a stamp of its own stays behind the stamped one above it.
+fn sort_by_time(msgs: &mut Vec<WMsg>, stamped: &HashSet<&str>) {
+    let mut at = msgs.iter().find(|m| stamped.contains(m.id.as_str())).map(|m| m.dt);
+    let mut keyed: Vec<(Option<Dt>, WMsg)> = msgs.drain(..).map(|m| {
+        if stamped.contains(m.id.as_str()) {
+            at = Some(m.dt);
+        }
+        (at, m)
+    }).collect();
+    keyed.sort_by_key(|x| x.0);
+    msgs.extend(keyed.into_iter().map(|x| x.1));
 }
 
 fn prepare(q: &Value) -> Result<Prep, String> {
@@ -248,7 +263,10 @@ fn prepare(q: &Value) -> Result<Prep, String> {
         let title = chat.or(q["sid"].as_str().filter(|s| !s.is_empty())).ok_or("chat name missing")?.to_string();
         let today = Date::parse(q["today"].as_str().unwrap_or("")).ok_or("today missing (YYYY-MM-DD)")?;
         let mut all = w.build_messages(&l, rows, &title, today, &Map::new(), true, None)?;
-        let (steps_back, most_back) = disorder(&all);
+        let stamped: HashSet<&str> = rows.iter().filter(|r| {
+            r.get("stamp").and_then(|x| x.as_str()).map_or(false, |s| w.parse_pre_plain(s).is_some())
+        }).filter_map(|r| r.get("id").and_then(|x| x.as_str())).collect();
+        let (steps_back, most_back) = disorder(&all, &stamped);
         let real: Vec<&WMsg> = all.iter().filter(|m| m.who().is_some()).collect();
         let hashes: Vec<String> = real.iter().map(|m| msg_hash(&w, m)).collect();
         let b = &q["boundary"];
@@ -280,17 +298,32 @@ fn prepare(q: &Value) -> Result<Prep, String> {
             Value::Null => None,
             v => Some(parse_iso(v.as_str().unwrap_or("")).ok_or("boundary.until_iso malformed (YYYY-MM-DDTHH:MM)")?),
         };
+        // Between the known messages (last5 stood next to each other) more unknown ones than known ones are missing: a late
+        // message was put in between. They are new. Not more: a known message was edited or deleted and has another hash.
+        let mut late: HashSet<String> = HashSet::new();
+        if kind == "hash" {
+            let first = hashes.iter().position(|h| old.contains(h.as_str())).unwrap_or(0);
+            let unknown: Vec<usize> = (first..cut).filter(|i| !old.contains(hashes[*i].as_str())).collect();
+            if unknown.len() > old.len() - (cut - first - unknown.len()).min(old.len()) {
+                late = unknown.iter().map(|i| real[*i].id.clone()).collect();
+            }
+        }
         let collected = real.len();
         let last_iso = real.last().map(|m| m.dt.iso());
-        if steps_back > 0 {
-            // late messages: everything below is cut by position, so the messages are put in time order first; those after
-            // a known boundary message stay after it, whatever their minute (a late one is new)
-            let known = if kind != "hash" || cut == 0 { 0 } else {
-                all.iter().position(|m| std::ptr::eq(m, real[cut - 1])).map_or(0, |i| i + 1)
+        let cut = cut - late.len();
+        if steps_back > 0 || !late.is_empty() {
+            // everything below is cut by position, so the messages are put in time order first; those after a known boundary
+            // message stay after it, whatever their minute (a late one is new)
+            let known = if kind != "hash" { 0 } else {
+                all.iter().position(|m| std::ptr::eq(m, real[cut + late.len() - 1])).map_or(0, |i| i + 1)
             };
-            let (old, late) = all.split_at_mut(known);
-            old.sort_by_key(|m| m.dt);
-            late.sort_by_key(|m| m.dt);
+            let mut after = all.split_off(known);
+            let (moved, mut before): (Vec<WMsg>, Vec<WMsg>) = all.drain(..).partition(|m| late.contains(&m.id));
+            after.splice(0..0, moved);
+            sort_by_time(&mut before, &stamped);
+            sort_by_time(&mut after, &stamped);
+            before.append(&mut after);
+            all = before;
         }
         let real: Vec<&WMsg> = all.iter().filter(|m| m.who().is_some()).collect();
         let mut new = &real[cut.min(real.len())..];
@@ -300,7 +333,7 @@ fn prepare(q: &Value) -> Result<Prep, String> {
         let (sel_from, sel_to) = (day(select.and_then(|s| s.get("from")), "select.from malformed (YYYY-MM-DD)")?,
                                   day(select.and_then(|s| s.get("to")), "select.to malformed (YYYY-MM-DD)")?);
         let sel_max = select.and_then(|s| s.get("max")).and_then(|x| x.as_u64()).map(|x| x as usize);
-        let mut p = Prep { title: title.clone(), collected, kind, last5, last_iso, steps_back, most_back,
+        let mut p = Prep { title: title.clone(), collected, kind, last5, last_iso, steps_back, most_back, n_dated: 0,
                            n_new: new.len(), first_iso: String::new(), new_last_iso: String::new(), group: false, msgs: Vec::new(),
                            senders: Vec::new(), own: Vec::new(), kinds: Vec::new(), keys: Vec::new(),
                            leak: LeakInput { tokens: BTreeSet::new(), digits: BTreeSet::new() } };
@@ -332,6 +365,7 @@ fn prepare(q: &Value) -> Result<Prep, String> {
             p.first_iso = sel[0].dt.iso();
             p.new_last_iso = sel[sel.len() - 1].dt.iso();
         }
+        p.n_dated = p.msgs.iter().filter(|m| m.who().is_some() && stamped.contains(m.id.as_str())).count();
         p.leak = leak_input(&w, rows, chat)?;
         p.senders = e.active.mark_system_lines(&title, &to_engine(&p.msgs), Some(p.group));
         // direction and media kinds of every message, from its row (the reader keeps both next to the Markdown for its
@@ -365,7 +399,14 @@ fn round(q: &Value, raw: bool) -> R {
         return Ok(out);
     }
     if p.n_new == 0 {
+        if !q["gaps"].is_null() {
+            out["n_dated"] = json!(0);
+        }
         return Ok(out);
+    }
+    if !q["gaps"].is_null() {
+        // for the collector: the new messages whose date is their own (a borrowed date can move when more rows are known)
+        out["n_dated"] = json!(p.n_dated);
     }
     let msgs: Vec<Value> = p.msgs.iter().zip(&p.senders)
         .map(|(m, s)| json!({"s": s, "p": m.parts.iter().map(|(k, v)| json!([k, v])).collect::<Vec<_>>()})).collect();

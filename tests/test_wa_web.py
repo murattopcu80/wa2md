@@ -968,14 +968,15 @@ class CollectorDom(unittest.TestCase):
                 await b.checkpoint([1], {}); await b.finish([1, 2], {});
                 out.push([sent.length, b.reply().state, b.reply().reason || null, b.reply().n_before || null, !!b.reply().chat]);
             };
-            const r = (state, n, more) => Object.assign({ state, n_new: n, chat: { msgs: [] } }, more);
+            const r = (state, n, more) => Object.assign({ state, n_new: n, n_dated: n, chat: { msgs: [] } }, more);
             await run([r("new", 5), r("new", 4)]);
             await run([r("new", 5), r("none", 0)]);
             await run([r("new", 5), r("new", 9)]);
+            await run([r("new", 6, { n_dated: 5 }), r("new", 5)]);              // a photo without a stamp moved to its real day
             await run([r("mismatch", 7, { reason: "gap" }), r("new", 5)]);     // a pass with a gap is no measure
             return out; }""")
         self.assertEqual(got, [[2, "mismatch", "shrunk", 5, False], [2, "mismatch", "shrunk", 5, False],
-                               [2, "new", None, None, True], [2, "new", None, None, True]])
+                               [2, "new", None, None, True], [2, "new", None, None, True], [2, "new", None, None, True]])
 
     def test_short_id_and_stamp_day(self):
         self.assertEqual(self.page.evaluate("() => __waCollect.shortId('AC000000000000000000000000000016')"), "00000016")

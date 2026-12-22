@@ -63,9 +63,9 @@ The round ends as `mismatch` with a `reason` (no chat, no media) when completene
 
 - `gap`: while scrolling, WhatsApp Web jumped over rows and scrolling back did not show both sides together (`gaps` = how many places).
 - `order`: rows are not in date order, a message stands an hour or more before a newer one above it (`order_back` = number of steps back). Messages that arrived a few minutes late are put in time order.
-- `shrunk`: the final pass found fewer new messages than an earlier checkpoint of the same run (`n_new`, `n_before`).
+- `shrunk`: the final pass found fewer new dated messages than an earlier checkpoint of the same run (`n_dated`, `n_before`).
 
-`collect.emptyRows` is the number of rows WhatsApp Web listed but did not draw even after a second visit; they are reported, not refused.
+`collect.emptyRows` is the number of rows WhatsApp Web listed but did not draw even after a second visit; they are reported (`export` and `import` print a warning), not refused.
 
 ## Read-only, but the read receipt goes out
 
