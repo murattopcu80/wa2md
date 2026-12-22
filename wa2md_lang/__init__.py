@@ -157,6 +157,11 @@ class LanguagePack:
     lower_case_context: bool        # lower case can be a name: a lower-case name that is also an ordinary word is masked
     #                                 next to a known name, and lower-case words join a capitalized trade name before
     #                                 its legal form (off: lower case is the ordinary word)
+    unit_names: Sequence[str]       # given names that are also a time unit ("Saniye"); number + unit stays readable only
+    #                                 with evidence of a duration, everything else is masked as a name:
+    unit_after: Sequence[str]       #   words right after the unit ("ekranda", "sürer")
+    unit_before: Sequence[str]      #   or a larger unit right before the number ("2 dakika 5 saniye")
+    number_labels: Sequence[str]    #   and no word before the number that numbers things ("Daire 2 Saniye ...")
     contraction_suffixes: frozenset  # endings after an apostrophe that make the word a contraction, not a name with
     #                                 a suffix ('t: "don't", "ain't"; empty for Turkish)
     #                                 (Turkish chats often write names in lower case; in English lower case is the word)

@@ -223,6 +223,10 @@ PACK = LanguagePack(
                     "congrats congratulations").split(),
     ordinary_suffix=r"(?:ing|ings|ed|ly|ness|ment|ments|tion|tions|able|ible|ful|less|est|ies)$",
     lower_case_context=False,
+    unit_names=(),
+    unit_after=(),
+    unit_before=(),
+    number_labels=(),
     contraction_suffixes=frozenset({"t"}),   # don't, can't, won't, ain't, shan't (never a name + suffix)
     # ---- listings and routes
     listing_places=("usa us uk america britain england scotland wales ireland canada australia europe asia africa "
