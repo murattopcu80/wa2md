@@ -294,6 +294,12 @@ reader that is made by a text that comes after the start does not know names lea
 senders who differ only in an accent, one whose own name holds a hidden character can get the label of the other. The frozen corpus replays its records with such characters without the
 readers (`plain_forms_off_for_test`); tests/hidden.rs covers them and compares both.
 
+### Tracking parameters of links (issue #10, after the port; `engine/tracking.rs`)
+`Anonymizer::text` and the first scan of the chat's lines drop them before anything else reads the text, so the plain-form
+readers, the line keys of `pre`/`quiet` and the statistics all see the same text (no `[password]` to count, nothing to
+unite). `binds` keeps a parameter whose removal could cost a later mask. Message hashes, boundaries and `raw` renders read
+the raw text and do not change. The frozen corpora hold no such parameter, so their replay needs no test hook.
+
 ### Order and state (kept as in Python)
 `config(lang, packs)` (= `init_lang`) -> `build_messages`, hashes, cut, `is_group`, `mark_system_lines` on the pack
 state the previous round left (`active_pack()`) -> `select_packs` inside `mask_chat` -> labels of the new state for
