@@ -4,7 +4,7 @@
 //! stays (`binds`).
 
 use super::patterns::Active;
-use crate::plain;
+use crate::plain::{self, Plain};
 use crate::uni;
 use std::borrow::Cow;
 
@@ -25,6 +25,9 @@ fn ends_link(c: char) -> bool {
 fn starts_scheme(c: &[char]) -> Option<usize> {
     ["http://", "https://"].iter().find(|s| c.len() >= s.len() && s.chars().zip(c).all(|(a, b)| a == b.to_ascii_lowercase())).map(|s| s.len())
 }
+
+/// The text as it stands, where what is read (`c` below) is its plain form
+type Stands<'a> = Option<(&'a [char], &'a Plain)>;
 
 /// The end of a tracking value that starts at `from`: these values are letters, digits, `-_.=%+`; at anything that can
 /// start something else they end, and what follows is read as before.
@@ -50,7 +53,7 @@ impl Active {
         let o: Vec<char> = s.chars().collect();
         // a link with characters that show nothing is read as a person reads it (issue #37)
         let p = plain::plain(&o, plain::Form::Composed);
-        let cuts = self.tracking_cuts(p.as_ref().map_or(&o, |p| &p.c));
+        let cuts = self.tracking_cuts(p.as_ref().map_or(&o, |p| &p.c), p.as_ref().map(|p| (&o[..], p)));
         if cuts.is_empty() {
             return Cow::Borrowed(s);
         }
@@ -66,7 +69,7 @@ impl Active {
     }
 
     /// The places of `c` to remove, in the order of the text
-    fn tracking_cuts(&self, c: &[char]) -> Vec<(usize, usize)> {
+    fn tracking_cuts(&self, c: &[char], stands: Stands) -> Vec<(usize, usize)> {
         let mut cuts = Vec::new();
         // where the run without blanks starts, and where its part after the last `?` or `#` starts
         let (mut word, mut part) = (0, 0);
@@ -76,7 +79,7 @@ impl Active {
             } else if *x == '?' || *x == '#' {
                 if *x == '?' {
                     if let Some(host) = self.link_host(&c[part..i], part > word) {
-                        self.query_cuts(c, i, &host, &mut cuts);
+                        self.query_cuts(c, stands, i, &host, &mut cuts);
                     }
                 }
                 part = i + 1;
@@ -105,7 +108,7 @@ impl Active {
     }
 
     /// The query that starts after the `?` at `q`
-    fn query_cuts(&self, c: &[char], q: usize, host: &str, cuts: &mut Vec<(usize, usize)>) {
+    fn query_cuts(&self, c: &[char], stands: Stands, q: usize, host: &str, cuts: &mut Vec<(usize, usize)>) {
         let si = SI_HOSTS.iter().any(|h| host.strip_suffix(h).map_or(false, |x| x.is_empty() || x.ends_with('.')));
         // (start, end, is it removed) of every parameter
         let mut all: Vec<(usize, usize, bool)> = Vec::new();
@@ -120,7 +123,11 @@ impl Active {
             let mut end = eq;
             if gone {
                 end = value_end(c, eq + 1);
-                gone = !self.binds(c, eq + 1, end);
+                // a character that shows nothing can end a word where the plain form has none, so both forms are asked
+                gone = !self.binds(c, eq + 1, end) && !stands.map_or(false, |(o, p)| {
+                    let (a, b) = plain::origin(o, p, eq + 1, end);
+                    self.binds(o, a, b)
+                });
             }
             if !gone {
                 end = eq;
@@ -158,7 +165,7 @@ impl Active {
 
     /// Does a masking rule that starts in the value `v..e` reach what follows it? Then the value is no tracking value and
     /// the rules see it as before: a password keyword with its value (on this line or the next ones), `Bearer`, a one-time
-    /// code word, a phone number or IBAN that goes on.
+    /// code word, a phone number, IBAN or plate that goes on.
     fn binds(&self, c: &[char], v: usize, e: usize) -> bool {
         let line_end = c[v..].iter().position(|x| *x == '\n').map_or(c.len(), |n| v + n);
         // what a rule needs after the value is short: a line with many links must not be read once for each
@@ -167,7 +174,7 @@ impl Active {
         self.otp_kw.has(&c[v..e])
             || self.kw_rx.search(tail).map_or(false, |m| m.start() < n && filled(&tail[m.end()..]))
             || v + tail.len() == line_end && self.kw_end.search(tail).map_or(false, |m| m.start() < n) && filled(&c[line_end..])
-            || [&self.k.bearer, &self.phone_rx, &self.iban_rx].iter()
+            || [&self.k.bearer, &self.phone_rx, &self.iban_rx, &self.plaka_rx].iter()
                 .any(|r| r.find_iter(tail).iter().any(|m| m.start() < n && m.end() > n))
     }
 }
