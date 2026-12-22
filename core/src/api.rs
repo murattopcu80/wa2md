@@ -85,7 +85,7 @@ fn id_of(q: &Value) -> Result<u64, String> {
 
 /// `config {lang, packs: "auto"|[codes], pinned: setKey|null, pack: <custom pack JSON>|null, missing: [files],
 /// reset: bool, regex_steps?: n}`; `regex_steps` sets the step budget of one match attempt (0: the default; it stays
-/// until it is set again, also across an engine reset); `reset` with `pinned: null` is `use_pack(None)`: back to the default pack until the next chat
+/// until it is set again, also across an engine reset) and with it the budget of a whole request (`host_request_steps`); `reset` with `pinned: null` is `use_pack(None)`: back to the default pack until the next chat
 /// selects its packs, also when no pack was pinned.
 pub fn config(q: &Value) -> R {
     if let Some(n) = q["regex_steps"].as_u64() {
