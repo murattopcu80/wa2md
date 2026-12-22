@@ -1176,20 +1176,23 @@
       if (!viewerPress("viewer_prev") || !await viewerStep(at, at - 1, total, null, end, false)) return;
     }
     const srcs = tiles.map((t) => { const b = blobOf(t); return b && b.src; }), seen = new Set();
+    // the viewer counts in the order of the page; the items of a message have the gifs after the pictures (file names hang on it)
+    const place = tiles.map((t, i) => i).sort((x, y) => (tiles[x].compareDocumentPosition(tiles[y]) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1));
+    for (let i = place.length; i < row.media.length; i++) place.push(i);
     let old = null;
-    for (let at = 1; at <= total && row.media.slice(at - 1).some(wanted); at++) {
+    for (let at = 1; at <= total && place.slice(at - 1).some((i) => wanted(row.media[i])); at++) {
+      const i = place[at - 1], m = row.media[i];
       if (at > 1 && !viewerPress("viewer_next")) return;
       const p = await viewerStep(at - 1, at, total, old, end, true);
       if (!p) return;
       if (!p.src) continue;
-      if (srcs[at - 1] && srcs[at - 1] !== p.src && srcs.includes(p.src)) return;   // the picture of another tile: not the order of the album
-      const twice = seen.has(p.src) || srcs.some((s, j) => s === p.src && j !== at - 1);
+      if (srcs[i] && srcs[i] !== p.src && srcs.includes(p.src)) return;   // the picture of another tile: not the order of the album
+      const twice = seen.has(p.src) || srcs.some((s, j) => s === p.src && j !== i);
       seen.add(old = p.src);
-      const m = row.media[at - 1];
       if (twice || !wanted(m)) continue;
       const res = await fetchBlob(p.src), now = viewerCount(total), img = qf(document, "viewer") && qf(qf(document, "viewer"), "viewer_img");
       if (!now || now.at !== at || now.total !== total || !img || img.src !== p.src) return;
-      await save(at - 1, res);
+      await save(i, res);
     }
   }
 
@@ -1214,7 +1217,7 @@
       let rowEl = await st.goTo(id, roundEnd), tiles = [];
       for (const end = Date.now() + 4000; rowEl && !stopRequested; await sleep(200)) {   // a row fetched back may still be filling
         const got = parseRow(rowEl, sc);
-        tiles = got ? got.items.map((i) => i.el) : [];
+        tiles = got && got.items.every((x, i) => row.media[i] && x.kind === row.media[i].kind) ? got.items.map((x) => x.el) : [];
         if (tiles.length === tileCount || Date.now() >= end) break;
         rowEl = st.rowAt(id);
       }
