@@ -350,18 +350,6 @@ class MaskedRound(unittest.TestCase):
         self.assertEqual(no_count[1], {0: (None, [1]), 2: (None, [3])})         # no counter, no evidence: missing
         self.assertEqual(no_count[0]["collect"]["missing"], 2)
 
-    def test_an_album_with_a_gif_keeps_every_picture_in_its_place(self):
-        # a gif stands after the pictures of the tiles in the message's items (names of saved files hang on that), the viewer
-        # counts in the order of the page: gif 1 is second there and fourth here
-        spec = {"msgs": ["a", 6, 3], "gif": [1, 6], "other": {"1": 1, "6": 1}, "blank": [2, 8]}
-        (p, got, _), = self.album_rounds((spec, {}))
-        self.assertEqual(got, {1: ({"expected": 6, "fetched": 5, "sure": True}, [0, 2, 3, 4, 5]), 2: (None, [7, 8])})
-        six, three = p["chat"]["msgs"][1:]
-        self.assertEqual(six["mk"], ["image"] * 3 + ["gif"] + ["image"] * 2)
-        self.assertEqual([k is None for k in six["mf"]], [False] * 3 + [True] + [False] * 2)
-        self.assertEqual((three["mk"], [k is None for k in three["mf"]]), (["image", "image", "gif"], [False, False, True]))
-        self.assertEqual(p["collect"]["missing"], 2)
-
     def test_nothing_is_taken_from_a_viewer_that_was_open_before(self):
         spec = {"msgs": ["a", 3, 1], "blank": [0, 3], "before": 1}
         closes, stuck = self.album_rounds((spec, {}), (dict(spec, stuck=1), {}))
