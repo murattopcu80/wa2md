@@ -448,7 +448,8 @@ impl Anonymizer {
                 if v.is_empty() || kind == "omitted" {
                     continue;
                 }
-                let v = if kind == "file" { a.k.file_flat.sub_lit(&splitext(v).0, " ") } else { v.to_string() };
+                // the lines as `text` reads them
+                let v = if kind == "file" { a.k.file_flat.sub_lit(&splitext(v).0, " ") } else { a.drop_tracking(v).into_owned() };
                 z.actx = if kind == "quote" { (CtxKey::S(v.clone()), Src::Text(v.clone())) } else { mctx.clone() };
                 z.sigok = kind == "text";
                 for line in v.split('\n') {
@@ -1242,6 +1243,10 @@ impl Anonymizer {
     /// the text too, and every place that the engine or one of them masks is masked; the rest of the text keeps its
     /// characters. The engine itself never sees the plain forms, so nothing it masks depends on them.
     pub fn text(&mut self, s: &str, m: Option<usize>, title: bool, cred: bool, count: bool) -> String {
+        // tracking parameters of links go first: every pass sees the same text (crate::engine::tracking)
+        let a = self.a.clone();
+        let kept = a.drop_tracking(s);
+        let s: &str = &kept;
         let res = self.text_as(s, m, title, cred, count);
         if self.seed.is_none() || PLAIN_OFF.with(|x| x.get()) {
             return res;
