@@ -466,10 +466,11 @@ class MaskedRound(unittest.TestCase):
         self.assert_burst_pictures({"last5": [], "last_iso": "2026-11-14T17:20"}, {"from": 39, "slowDl": 5000})
 
     # ---- the second look stays bounded (issue #28)
-    def second_look(self, burst, action=None, boundary=ALL_NEW, seconds=None):
+    def second_look(self, burst, action=None, boundary=ALL_NEW, seconds=None, unread_seconds=None, max_messages=40):
         """A round with media on a burst chat. action: JS that sets window.fakeOnLook(i), called at every click on a
-        thumbnail of message i during the second look. seconds: the time budget of the second look. -> (payload, the
-        message numbers clicked in the second look, the scroll position of the message list afterwards)"""
+        thumbnail of message i during the second look. seconds: the time for pictures, unread_seconds: the
+        time for messages never read. max_messages: fewer than 40 if rows stay empty, or the collector waits a minute for older
+        ones at the top. -> (payload, the message numbers clicked in the second look, the scroll position of the message list afterwards)"""
         media = os.path.join(self.tmp, "media-look")
 
         def go(page):
@@ -479,9 +480,10 @@ class MaskedRound(unittest.TestCase):
                 window.fakeLook.push(i); if (window.fakeOnLook) window.fakeOnLook(i); }; }""")
             if action:
                 page.evaluate(action)
-            run_js = wa_web._RUN_JS if seconds is None else wa_web._RUN_JS.replace("o.emit =", "o.lookSec = %d; o.emit =" % seconds)
+            limits = "o.lookSec = %d; o.unreadSec = %d; o.emit =" % (seconds or 0, unread_seconds or 0)    # 0: the default
+            run_js = wa_web._RUN_JS.replace("o.emit =", limits)
             with mock.patch.object(wa_web, "_RUN_JS", run_js):
-                p = self.round(page, boundary=boundary, media_dir=media)
+                p = self.round(page, boundary=boundary, media_dir=media, max_messages=max_messages)
             return p, page.evaluate("() => window.fakeLook"), page.evaluate("() => document.getElementById('msgs').scrollTop")
         return self.flow(go, burst=burst)
 
@@ -502,6 +504,53 @@ class MaskedRound(unittest.TestCase):
             const el = [...msgsEl.children, ...below].map((n) => n.row || n).map((n) => n.querySelector('[data-late]')).find(Boolean);
             if (el) { el.innerHTML = decodeURIComponent(el.dataset.late); el.removeAttribute('data-late'); } }; }""", seconds=20)
         self.assertEqual((p["state"], len(p["chat"]["msgs"])), ("new", 40))
+
+    # counts the visits (scrollIntoView) of each row in the second look: window.fakeVisits = {message number: visits};
+    # window.fakeOnVisit(i, row) sees each of them
+    VISITS = """() => { window.fakeVisits = {}; const go = Element.prototype.scrollIntoView;
+        Element.prototype.scrollIntoView = function (...a) {
+            const id = (window.__waStatus || {}).phase === 'revisit' && this.querySelector('[data-id]');
+            if (id) { const i = Number(id.getAttribute('data-id').slice(2)); window.fakeVisits[i] = (window.fakeVisits[i] || 0) + 1;
+                if (window.fakeOnVisit) window.fakeOnVisit(i, this); }
+            return go.apply(this, a); }; %s }"""
+
+    def visits(self, burst, more="", **limits):
+        """second_look that also gives {message number: visits}"""
+        seen = {}
+        real = self.round
+
+        def round_(page, **kw):
+            p = real(page, **kw)
+            seen.update(page.evaluate("() => window.fakeVisits"))
+            return p
+        with mock.patch.object(self, "round", round_):
+            p, _, _ = self.second_look(burst, self.VISITS % more, **limits)
+        return p, {int(i): n for i, n in seen.items()}
+
+    def test_rows_that_stay_empty_do_not_use_up_the_time_of_the_pictures(self):
+        # picture 5 arrives as the second look starts; the 25 newer rows without content take about 4 s, twice its time
+        p, _, _ = self.second_look({"from": 40, "at": [5], "lazyMs": 10 ** 9, "empty": list(range(8, 33))}, """() => {
+            const timer = setInterval(() => {
+                if ((window.__waStatus || {}).phase !== 'revisit') return;
+                clearInterval(timer);
+                arrive(msgsEl.querySelector('[data-id$="00005"] [data-testid=image-thumb]')); }, 20); }""", seconds=2, unread_seconds=6, max_messages=15)
+        self.assertEqual((p["state"], p["collect"]["emptyRows"], self.saved(p, 5)), ("new", 25, [True]))
+
+    def test_a_row_that_stays_empty_is_visited_once_and_read_if_it_fills_later(self):
+        # rows 9 and 30 never get content, row 20 gets it 2 s after its visit
+        p, visits = self.visits({"from": 40, "empty": [9, 20, 30]}, """window.fakeOnVisit = (i, row) => {
+            if (i !== 20 || window.fakeFills) return;
+            window.fakeFills = true;
+            setTimeout(() => { const el = row.querySelector('[data-late]');
+                el.innerHTML = decodeURIComponent(el.dataset.late); el.removeAttribute('data-late'); }, 2000); };""", unread_seconds=8, max_messages=37)
+        self.assertEqual([visits.get(i) for i in (9, 20, 30)], [1, 1, 1], "visits of the rows without content")
+        self.assertEqual((p["state"], p["collect"]["emptyRows"]), ("new", 2))
+
+    def test_the_time_for_rows_that_stay_empty_is_limited(self):
+        empty = list(range(8, 33))      # about 4 s for one visit each
+        p, visits = self.visits({"from": 40, "empty": empty}, unread_seconds=1, max_messages=15)
+        self.assertEqual((p["state"], p["collect"]["emptyRows"]), ("new", 25))
+        self.assertLess(sum(visits.get(i, 0) for i in empty), 15, "visits of rows without content in 1 s")
 
     def test_an_arrived_picture_is_saved_before_the_ones_that_never_load(self):
         # picture 20 arrives after the first look; the six newer ones never do and would fill the budget
