@@ -22,6 +22,21 @@ fn only_known_fields(got: &Value) -> bool {
         })
 }
 
+/// The reply without what the core adds to it on purpose since issue #36, after a check of its form: the row hashes `rid` (and
+/// `above` of the first entry) in `last5`.
+fn without_additions(mut got: Value) -> Value {
+    let hex = |v: &Value| v.as_str().map_or(false, |s| s.len() == 16 && s.bytes().all(|c| c.is_ascii_hexdigit()));
+    let all = got["collected"].as_u64().unwrap_or(0) as usize;
+    for (i, x) in got["last5"].as_array_mut().into_iter().flatten().enumerate() {
+        let o = x.as_object_mut().expect("last5 entry");
+        assert!(o.remove("rid").map_or(false, |v| hex(&v)), "rid of entry {i}");
+        let above = o.remove("above").map(|v| v.as_array().expect("above").clone());
+        assert_eq!(above.as_ref().map(|a| a.len()), if i == 0 && all > 5 { Some((all - 5).min(10)) } else { None }, "above of entry {i}");
+        assert!(above.iter().flatten().all(hex), "above of entry {i}");
+    }
+    got
+}
+
 #[test]
 fn tab_parity() {
     let mut run = Run::new();
@@ -63,7 +78,20 @@ fn tab_parity() {
             run.diff(idx, name, exp, &got);
             continue;
         }
+        let got = without_additions(got);
         *states.entry(format!("{}{}", exp["state"].as_str().unwrap_or(""), if raw { "-raw" } else { "" })).or_insert(0usize) += 1;
+        if exp["state"] == "mismatch" {
+            // the reader took the day of the first new message as the start day and lost the ones of an earlier day; since
+            // issue #36 the start day is the earliest one: the same round, with every message
+            let msgs = got["chat"]["msgs"].as_array().map_or(0, |a| a.iter().filter(|m| !m["s"].is_null()).count());
+            run.diff(idx, &format!("{name} complete"), &json!(["new", exp["n_new"], exp["n_new"], exp["n_new"], 0]),
+                     &json!([got["state"], got["n_new"], got["n_real"], msgs, got["leak"]]));
+            for k in ["boundary_kind", "collected", "first_iso", "last_iso", "last5"] {
+                run.diff(idx, &format!("{name} {k}"), &exp[k], &got[k]);
+            }
+            run.diff(idx, &format!("{name} fields"), &json!(true), &json!(only_known_fields(&got)));
+            continue;
+        }
         for (k, v) in exp.as_object().unwrap() {
             run.diff(idx, &format!("{name} {k}"), v, &got[k]);
         }

@@ -426,6 +426,8 @@ def import_bundles(inputs, out_dir, date_from=None, date_to=None, max_messages=N
             skipped = sum(1 for m in msgs for k, v in m["parts"] if k == "note" and failed_note.search(v))
             if skipped:
                 print(wa2md.t("web_skipped_media", n=skipped))
+            if final.get("emptyRows") or final.get("gaps"):
+                print(f"{wa2md.t('warn')}: " + wa2md.t("web_rows_missing", n=final.get("emptyRows") or 0, gaps=final.get("gaps") or 0), file=sys.stderr)
             if final.get("olderOnPhone"):
                 print(wa2md.t("web_older_on_phone"))
             if not complete:
@@ -617,6 +619,9 @@ def export_chat_cdp(page, name, args, staging, seal_cfg=None):
 # path: nothing unmasked is emitted. Python needs no masking engine here (no wasmtime): write_masked only formats.
 CORE_WASM = os.path.join(HERE, "wa2md_assets", "wa2md_core.wasm")
 MEDIA_KEY_RE = re.compile(r"^media-\d{1,9}$")
+EXT_RE = re.compile(r"^[a-z0-9]{1,5}$")
+EXT_TO_KIND = dict({"pdf": "pdf"}, **{e: "office" for e in "doc docx xls xlsx xlsm ppt pptx odt ods odp rtf csv txt".split()},
+                   **{e: "archive" for e in "zip rar 7z tar gz".split()})      # document extension -> Labels.kinds key
 WEB_TO_KIND = {"image": "image", "gif": "video", "video": "video", "audio": "audio"}   # web media kind -> Labels.kinds key
 
 
@@ -671,36 +676,58 @@ def _masked_payload(part, files, media_dir, lang, packs, complete):
     return p
 
 
+ATTACHMENT_KINDS = ("image", "gif", "video", "audio", "document", "sticker")
+
+
 def tab_round(page, chat, boundary=None, lang="tr", packs=None, media_dir=None, extra=None, chat_no=1, date_from=None,
               date_to=None, max_messages=0, today=None, older_from_phone=False, checkpoint_minutes=10, pace=None,
-              timeout=1800, poll_ms=2000, core=None):
+              timeout=1800, poll_ms=2000, core=None, attachments=None, transcripts=None):
     """One masked round of one chat on an open WhatsApp Web page (a Playwright page the caller holds): inject the
     collector and the core (the module bytes travel as a base64 argument of page.evaluate, never as page source),
     collect, mask IN THE PAGE and return the reply. The chat name goes in as an argument; no row, name or number
     comes back.
 
-    boundary {last5: [sha256 | {sha256}], last_iso[, until_iso]}: an incremental round (messages after the boundary).
+    boundary {last5, last_iso[, until_iso]}: an incremental round (messages after the boundary). Hand `last5` of the
+    earlier reply back as it is; entries kept by an older version ({iso, sha256} or the hash alone) still work.
     Without it: the selection of `import` (date_from / date_to / max_messages). date_from also limits the scrolling.
     media_dir: a folder to receive the media of the returned messages as media-<n>.<ext> (None: no media is read).
     Media arrives after the final reply and only when its state is `new`, and no file is written to media_dir before
     that reply; a payload salvaged from a checkpoint (TabRoundError.partial) therefore has no media files.
+    attachments (issue #34; None: photos and the media the viewer shows, as before): {} or {max_mb, kinds, wait_seconds}:
+    documents, voice messages, audio and video are read too, through WhatsApp's own Download item (nothing is played or
+    opened). Every message with media then has `mx` (extension per item, from a fixed list) and `mr` (why an item was not
+    saved: too_large | not_on_server | failed | off, else None). The file name never leaves the page.
+    transcripts {k: {"<item number from 0>": text}}: text the caller took from attachments of an earlier round; `k` as in
+    that round's messages. Give the same boundary with `until_iso`, and `attachments` again, so that `k` is the same. The
+    text is masked and leak-checked with its message and comes back as a part of kind `transcript`; an unknown `k` is an error.
     -> payload dict: the core's reply (`state` new | none | leak | mismatch, `n_new`, `first_iso`, `last_iso`, `last5`,
-    `stats`, `review_count`, `pack`, and for `new` the masked `chat`) plus `lang`, `packs`, `collect`, `media_files`.
+    `stats`, `review_count`, `pack`, and for `new` the masked `chat`; for a round that may miss messages: `mismatch` with
+    `reason` gap | order | undated | shrunk | count, see docs/whatsapp-web.md) plus `lang`, `packs`, `collect`, `media_files`.
     Raises TabRoundError when the collection failed or timed out."""
     packs = list(packs) if packs else None
-    opts = {"chats": [chat], "from": _iso_day(date_from), "to": _iso_day(date_to), "max": int(max_messages or 0),
+    if attachments is not None and set(attachments) - {"max_mb", "kinds", "wait_seconds"}:
+        raise ValueError("attachments: only max_mb, kinds, wait_seconds")
+    if transcripts and attachments is None:
+        raise ValueError("transcripts: give attachments too, as in the round the keys come from")
+    kinds = None if attachments is None else attachments.get("kinds")
+    if kinds is not None and (isinstance(kinds, str) or not kinds or set(kinds) - set(ATTACHMENT_KINDS)):
+        raise ValueError("attachments: kinds is a list of " + ", ".join(ATTACHMENT_KINDS))
+    att = None if attachments is None else {"maxMb": attachments.get("max_mb"), "waitSec": attachments.get("wait_seconds"),
+                                            "kinds": list(kinds) if kinds else None}
+    opts = {"chats": [chat], "attachments": att, "from": _iso_day(date_from), "to": _iso_day(date_to), "max": int(max_messages or 0),
             "noMedia": media_dir is None, "olderFromPhone": bool(older_from_phone),
             "pace": float(os.environ.get("WA_PACE", "1")) if pace is None else float(pace), "lang": lang,
             "checkpointMin": max(0.0, float(checkpoint_minutes or 0)), "maxPartMb": 8,
             "mask": {"core": base64.b64encode(core or read_core()).decode("ascii"), "lang": lang, "packs": packs,
                      "today": _iso_day(today), "boundary": boundary, "extra": list(extra) if extra else None,
-                     "chatNo": int(chat_no)}}
+                     "chatNo": int(chat_no), "transcripts": transcripts or None}}
     if media_dir is not None:
         os.makedirs(media_dir, exist_ok=True)
     inject_collector(page)
     page.evaluate(_RUN_JS, opts)
     final = snap = None
     files = {}
+    exts = {}               # media key -> extension the core gave (attachments)
     released = False        # the final reply is `new`: only then is media written to media_dir
     early = []              # media items that arrived before that reply (not what this collector does): kept in memory
 
@@ -708,7 +735,8 @@ def tab_round(page, chat, boundary=None, lang="tr", packs=None, media_dir=None, 
         key = str(item.get("key", ""))
         if media_dir is None or not MEDIA_KEY_RE.match(key):
             return
-        name = key + ext_for(item.get("mime"))
+        ext = exts.get(key)
+        name = key + ("." + ext if ext and EXT_RE.match(ext) else ext_for(item.get("mime")))
         fd = os.open(os.path.join(media_dir, name), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
         with os.fdopen(fd, "wb") as f:
             f.write(base64.b64decode(item.get("b64", "")))
@@ -735,6 +763,8 @@ def tab_round(page, chat, boundary=None, lang="tr", packs=None, media_dir=None, 
                 if part.get("final"):
                     final = part
                     released = (part.get("round") or {}).get("state") == "new"
+                    for m in ((part.get("round") or {}).get("chat") or {}).get("msgs", []):
+                        exts.update((k, x) for k, x in zip(m.get("mf") or [], m.get("mx") or []) if k and x)
                     for item in early if released else ():
                         store(item)
                     early.clear()
@@ -775,16 +805,17 @@ def write_masked(payload, out_dir, media_dir=None):
     if media_dir is not None:
         avail = payload.get("media_files") or {}
         for m in chat["msgs"]:
-            kinds, keys = m.get("mk") or [], m.get("mf") or []
+            kinds, keys, exts, why = (m.get(k) or [] for k in ("mk", "mf", "mx", "mr"))
             for j, kind in enumerate(kinds):
                 name = avail.get(keys[j]) if j < len(keys) and keys[j] else None
                 if name and os.path.isfile(os.path.join(media_dir, name)):
                     os.makedirs(os.path.join(folder, "media"), exist_ok=True)
                     shutil.move(os.path.join(media_dir, name), os.path.join(folder, "media", name))
                     files[keys[j]] = name
-                    manifest[name] = (L.kinds[WEB_TO_KIND.get(kind, "other")], L.status_copied)
+                    kid = EXT_TO_KIND.get(exts[j], "other") if kind == "document" and exts else WEB_TO_KIND.get(kind, "other")
+                    manifest[name] = (L.kinds[kid], L.status_copied)
                     copied += 1
-                elif kind != "document":          # documents are never downloaded by the collector
+                elif why[j] != "off" if why else kind != "document":     # documents are read only with `attachments`
                     missing += 1
     md = wa2md_masked.render(chat, lang, files or None)
     md_path = os.path.join(folder, shown + ".md")
@@ -844,10 +875,13 @@ def _export_masked(page, name, args, ref_no, chat_no):
             print(f"{wa2md.t('err')} [{ref}]: " + wa2md.t("web_masked_leak", n=p.get("leak")), file=sys.stderr)
             return 0, stopped
         if p.get("state") != "new":
-            print(f"{wa2md.t('err')} [{ref}]: " + wa2md.t("web_masked_mismatch", got=p.get("n_real"), want=p.get("n_new")),
-                  file=sys.stderr)
+            why = wa2md.t("web_masked_incomplete", reason=p["reason"]) if p.get("reason") not in (None, "count") else \
+                wa2md.t("web_masked_mismatch", got=p.get("n_real"), want=p.get("n_new"))
+            print(f"{wa2md.t('err')} [{ref}]: " + why, file=sys.stderr)
             return 0, stopped
         write_masked(p, args.out, media_dir)
+        if col.get("emptyRows"):
+            print(f"{wa2md.t('warn')} [{ref}]: " + wa2md.t("web_rows_missing", n=col["emptyRows"], gaps=0), file=sys.stderr)
         if col.get("olderOnPhone"):
             print(wa2md.t("web_older_on_phone"))
         if salvaged:

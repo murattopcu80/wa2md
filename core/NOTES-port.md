@@ -182,21 +182,55 @@ What runs in the page so that Python never needs the raw rows. New files only; `
 | categories Mn / Nd of `unicodedata` | `web_tables.rs` (generated: `tools/gen_web_tables.py`, `--check`) |
 
 ### `tab_round`
-Request `{op, rows, chat, sid?, today, lang, packs: [codes]|null, boundary: {last5: [sha256 | {sha256}], last_iso}, opts: {media}}`
+Request `{op, rows, chat, sid?, today, lang, packs: [codes]|null, boundary: {last5: [sha256 | {iso, sha256, rid, above}], last_iso}, opts: {media}}`
 (more options: "Page wiring" below).
 Reply: `state` = `none` (no new message: `n_new`, `boundary_kind`, `collected`, `last_iso` of the last collected
-message) | `new` | `leak` | `mismatch`; then also `first_iso`, `last_iso` (of the new messages), `last5: [{iso, sha256}]`
-(of all collected messages), `n_real`, `review_count`, `stats`, and `leak` (not for `mismatch`). Only `new` carries
+message) | `new` | `leak` | `mismatch`; then also `first_iso`, `last_iso` (of the new messages), `last5: [{iso, sha256, rid}]`
+(of all collected messages; `rid`, `above`: "Known and late messages" below), `n_real`, `review_count`, `stats`, and `leak` (not for `mismatch`). Only `new` carries
 `chat: {code, people, msgs: [{dt, s, own, mk, parts}]}`. An `opts.md` in a request is ignored (the core wrote its
 own Markdown until review round 1; the recorded requests still carry the option).
-- `mismatch`: the masked chat has `n_real` messages with a sender, not `n_new` (the reader's count check, which comes
-  before its leak check and ends the round with its error 6). Seen when rows are not in time order.
+- `mismatch` with `reason` `count`: the masked chat has `n_real` messages with a sender, not `n_new` (the reader's count
+  check, which comes before its leak check and ends the round with its error 6).
+- `mismatch` with another `reason` (issue #36; then `gaps`, `order_back`, no `n_real`): the rows may miss messages, checked
+  before anything else, also when nothing looks new. `gap`: the request's `gaps` > 0 (the collector could not see two
+  runs of rows side by side). `order`: a message stands 60 minutes or more before a newer one above it. Smaller steps
+  back are messages that arrived late: they are put in time order (stable), those after a known boundary message stay
+  new. `order_back` = number of steps back. Messages without a stamp of their own (their
+  date is borrowed) do not count in the check. Sorting, the time boundary and `until_iso` use one time per message
+  (`order_times`): the minute of its stamp; without one, its borrowed time held between the messages above and below it.
+  `undated`: no row has a date (only photos, no day heading on the page), so not one message can be placed. Rows that
+  give no message anyway (a system notice, nothing at all) are still `none`.
+  `shrunk` is set by the collector (`complete` in wa_collect.js): a later pass has a smaller `n_dated` (new messages with
+  a stamp of their own; in the reply only when the request has `gaps`).
+- Known and late messages. `sha256` of a `last5` entry changes when the message is edited; `rid` does not: the first 16 hex
+  digits of a SHA-256 over a fixed prefix and the row id. The first entry also has `above`: the `rid` of up to ten messages
+  above the five, the oldest first. The round starts after the last known message that is unchanged, so an edit of the newest one still comes again;
+  without a stamp the row hash alone decides (its date is borrowed and can move). When all five are edited it starts after
+  the last of them, when all are gone after the last one of `above`. An unknown message above that point is late, so it is
+  new, when it stands below the oldest one of `above` and `last5` that is still there. When all of `above` (or there was
+  none) and the oldest of the five are gone, everything below the last message older than the gone entries is new:
+  messages of the same minute can come again, rather twice than never. When all are gone (`boundary_kind` `time` although
+  a `last5` was given) everything not older than the five is new; a photo without a stamp counts by its borrowed and by its
+  held time. Not seen: a late message above the oldest known one that is still there and, when all known ones are gone, a
+  late one with an older time than the five or a photo whose day no heading shows.
+  A boundary without `rid` (kept by an older version) works as before: an unknown message between the known ones is new,
+  unless an entry of the same minute (`iso`) is missing (that one was edited); without `iso` every unknown one is new.
+  tests/tab_property.rs follows random chats over several rounds and checks that nothing is lost or repeated.
+- The start day given to `filter_messages` is the earliest day of the new messages: a photo after midnight can stand above
+  a late text of the day before.
 - The leak count runs over the strings of exactly the returned payload (`leak_text`, see "Leak check"), with the
   tokens of ALL raw rows.
 - `own` = the row's `out` flag (the collector's `isOut`: tail-out icon, else tail-in, else a tick in the footer, else
   bubble right of the scroller's middle). `mk` = media kinds of the row (`image gif video audio document`, anything
   else `other`).
 - Errors are fixed texts; no row content goes into an error.
+- Attachments (issue #34): with `opts.attachments` every message has `mx` (extension per media item, from a fixed list:
+  `extension`) and `mr` (reason a missing item was not saved, one of `SKIP_REASONS`, else `failed`; null when saved).
+  `transcripts {k: {item number: text}}` adds text taken from an attachment: masked as further text lines of its message,
+  returned as one part `["transcript", text, item number]`. Its numbers and addresses are inputs of the leak check too.
+  With attachments `k` (`join_key`) ends in a hash of the row id, so a transcript finds its message when positions
+  change; a `k` or item number that is not in the round is an error, also when nothing is new. Invisible characters are
+  taken out of a transcript as out of every message text.
 
 ### Leak check
 The reader counted raw names, e-mails, handles and digit runs in the Markdown FILE. The core has no Markdown any more
@@ -227,6 +261,30 @@ with a date refuse every round; any hit left (for example a title word that is p
 labels) is `leak` as before. The reply of such a round has `cleared` (replacements) and `hidden` (messages left out); a
 round without a hit has neither field and is unchanged. `tab::round_uncleared_for_test` is the check alone: the recorded
 rounds are compared with it, and the full round may differ from it only where the check counted something.
+
+### Plain form (issue #37; deliberate difference from the Python engine)
+`plain.rs`: characters that show nothing, combining marks and NFKC look-alikes inside or next to a word are left out or
+resolved for the comparison only. A chat in which a text, a sender or the title has such characters gets a second engine
+(`Reader`) that is built from the whole chat in its plain form, that is the chat as a person reads it, with the language
+packs that this form selects. `Anonymizer::text`
+masks with the engine itself (exactly the behaviour before, it never sees a plain form) and with the readers, reads the
+replaced places off each result (`plain::subs`, Myers' diff over words and labels; a replacement keeps labels and
+punctuation only, never a word) and unites them in the original text. So what the engine masked before stays masked, what
+it masks in the plain text is masked too, and everything else keeps its characters. The readers' person labels are
+translated to those of the engine (`own_labels`). `Anonymizer::glued` joins the pieces of a run that hidden characters split
+and glue at once. Two forms: `Composed` (letter + mark is the composed letter) and, only in a chat with marks, `Bare` (all
+letters of a word with a mark of its own without marks). A chat without such characters has no reader and no extra cost.
+The leak check takes the higher count of the forms, and `clear_leaks` masks the finds of all of them. Message hashes and
+`visible` are unchanged (boundaries stay valid).
+Limits: letters of another script that only look alike (Cyrillic `а`) are not resolved; ZWNJ and ZWJ between letters of a
+script that spells with them (Arabic, Indic) stay; a run of more than 12 pieces is compared as a whole only (the leak
+check of the tab round still sees a participant's name in it). A single keycap emoji is no plain form.
+A word with a decoration mark that also composes with its letter (an acute on the `i` of `şifre`) is read as `şífre` and as
+`sifre`, not as `şifre`: a keyword of the password rule is then not seen, as before. Of two masks
+over one place the longer one names it, of two equally long ones the one with fewer numbered labels (`unite`). Two limits: a
+reader that is made by a text that comes after the start does not know names learned from other late texts; and of two
+senders who differ only in an accent, one whose own name holds a hidden character can get the label of the other. The frozen corpus replays its records with such characters without the
+readers (`plain_forms_off_for_test`); tests/hidden.rs covers them and compares both.
 
 ### Order and state (kept as in Python)
 `config(lang, packs)` (= `init_lang`) -> `build_messages`, hashes, cut, `is_group`, `mark_system_lines` on the pack

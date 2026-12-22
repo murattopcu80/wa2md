@@ -8,6 +8,7 @@
 use crate::api;
 use crate::engine::rx::Rx;
 use crate::engine::system::Msg;
+use crate::plain::{self, Form};
 use crate::pystr::*;
 use crate::uni;
 use crate::web::{self, filter_messages, truthy, Date, Dt, WMsg, WebLabels};
@@ -35,6 +36,12 @@ pub fn msg_hash(w: &web::Web, m: &WMsg) -> String {
         }
     }
     Sha256::digest(lines.join("\n").as_bytes()).iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// A short digest of the row id for a `last5` entry: the same row after an edit (`msg_hash` changes then). Like `msg_hash` it
+/// is a boundary value, the id itself never leaves the core.
+fn row_hash(id: &str) -> String {
+    Sha256::digest(format!("wa2md row\n{id}").as_bytes()).iter().take(8).map(|b| format!("{b:02x}")).collect()
 }
 
 /// `datetime.fromisoformat` for 'YYYY-MM-DDTHH:MM[:SS]' -> (time, seconds)
@@ -86,6 +93,14 @@ pub struct LeakInput {
     digits: BTreeSet<String>,
     /// those of `tokens` that only the chat title gave (they are masked with a label of their own)
     title: BTreeSet<String>,
+    /// the names of `tokens` by their letters alone, for a text read in `Form::Bare`
+    bare: BTreeSet<String>,
+}
+
+impl LeakInput {
+    fn tokens(&self, form: Option<Form>) -> impl Iterator<Item = &String> {
+        self.tokens.iter().chain(self.bare.iter().filter(move |_| form == Some(Form::Bare)))
+    }
 }
 
 /// `sizinti_girdisi(rows, title)`
@@ -106,8 +121,10 @@ pub fn leak_input(w: &web::Web, rows: &[Value], title: Option<&str>) -> Result<L
     }
     let words = |names: &BTreeSet<String>| {
         let mut tokens = BTreeSet::new();
-        for n in names {
-            let v = w.visible(n);
+        // a name as it is written and as it is read (crate::plain)
+        let read = names.iter().flat_map(|n| plain::FORMS.iter().filter_map(|f| plain::plain_str(n, *f)));
+        for n in names.iter().cloned().chain(read) {
+            let v = w.visible(&n);
             let n = strip(&v);
             if n.chars().count() >= 3 {
                 tokens.insert(n.to_string());
@@ -128,11 +145,16 @@ pub fn leak_input(w: &web::Web, rows: &[Value], title: Option<&str>) -> Result<L
     let title = tokens.difference(&members).cloned().collect();
     let all: Vec<String> = rows.iter().map(|r| format!("{}\n{}\n{}", field(r, "text"), field(r, "quote"), field(r, "stamp"))).collect();
     let all = cv(&all.join("\n"));
-    for m in rx.email.find_iter(&all).iter().chain(rx.user.find_iter(&all).iter()) {
-        tokens.insert(st(&all[m.start()..m.end()]));
+    let mut digits = BTreeSet::new();
+    let read = plain::FORMS.iter().filter_map(|f| plain::plain(&all, *f)).map(|p| p.c).collect::<Vec<_>>();
+    for all in std::iter::once(&all).chain(&read) {
+        for m in rx.email.find_iter(all).iter().chain(rx.user.find_iter(all).iter()) {
+            tokens.insert(st(&all[m.start()..m.end()]));
+        }
+        digits.extend(rx.runs(all).into_iter().filter(|d| d.chars().count() >= 7));
     }
-    let digits = rx.runs(&all).into_iter().filter(|d| d.chars().count() >= 7).collect();
-    Ok(LeakInput { tokens, digits, title })
+    let bare = tokens.iter().map(|t| plain::bare_name(t)).filter(|t| !tokens.contains(t)).collect();
+    Ok(LeakInput { tokens, digits, title, bare })
 }
 
 /// the reader's `norm`
@@ -147,11 +169,17 @@ pub fn leak_count(md: &str, input: &LeakInput) -> Result<u64, String> {
     Ok(leak_count_with(&LeakRx::new()?, md, input))
 }
 
+/// The text is counted as it is written and as it is read (crate::plain); the higher count holds.
 fn leak_count_with(rx: &LeakRx, md: &str, input: &LeakInput) -> u64 {
+    let read = plain::FORMS.iter().filter_map(|f| plain::plain_str(md, *f).map(|t| leak_count_in(rx, &t, input, Some(*f)))).max();
+    leak_count_in(rx, md, input, None).max(read.unwrap_or(0))
+}
+
+fn leak_count_in(rx: &LeakRx, md: &str, input: &LeakInput, form: Option<Form>) -> u64 {
     // the reader reads the file in text mode: universal newlines
     let text = md.replace("\r\n", "\n").replace('\r', "\n");
     let nt = norm(&text);
-    let hit_tok: usize = input.tokens.iter().map(|t| count_sub(&nt, &norm(t))).sum();
+    let hit_tok: usize = input.tokens(form).map(|t| count_sub(&nt, &norm(t))).sum();
     let c = cv(&text);
     let seqs = rx.runs(&c);
     let long: Vec<&String> = seqs.iter().filter(|s| s.chars().count() >= 7).collect();
@@ -224,24 +252,15 @@ struct ClearLabels<'a> {
     message: &'a str,
 }
 
-/// The texts of one message with everything the leak check counts in them replaced: e-mail addresses, digit runs, and the
-/// whole word (or label) around a name, handle or title word. The texts are searched as the check reads them, one under
-/// the other after `head` (the time, or a cut): a number split over two lines is one find, and each piece is replaced.
-/// -> number of finds
-fn clear_texts(rx: &LeakRx, head: &str, texts: &mut [Option<String>], input: &LeakInput, l: &ClearLabels) -> u64 {
-    let mut c = cv(head);
-    let mut lines = Vec::new();     // (start, end) of each text in `c`
-    for t in texts.iter() {
-        c.push('\n');
-        let a = c.len();
-        match t {
-            Some(t) => c.extend(t.chars()),
-            None => c.push('\u{0}'),
-        }
-        lines.push((a, c.len()));
-    }
-    let mut spans: Vec<(usize, usize, &str)> = rx.email.find_iter(&c).iter().map(|m| (m.start(), m.end(), l.email)).collect();
-    for m in rx.digits.find_iter(&c) {
+/// combining marks and invisible characters belong to the word they stand in
+fn word(x: char) -> bool {
+    uni::is_alnum(x) || x == '_' || (!x.is_ascii() && uni::is_case_ignorable(x) && !matches!(x, '\u{2018}' | '\u{2019}' | '\u{b7}'))
+}
+
+/// The finds of the leak check in a text: (start, end, label)
+fn leak_spans<'a>(rx: &LeakRx, c: &[char], input: &LeakInput, form: Option<Form>, l: &ClearLabels<'a>) -> Vec<(usize, usize, &'a str)> {
+    let mut spans: Vec<(usize, usize, &'a str)> = rx.email.find_iter(c).iter().map(|m| (m.start(), m.end(), l.email)).collect();
+    for m in rx.digits.find_iter(c) {
         let d: String = c[m.start()..m.end()].iter().filter(|x| uni::is_decimal(**x)).collect();
         let n = d.chars().count();
         if n >= 10 || (n >= 7 && input.digits.iter().any(|x| d.contains(x.as_str()) || x.contains(d.as_str()))) {
@@ -256,10 +275,7 @@ fn clear_texts(rx: &LeakRx, head: &str, texts: &mut [Option<String>], input: &Le
             at.push(i);
         }
     }
-    // combining marks and invisible characters belong to the word they stand in
-    let word = |x: char| uni::is_alnum(x) || x == '_'
-        || (!x.is_ascii() && uni::is_case_ignorable(x) && !matches!(x, '\u{2018}' | '\u{2019}' | '\u{b7}'));
-    for t in &input.tokens {
+    for t in input.tokens(form) {
         let want: Vec<char> = norm(t).chars().collect();
         if want.is_empty() || want.len() > folded.len() {
             continue;
@@ -281,9 +297,37 @@ fn clear_texts(rx: &LeakRx, head: &str, texts: &mut [Option<String>], input: &Le
                 a -= 1;
                 b += 1;
             }
-            let label = if !t.chars().any(uni::is_alpha) { l.number } else if input.title.contains(t) { l.group } else { l.name };
+            let label = if t.chars().any(uni::is_decimal) && !t.chars().any(uni::is_alpha) { l.number } else if input.title.contains(t) { l.group } else { l.name };
             spans.push((a, b, label));
             i += want.len();
+        }
+    }
+    spans
+}
+
+/// The texts of one message with everything the leak check counts in them replaced: e-mail addresses, digit runs, and the
+/// whole word (or label) around a name, handle or title word. The texts are searched as the check reads them, one under
+/// the other after `head` (the time, or a cut): a number split over two lines is one find, and each piece is replaced.
+/// -> number of finds
+fn clear_texts(rx: &LeakRx, head: &str, texts: &mut [Option<String>], input: &LeakInput, l: &ClearLabels) -> u64 {
+    let mut c = cv(head);
+    let mut lines = Vec::new();     // (start, end) of each text in `c`
+    for t in texts.iter() {
+        c.push('\n');
+        let a = c.len();
+        match t {
+            Some(t) => c.extend(t.chars()),
+            None => c.push('\u{0}'),
+        }
+        lines.push((a, c.len()));
+    }
+    let mut spans = leak_spans(rx, &c, input, None, l);
+    for f in plain::FORMS {
+        if let Some(p) = plain::plain(&c, f) {
+            spans.extend(leak_spans(rx, &p.c, input, Some(f), l).into_iter().map(|(a, b, label)| {
+                let (a, b) = plain::origin(&c, &p, a, b);
+                (a, b, label)
+            }));
         }
     }
     // overlapping finds are one; its label is that of the longest
@@ -306,9 +350,10 @@ fn clear_texts(rx: &LeakRx, head: &str, texts: &mut [Option<String>], input: &Le
             None => continue,
         };
         let (mut out, mut pos) = (String::new(), start);
-        for (a, b, _, label) in &joined {
-            let (a, b) = ((*a).max(start), (*b).min(end));
-            if a < b && c[a..b].iter().any(|x| word(*x)) {
+        for (from, to, _, label) in &joined {
+            let (a, b) = ((*from).max(start), (*to).min(end));
+            // a piece of a find that goes on in another text needs a label only when something readable is in it
+            if a < b && ((a, b) == (*from, *to) || c[a..b].iter().any(|x| word(*x))) {
                 out.extend(&c[pos..a]);
                 out.push_str(label);
                 pos = b;
@@ -364,9 +409,23 @@ fn clear_leaks(labels: &Value, chat: &mut Value, input: &LeakInput) -> Result<(u
 }
 
 // ---------------------------------------------------------------- the round
+/// How many messages above the five the first `last5` entry names (`above`: their row hashes, the oldest first).
+const ABOVE: usize = 10;
+
+/// An entry of `boundary.last5`: a hash, `{iso, sha256}`, or with the row hash `rid` (the first one also with `above`)
+struct Known<'a> {
+    iso: Option<&'a str>,
+    sha: &'a str,
+    rid: Option<&'a str>,
+}
+
 struct Prep {
     title: String,
     collected: usize,
+    undated: bool,
+    steps_back: usize,
+    n_dated: usize,
+    most_back: i64,
     kind: &'static str,
     last5: Vec<Value>,
     last_iso: Option<String>,
@@ -379,6 +438,12 @@ struct Prep {
     own: Vec<bool>,
     kinds: Vec<Vec<String>>,
     keys: Vec<Vec<Value>>,
+    /// the request's `transcripts` without invisible characters (as in every message text)
+    transcripts: Value,
+    /// join keys carry the hash of the row id
+    bound: bool,
+    exts: Vec<Vec<Value>>,
+    reasons: Vec<Vec<Value>>,
     leak: LeakInput,
 }
 
@@ -386,6 +451,127 @@ struct Prep {
 /// from a row id, as outside mask mode) is not passed on.
 fn neutral_key(k: &str) -> bool {
     k.strip_prefix("media-").map_or(false, |n| !n.is_empty() && n.len() <= 9 && n.bytes().all(|c| c.is_ascii_digit()))
+}
+
+/// File name extensions that may leave the page (issue #34). Only known ones: a free ending of a file name can itself be a
+/// name ("teklif.naime").
+const EXTENSIONS: &str = " pdf doc docx xls xlsx xlsm ppt pptx csv txt rtf odt ods odp zip rar 7z tar gz jpg jpeg png gif webp \
+    heic tif tiff bmp svg mp4 mov avi mkv webm 3gp mp3 ogg opus m4a aac wav amr flac dwg dxf step stp stl psd eps cdr xml \
+    json html vcf ics eml msg apk kml kmz ";
+/// Why an attachment was not saved: larger than the limit, not offered for download any more, tried without success,
+/// kind not asked for.
+const SKIP_REASONS: [&str; 4] = ["too_large", "not_on_server", "failed", "off"];
+const TRANSCRIPT_ERROR: &str = "transcripts: no such message or attachment in this round";
+
+/// The extension of a media item: that of its file name (`ext`, given by the collector) when known, else that of its
+/// media type, else `bin`; None for an item nothing is known of.
+fn extension(item: &Value) -> Option<String> {
+    let field = |k: &str| item.get(k).and_then(|x| x.as_str()).unwrap_or("").to_lowercase();
+    let known = |e: &str| !e.is_empty() && e.bytes().all(|c| c.is_ascii_alphanumeric()) && EXTENSIONS.contains(&format!(" {e} "));
+    let (ext, mime) = (field("ext"), field("mime"));
+    if known(&ext) {
+        return Some(ext);
+    }
+    let mime = mime.split(';').next().unwrap_or("").trim();
+    let sub = mime.rsplit('/').next().unwrap_or("");
+    let by_type = match mime {
+        "image/jpeg" => "jpg",
+        "audio/mpeg" => "mp3",
+        "audio/mp4" | "audio/x-m4a" => "m4a",
+        "video/quicktime" => "mov",
+        "video/3gpp" => "3gp",
+        "text/plain" => "txt",
+        "application/msword" => "doc",
+        "application/vnd.ms-excel" => "xls",
+        "application/vnd.ms-powerpoint" => "ppt",
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document" => "docx",
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" => "xlsx",
+        "application/vnd.openxmlformats-officedocument.presentationml.presentation" => "pptx",
+        "application/x-zip-compressed" => "zip",
+        _ if known(sub) => sub,
+        _ => "bin",
+    };
+    let saved = item.get("key").map_or(false, |k| !k.is_null());
+    (by_type != "bin" || saved || !ext.is_empty()).then(|| by_type.to_string())
+}
+
+/// `k`: the neutral join key of a message (position in the round, minute, media kinds): two rounds over the same boundary
+/// give the same key to the same message; nothing of the row id or the text is in it. With attachments (issue #34) also a
+/// hash of the row id: a transcript comes back in another round, where the positions can be others.
+fn join_key(p: &Prep, i: usize) -> String {
+    let mark = if p.bound { format!("-{}", id_mark(&p.msgs[i].id)) } else { String::new() };
+    format!("{}-{}-{}{mark}", i + 1, p.msgs[i].dt.iso().replace(['-', 'T', ':'], ""),
+            if p.kinds[i].is_empty() { "0".to_string() } else { p.kinds[i].join("+") })
+}
+
+fn id_mark(id: &str) -> String {
+    Sha256::digest(format!("wa2md-k\0{id}").as_bytes()).iter().take(8).map(|b| format!("{b:02x}")).collect()
+}
+
+/// `transcripts {k: {item number from 0: text}}` -> per message [(item number, text)] in item order. Every key must be a
+/// message and an attachment of this round: the hash and the media kinds count, the position does not.
+fn transcripts(p: &Prep) -> Result<Vec<Vec<(usize, String)>>, String> {
+    let mut out = vec![Vec::new(); p.msgs.len()];
+    let given = match &p.transcripts {
+        Value::Null => return Ok(out),
+        _ if !p.bound => return Err("transcripts: only with opts.attachments (the keys of both rounds need it)".to_string()),
+        v => v.as_object().ok_or(TRANSCRIPT_ERROR)?,
+    };
+    // minute-kinds-hash
+    let at: HashMap<String, usize> = (0..p.msgs.len()).filter_map(|i| join_key(p, i).split_once('-').map(|x| (x.1.to_string(), i))).collect();
+    for (k, items) in given {
+        let i = *k.split_once('-').and_then(|x| at.get(x.1)).ok_or(TRANSCRIPT_ERROR)?;
+        for (n, text) in items.as_object().ok_or(TRANSCRIPT_ERROR)? {
+            let n = n.parse::<usize>().ok().filter(|n| *n < p.kinds[i].len()).ok_or(TRANSCRIPT_ERROR)?;
+            out[i].push((n, text.as_str().ok_or(TRANSCRIPT_ERROR)?.to_string()));
+        }
+        out[i].sort();
+    }
+    Ok(out)
+}
+
+/// A message may stand a few minutes before the one above it (it arrived late). A step back of this many minutes or more
+/// is not that: runs of rows were joined in the wrong order, and the date of a row without its own stamp (taken from its
+/// neighbours) cannot be trusted either.
+const MAX_STEP_BACK: i64 = 60;
+
+/// (number of steps back, the largest distance in minutes behind the newest message so far) of the rows in their order.
+/// Only messages with a stamp of their own count: the date of the others is borrowed from a neighbour or a day heading.
+fn disorder(all: &[WMsg], stamped: &HashSet<&str>) -> (usize, i64) {
+    let minute = |m: &WMsg| m.dt.date.ordinal() * 1440 + m.dt.h * 60 + m.dt.mi;
+    let (mut steps, mut most, mut newest, mut before) = (0, 0, i64::MIN, i64::MIN);
+    for t in all.iter().filter(|m| m.who().is_some() && stamped.contains(m.id.as_str())).map(minute) {
+        steps += (t < before) as usize;
+        newest = newest.max(t);
+        most = most.max(newest - t);
+        before = t;
+    }
+    (steps, most)
+}
+
+/// The one time of each message by which a round sorts and cuts. A message with a stamp of its own has that minute. The day of
+/// the others is borrowed, so theirs is held between the messages above and below it: never before the one above, not after
+/// the next stamped one.
+fn order_times(all: &[WMsg], stamped: &HashSet<&str>) -> Vec<Dt> {
+    let own = |m: &WMsg| stamped.contains(m.id.as_str());
+    let mut next = None;
+    let mut below: Vec<Option<Dt>> = all.iter().rev().map(|m| {
+        let n = next;
+        if own(m) {
+            next = Some(m.dt);
+        }
+        n
+    }).collect();
+    below.reverse();
+    let mut above: Option<Dt> = None;
+    all.iter().zip(below).map(|(m, below)| {
+        let t = if own(m) { m.dt } else {
+            let t = below.map_or(m.dt, |b| m.dt.min(b));
+            above.map_or(t, |a| t.max(a))
+        };
+        above = Some(t);
+        t
+    }).collect()
 }
 
 fn prepare(q: &Value) -> Result<Prep, String> {
@@ -401,12 +587,37 @@ fn prepare(q: &Value) -> Result<Prep, String> {
         let chat = q["chat"].as_str().filter(|s| !s.is_empty());
         let title = chat.or(q["sid"].as_str().filter(|s| !s.is_empty())).ok_or("chat name missing")?.to_string();
         let today = Date::parse(q["today"].as_str().unwrap_or("")).ok_or("today missing (YYYY-MM-DD)")?;
-        let all = w.build_messages(&l, rows, &title, today, &Map::new(), true, None)?;
+        let mut all = w.build_messages(&l, rows, &title, today, &Map::new(), true, None)?;
+        let stamped: HashSet<&str> = rows.iter().filter(|r| {
+            r.get("stamp").and_then(|x| x.as_str()).map_or(false, |s| w.parse_pre_plain(s).is_some())
+        }).filter_map(|r| r.get("id").and_then(|x| x.as_str())).collect();
+        let (steps_back, most_back) = disorder(&all, &stamped);
+        // no row has a date (only photos, no day heading on the page): `build_messages` leaves all of them out
+        let undated = all.is_empty() && {
+            let dated: Vec<Value> = rows.iter().filter(|r| r.is_object() && r["system"].is_null()).map(|r| {
+                let mut r = r.clone();
+                (r["stamp"], r["divider"]) = (Value::Null, json!("1.1.2000"));
+                r
+            }).collect();
+            !w.build_messages(&l, &dated, &title, today, &Map::new(), true, None)?.is_empty()
+        };
         let real: Vec<&WMsg> = all.iter().filter(|m| m.who().is_some()).collect();
         let hashes: Vec<String> = real.iter().map(|m| msg_hash(&w, m)).collect();
+        let rids: Vec<String> = real.iter().map(|m| row_hash(&m.id)).collect();
         let b = &q["boundary"];
-        let old: HashSet<&str> = b["last5"].as_array().unwrap_or(&empty).iter()
-            .filter_map(|x| x.as_str().or_else(|| x["sha256"].as_str())).collect();
+        let known: Vec<Known> = b["last5"].as_array().unwrap_or(&empty).iter().filter_map(|x| {
+            let sha = x.as_str().or_else(|| x["sha256"].as_str())?;
+            Some(Known { iso: x["iso"].as_str(), sha, rid: x["rid"].as_str() })
+        }).collect();
+        // a boundary of an earlier version has no row hashes: then an edited message cannot be told from a new one
+        let by_row = !known.is_empty() && known.iter().all(|k| k.rid.is_some());
+        let above: Vec<&str> = b["last5"][0]["above"].as_array().filter(|_| by_row).into_iter().flatten().filter_map(|x| x.as_str()).collect();
+        let same = |i: usize| known.iter().any(|k| k.sha == hashes[i]);
+        let row_of = |i: usize| by_row && known.iter().any(|k| k.rid == Some(rids[i].as_str()));
+        let above_of = |i: usize| above.contains(&rids[i].as_str());
+        let at = |rid: Option<&str>| rid.and_then(|r| rids.iter().position(|x| x == r));
+        // the oldest time of the five from the first one on, as long as they are gone
+        let oldest_gone = || known.iter().take_while(|k| at(k.rid).is_none()).filter_map(|k| parse_iso(k.iso?)).min();
         // `select {from, to, max}`: no boundary, the selection of `wa_web import --from --to --max-messages` (an export)
         let select = q["select"].as_object();
         let day = |v: Option<&Value>, what: &'static str| -> Result<Option<Date>, String> {
@@ -415,41 +626,114 @@ fn prepare(q: &Value) -> Result<Prep, String> {
                 Some(v) => Date::parse(v.as_str().unwrap_or("")).map(Some).ok_or_else(|| what.to_string()),
             }
         };
-        let (cut, kind) = if select.is_some() {
-            (0, "select")
-        } else {
-            match (0..hashes.len()).rev().find(|i| old.contains(hashes[*i].as_str())) {
-                Some(i) => (i + 1, "hash"),
-                None => {
-                    let lim = parse_iso(b["last_iso"].as_str().unwrap_or("")).ok_or("boundary.last_iso missing (YYYY-MM-DDTHH:MM)")?;
-                    (real.iter().filter(|m| (m.dt, 0) <= lim).count(), "time")
-                }
+        let mut order = order_times(&all, &stamped);
+        // the round starts after the last known message that is unchanged (one without a stamp has only a borrowed date and
+        // no text to edit, its row is enough); when all are changed after the last of them, when all are gone after the last
+        // one of those above them
+        let last_known = if select.is_some() { None } else {
+            (0..real.len()).rev().find(|i| same(*i) || row_of(*i) && !stamped.contains(real[*i].id.as_str()))
+                .or_else(|| (0..real.len()).rev().find(|i| row_of(*i)))
+                .or_else(|| (0..real.len()).rev().find(|i| above_of(*i)))
+        };
+        let mut gone: Option<(Dt, i64)> = None;      // the oldest time of the five when all known messages are gone
+        let (cut, kind) = match last_known {
+            _ if select.is_some() => (0, "select"),
+            Some(i) => (i + 1, "hash"),
+            None => {
+                let lim = parse_iso(b["last_iso"].as_str().unwrap_or("")).ok_or("boundary.last_iso missing (YYYY-MM-DDTHH:MM)")?;
+                gone = if by_row { oldest_gone().filter(|o| *o <= lim) } else { None };
+                (if gone.is_some() { real.len() } else {
+                    all.iter().zip(&order).filter(|(m, t)| m.who().is_some() && (**t, 0) <= lim).count()
+                }, "time")
             }
         };
         let k = real.len().saturating_sub(5);
-        let last5 = real[k..].iter().zip(&hashes[k..]).map(|(m, h)| json!({"iso": m.dt.iso(), "sha256": h})).collect();
+        let mut last5: Vec<Value> = (k..real.len()).map(|i| json!({"iso": real[i].dt.iso(), "sha256": hashes[i], "rid": rids[i]})).collect();
+        if k > 0 {
+            last5[0]["above"] = json!(rids[k.saturating_sub(ABOVE)..k]);
+        }
         // `boundary.until_iso`: the new messages end before this minute (a window of the past; the reader's request hook)
         let until = match &b["until_iso"] {
             Value::Null => None,
             v => Some(parse_iso(v.as_str().unwrap_or("")).ok_or("boundary.until_iso malformed (YYYY-MM-DDTHH:MM)")?),
         };
+        // The five and those above them stood next to each other, so an unknown message between them is a late one: new.
+        let mut late: HashSet<String> = HashSet::new();
+        if kind == "hash" && by_row {
+            // the place of the oldest one that is still there; when those above the five and the oldest of the five are gone,
+            // below the last message that is older than the gone ones of the five (rather twice than never)
+            let top = above.iter().find_map(|r| at(Some(*r))).or_else(|| at(known[0].rid)).or_else(|| {
+                let o = oldest_gone();
+                (0..cut).take_while(|i| !row_of(*i)).filter(|i| stamped.contains(real[*i].id.as_str()))
+                    .filter(|i| o.map_or(false, |o| (real[*i].dt, 0) < o)).last()
+            });
+            late = (top.map_or(0, |i| i + 1)..cut).filter(|i| !same(*i) && !row_of(*i) && !above_of(*i)).map(|i| real[i].id.clone()).collect();
+        } else if let Some(o) = gone {
+            // what is not older than the five is new; the borrowed time of a photo counts in both its readings
+            late = all.iter().zip(&order).filter(|(m, t)| m.who().is_some() && ((**t, 0) >= o || (m.dt, 0) >= o)).map(|(m, _)| m.id.clone()).collect();
+        } else if kind == "hash" {
+            // without row hashes it may also be a known one that was edited: that has the minute of an entry that is missing
+            // now. With more unknown messages of a minute than missing ones, or without the minutes, all of them are new.
+            let seen: HashSet<&str> = hashes.iter().map(|h| h.as_str()).collect();
+            let missing: Vec<&str> = known.iter().filter(|x| !seen.contains(x.sha)).filter_map(|x| x.iso).collect();
+            let first = (0..cut).find(|i| same(*i)).unwrap_or(0);
+            // the oldest known one is missing: what stands above the next one and is newer than it was between them too
+            let oldest = known.first().filter(|x| !seen.contains(x.sha)).and_then(|x| x.iso);
+            let unknown: Vec<(usize, String)> = (0..cut).filter(|i| !same(*i))
+                .map(|i| (i, real[i].dt.iso())).filter(|(i, t)| *i > first || oldest.map_or(false, |o| t.as_str() > o)).collect();
+            late = unknown.iter().filter(|(_, t)| {
+                unknown.iter().filter(|x| x.1 == *t).count() > missing.iter().filter(|x| **x == t.as_str()).count()
+            }).map(|(i, _)| real[*i].id.clone()).collect();
+        }
+        let collected = real.len();
+        let last_iso = real.last().map(|m| m.dt.iso());
+        let cut = cut - late.len();
+        if steps_back > 0 || !late.is_empty() {
+            // everything below is cut by position, so the messages are put in time order first; those after a known boundary
+            // message stay after it, whatever their minute (a late one is new)
+            let known = if kind != "hash" && gone.is_none() { 0 } else {
+                all.iter().position(|m| std::ptr::eq(m, real[cut + late.len() - 1])).map_or(0, |i| i + 1)
+            };
+            let mut after: Vec<(Dt, WMsg)> = order.drain(..).zip(all.drain(..)).collect();
+            let mut before: Vec<(Dt, WMsg)> = after.drain(..known).collect();
+            let (moved, kept): (Vec<_>, Vec<_>) = before.drain(..).partition(|x| late.contains(&x.1.id));
+            before = kept;
+            after.splice(0..0, moved);
+            before.sort_by_key(|x| x.0);
+            after.sort_by_key(|x| x.0);
+            before.append(&mut after);
+            for (t, m) in before {
+                order.push(t);
+                all.push(m);
+            }
+        }
+        let real: Vec<&WMsg> = all.iter().filter(|m| m.who().is_some()).collect();
         let mut new = &real[cut.min(real.len())..];
         if let Some(u) = until {
-            new = &new[..new.iter().take_while(|m| (m.dt, 0) < u).count()];
+            let times = all.iter().zip(&order).filter(|(m, _)| m.who().is_some()).map(|(_, t)| *t).skip(cut.min(real.len()));
+            new = &new[..times.take_while(|t| (*t, 0) < u).count()];
         }
         let (sel_from, sel_to) = (day(select.and_then(|s| s.get("from")), "select.from malformed (YYYY-MM-DD)")?,
                                   day(select.and_then(|s| s.get("to")), "select.to malformed (YYYY-MM-DD)")?);
         let sel_max = select.and_then(|s| s.get("max")).and_then(|x| x.as_u64()).map(|x| x as usize);
-        let mut p = Prep { title: title.clone(), collected: real.len(), kind, last5, last_iso: real.last().map(|m| m.dt.iso()),
+        let mut seen = q["transcripts"].clone();
+        for t in seen.as_object_mut().into_iter().flat_map(|o| o.values_mut()).filter_map(|v| v.as_object_mut()).flat_map(|o| o.values_mut()) {
+            if let Some(v) = t.as_str().map(|x| w.visible(x)) {
+                *t = json!(v);
+            }
+        }
+        let mut p = Prep { title: title.clone(), collected, undated, kind, last5, last_iso, steps_back, most_back, n_dated: 0,
                            n_new: new.len(), first_iso: String::new(), new_last_iso: String::new(), group: false, msgs: Vec::new(),
                            senders: Vec::new(), own: Vec::new(), kinds: Vec::new(), keys: Vec::new(),
-                           leak: LeakInput { tokens: BTreeSet::new(), digits: BTreeSet::new(), title: BTreeSet::new() } };
+                           transcripts: seen, bound: truthy(&q["opts"]["attachments"]), exts: Vec::new(), reasons: Vec::new(),
+                           leak: LeakInput { tokens: BTreeSet::new(), digits: BTreeSet::new(), title: BTreeSet::new(), bare: BTreeSet::new() } };
         if new.is_empty() {
             return Ok(p);
         }
         p.first_iso = new[0].dt.iso();
         p.new_last_iso = new[new.len() - 1].dt.iso();
-        let from = new[0].dt.date;
+        // the first one need not have the earliest day (a photo after midnight above a late text of the day before)
+        let from = new.iter().map(|m| m.dt.date).min().unwrap_or(new[0].dt.date);
         let n_new = new.len();
         // with `until_iso` nothing after the last new message belongs to the round
         let keep = if until.is_some() { all.iter().position(|m| std::ptr::eq(m, new[n_new - 1])).map(|i| i + 1) } else { None };
@@ -458,7 +742,6 @@ fn prepare(q: &Value) -> Result<Prep, String> {
             ms.iter().map(|m| Msg { sender: m.sender.clone(), parts: Some(m.parts.clone()), lines: None, system: false }).collect()
         };
         p.group = e.active.is_group(&to_engine(&all), &title);
-        let mut all = all;
         if let Some(n) = keep {
             all.truncate(n);
         }
@@ -473,7 +756,11 @@ fn prepare(q: &Value) -> Result<Prep, String> {
             p.first_iso = sel[0].dt.iso();
             p.new_last_iso = sel[sel.len() - 1].dt.iso();
         }
-        p.leak = leak_input(&w, rows, chat)?;
+        // a number or address that only a transcript names is raw text too
+        let spoken = p.transcripts.as_object().into_iter().flat_map(|o| o.values()).filter_map(|v| v.as_object())
+            .flat_map(|o| o.values()).filter(|t| t.is_string()).map(|t| json!({"text": t}));
+        p.leak = leak_input(&w, &rows.iter().cloned().chain(spoken).collect::<Vec<_>>(), chat)?;
+        p.n_dated = p.msgs.iter().filter(|m| m.who().is_some() && stamped.contains(m.id.as_str())).count();
         p.senders = e.active.mark_system_lines(&title, &to_engine(&p.msgs), Some(p.group));
         // direction and media kinds of every message, from its row (the reader keeps both next to the Markdown for its
         // media pass); a kind that is not one of the collector's five ids is reported as "other", never as its raw text
@@ -488,6 +775,14 @@ fn prepare(q: &Value) -> Result<Prep, String> {
             p.keys.push(r.and_then(|r| r.get("media")).and_then(|x| x.as_array()).map(|a| {
                 a.iter().map(|x| x.get("key").and_then(|k| k.as_str()).filter(|k| neutral_key(k)).map_or(Value::Null, |k| json!(k))).collect()
             }).unwrap_or_default());
+            let items = r.and_then(|r| r.get("media")).and_then(|x| x.as_array()).unwrap_or(&empty);
+            p.exts.push(items.iter().map(|x| json!(extension(x))).collect());
+            p.reasons.push(items.iter().zip(p.keys.last().unwrap()).map(|(x, key)| {
+                if !key.is_null() {
+                    return Value::Null;
+                }
+                json!(x.get("skip").and_then(|s| s.as_str()).filter(|s| SKIP_REASONS.contains(s)).unwrap_or("failed"))
+            }).collect());
         }
         Ok(p)
     })
@@ -496,11 +791,32 @@ fn prepare(q: &Value) -> Result<Prep, String> {
 fn round(q: &Value, raw: bool, clear: bool) -> R {
     let p = prepare(q)?;
     let mut out = json!({"state": "none", "n_new": p.n_new, "boundary_kind": p.kind, "collected": p.collected, "last_iso": p.last_iso});
-    if p.n_new == 0 {
+    // completeness first (issue #36), also when nothing looks new: a round whose rows may miss messages gives no chat
+    let gaps = q["gaps"].as_u64().unwrap_or(0);
+    if gaps > 0 || p.most_back >= MAX_STEP_BACK || p.undated {
+        out["state"] = json!("mismatch");
+        out["reason"] = json!(if gaps > 0 { "gap" } else if p.undated { "undated" } else { "order" });
+        out["gaps"] = json!(gaps);
+        out["order_back"] = json!(p.steps_back);
         return Ok(out);
     }
-    let msgs: Vec<Value> = p.msgs.iter().zip(&p.senders)
-        .map(|(m, s)| json!({"s": s, "p": m.parts.iter().map(|(k, v)| json!([k, v])).collect::<Vec<_>>()})).collect();
+    let spoken = transcripts(&p)?;       // also when nothing is new: text for a message that is not here is an error
+    if p.n_new == 0 {
+        if !q["gaps"].is_null() {
+            out["n_dated"] = json!(0);
+        }
+        return Ok(out);
+    }
+    if !q["gaps"].is_null() {
+        // for the collector: the new messages whose date is their own (a borrowed date can move when more rows are known)
+        out["n_dated"] = json!(p.n_dated);
+    }
+    // a transcript is masked as further text lines of its message: the engine learns names from it and applies the same rules
+    let msgs: Vec<Value> = p.msgs.iter().zip(&p.senders).zip(&spoken).map(|((m, s), tr)| {
+        let mut parts: Vec<Value> = m.parts.iter().map(|(k, v)| json!([k, v])).collect();
+        parts.extend(tr.iter().flat_map(|(_, t)| t.lines()).map(|line| json!(["text", line])));
+        json!({"s": s, "p": parts})
+    }).collect();
     let chat_no = if q["chat_no"].is_null() { json!(1) } else { q["chat_no"].clone() };
     let masked = api::mask_chat_with(&json!({"chat": p.title, "msgs": msgs, "chat_no": chat_no, "code": null, "extra": q["extra"],
                                              "group": p.group, "no_media": true}), raw)?;
@@ -509,12 +825,18 @@ fn round(q: &Value, raw: bool, clear: bool) -> R {
     let mut n_real = 0;
     let rows: Vec<Value> = masked["msgs"].as_array().unwrap_or(&empty).iter().enumerate().map(|(i, m)| {
         n_real += !m["s"].is_null() as usize;
-        // `k`: the neutral join key of a message (position in the round, minute, media kinds): two rounds over the same
-        // boundary give the same key to the same message; nothing of the row id or the text is in it
-        let k = format!("{}-{}-{}", i + 1, p.msgs[i].dt.iso().replace(['-', 'T', ':'], ""),
-                        if p.kinds[i].is_empty() { "0".to_string() } else { p.kinds[i].join("+") });
-        let mut v = json!({"dt": p.msgs[i].dt.iso(), "s": m["s"], "own": !m["s"].is_null() && p.own[i], "mk": p.kinds[i], "k": k,
-                           "parts": m["parts"]});
+        let mut parts = m["parts"].as_array().cloned().unwrap_or_default();
+        let mut lines = parts.split_off(p.msgs[i].parts.len().min(parts.len())).into_iter();
+        for (n, t) in &spoken[i] {      // the masked lines of a transcript, one part again
+            let text: Vec<String> = lines.by_ref().take(t.lines().count()).map(|x| x[1].as_str().unwrap_or("").to_string()).collect();
+            parts.push(json!(["transcript", text.join("\n"), n]));
+        }
+        let mut v = json!({"dt": p.msgs[i].dt.iso(), "s": m["s"], "own": !m["s"].is_null() && p.own[i], "mk": p.kinds[i],
+                           "k": join_key(&p, i), "parts": parts});
+        if truthy(&q["opts"]["attachments"]) {
+            v["mx"] = json!(p.exts[i]);
+            v["mr"] = json!(p.reasons[i]);
+        }
         if with_media {
             v["mf"] = json!(p.keys[i]);
         }
@@ -534,6 +856,7 @@ fn round(q: &Value, raw: bool, clear: bool) -> R {
     if n_real != p.n_new {
         // the reader's count check (message headers in the Markdown == new messages) comes before its leak check
         o.insert("state".into(), json!("mismatch"));
+        o.insert("reason".into(), json!("count"));
         return Ok(out);
     }
     let mut leak = leak_count(&leak_text(&labels, &chat), &p.leak)?;
@@ -552,7 +875,7 @@ fn round(q: &Value, raw: bool, clear: bool) -> R {
 }
 
 /// `tab_round {rows, chat, today, lang, packs, boundary: {last5, last_iso, until_iso?} | select: {from, to, max}, extra?,
-/// chat_no?, opts: {media, regex_steps}}` -> see the module text and NOTES-port.md ("Tab round"). Raw names, raw text, the review words and the name -> label map are never returned;
+/// chat_no?, transcripts?, opts: {media, attachments, regex_steps}}` -> see the module text and NOTES-port.md ("Tab round"). Raw names, raw text, the review words and the name -> label map are never returned;
 /// with `leak > 0` (state "leak") or a message count that differs from `n_new` (state "mismatch") neither is the
 /// masked chat.
 pub fn op(q: &Value) -> R {
