@@ -388,7 +388,7 @@ ROWS = [
     ("ZM", None, ["dün Kap\u200blo Yılmaz geldi", "bugün Vel\u200bko Tunç ile konuştum"],
      ["dün Kap\u200blo {L1} geldi", "bugün Vel\u200bko {L2} ile konuştum"]),
     ("ZM", None, [f"Selamlar\nFen\u200bna Yılmaz\n{PHONE}"], ["Selamlar", "Fen\u200bna {L1}", "[telefon]"]),
-    ("ZM", None, [f"Mehmet Yılmaz\u200b{PHONE}"], ["{L1}\u200b[telefon]"]),
+    ("ZM", None, [f"Mehmet Yılmaz\u200b{PHONE}"], ["{L1}[telefon]"]),
     ("ZM", None, ["Ali\u200c\u0641\u0627\u0631\u0633\u06cc"], ["{P:Ali Veli}\u200c\u0641\u0627\u0631\u0633\u06cc"]),
     # ---- ZT: tek istisna: telefonun icinde rakamlar (ve ayraclar) arasindaki sifir genislikli karakter ve yumusak tire
     # telefonu bolmez (main bunlarin cogunu acik birakir); telefondan sonraki karakter maskeye girmez, iki haneli obekler
