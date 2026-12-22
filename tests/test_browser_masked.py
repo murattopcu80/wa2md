@@ -28,7 +28,7 @@ sys.path.insert(0, os.path.dirname(HERE))
 sys.path.insert(0, HERE)
 import wa2md  # noqa: E402
 import wa_web  # noqa: E402
-from test_browser_smoke import CHROME, FAKE, Args, sync_playwright  # noqa: E402
+from test_browser_smoke import CHROME, FAKE, Args, png_size, sync_playwright  # noqa: E402
 
 CSP = "script-src 'self' blob: 'wasm-unsafe-eval'"
 _SCRIPT = re.compile(r"<script>(.*)</script>", re.S)
@@ -291,6 +291,119 @@ class MaskedRound(unittest.TestCase):
         self.assertTrue(os.path.isfile(os.path.join(folder, "attachments.md")))
         _, md_plain, _ = self.write(plain, "p")
         self.assertEqual(md_plain.count(b"_(media not included)_"), 16)
+
+    # ---- albums with more pictures than tiles (issue #44)
+    def album_rounds(self, *rounds):
+        """One masked round per (fakeAlbum spec, keywords of tab_round). -> [(payload, {message: (album field, numbers of the
+        saved pictures)}, state of the page)]: the size of a picture tells its number in the chat."""
+        def go(page):
+            out = []
+            for n, (spec, kw) in enumerate(rounds):
+                page.evaluate("""(a) => { window.fakeAlbum = a; window.shown = []; window.viewerOpens = window.menuDeletes = 0;
+                    document.querySelector('[data-testid=conversation-info-header-chat-title]').textContent = ''; }""", spec)
+                media = os.path.join(self.tmp, "album-%d" % n)
+                try:
+                    p = self.round(page, **dict({"boundary": ALL_NEW, "media_dir": media, "max_messages": len(spec["msgs"])}, **kw))
+                    end = page.evaluate("""() => ({viewers: document.querySelectorAll('[data-testid=media-viewer-modal]').length,
+                        opens: window.viewerOpens, bad: window.menuDeletes, shown: window.shown, back: window.topAtOpen === undefined ||
+                        Math.abs(document.getElementById('msgs').scrollTop - window.topAtOpen) < 2})""")
+                finally:
+                    page.evaluate("() => { window.fakeAlbum = null; }")
+                got = {}
+                for i, m in enumerate((p.get("chat") or {}).get("msgs", [])):
+                    files = [p["media_files"].get(k) for k in m.get("mf") or [] if k]
+                    if m["mk"]:
+                        got[i] = (m.get("album"), [png_size(os.path.join(media, f)) - 100 for f in files])
+                print("album round", spec, {i: "%d/%s" % (len(v[1]), (v[0] or {}).get("expected", len(v[1]))) for i, v in got.items()}, end)
+                self.assertEqual((end["viewers"], end["bad"], end["back"]), (0, 0, True), "viewer closed, nothing else pressed, list in place")
+                out.append((p, got, end))
+            return out
+        out = self.flow(go)
+        self.assert_nothing_raw_crossed()
+        return out
+
+    @staticmethod
+    def full(first, n):
+        return {"expected": n, "fetched": n, "sure": True}, list(range(first, first + n))
+
+    def test_albums_of_5_7_and_16_pictures_are_complete(self):
+        msgs = ["Merhaba", 5, 7, "ara", 16, "son"]
+        for p, got, _ in self.album_rounds(({"msgs": msgs}, {}), ({"msgs": msgs, "counts3": True}, {})):
+            self.assertEqual(got, {1: self.full(0, 5), 2: self.full(5, 7), 4: self.full(12, 16)})
+            self.assertEqual((p["collect"]["media"], p["collect"]["missing"]), (28, 0))
+            self.assertEqual(p["collect"]["albums"], {"messages": 3, "expected": 28, "fetched": 28, "unsure": 0})
+
+    def test_an_album_next_to_another_keeps_its_own_pictures(self):
+        (_, got, _), (_, other, _) = self.album_rounds(({"msgs": [7, 6]}, {}), ({"msgs": [6, 1, 9], "counts3": True}, {}))
+        self.assertEqual(got, {0: self.full(0, 7), 1: self.full(7, 6)})
+        self.assertEqual(other, {0: self.full(0, 6), 1: (None, [6]), 2: self.full(7, 9)})
+
+    def test_a_viewer_with_other_bytes_than_the_tiles_is_followed_too(self):
+        (_, got, _), = self.album_rounds(({"msgs": [7, 6], "newBytes": True}, {}))
+        self.assertEqual(got, {0: (self.full(0, 7)[0], [0, 1, 2, 3, 204, 205, 206]), 1: (self.full(0, 6)[0], [7, 8, 9, 10, 211, 212])})
+
+    def test_a_slow_picture_is_waited_for_and_one_that_never_comes_is_missing(self):
+        (p, got, _), = self.album_rounds(({"msgs": ["a", 8, "b"], "slow": {"4": 2500, "5": 0}}, {"attachments": {"kinds": ["image"]}}))
+        self.assertEqual(got, {1: ({"expected": 8, "fetched": 7, "sure": True}, [0, 1, 2, 3, 4, 6, 7])})
+        m = p["chat"]["msgs"][1]
+        self.assertEqual(m["mr"], [None] * 5 + ["album_rest"] + [None] * 2)
+        self.assertEqual([k is None for k in m["mf"]], [False] * 5 + [True] + [False] * 2)
+        self.assertEqual(p["collect"]["missing"], 1)
+
+    def test_a_viewer_that_ends_early_or_goes_the_wrong_way_leaves_the_rest_missing(self):
+        (p, got, _), (_, wrong, end) = self.album_rounds(({"msgs": ["a", 9, 2], "ends": 6}, {}), ({"msgs": [5, 9, 5], "wrong": True}, {}))
+        self.assertEqual(got[1], ({"expected": 9, "fetched": 6, "sure": False}, [0, 1, 2, 3, 4, 5]))
+        self.assertEqual((len(p["chat"]["msgs"][1]["mk"]), p["collect"]["missing"]), (9, 3))
+        self.assertEqual(wrong[1], ({"expected": 9, "fetched": 4, "sure": False}, [5, 6, 7, 8]))
+
+    def test_without_evidence_of_the_end_the_last_picture_is_reported_missing(self):
+        # the next message begins with a video: the viewer cannot show where the album ends
+        (p, got, _), (_, no_number, end) = self.album_rounds(({"msgs": [7, 6, "z"], "other": {"7": 1}}, {}),
+                                                             ({"msgs": ["a", 7], "noNumber": True}, {}))
+        self.assertEqual(got[0], ({"expected": 7, "fetched": 6, "sure": False}, [0, 1, 2, 3, 4, 5]))
+        self.assertEqual(no_number[1], ({"expected": None, "fetched": 4, "sure": False}, [0, 1, 2, 3]))
+        self.assertEqual(end["opens"], 0)
+
+    def test_albums_without_more_pictures_than_tiles_stay_as_they_were(self):
+        (p, got, end), = self.album_rounds(({"msgs": [4, 2, "a", 1, 3]}, {}))
+        self.assertEqual(got, {0: (None, [0, 1, 2, 3]), 1: (None, [4, 5]), 3: (None, [6]), 4: (None, [7, 8, 9])})
+        self.assertEqual((end["opens"], p["collect"]["missing"]), (0, 0))
+        self.assertFalse(any("album" in m for m in p["chat"]["msgs"]) or "albums" in p["collect"])
+
+    def test_stop_in_the_middle_of_an_album_keeps_what_was_fetched(self):
+        (p, got, end), = self.album_rounds(({"msgs": [6, 16, "b"], "stop": 12}, {}))
+        self.assertEqual(got[1], ({"expected": 16, "fetched": 6, "sure": False}, [6, 7, 8, 9, 10, 11]))
+        self.assertEqual(got[0], ({"expected": 6, "fetched": 4, "sure": False}, [0, 1, 2, 3]))      # newest first
+        self.assertTrue(p["collect"]["run_stopped"])
+
+    def test_an_album_is_opened_only_when_it_is_asked_for_and_can_be_read_again(self):
+        spec = {"msgs": ["a", 7, "b"]}
+        first, no_media, kinds = self.album_rounds((spec, {}), (spec, {"media_dir": None}), (spec, {"attachments": {"kinds": ["document"]}}))
+        bound = {"last5": first[0]["last5"], "last_iso": first[0]["last_iso"]}
+        known, again = self.album_rounds((spec, {"boundary": bound}), (spec, {"boundary": {"last5": [], "last_iso": "2026-11-14T10:00",
+                                                                                           "until_iso": "2026-11-14T10:02"}}))
+        self.assertEqual([r[2]["opens"] for r in (no_media, kinds, known)], [0, 0, 0])
+        self.assertEqual((known[0]["state"], first[1][1]), ("none", self.full(0, 7)))
+        k = lambda r, i: r[0]["chat"]["msgs"][i]["k"].split("-", 1)[1]
+        self.assertEqual(k(no_media, 1), k(first, 1))                       # the text pass and the media pass join
+        self.assertEqual(no_media[0]["chat"]["msgs"][1]["album"], {"expected": 7, "fetched": 0, "sure": False})
+        self.assertNotIn("mf", no_media[0]["chat"]["msgs"][1])
+        self.assertEqual((len(again[0]["chat"]["msgs"]), again[1][0]), (1, self.full(0, 7)))
+
+    def test_export_warns_about_pictures_behind_the_last_tile(self):
+        def set_album(spec):
+            with sync_playwright() as pw:
+                wa_web.attach(pw, self.udd, timeout_ms=30000)[1].evaluate("""(a) => { window.fakeAlbum = a;
+                    document.querySelector('[data-testid=conversation-info-header-chat-title]').textContent = ''; }""", spec)
+        set_album({"msgs": ["a", 9, "b"], "ends": 6})
+        try:
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()) as e:
+                rc = wa_web.cmd_export(Args(out=os.path.join(self.tmp, "out"), user_data_dir=self.udd, chats=CHAT, anonim=True,
+                                            no_media=False, max_messages=3))
+        finally:
+            set_album(None)
+        self.assertEqual(rc, 0, e.getvalue())
+        self.assertIn("6 of 9 pictures were saved", e.getvalue())
 
     # ---- all attachments (issue #34)
     COUNTERS = "() => [window.downloads, window.menuDeletes, window.mediaTouches, window.viewerOpens, window.browserDownloads]"

@@ -203,6 +203,23 @@ class Smoke(unittest.TestCase):
         finally:
             shutil.rmtree(out, ignore_errors=True)
 
+    def test_an_album_with_more_pictures_than_tiles_is_exported_in_order(self):
+        """Issue #44, the path without masking: names -1 ... -n in the order of the album."""
+        out = tempfile.mkdtemp()
+        set_album = lambda spec: self.run_flow(lambda page: page.evaluate("(a) => { window.fakeAlbum = a; }", spec))
+        set_album({"msgs": ["Merhaba", 7, 2]})
+        try:
+            status, res, _ = self.export("Sohbet 15", out, max_messages=3)
+            self.assertEqual(res, (1, 0))
+            self.assertEqual((status["results"][0]["media"], status["results"][0]["missing"]), (9, 0))
+            media = os.path.join(out, "Sohbet 15", "media")
+            names = sorted(os.listdir(media))
+            self.assertEqual([n.rsplit("-", 1)[1] for n in names], ["%d.png" % i for i in (1, 2, 3, 4, 5, 6, 7, 1, 2)])
+            self.assertEqual([png_size(os.path.join(media, n)) - 100 for n in names], list(range(9)))
+        finally:
+            set_album(None)
+            shutil.rmtree(out, ignore_errors=True)
+
     # ---- issue #20: stop control and checkpoints
     def collect(self, name, **kw):
         """Toplama + ham parcalar (import yok): (durum, {dosya adi: parca})."""

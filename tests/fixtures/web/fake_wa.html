@@ -57,6 +57,8 @@ async function rowHtml(m) {
   let body;
   if (m.kind === 'doc') {
     body = '<div role="button" data-testid="document-thumb" title="“' + m.file + '” dosyasını indir"><span data-icon="document-icon"></span><img src="' + await png(120) + '"></div>';   // onizleme resmi dosya degildir
+  } else if (m.kind === 'album') {
+    body = await albumBody(m);
   } else if (m.kind === 'vthumb') {
     body = '<div role="button" data-testid="image-thumb" data-kind="video">' + (m.load && !m.loaded ? '<div data-testid="media-state-download"><span>991 kB</span></div>' : '') + '<div data-testid="media-url-provider"><div><img src="data:image/jpeg;base64,/9j/4AAQ"></div></div><span data-icon="media-play"></span></div>';
   } else if (m.kind === 'audio') {
@@ -113,7 +115,7 @@ async function openChat(c) {
   // gercek baslik: emoji <img alt> olarak cizilir (textContent'te yok), ardisik bosluklar tek gorunur
   document.querySelector('[data-testid=conversation-info-header-chat-title]').innerHTML =
     c.replace(/\s+/g, ' ').replace(/\p{Extended_Pictographic}/gu, m => '<img alt="' + m + '" src="data:image/gif;base64,R0lGODlhAQABAAAAACw=">');
-  cur = c === 'Ekler Grubu' ? attach : all;
+  cur = window.fakeAlbum ? albumChat() : c === 'Ekler Grubu' ? attach : all;
   // emptying the list is a scroll event at the top: nothing older is loaded before the chat is open
   const mine = ++opened; loading = true; msgsEl.innerHTML = ''; loaded = 0; jumped = true; await prepend(10);
   if (mine !== opened) return;
@@ -142,6 +144,61 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape') { const v = 
 document.addEventListener('click', e => { if (e.target.closest && e.target.closest('[data-kind]') && !e.target.closest('[data-testid=media-state-download]')) window.mediaTouches++; }, true);
 new MutationObserver(ms => ms.forEach(m => m.addedNodes.forEach(n => { if (n.getAttribute && n.getAttribute('data-testid') === 'media-viewer-modal') window.viewerOpens++; })))
   .observe(document.body, {childList: true});
+// test hook (issue #44): window.fakeAlbum = {msgs: [...], ...}: the chat consists of these messages: a string is a text, a number an
+// album (or a single picture) of so many pictures. Four tiles at most; with more the fourth one carries '+N' in
+// media-album-overflow-count-container: N = pictures - 4, with counts3: pictures - 3; noNumber: the element without digits.
+// The viewer goes through ALL pictures of the chat, as WhatsApp's does; its next button is disabled at the last one.
+// Every picture has bytes of its own (its size: 100 + its number in the chat). slow: {picture number: ms} (0: never);
+// ends: number of the picture at which the viewer closes itself; other: {number: 1}: a video; wrong: next goes back;
+// newBytes: the viewer shows other bytes than the tiles; stop: number of the picture at which Stop is pressed.
+let shots = [];
+const shotUrl = {};
+const shot = async n => shotUrl[n] || (shotUrl[n] = await png(100 + n));
+function albumChat() {
+  shots = [];
+  return window.fakeAlbum.msgs.map((x, i) => {
+    const m = {i, day: '14.11.2026', out: false, who: 'Naime', hh: '10', mm: String(i).padStart(2, '0')};
+    if (typeof x === 'string') { window.fakeTexts = Object.assign(window.fakeTexts || {}, {[i]: x}); return m; }
+    m.shots = Array.from({length: x}, () => shots.push(m) - 1);
+    return Object.assign(m, {kind: 'album'});
+  });
+}
+async function albumBody(m) {
+  const n = m.shots.length; let out = '';
+  for (let k = 0; k < Math.min(n, 4); k++) {
+    const more = k === 3 && n > 4 ? '<div data-testid="media-album-overflow-count-container"><span>' + (window.fakeAlbum.noNumber ? '' : '+' + (n - (window.fakeAlbum.counts3 ? 3 : 4))) + '</span></div>' : '';
+    out += '<div><div role="button" data-testid="image-thumb" data-shot="' + m.shots[k] + '"><div data-testid="media-url-provider"><div><img src="data:image/jpeg;base64,/9j/4AAQ"></div><div><img draggable="true" src="' + await shot(m.shots[k]) + '"></div></div>' + more + '</div></div>';
+  }
+  return n > 1 ? '<div data-testid="media-album">' + out + '</div>' : out;
+}
+window.shown = [];      // the pictures the viewer showed, by number
+async function showShot(v, n) {
+  const F = window.fakeAlbum; v.shot = n; window.shown.push(n);
+  if (n === F.stop) document.querySelector('#wa-collect-panel button[data-wa=stop]').click();
+  if (n === F.ends) { v.remove(); return; }
+  const canvas = v.querySelector('[data-testid=media-canvas]'), ms = (F.slow || {})[n];
+  v.querySelector('[data-testid=media-viewer-next]').setAttribute('aria-disabled', String(n === shots.length - 1));
+  canvas.innerHTML = F.other && F.other[n] ? '<video></video>' : '<img data-testid="media-image" src="data:image/jpeg;base64,/9j/4AAQ">';
+  if (ms === 0 || (F.other && F.other[n])) return;
+  await new Promise(r => setTimeout(r, ms || 30));
+  const url = F.newBytes ? await png(300 + n) : await shot(n);
+  if (v.shot === n && v.isConnected) canvas.innerHTML = '<img data-testid="media-image" src="' + url + '">';
+}
+document.addEventListener('click', e => {
+  const th = e.target.closest && e.target.closest('[data-shot]');
+  if (!th || document.querySelector('[data-testid=media-viewer-modal]')) return;
+  e.stopImmediatePropagation();
+  const v = document.createElement('div'); v.setAttribute('data-testid', 'media-viewer-modal');
+  v.innerHTML = '<div role="button" aria-label="İlet" data-bad="1"></div><div data-testid="media-canvas"></div><div role="button" data-testid="media-viewer-next" aria-label="Next"></div>';
+  v.querySelector('[data-testid=media-viewer-next]').addEventListener('click', ev => {
+    ev.stopPropagation();
+    if (ev.currentTarget.getAttribute('aria-disabled') === 'true') return;
+    showShot(v, v.shot + (window.fakeAlbum.wrong ? -1 : 1));
+  });
+  v.querySelector('[data-bad]').addEventListener('click', () => window.menuDeletes++);
+  window.topAtOpen = msgsEl.scrollTop; msgsEl.scrollTop = 0;     // the list moves behind the viewer
+  document.body.appendChild(v); showShot(v, +th.dataset.shot);
+}, true);
 // menu oku: yalniz fare ustundeyken
 document.addEventListener('mouseover', e => {
   const mc = cur === attach && e.target.closest && e.target.closest('[data-testid=msg-container]');

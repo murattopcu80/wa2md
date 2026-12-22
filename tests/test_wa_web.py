@@ -12,6 +12,7 @@ import shutil
 import sys
 import tempfile
 import unittest
+from unittest import mock
 from contextlib import redirect_stderr, redirect_stdout
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -320,6 +321,21 @@ class Bundles(unittest.TestCase):
         (res, out, err) = self.run_import(p)
         self.assertEqual(res, (0, 1))
         self.assertIn("Son paket", err)
+
+    def test_pictures_behind_the_last_tile_are_warned_about(self):
+        """Issue #44: an album says how many pictures it has; those not fetched are missing files and a warning."""
+        img = lambda key: {"kind": "image", "key": key, "mime": "image/jpeg", "label": ""}
+        row = lambda n, minute, got, want, sure: synth(n, stamp=f"[14:{minute}, 14.11.2026] Naime: ", media=[img(f"k{n}-{i}" if i < got else None) for i in range(want)],
+                                                       album={"expected": want if n != 3 else None, "fetched": got, "sure": sure})
+        rows = [row(1, 10, 4, 9, False), row(2, 11, 5, 5, True), row(3, 12, 4, 5, False)]
+        media = [self.img(m["key"]) for r in rows for m in r["media"] if m["key"]]
+        for lang, said in (("en", "13 of 19 pictures were saved"), ("tr", "13/19")):
+            with mock.patch.dict(os.environ, {"WA2MD_LANG": lang}):
+                res, _, err = self.run_import(self.part(1, True, rows, media))
+            self.assertEqual(res, (1, 0))
+            self.assertIn(said, err)
+        self.assertEqual(self.run_import(self.part(1, True, rows[1:2], media))[2], "")       # a complete album: no warning
+        self.assertEqual(self.run_import(self.part(1, True, rows, media), no_media=True)[2], "")     # none asked for
 
     def test_unsafe_media_key_ignored(self):
         evil = self.img("../evil")
