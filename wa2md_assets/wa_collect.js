@@ -43,7 +43,7 @@
     msg_scroller: ['[data-testid="conversation-panel-messages"]'], // [V] kaydirilan oge
     row: ['[role="row"]'], // [V]
     row_id_attr: "data-id", // [V] satir > div[data-id] (kimlik; "true_/false_" oneki YOK, sadece karma)
-    container: ['[data-testid="msg-container"]'], // [V] sanallastirilmis (bos) satirda yok
+    container: ['[data-testid="msg-container"]'], // [V] sanallastirilmis (bos) satirda yok; kendi albumu de onsuz cizilebilir (issue #41: meta)
     system: ['[data-testid="msg-notification-container"]'], // [U] (sifreleme notu/uye katildi; bu sohbette hic gorulmedi)
     pre_plain: ['.copyable-text[data-pre-plain-text^="["]'], // [V] '[17:17, 14.11.2026] Ad: ' (liste ogelerinde "1. " var: '[' ile baslayani al)
     selectable_text: [".selectable-text"], // [V] data-testid "selectable-text" veya "image-caption selectable-text"
@@ -223,14 +223,30 @@
   }
 
   // ------------------------------------------------------------------ satir ayristirma
-  function isOut(mc, scroller) {
+  // Own or other: the tail, the tick, else the side the message stands on. bare: a row drawn without msg-container (issue
+  // #41); its content element can be as wide as the list, so its pictures and msg-meta are measured, and when they stand on
+  // neither side the answer is null: not guessed.
+  function isOut(mc, scroller, bare) {
     if (has(mc, "tail_out")) return true;
     if (has(mc, "tail_in")) return false;
-    const meta = qf(mc, "meta");
-    if (meta && qf(meta, "tick")) return true; // tik yalniz giden mesajda
-    const b = mc.getBoundingClientRect(), s = scroller.getBoundingClientRect();
-    return (b.left + b.right) / 2 > (s.left + s.right) / 2; // son care: sag hizali = giden
+    if (qa(mc, "meta").some((m) => qf(m, "tick"))) return true; // tik yalniz giden mesajda
+    const s = scroller.getBoundingClientRect();
+    if (!bare) {
+      const b = mc.getBoundingClientRect();
+      return (b.left + b.right) / 2 > (s.left + s.right) / 2; // son care: sag hizali = giden
+    }
+    const boxes = ["image_thumb", "gif_thumb", "video", "audio", "document", "meta"].flatMap((k) => qa(mc, k))
+      .map((n) => n.getBoundingClientRect()).filter((b) => b.width > 0);
+    if (!boxes.length) return null;
+    const left = Math.min(...boxes.map((b) => b.left)) - s.left;
+    const right = s.left + scroller.clientWidth - Math.max(...boxes.map((b) => b.right));
+    return Math.abs(left - right) < 16 ? null : right < left;
   }
+
+  /** The page has drawn this row's content (a virtualized row has none of these). */
+  const isDrawn = (rowEl) => ["container", "system", "meta"].some((k) => has(rowEl, k));
+  /** A drawn message of which nothing was read (a kind the collector does not know): the core leaves it out. */
+  const givesNothing = (r) => r.system === null && !r.text && !r.media.length && !r.quote && !r.forwarded && !r.deleted;
 
   /** Bir satir ogesi -> {row, items} | null (sanallastirilmis/bos satir: icerik yok).
    * row: JSON'a girer; items: DOM ogeleri (medya kaydi icin), JSON'a girmez. */
@@ -242,7 +258,8 @@
       deleted: false, forwarded: false, media: [] };
     const sysEl = qf(rowEl, "system");
     if (sysEl) { r.system = textOf(sysEl); return { row: r, items: [] }; }
-    const mc = qf(rowEl, "container");
+    // msg-container; WhatsApp Web can draw a message without it (issue #41): then the row's own content element
+    const mc = qf(rowEl, "container") || (has(rowEl, "meta") ? idEl : null);
     if (!mc) return null;
     const quotes = qa(mc, "quote");
     const inQuote = (el) => quotes.some((q) => q.contains(el));
@@ -256,7 +273,7 @@
     r.text = sel.map((n) => textOf(n, skipEl)).filter(Boolean).join("\n");
     const meta = qf(mc, "meta");
     if (meta) r.meta = textOf(meta);
-    r.out = isOut(mc, scroller);
+    r.out = isOut(mc, scroller, mc === idEl);
     if (!r.out) {
       const au = qa(rowEl, "author").find((n) => !inQuote(n));
       if (au) r.author = (au.getAttribute("aria-label") || "").replace(/:\s*$/, "").trim() || null;
@@ -943,7 +960,7 @@
     const end = Date.now() + maxMs * state.pace;
     while (Date.now() < end) {
       const rows = viewportRows(sc);
-      if (rows.every((el) => qf(el, "container") || qf(el, "system") || !el.querySelector("[" + SEL.row_id_attr + "]"))) return true;
+      if (rows.every((el) => isDrawn(el) || !el.querySelector("[" + SEL.row_id_attr + "]"))) return true;
       await sleep(150);
     }
     return false;
@@ -989,7 +1006,7 @@
   async function collectChat(title, opts, bundler) {
     const sc = document.querySelector(SEL.msg_scroller[0]);
     if (!sc) throw ownErr(T("err_scroller"));
-    const st = { order: [], segs: [], rows: new Map(), divBefore: new Map(), saved: new Set(), tries: new Map(), olderPrompt: false, seq: 0 };
+    const st = { order: [], segs: [], rows: new Map(), noSide: new Set(), divBefore: new Map(), saved: new Set(), tries: new Map(), olderPrompt: false, seq: 0 };
     const fromNum = isoNum(opts.from);
     let mdy = false;
 
@@ -1002,14 +1019,16 @@
       let row = st.rows.get(id);
       // Bilinen, medyasiz (ya da sistem) satir bir daha degismez: her kaydirma adiminda yeniden ayristirmak gereksiz is
       // (sanal listede ayni ~50 satir adim basina tekrar tekrar gorunur).
-      if (row && (row.system !== null || (row.media.length === 0 && opts.noMedia) || (row.media.length === 0 && row.text !== ""))) return;
+      if (row && (row.system !== null || (row.media.length === 0 && opts.noMedia && !givesNothing(row)) || (row.media.length === 0 && row.text !== ""))) return;
       if (!row) {
         const rm = qf(rowEl, "read_more");
         if (rm) { click(rm); await sleep(250 * state.pace); }
       }
       const got = parseRow(rowEl, sc);
       if (!got) return;
-      if (!row) {
+      // a message whose side does not show is not given to anyone: it is counted (lostRows), not collected
+      if (!row && got.row.system === null && got.row.out === null) { st.noSide.add(id); return; }
+      if (!row || (givesNothing(row) && !givesNothing(got.row))) {
         row = got.row;
         st.rows.set(id, row);
         const m = STAMP_RE.exec(row.stamp || "");
@@ -1050,7 +1069,7 @@
           if (!idEl) continue;
           const id = idEl.getAttribute(SEL.row_id_attr);
           ids.push(id);
-          if (cur && !st.divBefore.has(id) && (qf(el, "container") || qf(el, "system"))) st.divBefore.set(id, cur);
+          if (cur && !st.divBefore.has(id) && isDrawn(el)) st.divBefore.set(id, cur);
           await handleRow(el);
         } else if (el.children.length === 0 && !el.closest(SEL.row[0])) {
           const t = (el.textContent || "").trim();
@@ -1062,7 +1081,7 @@
       return ids.length;
     };
 
-    const realCount = () => [...st.rows.values()].filter((r) => r.system === null).length;
+    const realCount = () => [...st.rows.values()].filter((r) => r.system === null && !givesNothing(r)).length;
     const oldestDay = () => {
       let min = null;
       for (const id of st.order) { const r = st.rows.get(id); const d = r && stampDay(r.stamp, mdy); if (d && (min === null || d < min)) min = d; }
@@ -1140,7 +1159,8 @@
     // icerigi eksik (sanal) satirlari ve medyasi eksik satirlari tek tek ziyaret et
     const needRows = () => st.order.filter((id) => {
       const r = st.rows.get(id);
-      return !r || (!opts.noMedia && r.media.some((m, i) => !m.key && !m.skip && !dead.has(shortId(id) + "-" + (i + 1)) && (st.tries.get(shortId(id) + "-" + (i + 1)) || 0) < 8));
+      if (!r) return !st.noSide.has(id);
+      return (!opts.noMedia && r.media.some((m, i) => !m.key && !m.skip && !dead.has(shortId(id) + "-" + (i + 1)) && (st.tries.get(shortId(id) + "-" + (i + 1)) || 0) < 8));
     });
     for (let pass = 0; pass < 2 && !stopRequested; pass++) {
       const need = needRows();
@@ -1168,10 +1188,21 @@
       return r ? Object.assign({}, r, { divider: st.divBefore.get(id) || null }) : null;
     }).filter(Boolean);
   }
+  /** The rows the page listed that give no message. emptyRows: never drawn. unreadRows: drawn, but nothing could be read
+   * from it, or its side does not show (issue #41). */
+  function lostRows(st) {
+    const lost = { emptyRows: 0, unreadRows: 0 };
+    for (const id of st.order) {
+      const r = st.rows.get(id);
+      if (r ? givesNothing(r) : st.noSide.has(id)) lost.unreadRows += 1;
+      else if (!r) lost.emptyRows += 1;
+    }
+    return lost;
+  }
   function infoOf(st, opts, extra) {
     return Object.assign({ exportedAt: new Date().toISOString(), today: new Date().toLocaleDateString("sv-SE"),
       opts: { from: opts.from, to: opts.to, max: opts.max, noMedia: opts.noMedia },
-      gaps: Math.max(0, st.segs.length - 1), olderOnPhone: st.olderPrompt, emptyRows: st.order.length - st.order.filter((id) => st.rows.has(id)).length }, extra || {});
+      gaps: Math.max(0, st.segs.length - 1), olderOnPhone: st.olderPrompt }, lostRows(st), extra || {});
   }
 
   async function exportChat(name, opts, emit, run) {
@@ -1188,7 +1219,7 @@
     const bundler = makeBundler(emit, title, opts.maxPartMb, !maskFn && opts.seal && opts.seal.kid && opts.seal.key ? opts.seal : null, run, maskFn);
     const st = await collectChat(title, opts, bundler);
     const rows = rowsOf(st);
-    const empty = st.order.length - rows.length;
+    const lost = lostRows(st);
     const media = rows.reduce((n, r) => n + r.media.filter((m) => m.key).length, 0);
     const missing = rows.reduce((n, r) => n + r.media.filter((m) => !m.key && (state.att ? m.skip !== "off" : m.kind !== "document")).length, 0);
     const stopped = stopRequested;
@@ -1196,10 +1227,10 @@
     if (maskFn) {
       const r = bundler.reply() || {};
       if (r.state === "new") run.written += 1;
-      return { rows: rows.length, media, missing, parts, emptyRows: empty, olderOnPhone: st.olderPrompt, stopped,
-        round: r.state || null, newCount: r.n_new || 0 };
+      return Object.assign({ rows: rows.length, media, missing, parts, olderOnPhone: st.olderPrompt, stopped,
+        round: r.state || null, newCount: r.n_new || 0 }, lost);
     }
-    return { chat: title, rows: rows.length, media, missing, parts, emptyRows: empty, olderOnPhone: st.olderPrompt, stopped };
+    return Object.assign({ chat: title, rows: rows.length, media, missing, parts, olderOnPhone: st.olderPrompt, stopped }, lost);
   }
 
   async function run(options) {

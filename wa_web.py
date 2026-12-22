@@ -426,8 +426,7 @@ def import_bundles(inputs, out_dir, date_from=None, date_to=None, max_messages=N
             skipped = sum(1 for m in msgs for k, v in m["parts"] if k == "note" and failed_note.search(v))
             if skipped:
                 print(wa2md.t("web_skipped_media", n=skipped))
-            if final.get("emptyRows") or final.get("gaps"):
-                print(f"{wa2md.t('warn')}: " + wa2md.t("web_rows_missing", n=final.get("emptyRows") or 0, gaps=final.get("gaps") or 0), file=sys.stderr)
+            _warn_rows(final, gaps=final.get("gaps") or 0)
             if final.get("olderOnPhone"):
                 print(wa2md.t("web_older_on_phone"))
             if not complete:
@@ -453,6 +452,16 @@ def import_bundles(inputs, out_dir, date_from=None, date_to=None, max_messages=N
     release_keys(inputs, touched)
     print(wa2md.t("web_done", done=done, failed=failed))
     return done, failed
+
+
+def _warn_rows(counts, ref=None, gaps=0):
+    """The warnings about messages that are not in the output. counts: a row part or a payload's `collect`: emptyRows (rows
+    never drawn), unreadRows (drawn but not read, issue #41)."""
+    where = f"{wa2md.t('warn')} [{ref}]: " if ref else f"{wa2md.t('warn')}: "
+    if counts.get("emptyRows") or gaps:
+        print(where + wa2md.t("web_rows_missing", n=counts.get("emptyRows") or 0, gaps=gaps), file=sys.stderr)
+    if counts.get("unreadRows"):
+        print(where + wa2md.t("web_rows_unread", n=counts["unreadRows"]), file=sys.stderr)
 
 
 def _delete_bundles(paths):
@@ -671,7 +680,8 @@ def _masked_payload(part, files, media_dir, lang, packs, complete):
                 pass
     p["lang"], p["packs"] = lang, packs
     p["media_files"] = {k: files[k] for k in sorted(used) if k in files}
-    p["collect"] = {"rows": part.get("rowCount") or 0, "emptyRows": part.get("emptyRows") or 0, "part": part.get("part"),
+    p["collect"] = {"rows": part.get("rowCount") or 0, "emptyRows": part.get("emptyRows") or 0,
+                    "unreadRows": part.get("unreadRows") or 0, "part": part.get("part"),
                     "olderOnPhone": bool(part.get("olderOnPhone")), "stopped": bool(part.get("stopped")), "complete": complete}
     return p
 
@@ -880,8 +890,7 @@ def _export_masked(page, name, args, ref_no, chat_no):
             print(f"{wa2md.t('err')} [{ref}]: " + why, file=sys.stderr)
             return 0, stopped
         write_masked(p, args.out, media_dir)
-        if col.get("emptyRows"):
-            print(f"{wa2md.t('warn')} [{ref}]: " + wa2md.t("web_rows_missing", n=col["emptyRows"], gaps=0), file=sys.stderr)
+        _warn_rows(col, ref)
         if col.get("olderOnPhone"):
             print(wa2md.t("web_older_on_phone"))
         if salvaged:

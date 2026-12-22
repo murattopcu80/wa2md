@@ -218,6 +218,8 @@ MSG = {
                               "dosyayı ve inceleme listesini yazar)."},
     "web_rows_missing": {"en": "{n} rows were listed by WhatsApp Web but not drawn, {gaps} places were jumped over: messages may be missing.",
                          "tr": "WhatsApp Web {n} satırı listeledi ama çizmedi, {gaps} yer atlandı: mesaj eksik olabilir."},
+    "web_rows_unread": {"en": "{n} messages were drawn by WhatsApp Web but could not be read (a kind wa2md does not read, such as a sticker, or one whose sender side does not show): they are NOT in the output.",
+                        "tr": "WhatsApp Web {n} mesajı çizdi ama mesaj okunamadı (wa2md'nin okumadığı bir tür, örneğin çıkartma, ya da kimden geldiği belli olmayan mesaj): çıktıda YOK."},
     "web_masked_incomplete": {"en": "messages may be missing (reason: {reason}): nothing was written. Run it again; if it repeats, use another date range (what the reasons mean: docs/whatsapp-web.md).",
                               "tr": "mesaj eksik olabilir (neden: {reason}): hiçbir şey yazılmadı. Yeniden çalıştır; yinelenirse başka bir tarih aralığı ver (nedenlerin anlamı: docs/tr/whatsapp-web.md)."},
     "web_masked_mismatch": {"en": "the masked chat has {got} messages, {want} were expected: nothing was written.",
