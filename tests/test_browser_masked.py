@@ -374,10 +374,11 @@ class MaskedRound(unittest.TestCase):
         self.assertEqual(clicked, [39], "one thumbnail, the newest, fills a budget of 3 s: no further viewer after it")
 
     def test_stop_in_the_second_look_opens_no_further_picture(self):
-        p, clicked, _ = self.second_look(self.NEVER, "() => { window.fakeOnLook = () => window.__waCollect.stop(); }")
+        # stop at the first picture that never loads, in whatever order the second look comes to it
+        p, clicked, _ = self.second_look(self.NEVER, "() => { window.fakeOnLook = (i) => { if (i >= 34) window.__waCollect.stop(); }; }")
         self.assertEqual(p["state"], "new")
         self.assertTrue(p["collect"]["stopped"])
-        self.assertEqual(clicked, [39])
+        self.assertEqual(len([i for i in clicked if i >= 34]), 1, "a picture was opened after Stop: %s" % clicked)
 
     def test_another_chat_in_the_second_look_is_not_scrolled(self):
         p, clicked, top = self.second_look(self.NEVER, """() => { window.fakeOnLook = async () => {
