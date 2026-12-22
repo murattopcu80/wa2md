@@ -363,6 +363,14 @@ class MaskedRound(unittest.TestCase):
         self.assertEqual((three["mk"], [k is None for k in three["mf"]]), (["image", "image", "gif"], [False, False, True]))
         self.assertEqual(p["collect"]["missing"], 2)
 
+    def test_tiles_drawn_anew_while_the_viewer_opens_keep_their_places(self):
+        # the page replaces a tile when its picture loads; several albums, as the order of removed elements is arbitrary
+        blank = [n for first in range(0, 20, 4) for n in range(first + 1, first + 4)] + [21, 22, 23]
+        (p, got, _), = self.album_rounds(({"msgs": [4] * 5 + [6], "blank": blank, "redraw": 1}, {}))
+        want = {i: (None, list(range(4 * i, 4 * i + 4))) for i in range(5)}
+        self.assertEqual(got, {**want, 5: self.full(20, 6)})
+        self.assertEqual(p["collect"]["missing"], 0)
+
     def test_nothing_is_taken_from_a_viewer_that_was_open_before(self):
         spec = {"msgs": ["a", 3, 1], "blank": [0, 3], "before": 1}
         closes, stuck = self.album_rounds((spec, {}), (dict(spec, stuck=1), {}))

@@ -255,7 +255,7 @@ new MutationObserver(ms => ms.forEach(m => m.addedNodes.forEach(n => { if (n.get
 // closes itself; other: {number: 1}: a video; wrong: next goes back; jump: {number: 1}: this one is stepped over; opensAt: place
 // at which it opens; total: another total in the counter; labels: 'tr' | 'xx' (a language the collector does not know);
 // stop: number of the picture at which Stop is pressed; blank: [numbers]: tiles that are not loaded and have no download button;
-// bare: [message numbers]: own albums without msg-container (issue #41); gif: [numbers]: tiles that are gifs (not loaded; give them in `other` too); noCount: no counter at all; same: {a: b}: picture a shows the address of b; openMs: the viewer opens that long after the click;
+// bare: [message numbers]: own albums without msg-container (issue #41); gif: [numbers]: tiles that are gifs (not loaded; give them in `other` too); redraw: the tiles that are not loaded are drawn anew (other elements) when the viewer opens; noCount: no counter at all; same: {a: b}: picture a shows the address of b; openMs: the viewer opens that long after the click;
 // stopOnClick: Stop is pressed right after that click; stuck: the viewer does not close. window.badPress counts every other button of the viewer.
 let shots = [];
 const shotUrl = {};
@@ -312,6 +312,7 @@ document.addEventListener('click', async e => {
   window.topAtOpen = msgsEl.scrollTop; if (!window.fakeBurst) msgsEl.scrollTop = 0;     // the list moves behind the viewer
   if (F.stopOnClick) document.querySelector('#wa-collect-panel button[data-wa=stop]').click();
   if (F.openMs) await new Promise(r => setTimeout(r, F.openMs));
+  if (F.redraw) msgsEl.querySelectorAll('[data-shot]').forEach(n => { if (F.blank.includes(+n.dataset.shot)) n.replaceWith(n.cloneNode(true)); });
   document.body.appendChild(v); showShot(v, m.shots[(F.opensAt || 1) - 1]);
 }, true);
 // menu oku: yalniz fare ustundeyken
