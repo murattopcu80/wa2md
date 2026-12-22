@@ -157,9 +157,10 @@ fn no_message_is_lost_or_repeated_over_consecutive_rounds() {
             let oldest = known.get(known.len().saturating_sub(5)).and_then(|n| chat.iter().find(|m| m.n == *n)).map(|m| m.t);
             let all_gone = !known.is_empty() && known.iter().all(|n| chat.iter().any(|m| m.n == *n && m.gone));
             if all_gone && r["boundary_kind"] == "time" {
-                let before = lost.len();
-                lost.retain(|m| oldest.map_or(true, |t| m.t >= t));
-                if lost.len() < before { *seen.entry("late, all known gone".into()).or_default() += 1; }
+                let (rest, late): (Vec<&Msg>, Vec<&Msg>) = lost.into_iter().partition(|m| oldest.map_or(true, |t| m.t >= t));
+                if !late.is_empty() { *seen.entry("late, all known gone".into()).or_default() += 1; }
+                for m in late { had.insert(m.n, m.version); }       // counted once, not in every later round
+                lost = rest;
             }
             let lost: Vec<u32> = lost.iter().map(|m| m.n).collect();
             let version: HashMap<u32, u32> = live.iter().map(|m| (m.n, m.version)).collect();
