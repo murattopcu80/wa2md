@@ -147,38 +147,55 @@ pub struct Sub {
     pub to: Vec<char>,
 }
 
-/// words, labels (`[...]`, `<person> 12`) and single other characters: (start, end)
-fn tokens(c: &[char], person: &[char]) -> Vec<(usize, usize)> {
-    let word = |x: char| (uni::is_alnum(x) && !is_hidden(x)) || x == '_' || is_mark(x);
+/// A piece of a text: (start, end, is it a label)
+type Token = (usize, usize, bool);
+
+/// runs of letters, runs of digits, labels (`[...]`, `<person> 12`, `<person> ?`) and single other characters
+fn tokens(c: &[char], person: &[char]) -> Vec<Token> {
+    let digit = |x: char| uni::is_decimal(x);
+    let letter = |x: char| !digit(x) && ((uni::is_alnum(x) && !is_hidden(x)) || x == '_' || is_mark(x));
+    let run = |from: usize, of: &dyn Fn(char) -> bool| c[from..].iter().position(|x| !of(*x)).map_or(c.len(), |n| from + n);
     let (mut out, mut i) = (Vec::new(), 0);
     while i < c.len() {
-        let mut j = i + 1;
-        if word(c[i]) {
-            while j < c.len() && word(c[j]) {
-                j += 1;
-            }
+        let (mut j, mut label) = (i + 1, false);
+        if letter(c[i]) {
+            j = run(i, &letter);
             if !person.is_empty() && c[i..j] == *person && c.get(j) == Some(&' ') {
-                let mut k = j + 1;
-                while k < c.len() && c[k].is_ascii_digit() {
-                    k += 1;
-                }
-                if k > j + 1 && !c.get(k).map_or(false, |x| word(*x)) {
-                    j = k;
+                let k = if c.get(j + 1) == Some(&'?') { j + 2 } else { run(j + 1, &digit) };
+                if k > j + 1 {
+                    (j, label) = (k, true);
                 }
             }
+        } else if digit(c[i]) {
+            j = run(i, &digit);
         } else if c[i] == '[' {
-            let mut k = j;
-            while k < c.len() && k - i < 60 && !matches!(c[k], '[' | ']' | '\n') {
-                k += 1;
-            }
-            if c.get(k) == Some(&']') {
-                j = k + 1;
+            let k = run(j, &|x| !matches!(x, '[' | ']' | '\n'));
+            if k - i < 60 && c.get(k) == Some(&']') {
+                (j, label) = (k + 1, true);
             }
         }
-        out.push((i, j));
+        out.push((i, j, label));
         i = j;
     }
     out
+}
+
+/// The place `st..en` of `s` with its replacement, without the text of `s` that a pass kept at its two ends (`Yılmaz0500…`
+/// -> `Yılmaz[telefon]`). A word of `s` left inside the replacement is taken out: a replacement never shows the text it
+/// stands for.
+fn mask_only(s: &[char], mut st: usize, mut en: usize, out: &[char], to: &[Token]) -> Sub {
+    let (mut a, mut b) = (0, to.len());
+    while a < b && !to[a].2 && s[st..en].starts_with(&out[to[a].0..to[a].1]) {
+        st += to[a].1 - to[a].0;
+        a += 1;
+    }
+    while a < b && !to[b - 1].2 && s[st..en].ends_with(&out[to[b - 1].0..to[b - 1].1]) {
+        en -= to[b - 1].1 - to[b - 1].0;
+        b -= 1;
+    }
+    let shown = |t: &[char]| t.len() > 1 && s[st..en].windows(t.len()).any(|w| w == t);
+    let to = to[a..b].iter().filter(|t| t.2 || !shown(&out[t.0..t.1])).flat_map(|t| out[t.0..t.1].iter().copied()).collect();
+    Sub { st, en, to }
 }
 
 /// More replaced tokens than this are not compared (`subs` answers None).
@@ -233,7 +250,7 @@ pub fn subs(s: &[char], out: &[char], person: &[char]) -> Option<Vec<Sub>> {
     }
     kept.reverse();
     kept.push((ts.len(), to.len()));
-    let start = |t: &[(usize, usize)], x: usize, len: usize| t.get(x).map_or(len, |p| p.0);
+    let start = |t: &[Token], x: usize, len: usize| t.get(x).map_or(len, |p| p.0);
     let (mut r, mut pi, mut pj) = (Vec::new(), 0, 0);
     for (i, j) in kept {
         if i > pi || j > pj {
@@ -275,8 +292,8 @@ pub fn subs(s: &[char], out: &[char], person: &[char]) -> Option<Vec<Sub>> {
         }
         h += 1;
     }
-    Some(r.into_iter().map(|[i0, i1, j0, j1]| Sub { st: start(&ts, i0, s.len()), en: start(&ts, i1, s.len()),
-        to: out[start(&to, j0, out.len())..start(&to, j1, out.len())].to_vec() }).collect())
+    Some(r.into_iter().map(|[i0, i1, j0, j1]| mask_only(s, start(&ts, i0, s.len()), start(&ts, i1, s.len()), out, &to[j0..j1]))
+        .filter(|x| x.en > x.st || !x.to.is_empty()).collect())
 }
 
 /// `s` with all places replaced; places that overlap are one, with the replacement of the longest.
@@ -359,11 +376,17 @@ mod tests {
             let d = subs(&cv(a), &cv(b)).unwrap();
             assert_eq!((d.len(), st(&d[0].to)), (n, "Kişi 1".to_string()), "{a}: {d:?}");
         }
+        // what a pass kept inside a word is no part of the place
+        let d = subs(&cv("Mehmet Yılmaz0500 000 00 00geldi"), &cv("Mehmet Yılmaz[telefon]geldi")).unwrap();
+        assert_eq!(d, vec![Sub { st: 13, en: 27, to: cv("[telefon]") }]);
+        let d = subs(&cv("KestelAradı"), &cv("Kişi 2'Aradı")).unwrap();
+        assert_eq!(d, vec![Sub { st: 0, en: 6, to: cv("Kişi 2'") }]);
+        assert_eq!(subs(&cv("XandorVexlarXandor"), &cv("[1]Vexlar[2]")).unwrap(), vec![Sub { st: 0, en: 18, to: cv("[1][2]") }]);
         // the longer of two places that overlap gives the replacement
         let x = |st: usize, en: usize, to: &str| Sub { st, en, to: cv(to) };
         assert_eq!(st(&unite(&cv("abc def ghi"), vec![x(4, 7, "[2]"), x(0, 7, "[1]"), x(8, 11, "[3]")])), "[1] [3]");
         // the result of the edit script is always the other text
-        let words = ["a", "b", "[K 1]", " ", "\n", "c", "."];
+        let words = [",", ";", "[K 1]", " ", "\n", "!", "."];
         let mut seed = 7u32;
         let mut text = |n: usize| -> Vec<char> {
             (0..n).flat_map(|_| {
