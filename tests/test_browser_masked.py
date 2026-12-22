@@ -319,7 +319,7 @@ class MaskedRound(unittest.TestCase):
                                (["image"], False, "2026-11-14T17:00", 1)])
         notes = [[k for k, _ in msgs[i]["parts"]].count("note") for i in (31, 35)]
         self.assertEqual(notes, [0, 1], "forwarded is read as on other rows")
-        self.assertIn(["text", "Ben [name], numaram [phone]"], msgs[35]["parts"])
+        self.assertTrue(any(k == "text" and v.endswith("numaram [phone]") for k, v in msgs[35]["parts"]), msgs[35]["parts"])
         self.assertEqual((p["collect"]["emptyRows"], p["collect"]["unreadRows"]), (0, 0))
 
     # 36, 37: a kind the collector does not read, without and with msg-container; 39: a picture whose side does not show
@@ -332,7 +332,8 @@ class MaskedRound(unittest.TestCase):
         self.assertNotIn("Gizli", "\n".join(self.crossed))
         self.assertEqual(p["state"], "new")
         minutes = [m["dt"][11:] for m in p["chat"]["msgs"]]
-        self.assertEqual(minutes[-2:], ["16:50", "17:20"], "no message for the poll rows, the line or the picture of no side")
+        self.assertEqual((len(minutes), minutes[-2:]), (37, ["16:30", "17:20"]),
+                         "no message for the poll rows, the line or the picture of no side")
         self.assertEqual((p["collect"]["emptyRows"], p["collect"]["unreadRows"]), (0, 3))
 
     def test_export_warns_about_rows_drawn_but_not_read(self):

@@ -880,10 +880,11 @@ class CollectorDom(unittest.TestCase):
     def test_the_side_is_not_guessed_when_a_bare_row_does_not_show_it(self):
         # no tail, no tick, as wide as the list: neither own nor other
         row = lambda style: self.page.evaluate("""(style) => {
-            document.body.innerHTML = '<div role="row"><div data-id="AC41"><div role="group" style="' + style + '">' +
+            const list = document.querySelector('#list');
+            list.innerHTML = '<div role="row"><div data-id="AC41"><div role="group" style="' + style + '">' +
                 '<div role="button" data-testid="image-thumb" style="height:20px"></div><div data-testid="msg-meta">14:30</div></div></div></div>';
-            return __waCollect.parseRow(document.querySelector('[role=row]'), document.body).row.out; }""", style)  # noqa: E731
-        self.page.set_content("<body></body>")
+            return __waCollect.parseRow(list.querySelector('[role=row]'), list).row.out; }""", style)  # noqa: E731
+        self.page.set_content('<body><div id="list" style="width:600px;height:200px;overflow:auto"></div></body>')
         self.page.evaluate(wa_web.read_collector())
         self.assertEqual([row(""), row("width:200px;margin-left:auto"), row("width:200px;margin-right:auto")], [None, True, False])
 
