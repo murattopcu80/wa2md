@@ -222,9 +222,9 @@ class MaskedRound(unittest.TestCase):
         self.assert_nothing_raw_crossed()
 
     def test_a_planted_leak_returns_the_state_leak_and_no_chat(self):
-        # test hook of the fixture: a word of the chat name inside a message (the anonymizer masks the chat name only in
-        # the title and in system lines), so the masked text would show it: the check in the page must refuse the chat
-        p = self.flow(lambda page: self.round(page, boundary=ALL_NEW), {8: "bugun liman kapali"})
+        # a chat whose name is a word of every sender label ("Person 1"): it cannot be masked away, the check in the page
+        # must refuse the chat
+        p = self.flow(lambda page: self.round(page, chat="Person Liman", boundary=ALL_NEW))
         self.assertEqual(p["state"], "leak")
         self.assertGreaterEqual(p["leak"], 1)
         self.assertNotIn("chat", p)
@@ -233,11 +233,17 @@ class MaskedRound(unittest.TestCase):
         with self.assertRaises(ValueError):
             wa_web.write_masked(p, os.path.join(self.tmp, "leak"))
 
+    def test_a_word_of_the_chat_name_and_a_long_number_in_a_link_are_masked(self):
+        p = self.flow(lambda page: self.round(page, boundary=ALL_NEW), {8: "bugun liman kapali https://www.example.com/p-41234567"})
+        self.assertEqual((p["state"], p["leak"], p["cleared"], p["hidden"]), ("new", 0, 2, 0))
+        self.assertEqual(p["chat"]["msgs"][8]["parts"], [["text", "bugun [title] kapali https://www.example.com/p-[number]"]])
+        self.assert_nothing_raw_crossed()
+
     def test_a_refused_chat_sends_no_media(self):
         # the same planted leak with media asked for: the 16 pictures are read in the page, the final reply is `leak`,
         # and not one media part (no picture byte) crosses to Python
         media = os.path.join(self.tmp, "media-leak")
-        p = self.flow(lambda page: self.round(page, boundary=ALL_NEW, media_dir=media), {8: "bugun liman kapali"})
+        p = self.flow(lambda page: self.round(page, chat="Person Liman", boundary=ALL_NEW, media_dir=media))
         self.assertEqual(p["state"], "leak")
         self.assertNotIn("chat", p)
         self.assertEqual(p["collect"]["media"], 16)         # the collector did save them (page memory)
@@ -356,6 +362,25 @@ class MaskedRound(unittest.TestCase):
             self.assertNotIn("chat", x)
             self.assertNotIn("sealed", x)
         self.assertTrue(all(x["round"]["state"] == "new" for x in snaps))
+        self.assert_nothing_raw_crossed()
+
+    def test_rows_jumped_over_are_fetched_or_the_round_is_refused(self):
+        """Issue #36: the page jumps from messages 30-39 to 10-19 while the collector scrolls up."""
+        def go(page):
+            out = [self.round(page, boundary=ALL_NEW)]
+            page.evaluate("() => { window.jumps = 0; }")
+            for jump in ("back", "stuck"):
+                page.evaluate("""(j) => { window.fakeJump = j;
+                    document.querySelector('[data-testid=conversation-info-header-chat-title]').textContent = ''; }""", jump)
+                out.append(self.round(page, boundary=ALL_NEW))
+                self.assertEqual(page.evaluate("() => window.jumps"), len(out) - 1, "the page did not jump")
+            page.evaluate("() => { window.fakeJump = null; }")
+            return out
+        plain, back, stuck = self.flow(go, TEXTS)
+        self.assertEqual((back["state"], back["n_new"]), ("new", 40), {k: v for k, v in back.items() if k != "chat"})
+        self.assertEqual([m["k"] for m in back["chat"]["msgs"]], [m["k"] for m in plain["chat"]["msgs"]])
+        self.assertEqual((stuck["state"], stuck.get("reason"), stuck.get("gaps")), ("mismatch", "gap", 1), stuck["n_new"])
+        self.assertNotIn("chat", stuck)
         self.assert_nothing_raw_crossed()
 
     def test_errors_and_status_carry_no_name(self):

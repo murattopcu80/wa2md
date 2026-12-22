@@ -426,6 +426,8 @@ def import_bundles(inputs, out_dir, date_from=None, date_to=None, max_messages=N
             skipped = sum(1 for m in msgs for k, v in m["parts"] if k == "note" and failed_note.search(v))
             if skipped:
                 print(wa2md.t("web_skipped_media", n=skipped))
+            if final.get("emptyRows") or final.get("gaps"):
+                print(f"{wa2md.t('warn')}: " + wa2md.t("web_rows_missing", n=final.get("emptyRows") or 0, gaps=final.get("gaps") or 0), file=sys.stderr)
             if final.get("olderOnPhone"):
                 print(wa2md.t("web_older_on_phone"))
             if not complete:
@@ -695,7 +697,8 @@ def tab_round(page, chat, boundary=None, lang="tr", packs=None, media_dir=None, 
     that round's messages. Give the same boundary with `until_iso`, and `attachments` again, so that `k` is the same. The
     text is masked and leak-checked with its message and comes back as a part of kind `transcript`; an unknown `k` is an error.
     -> payload dict: the core's reply (`state` new | none | leak | mismatch, `n_new`, `first_iso`, `last_iso`, `last5`,
-    `stats`, `review_count`, `pack`, and for `new` the masked `chat`) plus `lang`, `packs`, `collect`, `media_files`.
+    `stats`, `review_count`, `pack`, and for `new` the masked `chat`; for a round that may miss messages: `mismatch` with
+    `reason` gap | order | shrunk, see docs/whatsapp-web.md) plus `lang`, `packs`, `collect`, `media_files`.
     Raises TabRoundError when the collection failed or timed out."""
     packs = list(packs) if packs else None
     if attachments is not None and set(attachments) - {"max_mb", "kinds", "wait_seconds"}:
@@ -821,6 +824,8 @@ def write_masked(payload, out_dir, media_dir=None):
                       path=os.path.join(folder, L.manifest_file)))
         print(wa2md.t("media_warn", n=copied))
     print(wa2md.t("masked", counts=wa2md._count_line(payload.get("stats") or {}) or "-"))
+    if payload.get("cleared") or payload.get("hidden"):
+        print(wa2md.t("web_masked_cleared", n=payload.get("cleared") or 0, hidden=payload.get("hidden") or 0))
     n = int(payload.get("review_count") or 0)
     print(wa2md.t("review_count_only", n=n) if n else wa2md.t("review_zero"))
     print("   " + wa2md.t("limit_note"))
@@ -861,10 +866,13 @@ def _export_masked(page, name, args, ref_no, chat_no):
             print(f"{wa2md.t('err')} [{ref}]: " + wa2md.t("web_masked_leak", n=p.get("leak")), file=sys.stderr)
             return 0, stopped
         if p.get("state") != "new":
-            print(f"{wa2md.t('err')} [{ref}]: " + wa2md.t("web_masked_mismatch", got=p.get("n_real"), want=p.get("n_new")),
-                  file=sys.stderr)
+            why = wa2md.t("web_masked_incomplete", reason=p["reason"]) if p.get("reason") else \
+                wa2md.t("web_masked_mismatch", got=p.get("n_real"), want=p.get("n_new"))
+            print(f"{wa2md.t('err')} [{ref}]: " + why, file=sys.stderr)
             return 0, stopped
         write_masked(p, args.out, media_dir)
+        if col.get("emptyRows"):
+            print(f"{wa2md.t('warn')} [{ref}]: " + wa2md.t("web_rows_missing", n=col["emptyRows"], gaps=0), file=sys.stderr)
         if col.get("olderOnPhone"):
             print(wa2md.t("web_older_on_phone"))
         if salvaged:

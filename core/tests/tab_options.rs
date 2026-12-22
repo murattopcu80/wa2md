@@ -164,3 +164,209 @@ fn transcripts_are_masked_as_part_of_their_message() {
         assert_eq!(call(q.clone()), json!({"error": "transcripts: no such message or attachment in this round"}));
     }
 }
+
+/// Issue #36: `n` messages of one day, a minute apart from 10:00 on.
+fn day_rows(day: u32, first: u32, n: u32) -> Vec<Value> {
+    (0..n).map(|i| row(first + i, day, i, i % 2 == 1, &format!("mesaj {}", first + i), json!([]))).collect()
+}
+
+#[test]
+fn blocks_of_rows_out_of_date_order_stop_the_round() {
+    let mut newer_first = day_rows(10, 6, 5);
+    newer_first.extend(day_rows(5, 1, 5));
+    let all = json!({"last5": [], "last_iso": "2026-12-01T00:00"});
+    // the silent case: a window of the past that starts inside the older block, and a window after everything
+    for b in [all.clone(), json!({"last5": [], "last_iso": "2026-12-01T00:00", "until_iso": "2026-12-06T00:00"}),
+              json!({"last5": [], "last_iso": "2026-12-05T10:01", "until_iso": "2026-12-11T00:00"}),
+              json!({"last5": [], "last_iso": "2026-12-20T00:00"})] {
+        let r = call(req(json!({"rows": newer_first, "boundary": b})));
+        assert_eq!((r["state"].as_str(), r["reason"].as_str(), r["order_back"].as_u64()), (Some("mismatch"), Some("order"), Some(1)), "{b} {r}");
+        assert!(r["chat"].is_null());
+    }
+    let mut ordered = day_rows(5, 1, 5);
+    ordered.extend(day_rows(10, 6, 5));
+    let r = call(req(json!({"rows": ordered, "boundary": all})));
+    assert_eq!((r["state"].as_str(), r["n_new"].as_u64(), r.get("reason")), (Some("new"), Some(10), None), "{r}");
+}
+
+/// A message that arrived late stands a few minutes out of order in WhatsApp itself: no message is lost, the reply is by time.
+#[test]
+fn a_late_message_is_put_in_time_order_and_not_lost() {
+    let mut rs = day_rows(20, 1, 6);            // 10:00 .. 10:05
+    rs.swap(1, 4);                              // 10:00 10:04 10:02 10:03 10:01 10:05
+    let window = |from: &str, until: &str| call(req(json!({"rows": rs, "boundary": {"last5": [], "last_iso": from, "until_iso": until}})));
+    let r = window("2026-12-20T10:00", "2026-12-20T10:04");
+    assert_eq!(times(&r), ["2026-12-20T10:01", "2026-12-20T10:02", "2026-12-20T10:03"], "{r}");
+    let r = window("2026-12-20T10:03", "2026-12-20T10:30");
+    assert_eq!(times(&r), ["2026-12-20T10:04", "2026-12-20T10:05"]);
+    // an incremental round: a message that arrived after the known ones is new although its minute is older
+    let known = call(req(json!({"rows": day_rows(20, 1, 6), "boundary": {"last5": [], "last_iso": "2026-12-01T00:00"}})));
+    let mut later = day_rows(20, 1, 6);
+    later.push(row(50, 20, 3, false, "geç gelen", json!([])));
+    let r = call(req(json!({"rows": later, "boundary": {"last5": known["last5"], "last_iso": known["last_iso"]}})));
+    assert_eq!((times(&r), r["n_new"].as_u64()), (vec!["2026-12-20T10:03".to_string()], Some(1)), "{r}");
+    // and it is known in the round after that
+    let r = call(req(json!({"rows": later, "boundary": {"last5": r["last5"], "last_iso": r["last_iso"]}})));
+    assert_eq!(r["state"], "none", "{r}");
+}
+
+/// `gaps`: places where the collector could not see that two runs of rows are neighbours.
+#[test]
+fn a_gap_in_the_collected_rows_stops_the_round() {
+    let r = call(req(json!({"rows": day_rows(20, 1, 6), "gaps": 2, "boundary": {"last5": [], "last_iso": "2026-12-01T00:00"}})));
+    assert_eq!((r["state"].as_str(), r["reason"].as_str(), r["gaps"].as_u64()), (Some("mismatch"), Some("gap"), Some(2)), "{r}");
+    assert!(r["chat"].is_null());
+}
+
+/// A photo without a stamp takes its day from a neighbour: a wrong guess is no disorder (the day heading is not on the page).
+#[test]
+fn a_borrowed_date_is_no_disorder() {
+    let mut photo = row(1, 19, 0, false, "", json!([{"kind": "image", "key": null, "mime": null, "label": ""}]));
+    photo["stamp"] = Value::Null;
+    photo["meta"] = json!("18:00");
+    let mut rs = vec![photo];
+    rs.extend(day_rows(20, 2, 5));
+    let r = call(req(json!({"rows": rs, "gaps": 0, "boundary": {"last5": [], "last_iso": "2026-12-20T10:02"}})));
+    assert_eq!((r["state"].as_str(), r.get("reason")), (Some("new"), None), "{r}");
+    let r = call(req(json!({"rows": rs, "gaps": 0, "boundary": {"last5": [], "last_iso": "2026-12-01T00:00"}})));
+    assert_eq!((r["state"].as_str(), r["n_new"].as_u64(), r["n_dated"].as_u64()), (Some("new"), Some(6), Some(5)), "{r}");
+}
+
+/// A late message that stands between the known ones is new; an edited known message is not.
+#[test]
+fn a_late_message_between_the_known_ones_is_new() {
+    let first = day_rows(20, 1, 6);
+    let known = call(req(json!({"rows": first, "boundary": {"last5": [], "last_iso": "2026-12-01T00:00"}})));
+    let boundary = json!({"last5": known["last5"], "last_iso": known["last_iso"]});
+    let mut rs = first.clone();
+    rs.insert(4, row(50, 20, 3, false, "geç gelen", json!([])));
+    let r = call(req(json!({"rows": rs, "boundary": boundary})));
+    assert_eq!((r["state"].as_str(), r["n_new"].as_u64(), times(&r)), (Some("new"), Some(1), vec!["2026-12-20T10:03".to_string()]), "{r}");
+    rs.push(row(51, 20, 9, false, "sonraki", json!([])));
+    let r = call(req(json!({"rows": rs, "boundary": boundary})));
+    assert_eq!(times(&r), ["2026-12-20T10:03", "2026-12-20T10:09"], "{r}");
+    let mut edited = first.clone();
+    edited[4]["text"] = json!("düzeltildi");
+    assert_eq!(call(req(json!({"rows": edited, "boundary": boundary})))["state"], "none");
+}
+
+/// Issue #35: what the leak check would count is masked, the round is not refused. A group of five; every line is invented.
+fn group_round(title: &str, texts: &[&str]) -> Value {
+    let who = ["Naime Xandor", "Pelin Sönmez", "Vexlar Zorblat", "Tavro Kaplo", "Qwyrtle Dorn"];
+    let rows: Vec<Value> = who.iter().map(|w| (w, "selam")).chain(texts.iter().map(|t| (&who[0], *t))).enumerate().map(|(i, (w, t))| {
+        json!({"id": format!("3EB0{i:012}"), "system": null, "out": false, "stamp": format!("[10:{i:02}, 20.12.2026] {w}: "), "meta": "10:00",
+               "author": w, "text": t, "quote": null, "deleted": false, "forwarded": false, "media": [], "divider": null})
+    }).collect();
+    json!({"op": "tab_round", "rows": rows, "chat": title, "today": "2026-12-21", "lang": "tr", "packs": null, "opts": {}, "select": {}})
+}
+
+fn text_of(r: &Value, i: usize) -> &str {
+    r["chat"]["msgs"][5 + i]["parts"][0][1].as_str().unwrap_or("")
+}
+
+#[test]
+fn what_the_leak_check_would_count_is_masked() {
+    let cases = [
+        ("https://www.shopier.com/41234567", "https://www.shopier.com/[no]"),
+        ("https://www.example.com/urun-adi-p-41234567 aldım", "https://www.example.com/urun-adi-p-[no] aldım"),
+        ("https://www.example.com/urun-p-1234567890", "https://www.example.com/urun-p-[no]"),
+        ("sipariş no 412345678", "sipariş no [no]"),
+        ("barkod 8691234567890", "barkod [no]"),
+        ("pelinsu geldi", "[ad] geldi"),
+        ("aircraft ve HANDCRAFT", "[başlık] ve [başlık]"),
+        ("https://www.example.com/aircraft-41234567", "https://www.example.com/[başlık]-[no]"),
+        ("yeni craft hazır", "yeni [başlık] hazır"),
+    ];
+    for (text, want) in cases {
+        let r = call(group_round("Lale Craft", &[text]));
+        assert_eq!(r["state"], "new", "{text}: {r}");
+        assert_eq!((text_of(&r, 0), r["leak"].as_u64(), r["hidden"].as_u64()), (want, Some(0), Some(0)), "{text}");
+        assert!(r["cleared"].as_u64() >= Some(1), "{text}: {r}");
+    }
+    // the check itself is unchanged: without the new step each of these rounds is refused
+    for (text, _) in cases {
+        let r = wa2md_core::tab::round_uncleared_for_test(&group_round("Lale Craft", &[text])).unwrap();
+        assert!(r["state"] == "leak" && r["leak"].as_u64() > Some(0), "{text}: {r}");
+    }
+    // a round without a hit is what it was: no new field, short numbers stay
+    let r = call(group_round("Lale Craft", &["41 palet, 2500 kg"]));
+    assert_eq!((r["state"].as_str(), text_of(&r, 0)), (Some("new"), "41 palet, 2500 kg"));
+    assert!(r.get("cleared").is_none() && r.get("hidden").is_none());
+}
+
+/// What cannot be masked in place (a title word that is also in the label put there) hides that one message, not the chat;
+/// a hit in the senders still refuses the round.
+#[test]
+fn a_message_that_cannot_be_cleared_is_left_out_alone() {
+    let r = call(group_round("Başlık Atölyesi", &["yeni başlık", "atölye açık", "tamam"]));
+    assert_eq!(r["state"], "new", "{r}");
+    assert_eq!((text_of(&r, 0), text_of(&r, 1), text_of(&r, 2)), ("[gizlendi]", "atölye açık", "tamam"));
+    assert_eq!((r["leak"].as_u64(), r["cleared"].as_u64(), r["hidden"].as_u64(), r["n_real"].as_u64()), (Some(0), Some(0), Some(1), Some(8)));
+    let r = call(group_round("Kişi Listesi", &["tamam"]));
+    assert_eq!(r["state"], "leak", "the title word is a label of every sender: {r}");
+    assert!(r["chat"].is_null());
+}
+
+/// A number split over two lines (or over the time and the first line) is one number: no piece of it stays.
+#[test]
+fn a_number_over_two_lines_is_masked_in_both() {
+    for text in ["0532 123\n45 67", "4543 60\n12 3456 7890", "tamam\n0532 123\n45 67\n8 kod"] {
+        let r = call(group_round("Lale Craft", &[text, "barkod 05123456"]));
+        assert_eq!(r["state"], "new", "{text}: {r}");
+        for p in r["chat"]["msgs"][5]["parts"].as_array().unwrap() {
+            let digits = p[1].as_str().unwrap().chars().filter(|c| c.is_ascii_digit()).count();
+            assert!(digits == 0, "{text}: {p}");
+        }
+    }
+}
+
+/// Combining marks and zero width characters do not end a word: nothing of it is left next to the label.
+#[test]
+fn a_word_is_masked_with_its_marks_and_invisible_characters() {
+    for (text, want) in [("pelins\u{327}ah geldi", "[ad] geldi"), ("pelinsu\u{200b}gil geldi", "[ad] geldi"), ("pelinsu\u{2019}ya sor", "[ad]\u{2019}ya sor")] {
+        let r = call(group_round("Lale Craft", &[text]));
+        assert_eq!((r["state"].as_str(), text_of(&r, 0)), (Some("new"), want), "{text:?}");
+    }
+}
+
+/// The writer's own fixed strings are no hit: a date in a text that is also the day of a message, a participant whose name
+/// is a part of a header label ("Tarih aralığı"), a title with the word of the chat code.
+#[test]
+fn the_fixed_strings_of_the_output_do_not_refuse_a_round() {
+    let r = call(group_round("Lale Craft", &["IMG-20261220-WA0001.jpg", "tamam"]));
+    assert_eq!((r["state"].as_str(), r["hidden"].as_u64(), text_of(&r, 1)), (Some("new"), Some(0), "tamam"), "{r}");
+    assert!(!text_of(&r, 0).contains("20261220"), "{r}");
+    let mut q = group_round("Lale Craft", &["alinin işi", "tamam"]);
+    q["rows"][1]["author"] = json!("Ali");
+    q["rows"][1]["stamp"] = json!("[10:01, 20.12.2026] Ali: ");
+    let r = call(q);
+    assert_eq!((r["state"].as_str(), text_of(&r, 0), text_of(&r, 1)), (Some("new"), "[ad] işi", "tamam"), "{r}");
+    let r = call(group_round("Sohbet Grubu 2026", &["tamam"]));
+    assert_eq!(r["state"], "new", "{r}");
+}
+
+/// A title word without letters is replaced like any other, the rest of the message stays.
+#[test]
+fn a_title_of_signs_does_not_hide_the_message() {
+    let r = call(group_round("🔥🔥🔥 İndirim", &["yarın 10 palet geliyor 🔥🔥🔥"]));
+    assert_eq!((r["state"].as_str(), text_of(&r, 0), r["hidden"].as_u64()), (Some("new"), "yarın 10 palet geliyor [başlık]", Some(0)), "{r}");
+}
+
+/// Text for a message that is not in the round is an error, also when nothing is new.
+#[test]
+fn transcripts_without_a_new_message_are_an_error() {
+    let q = req(json!({"boundary": {"last5": [], "last_iso": "2026-12-30T00:00"}, "transcripts": {"1-202612201004-document": {"0": "x"}}}));
+    assert_eq!(call(q), json!({"error": "transcripts: no such message or attachment in this round"}));
+}
+
+/// What the leak check counts in a transcript is masked like in any text (issue #35).
+#[test]
+fn a_transcript_is_cleared_too() {
+    let mut q = group_round("Lale Craft", &["belge"]);
+    q["rows"][5]["media"] = json!([{"kind": "document", "key": null, "mime": "application/pdf", "label": ""}]);
+    q["transcripts"] = json!({"6-202612201005-document": {"0": "handcraft teklifi\nhttps://www.example.com/p-41234567"}});
+    let r = call(q);
+    assert_eq!(r["state"], "new", "{r}");
+    let parts = r["chat"]["msgs"][5]["parts"].as_array().unwrap();
+    assert_eq!(parts.last().unwrap(), &json!(["transcript", "[başlık] teklifi\nhttps://www.example.com/p-[no]", 0]));
+}

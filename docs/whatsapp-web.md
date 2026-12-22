@@ -49,7 +49,7 @@ Differences from `import` that follow from this:
 
 - The Markdown is byte for byte what `import --no-media` writes for the same messages; with media, the saved files of a message are referenced where that text has its placeholder, and a document, video or audio item that was not saved shows the placeholder `_(media not included)_` (its file name stays in the tab) instead of a "could not be downloaded" line.
 - **The review list (suspect words) is not written**: it would contain unmasked words, so it stays in the tab; only its count is printed. `--review-dir` has no effect here. Use the console path (`snippet` + `import`) when you need the list.
-- Before anything is handed over, the tab checks the masked text against the raw rows (sender names, the chat name, e-mail addresses, handles, digit runs). If something of them is still visible, **nothing is written for that chat** and the count is printed; the console path writes such a chat and its review list.
+- Before anything is handed over, the tab checks the masked text against the raw rows (sender names, the chat name, e-mail addresses, handles, digit runs). What is still visible is masked first: a long number also inside a link (`[number]`), the whole word that contains a participant's name (`[name]`) or a word of the chat name (`[title]`); a message that cannot be cleared this way is left out as `[hidden]`, and both counts are printed. Then the same check runs again: if something is left, **nothing is written for that chat** and the count is printed; the console path writes such a chat and its review list.
 - The engine in the tab always has its dictionaries (they are embedded in the module), so `--no-dictionary` changes nothing on this path.
 - The module is passed to the page as an argument over the DevTools connection (about 2.5 MB as base64); nothing is fetched from the network, and no `eval` is used: the page only needs `'wasm-unsafe-eval'` in its script policy, which WhatsApp Web sends.
 
@@ -66,6 +66,16 @@ For callers that hold a Playwright page themselves, `wa_web.tab_round(page, chat
 - Every message then has `mx` (extension per item) and `mr` (why an item was not saved: `too_large`, `not_on_server`: the menu offers no download, `failed`, `off`: not asked for; `null` when saved). The Markdown shows one line per item: `[document: pdf] [media-3.pdf](media/media-3.pdf)`.
 - A message with several attachments that are not photos keeps those that are not loaded as `failed`: the menu belongs to the whole message. After three downloads that never arrive the round tries no more.
 - **The files themselves are not anonymized.** Text taken from them later (speech to text, PDF text) goes back in with `transcripts={k: {"<item number from 0>": text}}` in a second round over the same boundary (with `until_iso`, and `attachments` given again, so that the join keys `k` are the same): it is masked with its message, passes the same leak check and comes back as a part of kind `transcript`. An unknown `k` ends the round with an error.
+
+### A round that may miss messages is refused
+
+The round ends as `mismatch` with a `reason` (no chat, no media) when completeness is not certain:
+
+- `gap`: while scrolling, WhatsApp Web jumped over rows and scrolling back did not show both sides together (`gaps` = how many places).
+- `order`: rows are not in date order, a message stands an hour or more before a newer one above it (`order_back` = number of steps back). Messages that arrived a few minutes late are put in time order.
+- `shrunk`: the final pass found fewer new dated messages than an earlier checkpoint of the same run (`n_dated`, `n_before`).
+
+`collect.emptyRows` is the number of rows WhatsApp Web listed but did not draw even after a second visit; they are reported (`export` and `import` print a warning), not refused.
 
 ## Read-only, but the read receipt goes out
 

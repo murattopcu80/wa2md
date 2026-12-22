@@ -190,7 +190,16 @@ message) | `new` | `leak` | `mismatch`; then also `first_iso`, `last_iso` (of th
 `chat: {code, people, msgs: [{dt, s, own, mk, parts}]}`. An `opts.md` in a request is ignored (the core wrote its
 own Markdown until review round 1; the recorded requests still carry the option).
 - `mismatch`: the masked chat has `n_real` messages with a sender, not `n_new` (the reader's count check, which comes
-  before its leak check and ends the round with its error 6). Seen when rows are not in time order.
+  before its leak check and ends the round with its error 6).
+- `mismatch` with `reason` (issue #36; then `gaps`, `order_back`, no `n_real`): the rows may miss messages, checked
+  before anything else, also when nothing looks new. `gap`: the request's `gaps` > 0 (the collector could not see two
+  runs of rows side by side). `order`: a message stands 60 minutes or more before a newer one above it. Smaller steps
+  back are messages that arrived late: they are put in time order (stable), those after a known boundary message stay
+  new. `order_back` = number of steps back. Messages without a stamp of their own (their
+  date is borrowed) do not count in the check. More unknown messages between the known `last5` than known ones are
+  missing: a late message was put in between, they are new. A late one above all five is not seen.
+  `shrunk` is set by the collector (`complete` in wa_collect.js): a later pass has a smaller `n_dated` (new messages with
+  a stamp of their own; in the reply only when the request has `gaps`).
 - The leak count runs over the strings of exactly the returned payload (`leak_text`, see "Leak check"), with the
   tokens of ALL raw rows.
 - `own` = the row's `out` flag (the collector's `isOut`: tail-out icon, else tail-in, else a tick in the footer, else
@@ -216,6 +225,17 @@ split over two parts is one run in both.
   completed by the `_` around a note or a system line (text ending in `x@y.`). Such a match contains no raw text
   beyond what the payload already shows next to the mark; where the choice was free the stricter reading was taken
   (labels and days are in the text, the placeholder stands at every left-out media item).
+
+### Masking what the check counted (issue #35; deliberate difference from the reader)
+The check above is unchanged and decides alone. When it counts something, `clear_leaks` first masks in the messages
+exactly what it counts: e-mails, digit runs (also inside links and over several lines), and the whole word around a name, a handle or a word
+of the chat title (labels `cleared_*` of the pack). A message that still has a hit of its own (a title word that is also in the label) keeps its place and media, its text becomes `cleared_message`. Then
+the same check runs again over the whole payload without the output's own fixed strings (`payload_text`: header labels,
+placeholder, day lines, the code `Sohbet-<n>`), which show nothing of the chat but made a participant "Ali" or a file name
+with a date refuse every round; any hit left (for example a title word that is part of the sender
+labels) is `leak` as before. The reply of such a round has `cleared` (replacements) and `hidden` (messages left out); a
+round without a hit has neither field and is unchanged. `tab::round_uncleared_for_test` is the check alone: the recorded
+rounds are compared with it, and the full round may differ from it only where the check counted something.
 
 ### Order and state (kept as in Python)
 `config(lang, packs)` (= `init_lang`) -> `build_messages`, hashes, cut, `is_group`, `mark_system_lines` on the pack

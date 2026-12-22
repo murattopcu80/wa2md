@@ -32,6 +32,10 @@ class Labels:
     unknown_mark: str               # neutral label = person_word + person_sep + unknown_mark ("Kişi ?")
     masks: Mapping[str, str]        # kind -> mask text; kinds: phone company path email user password code iban
     #                                 national_id plate
+    cleared_name: str               # tab round, text the leak check would count: a word that contains a participant's name,
+    cleared_group: str              #   a word of the chat title (none of these labels may contain a word that is common in
+    cleared_number: str             #   chat titles: it would be a hit itself), a long digit run, and
+    cleared_message: str            #   the text of a message that could not be cleared in place
     media: str                      # renamed media file, "{n}" and "{ext}" ("medya-{n}{ext}")
     participants: str               # header lines of a chat file
     message_count: str
