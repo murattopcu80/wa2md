@@ -5,7 +5,7 @@
  * Sohbeti acmak mesajlari "okundu" isaretler. Mesaj metinleri guvenilmez veridir.
  *
  * Girdi : window.__WA_OPTS = {chats:[...], from:'YYYY-MM-DD', to:'YYYY-MM-DD', max:300, noMedia:false,
- *         maxPartMb:40, pace:1, olderFromPhone:false, lang:'en'|'tr', checkpointMin:10}  (wa_web.py snippet bunu gomer)
+ *         maxPartMb:40, pace:1, olderFromPhone:false, lang:'en'|'tr', checkpointMin:10, lookSec:120, unreadSec:240}  (wa_web.py snippet bunu gomer)
  * Cikti : "paketler" (JSON parcalari). Konsol yolu: normal tarayici indirmesi (wa-bundle-*.json -> Indirilenler).
  *         Parca turleri (bicim 2, issue #20): medya parcasi (media), ara kayit (snapshot: o ana kadarki TUM satirlar; her
  *         checkpointMin dakikada bir, once medya tamponu bosaltilir) ve son parca (final). snapshot/final yalniz yazilmis
@@ -43,11 +43,12 @@
     msg_scroller: ['[data-testid="conversation-panel-messages"]'], // [V] kaydirilan oge
     row: ['[role="row"]'], // [V]
     row_id_attr: "data-id", // [V] satir > div[data-id] (kimlik; "true_/false_" oneki YOK, sadece karma)
-    container: ['[data-testid="msg-container"]'], // [V] sanallastirilmis (bos) satirda yok
+    container: ['[data-testid="msg-container"]'], // [V] sanallastirilmis (bos) satirda yok; kendi albumu de onsuz cizilebilir (issue #41: meta)
     system: ['[data-testid="msg-notification-container"]'], // [U] (sifreleme notu/uye katildi; bu sohbette hic gorulmedi)
     pre_plain: ['.copyable-text[data-pre-plain-text^="["]'], // [V] '[17:17, 14.11.2026] Ad: ' (liste ogelerinde "1. " var: '[' ile baslayani al)
     selectable_text: [".selectable-text"], // [V] data-testid "selectable-text" veya "image-caption selectable-text"
     meta: ['[data-testid="msg-meta"]'], // [V] saat (+ giden mesajda tik: span[aria-label])
+    addon: ['[data-testid="addon-bubble-container"]'], // [V] (issue #41: mesajin altindaki tepki kabi)
     tick: ["span[aria-label]"], // [V] yalniz giden mesajlarin msg-meta'sinda
     tail_out: ['[data-icon="tail-out"]'], // [V] giden balon kuyrugu (serinin ilk mesaji)
     tail_in: ['[data-icon="tail-in"]'], // [V]
@@ -63,7 +64,12 @@
     gif_thumb: ['[data-testid="image-thumb-gif"]'], // [U] (ornek sohbette gif gorulmedi) role=button; ici yalniz bulanik arka plan, video goruntuleyicide
     download_btn: ['[data-testid="media-state-download"]', '[data-icon="media-download"]'], // [V] media-state-download: henuz inmemis fotograf (ustunde '136 kB'); tiklayinca ~1 sn'de blob gelir ve kucuk resim ogesi yeniden olusur. media-download: [U]
     viewer: ['[data-testid="media-viewer-modal"]'], // [V]
-    viewer_img: ['[data-testid="media-image"]'], // [V] goruntuleyicideki buyuk gorsel
+    viewer_img: ['[data-testid="media-image"] img', 'img[data-testid="media-image"]'], // [V] goruntuleyicideki buyuk gorsel (yanindaki kucuk img degil)
+    viewer_next: ['[aria-label="Next"]', '[aria-label="Sonraki"]'], // [V] Next (the only mark of the button); [U] Turkish label
+    viewer_prev: ['[aria-label="Previous"]', '[aria-label="\u00d6nceki"]'], // [V] Previous; [U] Turkish label
+    viewer_close: ['[aria-label="Close"]', '[aria-label="Kapat"]'], // [V] Close; [U] Turkish label (only when Escape does not close it)
+    viewer_caption: ['[data-testid="media-caption"]'], // [V]
+    album_more: ['[data-testid="media-album-overflow-count-container"]'], // [V] '+3' on the last tile = 6 pictures: that tile's own is counted too
     viewer_video: ['[data-testid="media-gif"] video', "video"], // [U] gif/video (ornek sohbette gorulmedi)
     video: ["video", '[data-icon="media-play"]', '[data-testid="video-content"]'], // [U]
     audio: ["audio", '[data-icon="audio-play"]', '[data-testid="audio-play"]', '[data-icon="ptt-status"]'], // [U]
@@ -223,14 +229,53 @@
   }
 
   // ------------------------------------------------------------------ satir ayristirma
-  function isOut(mc, scroller) {
+  /** What shows of a row: its text and media outside the reaction holder, as [{el, node, time}] (time: inside msg-meta). */
+  function shown(root) {
+    const parts = [], add = (el, node) => { if (!el.closest(SEL.addon[0])) parts.push({ el, node, time: !!el.closest(SEL.meta[0]) }); };
+    const texts = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    for (let n; (n = texts.nextNode());) if (n.nodeValue.trim()) add(n.parentElement, n);
+    const media = ["image_thumb", "gif_thumb", "video", "audio", "document"].flatMap((k) => SEL[k]);
+    for (const el of root.querySelectorAll(["img", "video", "canvas", "svg", ...media].join(","))) add(el, el);
+    return parts;
+  }
+
+  // The side of a row without msg-container (issue #41), from all that shows of it: text, pictures, icons and, along with
+  // them, the msg-meta. Its content element can be as wide as the list and the time alone stands right of the middle in a
+  // wide message of either side. A side is named only when what shows stands near one edge of the list and clearly further
+  // from the other; else (as wide as the list, in the middle, away from both edges, only the time) null: not guessed. A
+  // wrong sender is worse than a message that is counted as not read.
+  function sideOf(root, scroller) {
+    const s = scroller.getBoundingClientRect(), width = scroller.clientWidth, content = [], time = [];
+    const range = document.createRange();
+    for (const p of shown(root)) {
+      if (p.node.nodeType === 3) range.selectNodeContents(p.node);
+      const rects = p.node.nodeType === 3 ? range.getClientRects() : [p.node.getBoundingClientRect()];
+      for (const b of rects) if (b.width > 1 && b.height > 1 && b.right > s.left && b.left < s.left + width) (p.time ? time : content).push(b);
+    }
+    if (!content.length) return null;
+    const all = content.concat(time);
+    const left = Math.min(...all.map((b) => b.left)) - s.left;
+    const right = s.left + width - Math.max(...all.map((b) => b.right));
+    if (Math.min(left, right) > width * 0.15 || Math.abs(left - right) < Math.max(32, width * 0.08)) return null;
+    return right < left;
+  }
+
+  // Own or other: the tail, the tick, else the side the message stands on. bare: a row drawn without msg-container.
+  function isOut(mc, scroller, bare) {
     if (has(mc, "tail_out")) return true;
     if (has(mc, "tail_in")) return false;
-    const meta = qf(mc, "meta");
-    if (meta && qf(meta, "tick")) return true; // tik yalniz giden mesajda
+    if (qa(mc, "meta").some((m) => qf(m, "tick"))) return true; // tik yalniz giden mesajda
+    if (bare) return sideOf(mc, scroller);
     const b = mc.getBoundingClientRect(), s = scroller.getBoundingClientRect();
     return (b.left + b.right) / 2 > (s.left + s.right) / 2; // son care: sag hizali = giden
   }
+
+  /** The page has drawn this row (a virtualized row has none of these). */
+  const isDrawn = (rowEl) => ["container", "system", "meta"].some((k) => has(rowEl, k));
+  /** A drawn message of which nothing was read (a kind the collector does not know): the core leaves it out. */
+  const givesNothing = (r) => r.system === null && !r.text && !r.media.length && !r.quote && !r.forwarded && !r.deleted;
+  /** One that gives nothing and is no sticker: a sticker is recognised also where it is not collected. */
+  const notRead = (r) => givesNothing(r) && !r.sticker;
 
   /** Bir satir ogesi -> {row, items} | null (sanallastirilmis/bos satir: icerik yok).
    * row: JSON'a girer; items: DOM ogeleri (medya kaydi icin), JSON'a girmez. */
@@ -242,7 +287,8 @@
       deleted: false, forwarded: false, media: [] };
     const sysEl = qf(rowEl, "system");
     if (sysEl) { r.system = textOf(sysEl); return { row: r, items: [] }; }
-    const mc = qf(rowEl, "container");
+    // msg-container; WhatsApp Web can draw a message without it (issue #41): then the row's own content element
+    const mc = qf(rowEl, "container") || (has(rowEl, "meta") ? idEl : null);
     if (!mc) return null;
     const quotes = qa(mc, "quote");
     const inQuote = (el) => quotes.some((q) => q.contains(el));
@@ -256,7 +302,7 @@
     r.text = sel.map((n) => textOf(n, skipEl)).filter(Boolean).join("\n");
     const meta = qf(mc, "meta");
     if (meta) r.meta = textOf(meta);
-    r.out = isOut(mc, scroller);
+    r.out = isOut(mc, scroller, mc === idEl);
     if (!r.out) {
       const au = qa(rowEl, "author").find((n) => !inQuote(n));
       if (au) r.author = (au.getAttribute("aria-label") || "").replace(/:\s*$/, "").trim() || null;
@@ -277,10 +323,13 @@
       if (v) add("video", v);
       else { const a = qa(mc, "audio").find((n) => !inQuote(n)); if (a) add("audio", a); }
     }
-    if (state.att && !items.length) { // sticker [U]: the one loaded picture of a bubble that is none of the kinds above
+    if (!items.length) { // sticker [U]: the one loaded picture of a bubble that is none of the kinds above
       const s = qa(mc, "image_blob").find((n) => !inQuote(n) && !previews.some((p) => p.contains(n)));
-      if (s) add("sticker", s);
+      if (s && state.att) add("sticker", s);
+      else if (s) r.sticker = true;   // collected only with attachments (issue #34)
     }
+    const more = qf(mc, "album_more");
+    if (more && items.length && !inQuote(more)) addHidden(r, more);
     if (state.att) for (const m of r.media) { const e = /\.([a-z0-9]{1,5})(?![a-z0-9])[^.]*$/i.exec(m.label); if (e) m.ext = e[1].toLowerCase(); }
     return { row: r, items };
   }
@@ -316,31 +365,44 @@
 
   const blobOf = (el) => qa(el, "image_blob").find((i) => i.complete && i.naturalWidth > 64) || null;
 
-  async function viewerFetch(thumbEl, kind) {
-    // Yuklenmemis medya: goruntuleyiciyi ac (indirmeyi tetikler), buyuk gorsel/video gelince al, kapat.
-    click(thumbEl);
-    let best = null;
-    const deadline = Date.now() + 9000 * state.pace;
-    while (Date.now() < deadline) {
-      await sleep(400);
-      const v = qf(document, "viewer");
-      if (!v) continue;
-      if (kind === "image") {
-        const img = qf(v, "viewer_img");
-        if (img && img.src.startsWith("blob:") && img.naturalWidth > 200) { best = img; break; }
-      } else {
-        const vid = qa(v, "viewer_video").find((x) => x.src && x.src.startsWith("blob:"));
-        if (vid) { best = vid; break; }
-      }
+  /** The one way into the viewer: click the tile, run fn while the viewer is open, close it on every way out. A viewer that was
+   * open before is not ours: it is closed first; when it does not close, nothing is taken (null). */
+  async function inViewer(el, waitMs, fn) {
+    if (qf(document, "viewer")) await closeViewer();
+    if (stopRequested || qf(document, "viewer")) return null;
+    const from = Date.now();
+    let open = false;
+    click(el);
+    try {
+      while (!(open = !!qf(document, "viewer")) && !stopRequested && Date.now() < from + waitMs) { await sleep(100); beat(); }
+      return open && !stopRequested ? await fn() : null;
+    } finally {
+      while (!open && stopRequested && !qf(document, "viewer") && Date.now() < from + 1500) await sleep(50);   // Stop right after the click: it may still come
+      await closeViewer();
     }
-    const got = best ? await fetchBlob(best.src) : null;
+  }
+  /** The one picture (gif, video) of a message that is not loaded: the viewer loads it. Only for a message with a single one: of
+   * an album the viewer shows picture 1, whatever tile was clicked (readAlbum). */
+  async function viewerFetch(thumbEl, kind) {
+    return inViewer(thumbEl, Math.max(400, 9000 * state.pace), async () => {
+      for (const end = Date.now() + Math.max(1500, 9000 * state.pace); Date.now() < end && !stopRequested; await sleep(200)) {
+        const v = qf(document, "viewer"), c = viewerCount(null);
+        if (!v || (c && c.at !== 1)) return null;    // an album after all, and not at its first picture
+        const got = kind === "image" ? qf(v, "viewer_img") : qa(v, "viewer_video").find((x) => x.src);
+        if (got && got.src.startsWith("blob:") && (kind !== "image" || got.naturalWidth > 200)) return fetchBlob(got.src);
+      }
+      return null;
+    });
+  }
+  async function closeViewer() {
     const esc = (t) => new KeyboardEvent(t, { key: "Escape", code: "Escape", keyCode: 27, which: 27, bubbles: true, cancelable: true });
     for (let i = 0; i < 3 && qf(document, "viewer"); i++) {
       const tgt = qf(document, "viewer") || document.body;
       tgt.dispatchEvent(esc("keydown")); tgt.dispatchEvent(esc("keyup"));
       await sleep(500);
     }
-    return got;
+    const x = qf(document, "viewer") && qf(qf(document, "viewer"), "viewer_close");
+    if (x) { click(x); await sleep(500); }
   }
 
   /** Bir satirin tek medya ogesini kaydet -> {mime, b64} | null (henuz hazir degil / indirilemedi). */
@@ -366,7 +428,9 @@
     state.att.late += 1;
     return null;
   }
-  async function saveItem(item, scroller, allowViewer, key, alone) {
+  // readyOnly: a picture only if it is there already (nothing is clicked, opened or waited for). Attachments of other
+  // kinds take no notice of it: their download is started once, then the key is dead.
+  async function saveItem(item, scroller, allowViewer, key, alone, readyOnly) {
     if (state.att && item.kind !== "image") {
       // already loaded: take the blob; else WhatsApp's own Download item. Nothing is opened or played (a played voice
       // message tells its sender). The menu belongs to the message: with several attachments it is not used.
@@ -387,9 +451,10 @@
       return res;
     }
     if (item.kind === "image") {
-      if (key && dead.has(key)) return null;
       const b = blobOf(item.el);
       if (b) return fetchBlob(b.src);
+      // a dead one is not clicked again; a picture that arrives late is still read above
+      if (readyOnly || (key && dead.has(key))) return null;
       const dl = qf(item.el, "download_btn");
       if (dl) {
         // Tiklayinca WhatsApp kucuk resim ogesini yeniden olusturur (eski oge DOM'dan duser): satiri kimlikle, ogeyi sirayla yeniden bul.
@@ -413,12 +478,12 @@
         if (key) dead.add(key);
         return null;
       }
-      return allowViewer ? viewerFetch(item.el, "image") : null;
+      return allowViewer && alone ? viewerFetch(item.el, "image") : null;   // several: readAlbums, by the viewer's counter
     }
     if (item.kind === "gif" || item.kind === "video") {
       const el = item.el.matches("video") ? item.el : item.el.querySelector("video[src^='blob:']");
       if (el && el.src && el.src.startsWith("blob:")) return fetchBlob(el.src);
-      return allowViewer ? viewerFetch(item.el, item.kind) : null;
+      return allowViewer && alone ? viewerFetch(item.el, item.kind) : null;
     }
     if (item.kind === "audio") {
       const el = item.el.matches("audio") ? item.el : item.el.querySelector("audio[src^='blob:']");
@@ -600,7 +665,7 @@
     const q = { op: "tab_round", rows, chat: title, today: mask.today || new Date().toLocaleDateString("sv-SE"),
       lang: mask.lang || LANG, packs: mask.packs || null, extra: mask.extra || null, chat_no: chatNo, gaps,
       transcripts: mask.transcripts || null,
-      opts: { media: !opts.noMedia, attachments: !!state.att, regex_steps: mask.regexSteps || null } };   // null: the core's budget for a tab round
+      opts: { media: !opts.noMedia || rows.some((r) => r.album), attachments: !!state.att, regex_steps: mask.regexSteps || null } };   // null: the core's budget for a tab round
     if (mask.boundary) q.boundary = mask.boundary;
     else q.select = { from: opts.from || null, to: opts.to || null, max: opts.max || null };
     return q;
@@ -625,7 +690,7 @@
   // mode: no media part is emitted before the final round has answered "new" (its leak check passed), and then only the
   // media that the returned messages reference (`mf`). A round that ends as leak, mismatch or none, an error or a closed
   // tab emits no media at all; a checkpoint carries none either (page memory holds the chat's media until the end).
-  function makeBundler(emit, chat, maxPartMb, sealCfg, run, maskFn) {
+  function makeBundler(emit, chat, maxPartMb, sealCfg, run, maskFn, unreadFn) {
     const session = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
     // muhurlu pakette dosya adinda da sohbet adi yok
     const slug = maskFn ? "masked" : sealCfg ? "sealed" : (fold(chat).replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 24) || "sohbet");
@@ -652,8 +717,9 @@
         if (body.rows) { // the rows never leave: the core masks them here and only its reply goes into the part
           const rowCount = body.rows.length;
           this_reply = complete(maskFn(body.rows, body.gaps || 0));
+          const unreadRows = unreadFn ? unreadFn(body.rows, this_reply) : 0;   // after the round: the core has its language then
           delete body.rows;
-          body = Object.assign(body, { masked: true, rowCount, round: this_reply });
+          body = Object.assign(body, { masked: true, rowCount, round: this_reply, unreadRows });
         }
       } else if (sealCfg) { // satirlar + sohbet adi yalniz muhurlu yukte; baslikta ad yok
         if (body.rows) {
@@ -929,6 +995,8 @@
   }
   const isoNum = (s) => (s ? +s.replace(/-/g, "") : null);
 
+  // The row's content is there. Without msg-container (issue #41) the time alone is not it: such a row is still filling.
+  const hasContent = (rowEl) => has(rowEl, "container") || has(rowEl, "system") || (has(rowEl, "meta") && shown(rowEl).some((p) => !p.time));
   function viewportRows(sc) {
     const r = sc.getBoundingClientRect();
     return [...sc.querySelectorAll(SEL.row[0])].filter((el) => {
@@ -937,13 +1005,17 @@
     });
   }
 
-  /** Gorunur satirlarin icerigi (sanal liste) olusana kadar bekler. */
-  async function settle(sc, maxMs = 3500) {
+  /** Gorunur satirlarin icerigi (sanal liste) olusana kadar bekler. matters(id): only these rows are waited for. */
+  async function settle(sc, maxMs = 3500, matters = () => true) {
     await sleep(250 * state.pace);
     const end = Date.now() + maxMs * state.pace;
     while (Date.now() < end) {
       const rows = viewportRows(sc);
-      if (rows.every((el) => qf(el, "container") || qf(el, "system") || !el.querySelector("[" + SEL.row_id_attr + "]"))) return true;
+      if (rows.every((el) => {
+        if (hasContent(el)) return true;
+        const idEl = el.querySelector("[" + SEL.row_id_attr + "]");
+        return !idEl || !matters(idEl.getAttribute(SEL.row_id_attr));
+      })) return true;
       await sleep(150);
     }
     return false;
@@ -986,30 +1058,220 @@
     segs.cur = run;
   }
 
+  /** A media item that was read: its key and type on the item, its bytes to the bundler. k: its name outside mask mode. */
+  async function keepMedia(st, opts, bundler, m, k, res) {
+    if (!res) return;
+    if (res.skip) { m.skip = res.skip; return; }
+    if (res.ext) m.ext = res.ext;
+    // mask mode: the key that leaves the page is media-<n> (the order of saving); k (built from the row id) stays here
+    const outKey = opts.mask ? "media-" + (st.seq += 1) : k;
+    m.key = outKey; m.mime = res.mime;
+    delete m.skip;
+    await bundler.addMedia(outKey, res.mime, res.b64);
+  }
+
+  // ------------------------------------------------------------------ albums with more pictures than tiles (issue #44)
+  // The page draws four tiles and '+N' on the last one; N counts the picture of that tile too [V, one album: '+3' = 6].
+  // row.album = {tiles, more: N | null (no number), total: the number the viewer's own counter showed}. The pictures without
+  // a tile are media items with skip "album_rest" (the reason of their own) until they are fetched. They are made from the
+  // tile alone, so a round without media has the same number of items (join key `k`).
+  function addHidden(r, el) {
+    const m = /^\D*(\d{1,3})\D*$/.exec(el.textContent || ""), more = m ? +m[1] : 0;
+    r.album = { tiles: r.media.length, more: more || null };
+    fitAlbum(r, r.media.length + (more ? more - 1 : 1));
+  }
+  const hidden = (m) => !m.key && m.skip === "album_rest";
+  /** A picture still to be fetched, with or without a tile. */
+  const wanted = (m) => hidden(m) || (m.kind === "image" && !m.key && !m.skip);
+  /** The messages that are read in the viewer by its counter: '+N', or several pictures of which one did not load in its tile. */
+  const isAlbum = (r, noMedia) => !!r.album || (!noMedia && r.media.length > 1 && r.media.some(wanted));
+  function fitAlbum(r, total) {
+    while (r.media.length < total) r.media.push({ kind: "image", key: null, mime: null, label: "", skip: "album_rest" });
+    while (r.media.length > total && hidden(r.media[r.media.length - 1])) r.media.pop();
+  }
+  /** What leaves the page of an album: expected (null: no number on the tile), fetched, sure: the viewer's counter showed that number. */
+  const albumOf = (r) => ({ tiles: r.album.tiles, expected: r.album.total || (r.album.more ? r.album.tiles + r.album.more - 1 : null),
+    fetched: r.media.filter((m) => m.key).length, sure: !!r.album.total });
+  /** Mask mode: the core returns neither row ids nor these counts. One item of every album gets a media key for the time of the
+   * call; it leads from a message of the reply back to its row. isNew(row id): called for every album in the reply. */
+  function withAlbums(rows, noMedia, call, isNew) {
+    const at = new Map(), spot = (r) => (r.album ? Math.min(r.album.tiles, r.media.length - 1) : r.media.findIndex(wanted));
+    let n = Math.max(0, ...rows.flatMap((r) => r.media.map((m) => +String(m.key || "").replace("media-", "") || 0)));
+    const reply = call(rows.map((r) => {
+      if (!isAlbum(r, noMedia)) return r;
+      const i = spot(r);
+      const key = r.media[i].key || "media-" + (n += 1);
+      at.set(key, r);
+      return Object.assign({}, r, { media: r.media.map((m, j) => (j === i ? Object.assign({}, m, { key }) : m)) });
+    }));
+    for (const m of at.size && reply && reply.chat ? reply.chat.msgs : []) {
+      const r = at.get((m.mf || []).find((k) => at.has(k)));
+      if (r) {
+        const i = spot(r);
+        if (r.album) m.album = { expected: r.album.expected, fetched: r.album.fetched, sure: r.album.sure };
+        if (!r.media[i].key) { m.mf[i] = null; if (m.mx) m.mx[i] = null; }
+        if (m.mr) r.media.forEach((x, j) => { if (hidden(x)) m.mr[j] = x.skip; else if (j === i && !x.key) m.mr[j] = x.skip || "failed"; });
+        if (isNew) isNew(r.id);
+      }
+      if (noMedia) delete m.mf;
+    }
+    return reply;
+  }
+
+  // The viewer shows '2 of 6' for a picture of an album; it goes on into the next message, where the counter is gone or another
+  // one. Only its own element counts: the whole text of exactly one element without children, not in the caption. The form with
+  // a slash is not verified (a date looks like it): taken only when its total is the one the tile says. No text leaves here.
+  function viewerCount(expected) {
+    const v = qf(document, "viewer"), found = [];
+    for (const n of v ? v.querySelectorAll("*") : []) {
+      if (n.childElementCount || n.closest(SEL.viewer_caption[0])) continue;
+      const m = /^(\d{1,3})( of | ?\/ ?)(\d{1,3})$/.exec((n.textContent || "").replace(/[\u200e\u200f]/g, "").trim());
+      if (m && (m[2] === " of " || +m[3] === expected)) found.push({ at: +m[1], total: +m[3] });
+    }
+    return found.length === 1 && found[0].at >= 1 && found[0].at <= found[0].total ? found[0] : null;
+  }
+  /** Press the viewer's own button, known by its exact label alone -> done. Any other language: nothing is pressed. */
+  function viewerPress(key) {
+    const v = qf(document, "viewer"), b = v ? qa(v, key).filter((n) => n.matches('button, [role="button"]')) : [];
+    if (b.length !== 1 || b[0].disabled || b[0].getAttribute("aria-disabled") === "true") return false;
+    click(b[0]);
+    return true;
+  }
+  /** Wait until the counter has gone from `was` to `at` -> {src} of the loaded picture (another one than `old`), {} when it did
+   * not load in time or is none (a video), null: stop here (Stop, time, viewer closed, counter gone, another total, a jump).
+   * Network waits: not shortened by pace. */
+  async function viewerStep(was, at, total, old, end, wantPicture) {
+    let last = null, odd = 0;
+    for (const from = Date.now(); Date.now() < from + 9000;) {
+      await sleep(100);
+      beat();
+      const v = qf(document, "viewer");
+      if (stopRequested || Date.now() >= end || !v) return null;
+      const c = viewerCount(total);
+      if (c && c.total === total && c.at === was) { if (Date.now() > from + 3000) return null; continue; }
+      if (!c || c.total !== total || c.at !== at) { if ((odd += 1) > 3) return null; continue; }   // it may be drawn anew: a moment
+      odd = 0;
+      const img = qf(v, "viewer_img");
+      if (!wantPicture || (!img && qf(v, "viewer_video"))) return {};
+      if (img && img.src !== old && img.src.startsWith("blob:") && img.complete && img.naturalWidth > 200 && img.src === last) return { src: img.src };
+      last = img && img.src;
+    }
+    return {};
+  }
+
+  /** The pictures of one message through the viewer: from picture 1 on with its own "next", never beyond the last. A picture is
+   * saved only while the counter shows its place and the total, and only when no other place has the same address (then the
+   * step did not work): a wrong picture in a place would be worse than a missing one. order: the items of the tiles in page
+   * order, srcs: the address per tile, both taken before the viewer opened: the page can draw a tile anew at any time. */
+  async function readAlbum(row, order, srcs, end, save) {
+    const a = row.album, expected = a ? albumOf(row).expected : row.media.length;
+    let c = null;
+    for (const from = Date.now(); !c && Date.now() < from + 3000;) {
+      if (stopRequested || Date.now() >= end) return;
+      if (!(c = viewerCount(expected))) await sleep(100);
+    }
+    if (!c || c.total < order.length || (!a && c.total !== expected)) return;
+    const total = c.total;
+    if (a) { a.total = total; fitAlbum(row, total); }          // the viewer's number has the last word over the tile's
+    for (let at = c.at; at > 1; at--) {
+      if (!viewerPress("viewer_prev") || !await viewerStep(at, at - 1, total, null, end, false)) return;
+    }
+    const seen = new Set();
+    // the viewer counts in the order of the page; the items of a message have the gifs after the pictures (file names hang on it)
+    const place = order.slice();
+    for (let i = place.length; i < row.media.length; i++) place.push(i);
+    let old = null;
+    for (let at = 1; at <= total && place.slice(at - 1).some((i) => wanted(row.media[i])); at++) {
+      const i = place[at - 1], m = row.media[i];
+      if (at > 1 && !viewerPress("viewer_next")) return;
+      const p = await viewerStep(at - 1, at, total, old, end, true);
+      if (!p) return;
+      if (!p.src) continue;
+      if (srcs[i] && srcs[i] !== p.src && srcs.includes(p.src)) return;   // the picture of another tile: not the order of the album
+      const twice = seen.has(p.src) || srcs.some((s, j) => s === p.src && j !== i);
+      seen.add(old = p.src);
+      if (twice || !wanted(m)) continue;
+      const res = await fetchBlob(p.src), now = viewerCount(total), img = qf(document, "viewer") && qf(qf(document, "viewer"), "viewer_img");
+      if (!now || now.at !== at || now.total !== total || !img || img.src !== p.src) return;
+      await save(i, res);
+    }
+  }
+
+  /** All albums of the round, newest first, after everything else. fresh(): the row ids whose message this round returns | null
+   * (all). An album has opts.albumSec (90) in the viewer, all together, the way to them included, opts.albumsSec (600); what is
+   * left stays missing. */
+  async function readAlbums(st, opts, bundler, fresh) {
+    const sc = document.querySelector(SEL.msg_scroller[0]);
+    // (a tile whose download failed is not a reason to go: it is dead)
+    let ids = st.order.filter((id) => {
+      const r = st.rows.get(id);
+      return r && isAlbum(r, opts.noMedia) && r.media.some((m, i) => hidden(m) || (wanted(m) && !dead.has(shortId(id) + "-" + (i + 1))));
+    });
+    if (opts.noMedia || !ids.length || stopRequested) return;
+    const only = fresh();
+    if (only) ids = ids.filter((id) => only.has(id));
+    const roundEnd = Date.now() + (+opts.albumsSec || 600) * 1000;
+    for (const id of ids.reverse()) {
+      if (stopRequested || Date.now() >= roundEnd) break;
+      beat({ phase: "albums", albums: ids.length });
+      const row = st.rows.get(id), tileCount = row.album ? row.album.tiles : row.media.length;
+      let rowEl = await st.goTo(id, roundEnd), tiles = [];
+      for (const end = Date.now() + 4000; rowEl && !stopRequested;) {   // a row fetched back may still be filling
+        const got = parseRow(rowEl, sc);
+        tiles = got && got.items.every((x, i) => row.media[i] && x.kind === row.media[i].kind) ? got.items.map((x) => x.el) : [];
+        if (tiles.length === tileCount || Date.now() >= end) break;
+        await sleep(200);
+        rowEl = st.rowAt(id);
+      }
+      if (!rowEl || stopRequested || tiles.length !== tileCount) continue;
+      // the page order, read in one go with the tiles, while all of them are in the row (later one can be drawn anew)
+      const drawn = [...rowEl.querySelectorAll("*")], at = tiles.map((t) => drawn.indexOf(t));
+      if (!rowEl.isConnected || at.includes(-1)) continue;
+      const order = tiles.map((_, i) => i).sort((x, y) => at[x] - at[y]), srcs = tiles.map((t) => { const b = blobOf(t); return b && b.src; });
+      const y = rowEl.getBoundingClientRect().top, top = sc.scrollTop;
+      const end = Math.min(roundEnd, Date.now() + (+opts.albumSec || 90) * 1000);
+      try {
+        await inViewer(tiles[order[order.length - 1]], Math.max(1500, Math.min(9000, end - Date.now())), () => readAlbum(row, order, srcs, end,
+          (i, res) => keepMedia(st, opts, bundler, row.media[i], shortId(id) + "-" + (i + 1), res)));
+      } finally {
+        const el = st.rowAt(id);
+        if (el) sc.scrollTop += el.getBoundingClientRect().top - y; else sc.scrollTop = top;      // the list stands where it was
+      }
+    }
+  }
+
   async function collectChat(title, opts, bundler) {
     const sc = document.querySelector(SEL.msg_scroller[0]);
     if (!sc) throw ownErr(T("err_scroller"));
-    const st = { order: [], segs: [], rows: new Map(), divBefore: new Map(), saved: new Set(), tries: new Map(), olderPrompt: false, seq: 0 };
+    const st = { order: [], segs: [], rows: new Map(), pending: new Map(), divBefore: new Map(), saved: new Set(), tries: new Map(), olderPrompt: false, seq: 0 };
     const fromNum = isoNum(opts.from);
     let mdy = false;
+    let lookUntil = Infinity;   // the end of the second look's time budget (or of its present part)
 
     // Bir satiri ayristir/kaydet; medya henuz yuklenmediyse sonraki ziyarette tekrar dener.
     // last=true: son tarama (goruntuleyici dahil, deneme siniri yukseltilir).
-    const handleRow = async (rowEl, last) => {
+    // readyOnly=true: only what is there already (no viewer); such a look does not count as a try.
+    const handleRow = async (rowEl, last, readyOnly) => {
       const idEl = rowEl.querySelector("[" + SEL.row_id_attr + "]");
       if (!idEl) return;
       const id = idEl.getAttribute(SEL.row_id_attr);
       let row = st.rows.get(id);
       // Bilinen, medyasiz (ya da sistem) satir bir daha degismez: her kaydirma adiminda yeniden ayristirmak gereksiz is
       // (sanal listede ayni ~50 satir adim basina tekrar tekrar gorunur).
-      if (row && (row.system !== null || (row.media.length === 0 && opts.noMedia) || (row.media.length === 0 && row.text !== ""))) return;
+      if (row && (row.system !== null || (row.media.length === 0 && opts.noMedia && !notRead(row)) || (row.media.length === 0 && row.text !== ""))) return;
       if (!row) {
         const rm = qf(rowEl, "read_more");
         if (rm) { click(rm); await sleep(250 * state.pace); }
       }
       const got = parseRow(rowEl, sc);
       if (!got) return;
-      if (!row) {
+      // a side once seen is kept: a later look that does not show it (pictures as wide as the list) does not take it away
+      const before = row || st.pending.get(id);
+      if (before && before.out !== null && got.row.out === null) Object.assign(got.row, { out: before.out }, before.out ? { author: null } : {});
+      // Not collected, and read again by a later look: a message whose side does not show (it is given to nobody), and a row
+      // without msg-container from which nothing was read yet (it may still be filling). Counted when it stays so.
+      if (!row && got.row.system === null && (got.row.out === null || (notRead(got.row) && !has(rowEl, "container")))) { st.pending.set(id, got.row); return; }
+      if (!row || (notRead(row) && !notRead(got.row))) {
         row = got.row;
         st.rows.set(id, row);
         const m = STAMP_RE.exec(row.stamp || "");
@@ -1017,6 +1279,10 @@
         if (m && +m[1] > 12) mdy = false;
       } else if (got.row.media.length > row.media.length) {
         row.media.push(...got.row.media.slice(row.media.length)); // albumun gec yuklenen kucuk resimleri
+      }
+      if (got.row.album && row !== got.row) {   // '+N' came or changed after the first look (issue #44)
+        row.album = got.row.album;
+        for (const m of row.media.slice(0, row.album.tiles)) if (m.skip === "album_rest") delete m.skip;
       }
       if (state.att) for (const m of row.media) if (opts.noMedia || !state.att.kinds.has(m.kind)) m.skip = "off";
       if (opts.noMedia) return;
@@ -1026,16 +1292,11 @@
         const k = shortId(id) + "-" + (i + 1);
         const tries = st.tries.get(k) || 0;
         if (tries >= (last ? 8 : 4)) continue;
-        st.tries.set(k, tries + 1);
-        const res = await saveItem(it, sc, tries >= 1 || last, k, row.media.length === 1);
-        if (res && res.skip) m.skip = res.skip;
-        else if (res) {
-          if (res.ext) m.ext = res.ext;
-          // mask mode: the key that leaves the page is media-<n> (the order of saving); k (built from the row id) stays here
-          const outKey = opts.mask ? "media-" + (st.seq += 1) : k;
-          m.key = outKey; m.mime = res.mime;
-          await bundler.addMedia(outKey, res.mime, res.b64);
-        }
+        if (last && stopRequested) break;   // second look: no further viewer or click
+        const quick = readyOnly || (last && m.kind === "image" && Date.now() >= lookUntil);
+        if (!quick) st.tries.set(k, tries + 1);
+        const res = await saveItem(it, sc, !quick && (tries >= 1 || last), k, row.media.length === 1, quick);
+        await keepMedia(st, opts, bundler, m, k, res);
       }
     };
 
@@ -1050,7 +1311,7 @@
           if (!idEl) continue;
           const id = idEl.getAttribute(SEL.row_id_attr);
           ids.push(id);
-          if (cur && !st.divBefore.has(id) && (qf(el, "container") || qf(el, "system"))) st.divBefore.set(id, cur);
+          if (cur && !st.divBefore.has(id) && isDrawn(el)) st.divBefore.set(id, cur);
           await handleRow(el);
         } else if (el.children.length === 0 && !el.closest(SEL.row[0])) {
           const t = (el.textContent || "").trim();
@@ -1062,7 +1323,7 @@
       return ids.length;
     };
 
-    const realCount = () => [...st.rows.values()].filter((r) => r.system === null).length;
+    const realCount = () => [...st.rows.values()].filter((r) => r.system === null && !notRead(r)).length;
     const oldestDay = () => {
       let min = null;
       for (const id of st.order) { const r = st.rows.get(id); const d = r && stampDay(r.stamp, mdy); if (d && (min === null || d < min)) min = d; }
@@ -1140,40 +1401,176 @@
       if (opts.debug) state.log("adim " + steps + " ust=" + (sc.scrollTop | 0) + " yuk=" + sc.scrollHeight + " sira=" + st.order.length + " stale=" + stale);
     }
     // icerigi eksik (sanal) satirlari ve medyasi eksik satirlari tek tek ziyaret et
+    // (a picture marked dead is visited too: it may have arrived since)
     const needRows = () => st.order.filter((id) => {
       const r = st.rows.get(id);
-      return !r || (!opts.noMedia && r.media.some((m, i) => !m.key && !m.skip && !dead.has(shortId(id) + "-" + (i + 1)) && (st.tries.get(shortId(id) + "-" + (i + 1)) || 0) < 8));
+      return !r || (!opts.noMedia && r.media.some((m, i) => !m.key && !m.skip && (m.kind === "image" || !dead.has(shortId(id) + "-" + (i + 1))) && (st.tries.get(shortId(id) + "-" + (i + 1)) || 0) < 8));
     });
-    for (let pass = 0; pass < 2 && !stopRequested; pass++) {
-      const need = needRows();
-      if (!need.length) break;
-      beat({ phase: "revisit", revisit: need.length });
-      for (const id of need) {
-        if (stopRequested) break;
+    const unsavedPicture = (id) => !opts.noMedia && !!st.rows.has(id) && st.rows.get(id).media.some((m) => m.kind === "image" && !m.key && !m.skip);
+    const rowAt = (id) => { const el = sc.querySelector("[" + SEL.row_id_attr + '="' + CSS.escape(id) + '"]'); return el && el.closest(SEL.row[0]); };
+    const headTitle = () => { const h = qf(document, "header_title"); return h ? h.textContent : ""; };
+    // The second look (issue #28) has three parts, each with an end on the clock (lookUntil: no viewer after it):
+    //   1. messages never read whose row is drawn now: one visit each                      unreadMs
+    //   2. pictures not saved yet                                                          lookSec, starts after part 1
+    //   3. messages still not read: what has come meanwhile, then one visit to the others  what part 1 left of unreadMs
+    // So neither can use up the time of the other, and the whole look ends after lookSec + unreadSec + the visit under way.
+    const head = headTitle();
+    let unreadMs = (+opts.unreadSec || 240) * 1000;
+    let left = false;   // the list shows another chat now: nothing is scrolled any more
+    const drawnIds = () => [...sc.querySelectorAll("[" + SEL.row_id_attr + "]")].map((el) => el.getAttribute(SEL.row_id_attr));
+    let seen = new Set(drawnIds());   // the rows of the last look that was at this chat
+    // newest first: the end of a burst is what the first look misses
+    const unread = () => st.order.filter((id) => !st.rows.has(id)).reverse();
+    const here = new Set(unread().filter((id) => seen.has(id)));   // unread rows drawn where the first look ended
+    const hereFromEnd = sc.scrollHeight - sc.scrollTop;
+    // a row that stays empty is waited for at its own visit only, not whenever it is in view
+    const settleFor = (id) => settle(sc, 2500, (x) => !stopRequested && (x === id || st.rows.has(x)));
+    // The list may keep only the rows around the visible part: scroll until the row is drawn again. The direction comes
+    // from the drawn rows the collector knows (a message that arrived during the round is not one). A row below them is
+    // reached from the newest rows upwards; one of `here` with one jump back to about where it was drawn.
+    const reach = async (id, until) => {
+      const at = st.order.indexOf(id);
+      let dir = 0, jumped = false, back = here.has(id);
+      for (let step = 0, stuck = 0; step < 300 && stuck < 3 && !stopRequested && Date.now() < until && !rowAt(id); step++) {
+        const drawn = drawnIds();
+        const known = drawn.map((x) => st.order.indexOf(x)).filter((i) => i >= 0);
+        if (headTitle() !== head) left = true;
+        else if (known.length) dir = at > Math.max(...known) ? 1 : at < Math.min(...known) ? -1 : 0;
+        // only unknown rows: newer messages of this chat (go up to the known ones) if the list was just sent to its end or
+        // still draws a row of the last look; else it is another chat (same name, or the header has not changed yet)
+        else if (drawn.length) { if (head && (jumped || drawn.some((x) => seen.has(x)))) dir = -1; else left = true; }
+        if (left || !dir) break;
+        if (drawn.length) seen = new Set(drawn);
+        const top = sc.scrollTop;
+        jumped = dir > 0;
+        if (jumped) sc.scrollTop = sc.scrollHeight;
+        else {
+          // one screen below the old place: the heights may have changed, and the way on is up
+          const far = back ? top - (sc.scrollHeight - hereFromEnd + sc.clientHeight) : 0;
+          back = false;
+          sc.scrollBy({ top: -Math.max(far, sc.clientHeight * 0.6) });
+        }
+        await settleFor(id);
+        await pause(0.3, 0.8);
+        stuck = sc.scrollTop === top ? stuck + 1 : 0;
+        if (stuck) await sleep(200);
         beat();
-        const el = sc.querySelector("[" + SEL.row_id_attr + '="' + CSS.escape(id) + '"]');
-        const rowEl = el && el.closest(SEL.row[0]);
-        if (!rowEl) continue;
-        rowEl.scrollIntoView({ block: "center" });
-        await settle(sc, 2500);
-        await handleRow(rowEl, true);
       }
+      return rowAt(id);
+    };
+    // quick: read the text and take what is loaded; no viewer, no wait for a picture
+    const visit = async (id, quick, until) => {
+      beat();
+      // other media (attachments) only where the row is drawn: no scrolling for them
+      const rowEl = unsavedPicture(id) || !st.rows.has(id) ? await reach(id, until) : rowAt(id);
+      if (!rowEl) return;
+      rowEl.scrollIntoView({ block: "center" });
+      await settleFor(id);
+      await handleRow(rowEl, true, quick);
+      if (quick || !unsavedPicture(id)) return;
+      // still loading (no blob yet): wait for it; a network wait, so pace does not shorten it
+      const loading = () => { const el = rowAt(id); return !!el && qa(el, "image_thumb").some((t) => !blobOf(t)); };
+      for (const end = Math.min(lookUntil, Date.now() + 4000); Date.now() < end && !stopRequested && loading();) { await sleep(250); beat(); }
+      const again = rowAt(id);
+      if (again) await handleRow(again, true);
+    };
+    const visitAll = async (ids, quick, until = lookUntil) => {
+      for (const id of ids) {
+        if (left || stopRequested || Date.now() >= until) break;
+        await visit(id, quick, until);
+      }
+    };
+    const first = needRows();
+    if (first.length) beat({ phase: "revisit", revisit: first.length });
+
+    // 1.
+    let from = Date.now();
+    lookUntil = from + unreadMs;
+    await visitAll(here, true);
+    unreadMs -= Date.now() - from;
+
+    // 2. Pass 0 takes the pictures that have arrived already, in at most half of the time, so a few newest pictures that
+    // never load cannot keep older ones out; passes 1 and 2 give the rest the viewer and the wait.
+    const budget = (+opts.lookSec || 120) * 1000;
+    from = Date.now();
+    lookUntil = from + budget;
+    for (let pass = 0; pass < 3 && !left && !stopRequested; pass++) {
+      const quick = pass === 0;
+      const need = needRows().reverse().filter((id) => st.rows.has(id) && (!quick || unsavedPicture(id)));
+      await visitAll(need, quick, quick ? from + budget / 2 : lookUntil);
     }
+
+    // 3. The rows of `here` come first: one that the list dropped during part 2 is fetched back, one still drawn only has
+    // to be read once its content is there (up to 15 s for all of them together).
+    const late = new Set(unread());
+    from = Date.now();
+    lookUntil = from + unreadMs;
+    await visitAll([...here].filter((id) => late.has(id) && !rowAt(id)), true);
+    for (const end = Math.min(lookUntil, Date.now() + 15000); late.size && !left && !stopRequested && headTitle() === head;) {
+      const drawn = [...here].filter((id) => !st.rows.has(id)).map(rowAt).filter(Boolean);
+      for (const el of drawn) if (hasContent(el)) await handleRow(el, true, true);
+      if (Date.now() >= end || drawn.every(hasContent)) break;
+      await sleep(250);
+      beat();
+    }
+    // the others, and the pictures of the messages read just now
+    const rest = needRows().reverse().filter((id) => late.has(id) && (st.rows.has(id) || !here.has(id)));
+    await visitAll(rest.sort((x, y) => st.rows.has(y) - st.rows.has(x)), false);
+    // for the albums (issue #44): the row of a message in the middle of the list, fetched back when the list has dropped it
+    st.rowAt = rowAt;
+    st.goTo = async (id, until) => {
+      const el = left ? null : await reach(id, until);
+      if (!el) return null;
+      el.scrollIntoView({ block: "center" });
+      await settleFor(id);
+      return rowAt(id);
+    };
     return st;
   }
 
   // ------------------------------------------------------------------ calistir
   /** Satirlar (DOM sirasi, gun basligi ekli): son parca ve ara kayit ayni bicimi kullanir. */
+  // A row that was drawn and not read is marked `unread` (issue #41); of a pending one only what dates it goes along, so
+  // the core makes no message of it.
   function rowsOf(st) {
     return st.order.map((id) => {
-      const r = st.rows.get(id);
-      return r ? Object.assign({}, r, { divider: st.divBefore.get(id) || null }) : null;
+      const r = st.rows.get(id), lost = r ? null : st.pending.get(id);
+      if (!r && !lost) return null;
+      const row = r ? Object.assign({}, r) : Object.assign({}, lost, { author: null, text: "", quote: null, deleted: false,
+        forwarded: false, media: [] });
+      if (lost ? !lost.sticker : notRead(r)) row.unread = true;
+      // a pending row is one unread message and nothing else: its pictures are not counted again
+      return Object.assign(row, { divider: st.divBefore.get(id) || null, album: r && r.album ? albumOf(r) : undefined });
     }).filter(Boolean);
   }
+  // Mask mode: how many unread rows (issue #41) stand in what the round returns, counted here so that nothing of a single
+  // row leaves the page. The core dates them (a row without a date of its own takes its neighbours'); a row whose place is
+  // unclear counts: no day, or no time on the day of a limit, or the minute of the limit. The rows are those of the
+  // messages: with a boundary the ones after it (before until_iso), from / to / max do not apply then; without one from / to,
+  // and with a binding max none older than the oldest message returned. (`import` has the same rule: wa_web.unread_in_range.)
+  function countUnread(core, rows, today, reply, boundary, opts) {
+    if (!rows.some((r) => r.unread)) return 0;
+    const when = core.call({ op: "web", f: "resolve_when", a: [rows, today] }).r;
+    const kept = ((reply && reply.chat && reply.chat.msgs) || []).filter((m) => m.s).map((m) => m.dt).sort();
+    const low = boundary ? null : opts.from, high = boundary ? null : opts.to;
+    const floor = boundary ? boundary.last_iso : opts.max && kept.length >= opts.max ? kept[0] : null;
+    const until = boundary && boundary.until_iso;
+    const two = (n) => String(n).padStart(2, "0");
+    return when.filter(([day, hm], i) => {
+      if (!rows[i].unread) return false;
+      if (!day) return true;
+      const at = hm ? day + "T" + two(hm[0]) + ":" + two(hm[1]) : null;
+      if (floor && (at ? at < floor : day < floor.slice(0, 10))) return false;
+      if (until && (at ? at >= until : day > until.slice(0, 10))) return false;
+      return !(low && day < low) && !(high && day > high);
+    }).length;
+  }
+  /** Rows the page listed and never drew. */
+  const neverDrawn = (st) => st.order.filter((id) => !st.rows.has(id) && !st.pending.has(id)).length;
   function infoOf(st, opts, extra) {
     return Object.assign({ exportedAt: new Date().toISOString(), today: new Date().toLocaleDateString("sv-SE"),
       opts: { from: opts.from, to: opts.to, max: opts.max, noMedia: opts.noMedia },
-      gaps: Math.max(0, st.segs.length - 1), olderOnPhone: st.olderPrompt, emptyRows: st.order.length - st.order.filter((id) => st.rows.has(id)).length }, extra || {});
+      gaps: Math.max(0, st.segs.length - 1), olderOnPhone: st.olderPrompt, emptyRows: neverDrawn(st) }, extra || {});
   }
 
   async function exportChat(name, opts, emit, run) {
@@ -1186,15 +1583,27 @@
     beat({ phase: "opened" });
     await pause(1.0, 2.0);
     const chatNo = opts.mask ? (+opts.mask.chatNo || 1) + run.written : 0;
-    const maskFn = opts.mask ? (rows, gaps) => run.core.call(maskRequest(opts.mask, title, rows, opts, chatNo, gaps)) : null;
-    const bundler = makeBundler(emit, title, opts.maxPartMb, !maskFn && opts.seal && opts.seal.kid && opts.seal.key ? opts.seal : null, run, maskFn);
+    let returned = null;   // mask mode: the row ids of the albums in the newest reply
+    const maskFn = opts.mask ? (rows, gaps) => {
+      returned = new Set();
+      return withAlbums(rows, opts.noMedia, (sent) => run.core.call(maskRequest(opts.mask, title, sent, opts, chatNo, gaps)), (id) => returned.add(id));
+    } : null;
+    const unreadFn = maskFn ? (rows, reply) => countUnread(run.core, rows, opts.mask.today || new Date().toLocaleDateString("sv-SE"),
+      reply, opts.mask.boundary, opts) : null;
+    const bundler = makeBundler(emit, title, opts.maxPartMb, !maskFn && opts.seal && opts.seal.kid && opts.seal.key ? opts.seal : null, run, maskFn, unreadFn);
     const st = await collectChat(title, opts, bundler);
+    await readAlbums(st, opts, bundler, () => {
+      if (maskFn) maskFn(rowsOf(st), Math.max(0, st.segs.length - 1));
+      return returned;
+    });
     const rows = rowsOf(st);
-    const empty = st.order.length - rows.length;
+    const empty = neverDrawn(st);
     const media = rows.reduce((n, r) => n + r.media.filter((m) => m.key).length, 0);
-    const missing = rows.reduce((n, r) => n + r.media.filter((m) => !m.key && (state.att ? m.skip !== "off" : m.kind !== "document")).length, 0);
     const stopped = stopRequested;
     const parts = await bundler.finish(rows, infoOf(st, opts, stopped ? { stopped: true } : {}));
+    // an album the round does not return (known from an earlier one) was not opened: its pictures are not missing
+    const known = (r, m) => !!returned && isAlbum(r, opts.noMedia) && wanted(m) && !returned.has(r.id);
+    const missing = rows.reduce((n, r) => n + r.media.filter((m) => !m.key && !known(r, m) && (state.att ? m.skip !== "off" : m.kind !== "document")).length, 0);
     if (maskFn) {
       const r = bundler.reply() || {};
       if (r.state === "new") run.written += 1;
@@ -1268,7 +1677,7 @@
     return status;
   }
 
-  window.__waCollect = { SEL, run, stop, loadCore, hookDownloads, stopped: () => stopRequested, seal, headerAad, listChats, openChat, parseRow, pickChat, normName, squash, partBlob, blobToB64, textOf, quoteText, shortId, mergeOrder, mergeSegments, makeBundler, stampDay };
+  window.__waCollect = { SEL, run, stop, loadCore, hookDownloads, stopped: () => stopRequested, seal, headerAad, listChats, openChat, parseRow, pickChat, normName, squash, partBlob, blobToB64, textOf, quoteText, shortId, mergeOrder, mergeSegments, makeBundler, stampDay, countUnread };
   if (window.__WA_OPTS) {
     const o = window.__WA_OPTS;
     delete window.__WA_OPTS;
