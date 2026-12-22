@@ -295,7 +295,7 @@ ROWS = [
      ["İrtibat: {L1} [telefon]", "İrtibat: {L2} [telefon]", "Kişi ? bey aradı"]),     # iki adda ortak parca: notr etiket
     ("Z2", None, ["Tel: Sıcak Çorba 0500 000 11 22", ("Brin Tamsel", "sıcak çorba içtik"), ("Brin Tamsel", "Sıcak hava var"),
                   ("Brin Tamsel", "çorba soğudu")], ["Tel: {L1} [telefon]", "sıcak çorba içtik", "Sıcak hava var", "çorba soğudu"]),
-    ("Z2", None, ["Zelvo bey aradı"], ["Zelvo bey aradı"]),               # ogrenilmis ad yok: main gibi (satir basi supheli)
+    ("Z2", None, ["Zelvo bey aradı"], ["{L1} bey aradı"]),                # #40: listede olmayan ad satir basinda da addir
     ("Z2", None, ["dün Zelvo bey aradı"], ["dün {L1} bey aradı"]),        # main gibi (cumle ortasi hitap)
     # ==== 5. tur (T5: dorduncu bagimsiz inceleme)
     # ---- T5MB3: iyelik ekli sektor sozcugu ticari ad kurar; tek dislama durdurma listesi (genel niteleme)
