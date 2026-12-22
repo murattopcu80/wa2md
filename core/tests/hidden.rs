@@ -148,6 +148,81 @@ fn ordinary_text_and_emoji_sequences_stay_as_they_are() {
                ["yük\u{200b}ler 👨\u{200d}👩\u{200d}👧 Kişi 1 ❤\u{fe0f}"]);
 }
 
+/// Findings of the first review: raw text in brackets, look-alikes and marks next to hidden characters, decomposed words
+#[test]
+fn no_word_comes_back_and_no_reading_is_missed() {
+    for (text, never) in [("[Mehmet\u{200b}xyz g\u{200b}e\u{200b}l\u{200b}d\u{200b}i ve Xan\u{200b}dor da geldi]", "Mehmet"),
+                          ("[0500 000 00 00\u{200b}5 g\u{200b}e\u{200b}l\u{200b}di ve Xan\u{200b}dor da geldi]", "0500"),
+                          ("[Meh\u{200b}met Yıl\u{200b}maz, Orhan]", "Mehmet"), ("Ayşe 1\u{fe0f}\u{20e3} Orhan Vexlar 0500 000 00 00", "Vexlar"),
+                          ("ⓧ\u{200b}ⓐ\u{200b}ⓝ\u{200b}ⓓ\u{200b}ⓞ\u{200b}ⓡ geldi", "ⓧ"), ("Ⓧ\u{200b}andor geldi", "andor"),
+                          ("vexlar＠\u{200b}ornek．com", "vexlar"), ("Xa\u{64e}ndor geldi", "ndor"), ("Xan\u{e31}dor geldi", "dor")] {
+        let out = masked("Naime Xandor", &[text.to_string()]);
+        assert!(!seen(&out[0]).contains(never), "{text}: {}", out[0]);
+    }
+    let out = masked("Naime Özvex", &["bizimO\u{308}zve\u{300}xlar geldi".to_string()]);
+    assert!(!out[0].contains("zve"), "{}", out[0]);
+}
+
+/// Invented chats with hidden characters, marks, keycaps, brackets and phones: (1) every word that the engine masks without the
+/// plain forms (the behaviour before) is masked, (2) so is every word that it masks in the text as a person reads it.
+#[test]
+fn nothing_is_masked_less_than_before_nor_than_in_the_plain_text() {
+    use wa2md_core::engine::anonymizer::plain_forms_off_for_test as off;
+    let words = ["Xandor", "Naime", "orhan", "Plimm", "Mehmet", "Yılmaz", "Ayşe", "Vexlar", "Kestel", "Nakliyat", "Ltd", "Yetkili:", "Sayın",
+                 "geldi", "ve", "aradı,", "yük", "[", "]", "0500 000 00 00", "vex@ornek.com", "1\u{fe0f}\u{20e3}", "👨\u{200d}👩", "Bey", "\n", "-"];
+    let mut seed = 11u32;
+    let mut next = move |n: usize| -> usize {
+        seed = seed.wrapping_mul(1103515245).wrapping_add(12345);
+        (seed >> 16) as usize % n
+    };
+    let label = |t: &str| -> Vec<String> {
+        // the words that are left readable: letters of a run that is no label
+        let t = seen(t).replace("Kişi-", "Kişi ");
+        let mut v: Vec<String> = t.split(|c: char| !(c.is_alphanumeric() || c == '_')).filter(|w| w.chars().count() > 2)
+            .map(|w| w.trim_end_matches("Kişi").to_string()).filter(|w| !w.is_empty()).collect();
+        v.sort();
+        v
+    };
+    let mask = |texts: &[String], plain_off: bool| -> Vec<String> {
+        off(plain_off);
+        let msgs: Vec<Value> = texts.iter().enumerate().map(|(i, t)| json!({"s": ["Naime Xandor", "Orhan Plimm"][i % 2], "p": [["text", t]]})).collect();
+        let r = call(json!({"op": "mask_chat", "chat": "Deneme Grubu", "msgs": msgs, "chat_no": 1, "code": null, "extra": null, "group": true, "no_media": true}));
+        off(false);
+        assert!(r["error"].is_null(), "{r}");
+        r["msgs"].as_array().unwrap().iter().map(|m| m["parts"][0][1].as_str().unwrap().to_string()).collect()
+    };
+    call(json!({"op": "config", "lang": "tr", "packs": ["tr"], "pinned": null, "missing": []}));
+    for chat in 0..150 {
+        let plain: Vec<String> = (0..1 + next(6)).map(|_| (0..1 + next(9)).map(|_| words[next(words.len())]).collect::<Vec<_>>().join(" ")).collect();
+        let hidden: Vec<String> = plain.iter().map(|t| {
+            let c: Vec<char> = t.chars().collect();
+            let mut s = String::new();
+            for (i, x) in c.iter().enumerate() {
+                s.push(*x);
+                if x.is_alphanumeric() && c.get(i + 1).map_or(false, |y| y.is_alphanumeric() || *y == '@') && next(5) == 0 {
+                    s.push(HIDDEN[next(HIDDEN.len())]);
+                }
+            }
+            s
+        }).collect();
+        let (new, before, read) = (mask(&hidden, false), mask(&hidden, true), mask(&plain, true));
+        for i in 0..plain.len() {
+            let now = label(&new[i]);
+            for (old, what) in [(label(&before[i]), "before"), (label(&read[i]), "plain")] {
+                // a word of the text that is readable now was readable there as often
+                for w in label(&plain[i]) {
+                    let n = |v: &[String]| v.iter().filter(|x| **x == w).count();
+                    if what == "before" && n(&label(&hidden[i])) != n(&label(&plain[i])) {
+                        continue;
+                    }
+                    assert!(n(&now) <= n(&old), "chat {chat} {what} {w:?}\n text {:?}\n now  {:?}\n then {:?}", hidden[i], new[i],
+                            if what == "plain" { &read[i] } else { &before[i] });
+                }
+            }
+        }
+    }
+}
+
 /// A long text with a hidden character and many names: masked, also when there are too many places to compare
 #[test]
 fn a_long_text_is_masked() {

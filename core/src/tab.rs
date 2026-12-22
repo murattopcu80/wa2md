@@ -8,7 +8,7 @@
 use crate::api;
 use crate::engine::rx::Rx;
 use crate::engine::system::Msg;
-use crate::plain;
+use crate::plain::{self, Form};
 use crate::pystr::*;
 use crate::uni;
 use crate::web::{self, filter_messages, truthy, Date, Dt, WMsg, WebLabels};
@@ -87,6 +87,14 @@ pub struct LeakInput {
     digits: BTreeSet<String>,
     /// those of `tokens` that only the chat title gave (they are masked with a label of their own)
     title: BTreeSet<String>,
+    /// the names of `tokens` by their letters alone, for a text read in `Form::Bare`
+    bare: BTreeSet<String>,
+}
+
+impl LeakInput {
+    fn tokens(&self, form: Option<Form>) -> impl Iterator<Item = &String> {
+        self.tokens.iter().chain(self.bare.iter().filter(move |_| form == Some(Form::Bare)))
+    }
 }
 
 /// `sizinti_girdisi(rows, title)`
@@ -139,7 +147,8 @@ pub fn leak_input(w: &web::Web, rows: &[Value], title: Option<&str>) -> Result<L
         }
         digits.extend(rx.runs(all).into_iter().filter(|d| d.chars().count() >= 7));
     }
-    Ok(LeakInput { tokens, digits, title })
+    let bare = tokens.iter().map(|t| plain::bare_name(t)).filter(|t| !tokens.contains(t)).collect();
+    Ok(LeakInput { tokens, digits, title, bare })
 }
 
 /// the reader's `norm`
@@ -156,15 +165,15 @@ pub fn leak_count(md: &str, input: &LeakInput) -> Result<u64, String> {
 
 /// The text is counted as it is written and as it is read (crate::plain); the higher count holds.
 fn leak_count_with(rx: &LeakRx, md: &str, input: &LeakInput) -> u64 {
-    let read = plain::FORMS.iter().filter_map(|f| plain::plain_str(md, *f)).map(|t| leak_count_in(rx, &t, input)).max();
-    leak_count_in(rx, md, input).max(read.unwrap_or(0))
+    let read = plain::FORMS.iter().filter_map(|f| plain::plain_str(md, *f).map(|t| leak_count_in(rx, &t, input, Some(*f)))).max();
+    leak_count_in(rx, md, input, None).max(read.unwrap_or(0))
 }
 
-fn leak_count_in(rx: &LeakRx, md: &str, input: &LeakInput) -> u64 {
+fn leak_count_in(rx: &LeakRx, md: &str, input: &LeakInput, form: Option<Form>) -> u64 {
     // the reader reads the file in text mode: universal newlines
     let text = md.replace("\r\n", "\n").replace('\r', "\n");
     let nt = norm(&text);
-    let hit_tok: usize = input.tokens.iter().map(|t| count_sub(&nt, &norm(t))).sum();
+    let hit_tok: usize = input.tokens(form).map(|t| count_sub(&nt, &norm(t))).sum();
     let c = cv(&text);
     let seqs = rx.runs(&c);
     let long: Vec<&String> = seqs.iter().filter(|s| s.chars().count() >= 7).collect();
@@ -243,7 +252,7 @@ fn word(x: char) -> bool {
 }
 
 /// The finds of the leak check in a text: (start, end, label)
-fn leak_spans<'a>(rx: &LeakRx, c: &[char], input: &LeakInput, l: &ClearLabels<'a>) -> Vec<(usize, usize, &'a str)> {
+fn leak_spans<'a>(rx: &LeakRx, c: &[char], input: &LeakInput, form: Option<Form>, l: &ClearLabels<'a>) -> Vec<(usize, usize, &'a str)> {
     let mut spans: Vec<(usize, usize, &'a str)> = rx.email.find_iter(c).iter().map(|m| (m.start(), m.end(), l.email)).collect();
     for m in rx.digits.find_iter(c) {
         let d: String = c[m.start()..m.end()].iter().filter(|x| uni::is_decimal(**x)).collect();
@@ -260,7 +269,7 @@ fn leak_spans<'a>(rx: &LeakRx, c: &[char], input: &LeakInput, l: &ClearLabels<'a
             at.push(i);
         }
     }
-    for t in &input.tokens {
+    for t in input.tokens(form) {
         let want: Vec<char> = norm(t).chars().collect();
         if want.is_empty() || want.len() > folded.len() {
             continue;
@@ -306,10 +315,10 @@ fn clear_texts(rx: &LeakRx, head: &str, texts: &mut [Option<String>], input: &Le
         }
         lines.push((a, c.len()));
     }
-    let mut spans = leak_spans(rx, &c, input, l);
+    let mut spans = leak_spans(rx, &c, input, None, l);
     for f in plain::FORMS {
         if let Some(p) = plain::plain(&c, f) {
-            spans.extend(leak_spans(rx, &p.c, input, l).into_iter().map(|(a, b, label)| {
+            spans.extend(leak_spans(rx, &p.c, input, Some(f), l).into_iter().map(|(a, b, label)| {
                 let (a, b) = plain::origin(&c, &p, a, b);
                 (a, b, label)
             }));
@@ -472,7 +481,7 @@ fn prepare(q: &Value) -> Result<Prep, String> {
         let mut p = Prep { title: title.clone(), collected: real.len(), kind, last5, last_iso: real.last().map(|m| m.dt.iso()),
                            n_new: new.len(), first_iso: String::new(), new_last_iso: String::new(), group: false, msgs: Vec::new(),
                            senders: Vec::new(), own: Vec::new(), kinds: Vec::new(), keys: Vec::new(),
-                           leak: LeakInput { tokens: BTreeSet::new(), digits: BTreeSet::new(), title: BTreeSet::new() } };
+                           leak: LeakInput { tokens: BTreeSet::new(), digits: BTreeSet::new(), title: BTreeSet::new(), bare: BTreeSet::new() } };
         if new.is_empty() {
             return Ok(p);
         }

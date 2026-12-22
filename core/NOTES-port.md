@@ -230,16 +230,20 @@ rounds are compared with it, and the full round may differ from it only where th
 
 ### Plain form (issue #37; deliberate difference from the Python engine)
 `plain.rs`: characters that show nothing, combining marks and NFKC look-alikes inside or next to a word are left out or
-resolved for the comparison only. `Anonymizer::text` masks the text as it is (the recorded pass) and in its plain forms
-(`Composed`: letter + mark is the composed letter; `Bare`: the letter alone), reads the replaced places of each pass off
-its result (`plain::subs`, Myers' diff over words and labels) and unites them in the original, so nothing the first pass
-masks can become readable and everything else keeps its characters. The first scan learns from the plain forms too, a
-sender name is also known by its plain form, and `glued_parts` joins the pieces of a run that hidden characters split and
-glue at once. A text without such characters takes the old path. The leak check takes the higher count of the forms,
-and `clear_leaks` masks the finds of all of them. Message hashes and `visible` are unchanged (boundaries stay valid).
-Limits: letters of another script that only look alike (Cyrillic `а`) are not resolved; the password rules that look at
-the neighbouring messages read the text as it is. The frozen corpus replays its records with such characters without the
-plain forms (`plain_forms_off_for_test`); tests/hidden.rs covers them.
+resolved for the comparison only. A chat in which a text, a sender or the title has such characters gets a second engine
+(`Reader`) that is built from the whole chat in its plain form, that is the chat as a person reads it. `Anonymizer::text`
+masks with the engine itself (exactly the behaviour before, it never sees a plain form) and with the readers, reads the
+replaced places off each result (`plain::subs`, Myers' diff over words and labels; a replacement keeps labels and
+punctuation only, never a word) and unites them in the original text. So what the engine masked before stays masked, what
+it masks in the plain text is masked too, and everything else keeps its characters. The readers' person labels are
+translated to those of the engine (`own_labels`). `Reader::glued` joins the pieces of a run that hidden characters split
+and glue at once. Two forms: `Composed` (letter + mark is the composed letter) and, only in a chat with marks, `Bare` (all
+letters of a word with a mark of its own without marks). A chat without such characters has no reader and no extra cost.
+The leak check takes the higher count of the forms, and `clear_leaks` masks the finds of all of them. Message hashes and
+`visible` are unchanged (boundaries stay valid).
+Limits: letters of another script that only look alike (Cyrillic `а`) are not resolved; ZWNJ and ZWJ between letters of a
+script that spells with them (Arabic, Indic) stay. The frozen corpus replays its records with such characters without the
+readers (`plain_forms_off_for_test`); tests/hidden.rs covers them and compares both.
 
 ### Order and state (kept as in Python)
 `config(lang, packs)` (= `init_lang`) -> `build_messages`, hashes, cut, `is_group`, `mark_system_lines` on the pack

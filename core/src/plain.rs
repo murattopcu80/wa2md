@@ -4,9 +4,11 @@
 //! both forms. The text itself keeps its characters, so emoji sequences stay as they are.
 
 use crate::uni;
+use unicode_normalization::char::is_combining_mark;
 use unicode_normalization::UnicodeNormalization;
 
-/// How a letter with combining marks is read: `Composed` (`o` + diaeresis = `ö`) or `Bare` (the letter alone).
+/// How a letter with combining marks is read: `Composed` (`o` + diaeresis = `ö`; a mark that does not compose is left out) or
+/// `Bare` (the letter alone; also the other letters of that word, so `O` + diaeresis + `zve` + grave + `x` is `Ozvex`).
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Form {
     Composed,
@@ -28,9 +30,20 @@ pub fn is_hidden(c: char) -> bool {
         | 0x1BCA0..=0x1BCA3 | 0x1D173..=0x1D17A | 0xE0000..=0xE0FFF)
 }
 
-/// Combining marks that belong to no writing system of their own (the marks of Arabic, Hebrew or Indic words stay)
+/// Combining marks
 pub fn is_mark(c: char) -> bool {
-    matches!(c as u32, 0x300..=0x34E | 0x350..=0x36F | 0x483..=0x489 | 0x1AB0..=0x1AFF | 0x1DC0..=0x1DFF | 0x20D0..=0x20FF | 0xFE20..=0xFE2F)
+    !c.is_ascii() && !is_hidden(c) && is_combining_mark(c)
+}
+
+/// Letters and digits that take no mark of their own (Latin, Greek, Cyrillic, Armenian): a mark that does not compose with
+/// one of them is decoration. In other scripts (Arabic, Hebrew, Indic, Thai) marks and joiners are part of the spelling.
+fn takes_no_mark(c: char) -> bool {
+    uni::is_alnum(c) && (matches!(c as u32, 0..=0x58F | 0x1E00..=0x1FFF | 0x2C60..=0x2C7F | 0xA720..=0xA7FF) || !uni::is_alpha(c))
+}
+
+/// Scripts in which ZWNJ and ZWJ are part of the spelling
+fn joins(c: char) -> bool {
+    matches!(c as u32, 0x590..=0x109F | 0x1780..=0x18AF)
 }
 
 /// The letters and digits a look-alike stands for (NFKC); `²`, `³`, `¹`, `ª`, `º` are ordinary text.
@@ -50,7 +63,27 @@ fn look_alike(c: char) -> Option<Vec<char>> {
     Some(n)
 }
 
-/// The plain form of a text, or None when it is the text itself (`Bare`: also when it is the same as `Composed`).
+/// The letters of a name alone, every mark left out (`Özvex` -> `Ozvex`)
+pub fn bare_name(s: &str) -> String {
+    let c: Vec<char> = s.chars().collect();
+    let p = plain(&c, Form::Composed).map_or(c, |p| p.c);
+    p.into_iter().map(bare).collect()
+}
+
+/// A letter without its marks
+fn bare(c: char) -> char {
+    if c.is_ascii() || !takes_no_mark(c) {
+        return c;
+    }
+    let mut n = std::iter::once(c).nfd();
+    match (n.next(), n.next()) {
+        (Some(b), Some(_)) if takes_no_mark(b) => b,
+        _ => c,
+    }
+}
+
+/// The plain form of a text, or None when it is the text itself. `Bare` differs from `Composed` only in the words that
+/// hold a mark as a character of its own: all letters of such a word are without marks. None too when there is none.
 pub fn plain(s: &[char], form: Form) -> Option<Plain> {
     if !s.iter().any(|c| (*c as u32) >= 0xAD && (is_hidden(*c) || is_mark(*c) || look_alike(*c).is_some())) {
         return None;
@@ -58,58 +91,68 @@ pub fn plain(s: &[char], form: Form) -> Option<Plain> {
     if form == Form::Bare && !s.iter().any(|c| is_mark(*c)) {
         return None;
     }
+    // look-alikes first: what stands next to a hidden character is judged as it is read
+    let mut r: Vec<(char, usize)> = Vec::with_capacity(s.len());
+    for (i, c) in s.iter().enumerate() {
+        match look_alike(*c) {
+            Some(n) => r.extend(n.into_iter().map(|x| (x, i))),
+            None => r.push((*c, i)),
+        }
+    }
     let wordy = |x: Option<char>| x.map_or(false, |x| uni::is_alnum(x) || is_mark(x));
     let texty = |x: Option<char>| x.map_or(true, |x| x.is_ascii() || uni::is_alnum(x) || is_mark(x) || uni::is_space(x));
-    let mut p = Plain { c: Vec::with_capacity(s.len()), at: Vec::with_capacity(s.len()) };
+    let mut p = Plain { c: Vec::with_capacity(r.len()), at: Vec::with_capacity(r.len()) };
     let mut left: Option<char> = None;      // the last character that is not hidden
+    let mut word = 0;                       // where the word that is being written starts in p.c
+    let mut marked = false;                 // it holds a mark as a character of its own
     let mut i = 0;
-    while i < s.len() {
-        let c = s[i];
+    while i <= r.len() {
+        if i == r.len() || !(uni::is_alnum(r[i].0) || is_mark(r[i].0) || is_hidden(r[i].0)) {
+            if marked && form == Form::Bare {
+                for x in &mut p.c[word..] {
+                    *x = bare(*x);
+                }
+            }
+            marked = false;
+            word = p.c.len() + 1;
+            if i == r.len() {
+                break;
+            }
+        }
+        let (c, at) = r[i];
         if is_hidden(c) {
             let mut j = i;
-            while j < s.len() && is_hidden(s[j]) {
+            while j < r.len() && is_hidden(r[j].0) {
                 j += 1;
             }
-            let right = s.get(j).copied();
-            // inside or next to a word it goes; between two emoji it is part of the emoji
-            if !(texty(left) && texty(right) && (wordy(left) || wordy(right))) {
-                for k in i..j {
-                    p.c.push(s[k]);
-                    p.at.push(k);
+            let right = r.get(j).map(|x| x.0);
+            // inside or next to a word it goes; between two emoji, and as a joiner of a script that spells with it, it stays
+            let spelled = r[i..j].iter().all(|x| matches!(x.0, '\u{200c}' | '\u{200d}'))
+                && left.map_or(false, joins) && right.map_or(false, joins);
+            if spelled || !(texty(left) && texty(right) && (wordy(left) || wordy(right))) {
+                for x in &r[i..j] {
+                    p.c.push(x.0);
+                    p.at.push(x.1);
                 }
             }
             i = j;
             continue;
         }
         left = Some(c);
+        i += 1;
         if is_mark(c) {
-            // a mark after a letter or digit joins it or goes; after anything else (an emoji) it stays
-            match p.c.last().copied().filter(|b| uni::is_alnum(*b)) {
-                Some(b) if form == Form::Composed => {
-                    let mut n = [b, c].into_iter().nfc();
-                    if let (Some(x), None) = (n.next(), n.next()) {
-                        *p.c.last_mut().unwrap() = x;
-                    }
+            if let Some(b) = p.c.last().copied().filter(|b| takes_no_mark(*b)) {
+                marked = true;
+                // it joins its letter, or goes
+                let mut n = [b, c].into_iter().nfc();
+                if let (Some(x), None) = (n.next(), n.next()) {
+                    *p.c.last_mut().unwrap() = x;
                 }
-                Some(_) => {}
-                None => {
-                    p.c.push(c);
-                    p.at.push(i);
-                }
-            }
-        } else {
-            match look_alike(c) {
-                Some(n) => for x in n {
-                    p.c.push(x);
-                    p.at.push(i);
-                },
-                None => {
-                    p.c.push(c);
-                    p.at.push(i);
-                }
+                continue;
             }
         }
-        i += 1;
+        p.c.push(c);
+        p.at.push(at);
     }
     if p.c == s { None } else { Some(p) }
 }
@@ -147,26 +190,36 @@ pub struct Sub {
     pub to: Vec<char>,
 }
 
-/// A piece of a text: (start, end, is it a label)
-type Token = (usize, usize, bool);
+/// What the labels of an engine look like
+pub struct LabelShapes {
+    /// the words of the numbered labels: `Kişi`, `Sohbet`
+    pub words: Vec<Vec<char>>,
+    /// the masks as a whole: `[telefon]`
+    pub marks: Vec<Vec<char>>,
+}
 
-/// runs of letters, runs of digits, labels and single other characters. A label is `[...]` or a label word with its number
-/// (`Kişi 12`, `Kişi-12`, `Kişi ?`), also at the end of a run of letters (`selamKişi-1`).
-fn tokens(c: &[char], words: &[Vec<char>]) -> Vec<Token> {
+/// A piece of a text: (start, end, is it a label)
+pub type Token = (usize, usize, bool);
+
+/// runs of letters, runs of digits, labels and single other characters. A label is a mask of `shapes` or a label word with its
+/// number (`Kişi 12`, `Kişi-12`, `Kişi ?`), also at the end of a run of letters (`selamKişi-1`).
+pub fn tokens(c: &[char], shapes: &LabelShapes) -> Vec<Token> {
     let digit = |x: char| uni::is_decimal(x);
     let letter = |x: char| !digit(x) && ((uni::is_alnum(x) && !is_hidden(x)) || x == '_' || is_mark(x));
     let run = |from: usize, of: &dyn Fn(char) -> bool| c[from..].iter().position(|x| !of(*x)).map_or(c.len(), |n| from + n);
     let (mut out, mut i) = (Vec::new(), 0);
     while i < c.len() {
         let (mut j, mut label) = (i + 1, false);
-        if letter(c[i]) {
+        if let Some(m) = shapes.marks.iter().find(|m| m[0] == c[i] && c[i..].starts_with(m)) {
+            (j, label) = (i + m.len(), true);
+        } else if letter(c[i]) {
             j = run(i, &letter);
             let k = match c.get(j) {
                 Some(' ' | '-') if c.get(j + 1) == Some(&'?') => j + 2,
                 Some(' ' | '-') => run(j + 1, &digit),
                 _ => 0,
             };
-            if let Some(w) = words.iter().find(|w| k > j + 1 && !w.is_empty() && c[i..j].ends_with(w)) {
+            if let Some(w) = shapes.words.iter().find(|w| k > j + 1 && !w.is_empty() && c[i..j].ends_with(w)) {
                 if j - i > w.len() {
                     out.push((i, j - w.len(), false));
                     i = j - w.len();
@@ -175,11 +228,6 @@ fn tokens(c: &[char], words: &[Vec<char>]) -> Vec<Token> {
             }
         } else if digit(c[i]) {
             j = run(i, &digit);
-        } else if c[i] == '[' {
-            let k = run(j, &|x| !matches!(x, '[' | ']' | '\n'));
-            if k - i < 60 && c.get(k) == Some(&']') {
-                (j, label) = (k + 1, true);
-            }
         }
         out.push((i, j, label));
         i = j;
@@ -188,8 +236,7 @@ fn tokens(c: &[char], words: &[Vec<char>]) -> Vec<Token> {
 }
 
 /// The place `st..en` of `s` with its replacement, without the text of `s` that a pass kept at its two ends (`Yılmaz0500…`
-/// -> `Yılmaz[telefon]`). A word of `s` left inside the replacement is taken out: a replacement never shows the text it
-/// stands for.
+/// -> `Yılmaz[telefon]`). Of what is left only the labels and the punctuation stay: a replacement never shows a word.
 fn mask_only(s: &[char], mut st: usize, mut en: usize, out: &[char], to: &[Token]) -> Sub {
     let (mut a, mut b) = (0, to.len());
     while a < b && !to[a].2 && s[st..en].starts_with(&out[to[a].0..to[a].1]) {
@@ -200,28 +247,27 @@ fn mask_only(s: &[char], mut st: usize, mut en: usize, out: &[char], to: &[Token
         en -= to[b - 1].1 - to[b - 1].0;
         b -= 1;
     }
-    let shown = |t: &[char]| t.len() > 1 && s[st..en].windows(t.len()).any(|w| w == t);
-    let to = to[a..b].iter().filter(|t| t.2 || !shown(&out[t.0..t.1])).flat_map(|t| out[t.0..t.1].iter().copied()).collect();
+    let word = |t: &Token| uni::is_alnum(out[t.0]) || out[t.0] == '_' || is_mark(out[t.0]);
+    let to = to[a..b].iter().filter(|t| t.2 || !word(t)).flat_map(|t| out[t.0..t.1].iter().copied()).collect();
     Sub { st, en, to }
 }
 
-/// More replaced tokens than this are not compared (`subs` answers None).
-const MAX_EDITS: usize = 1500;
+/// Edits that are compared at once: a text with more is compared piece by piece (memory grows with the square)
+const MAX_EDITS: usize = 600;
 
-/// The places where `out` differs from `s`, token by token (Myers' shortest edit script): `out` is `s` with these places
-/// replaced. `words`: the words of the numbered labels. None: too many places.
-pub fn subs(s: &[char], out: &[char], words: &[Vec<char>]) -> Option<Vec<Sub>> {
-    let (ts, to) = (tokens(s, words), tokens(out, words));
+/// The equal tokens of an edit script with at most MAX_EDITS edits: (how far it got in `ts`, in `to`, the pairs)
+fn script(s: &[char], out: &[char], ts: &[Token], to: &[Token]) -> (usize, usize, Vec<(usize, usize)>) {
     let same = |i: usize, j: usize| s[ts[i].0..ts[i].1] == out[to[j].0..to[j].1];
     let (n, m) = (ts.len() as isize, to.len() as isize);
     // forward pass: v[k] = the furthest i on diagonal k = i - j; `trace` keeps v of every number of edits
-    let max = MAX_EDITS.min((n + m) as usize);
-    let off = max as isize + 1;
-    let mut v = vec![0isize; 2 * max + 3];
+    let max = MAX_EDITS.min((n + m) as usize) as isize;
+    let off = max + 1;
+    let mut v = vec![0isize; 2 * max as usize + 3];
     let mut trace: Vec<Vec<isize>> = Vec::new();
-    let mut found = None;
-    'search: for d in 0..=max as isize {
+    let (mut d, mut end) = (0, (0, 0));
+    loop {
         trace.push(v[(off - d - 1) as usize..=(off + d + 1) as usize].to_vec());
+        let mut best = (-1, 0);
         for k in (-d..=d).step_by(2) {
             let down = k == -d || (k != d && v[(off + k - 1) as usize] < v[(off + k + 1) as usize]);
             let mut i = if down { v[(off + k + 1) as usize] } else { v[(off + k - 1) as usize] + 1 };
@@ -231,16 +277,20 @@ pub fn subs(s: &[char], out: &[char], words: &[Vec<char>]) -> Option<Vec<Sub>> {
                 j += 1;
             }
             v[(off + k) as usize] = i;
-            if i >= n && j >= m {
-                found = Some(d);
-                break 'search;
+            if i <= n && j <= m && i + j > best.0 {
+                best = (i + j, k);
+                end = (i, j);
             }
         }
+        if best.0 == n + m || d == max {
+            break;
+        }
+        d += 1;
     }
     // back through the trace: the pairs of equal tokens
     let mut kept: Vec<(usize, usize)> = Vec::new();
-    let (mut i, mut j) = (n, m);
-    for d in (0..=found?).rev() {
+    let (mut i, mut j) = end;
+    for d in (0..=d).rev() {
         let t = &trace[d as usize];
         let at = |k: isize| t[(k + d + 1) as usize];
         let k = i - j;
@@ -256,6 +306,23 @@ pub fn subs(s: &[char], out: &[char], words: &[Vec<char>]) -> Option<Vec<Sub>> {
         (i, j) = (pi, pj);
     }
     kept.reverse();
+    (end.0 as usize, end.1 as usize, kept)
+}
+
+/// The places where `out` differs from `s`, token by token (Myers' shortest edit script): `out` is `s` with these places
+/// replaced, but for words that a replacement would show.
+pub fn subs(s: &[char], out: &[char], shapes: &LabelShapes) -> Vec<Sub> {
+    if s == out {
+        return Vec::new();
+    }
+    let (ts, to) = (tokens(s, shapes), tokens(out, shapes));
+    let mut kept: Vec<(usize, usize)> = Vec::new();
+    let (mut x, mut y) = (0, 0);
+    while x < ts.len() || y < to.len() {
+        let (n, m, mut k) = script(s, out, &ts[x..], &to[y..]);
+        kept.extend(k.drain(..).map(|(i, j)| (x + i, y + j)));
+        (x, y) = (x + n, y + m);
+    }
     kept.push((ts.len(), to.len()));
     let start = |t: &[Token], x: usize, len: usize| t.get(x).map_or(len, |p| p.0);
     let (mut r, mut pi, mut pj) = (Vec::new(), 0, 0);
@@ -299,8 +366,8 @@ pub fn subs(s: &[char], out: &[char], words: &[Vec<char>]) -> Option<Vec<Sub>> {
         }
         h += 1;
     }
-    Some(r.into_iter().map(|[i0, i1, j0, j1]| mask_only(s, start(&ts, i0, s.len()), start(&ts, i1, s.len()), out, &to[j0..j1]))
-        .filter(|x| x.en > x.st || !x.to.is_empty()).collect())
+    r.into_iter().map(|[i0, i1, j0, j1]| mask_only(s, start(&ts, i0, s.len()), start(&ts, i1, s.len()), out, &to[j0..j1]))
+        .filter(|x| x.en > x.st || !x.to.is_empty()).collect()
 }
 
 /// `s` with all places replaced; places that overlap are one, with the replacement of the longest.
@@ -361,6 +428,15 @@ mod tests {
             assert_eq!(form(s, Form::Composed), None, "{s}");
             assert_eq!(form(s, Form::Bare), None, "{s}");
         }
+        // what stands next to a hidden character is judged as it is read
+        assert_eq!(form("ⓧ\u{200b}ⓐ\u{200b}ⓝⓓⓞⓡ vex＠\u{200b}orn．com", Form::Composed).as_deref(), Some("xandor vex@orn.com"));
+        // a mark of another script on a Latin letter; a joiner that the script spells with stays, a zero-width space goes
+        assert_eq!(form("Xa\u{64e}n\u{e31}do\u{3099}r", Form::Composed).as_deref(), Some("Xandor"));
+        assert_eq!(form("\u{0645}\u{06cc}\u{200c}\u{062e}\u{0648}", Form::Composed), None);
+        assert_eq!(form("\u{0645}\u{200b}\u{062e}", Form::Composed).as_deref(), Some("\u{0645}\u{062e}"));
+        // all letters of a word with a mark of its own are bare, other words keep theirs
+        assert_eq!(form("Özvex O\u{308}zve\u{300}xlar çok", Form::Bare).as_deref(), Some("Özvex Ozvexlar çok"));
+        assert_eq!((bare_name("Özvex Işık"), bare_name("O\u{308}zvex")), ("Ozvex Isık".to_string(), "Ozvex".to_string()));
         let s = cv("a\u{200b}b o\u{308}\u{301} c");
         let p = plain(&s, Form::Bare).unwrap();
         assert_eq!((st(&p.c), origin(&s, &p, 0, 2), origin(&s, &p, 3, 4)), ("ab o c".to_string(), (0, 3), (4, 7)));
@@ -370,29 +446,38 @@ mod tests {
     fn subs_and_unite() {
         let s = cv("Ali geldi, Ali ve Veli gitti");
         let o = cv("Kişi 1 geldi, Kişi 1 ve Kişi 2 gitti");
-        let subs = |a: &[char], b: &[char]| subs(a, b, &[cv("Kişi"), cv("Sohbet")]);
-        let d = subs(&s, &o).unwrap();
+        let shapes = LabelShapes { words: vec![cv("Kişi"), cv("Sohbet")], marks: vec![cv("[telefon]"), cv("[1]"), cv("[2]"), cv("[K 1]")] };
+        let subs = |a: &[char], b: &[char]| subs(a, b, &shapes);
+        let d = subs(&s, &o);
         assert_eq!(d.len(), 3);
         assert_eq!(st(&unite(&s, d)), st(&o));
-        assert_eq!(subs(&s, &s).unwrap(), vec![]);
-        assert_eq!(st(&unite(&s, subs(&s, &cv("")).unwrap())), "");
-        assert_eq!(subs(&cv(""), &cv("")).unwrap(), vec![]);
+        assert_eq!(subs(&s, &s), vec![]);
+        assert_eq!(st(&unite(&s, subs(&s, &cv("")))), "");
+        assert_eq!(subs(&cv(""), &cv("")), vec![]);
         // one label for a name of two words: one place, whichever space the script keeps
         for (a, b, n) in [("Naime Xandor geldi", "Kişi 1 geldi", 1), ("dün Naime Xandor ile Orhan", "dün Kişi 1 ile Kişi 2", 2),
                           ("a Naime Xandor Vexlar b", "a Kişi 1 b", 1)] {
-            let d = subs(&cv(a), &cv(b)).unwrap();
+            let d = subs(&cv(a), &cv(b));
             assert_eq!((d.len(), st(&d[0].to)), (n, "Kişi 1".to_string()), "{a}: {d:?}");
         }
         // what a pass kept inside a word is no part of the place
-        let d = subs(&cv("Mehmet Yılmaz0500 000 00 00geldi"), &cv("Mehmet Yılmaz[telefon]geldi")).unwrap();
+        let d = subs(&cv("Mehmet Yılmaz0500 000 00 00geldi"), &cv("Mehmet Yılmaz[telefon]geldi"));
         assert_eq!(d, vec![Sub { st: 13, en: 27, to: cv("[telefon]") }]);
-        let d = subs(&cv("KestelAradı"), &cv("Kişi 2'Aradı")).unwrap();
+        let d = subs(&cv("KestelAradı"), &cv("Kişi 2'Aradı"));
         assert_eq!(d, vec![Sub { st: 0, en: 6, to: cv("Kişi 2'") }]);
-        let d = subs(&cv("Kestelaliveli dün"), &cv("KestelKişi-1 dün")).unwrap();
+        let d = subs(&cv("Kestelaliveli dün"), &cv("KestelKişi-1 dün"));
         assert_eq!(d, vec![Sub { st: 6, en: 13, to: cv("Kişi-1") }]);
-        let d = subs(&cv("xandorDenemeGrubu"), &cv("xandorSohbet-1")).unwrap();
+        let d = subs(&cv("xandorDenemeGrubu"), &cv("xandorSohbet-1"));
         assert_eq!(d, vec![Sub { st: 6, en: 17, to: cv("Sohbet-1") }]);
-        assert_eq!(subs(&cv("XandorVexlarXandor"), &cv("[1]Vexlar[2]")).unwrap(), vec![Sub { st: 0, en: 18, to: cv("[1][2]") }]);
+        assert_eq!(subs(&cv("XandorVexlarXandor"), &cv("[1]Vexlar[2]")), vec![Sub { st: 0, en: 18, to: cv("[1][2]") }]);
+        // brackets around raw text are no label
+        let d = subs(&cv("[Mehmet geldi]"), &cv("[Kişi 1 geldi]"));
+        assert_eq!(d, vec![Sub { st: 1, en: 7, to: cv("Kişi 1") }]);
+        // a replacement shows no word, also when it is not at an end of the place
+        assert!(!st(&unite(&cv("Mehmet Vexlar ali"), subs(&cv("Mehmet Vexlar ali"), &cv("Kişi 1 Mehmet Kişi 2")))).contains("ali"));
+        // more edits than are compared at once
+        let (a, b) = (cv(&"Ali Veli geldi, ".repeat(900)), cv(&"Kişi 1 geldi, ".repeat(900)));
+        assert_eq!(st(&unite(&a, subs(&a, &b))), st(&b));
         // the longer of two places that overlap gives the replacement
         let x = |st: usize, en: usize, to: &str| Sub { st, en, to: cv(to) };
         assert_eq!(st(&unite(&cv("abc def ghi"), vec![x(4, 7, "[2]"), x(0, 7, "[1]"), x(8, 11, "[3]")])), "[1] [3]");
@@ -405,9 +490,9 @@ mod tests {
                 words[(seed >> 16) as usize % words.len()].chars().collect::<Vec<char>>()
             }).collect()
         };
-        for n in 0..200 {
+        for n in 0..400 {
             let (a, b) = (text(n % 23), text((n * 7) % 19));
-            assert_eq!(st(&unite(&a, subs(&a, &b).unwrap())), st(&b));
+            assert_eq!(st(&unite(&a, subs(&a, &b))), st(&b));
         }
     }
 }
