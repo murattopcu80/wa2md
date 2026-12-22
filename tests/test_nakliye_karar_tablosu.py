@@ -622,7 +622,7 @@ class ZeroWidthMainParity(unittest.TestCase):
     ayni); (2) main'in maskeledigi her sozcuk (\\w+ dizisi) dalda da maskelidir."""
 
     FIXTURE = os.path.join(HERE, "fixtures", "sifir_genislik_main.json")
-    MASK = re.compile(r"Kişi (?:\d+|\?)|\[[a-zçğıöşü\-]+\]|Sohbet-\d+")
+    MASK = re.compile(r"(?:Kişi (?:\d+|\?)|\[[a-zçğıöşü\-]+\]|Sohbet-\d+)(?:['\u2019]\w*)?")
 
     def masked(self, src, out):
         """out, src'nin bazi parcalari maskelenmis hali -> maskelenen karakter konumlari."""
@@ -656,7 +656,7 @@ class InteractionMainParity(unittest.TestCase):
     maskeledigi karakter araliklari [mesaj, bas, son, istisna]; main araci bir kez calistirilip kaydedildi."""
 
     FIXTURE = os.path.join(HERE, "fixtures", "etkilesim_main.json")
-    MASK = re.compile(r"Kişi (?:\d+|\?)['\u2019]?|\[[a-zçğıöşü\-]+\]|Sohbet-\d+")
+    MASK = re.compile(r"(?:Kişi (?:\d+|\?)|\[[a-zçğıöşü\-]+\]|Sohbet-\d+)(?:['\u2019]\w*)?")
 
     def masked(self, src, out):
         """out, src'nin bazi parcalari maskelenmis hali -> maskelenen karakter konumlari (etiket ekinin apostrofu dahil)."""

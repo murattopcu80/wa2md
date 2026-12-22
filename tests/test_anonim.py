@@ -109,7 +109,7 @@ class Anonim(unittest.TestCase):
         self.assertIn("**Kişi 1** 10:00", md)
         self.assertIn("**Kişi 2** 10:01", md)
         self.assertIn("Merhaba ben Kişi 1, bu da Kişi 2", md)          # tam ad + büyük harf
-        self.assertIn("Kişi 2 yazdı, ben Kişi 2'ım", md)               # @mention + küçük harf
+        self.assertIn("Kişi 2 yazdı, ben Kişi 2'm", md)               # @mention + küçük harf
         self.assertIn("ıSIRGAN değil", md)                              # kelime sınırı
         self.assertIn("Mail: [e-posta] tel [telefon] veya [telefon]", md)
         self.assertIn("Sohbet-1 grubu hakkında Kişi 3 geldi", md)       # grup adı + sistem satırı
@@ -124,7 +124,7 @@ class Anonim(unittest.TestCase):
     def test_suffixes_and_first_names(self):
         a = wa2md.Anonymizer("x", [{"sender": "Naime Tan"}, {"sender": "Burak Er"}, {"sender": "Burak Aslan"}], 1)
         self.assertEqual(a.text("Naime'ye, Naime’nin, NAİME'DEN ve naime tan'a"),
-                         "Kişi 1'ye, Kişi 1’nin, Kişi 1'DEN ve Kişi 1'a")
+                         "Kişi 1'e, Kişi 1’in, Kişi 1'DEN ve Kişi 1'e")
         self.assertEqual(a.text("Burak geldi"), "Kişi ? geldi")          # belirsiz ilk ad: notr etiket (ad okunmaz)
         self.assertEqual(a.text("Burak Er geldi"), "Kişi 2 geldi")
 
@@ -166,7 +166,7 @@ class Anonim(unittest.TestCase):
         with open(path, encoding="utf-8") as f:
             md = f.read()
         self.assertIn("> Kişi 2\n> selam", md)
-        self.assertIn("Kişi 1, Kişi 2'ı ekledi", md)
+        self.assertIn("Kişi 1, Kişi 2'yi ekledi", md)
         self.assertNotIn("Orhan", md)
         self.assertNotIn("Fatma", md)
 
@@ -267,8 +267,8 @@ class NameForms(unittest.TestCase):
         self.assertEqual(self.t("Guclu Tasvelen geldi"), "Kişi 1 geldi")
         self.assertEqual(self.t("GUCLU TASVELEN ve güçlü taşvelen"), "Kişi 1 ve Kişi 1")
         self.assertEqual(self.t("@guclu yazdı"), "Kişi 1 yazdı")
-        self.assertEqual(self.t("Guclu'nun"), "Kişi 1'nun")
-        self.assertEqual(self.t("Tasvelen'na"), "Kişi 1'na")
+        self.assertEqual(self.t("Guclu'nun"), "Kişi 1'in")
+        self.assertEqual(self.t("Tasvelen'na"), "Kişi 1'e")
 
     def test_concatenated_separated_reversed(self):
         for form in ("GucluTasvelen", "guclutasvelen", "guclu.tasvelen", "guclu_tasvelen", "guclu-tasvelen",
@@ -289,7 +289,7 @@ class NameForms(unittest.TestCase):
         self.assertEqual(self.t("Guclu_Tasvelen_foto.jpg"), "Kişi-1_foto.jpg")
 
     def test_surname_alone(self):
-        self.assertEqual(self.t("Tasvelen geldi, taşvelen'nun"), "Kişi 1 geldi, Kişi 1'nun")
+        self.assertEqual(self.t("Tasvelen geldi, taşvelen'nun"), "Kişi 1 geldi, Kişi 1'in")
         self.assertEqual(self.t("Kaya dedi"), "Kişi 2 dedi")
         # ad tek basina (Guclu) benzersiz oldugundan zaten maskelenir; kisa soyad (<4) yok
         msgs, _ = wa2md.parse("14.11.2026 10:00 - Ece Su: a\n14.11.2026 10:01 - Can Er: b\n")
@@ -309,10 +309,10 @@ class NameForms(unittest.TestCase):
         self.assertEqual(a.text("Asp geldi"), "Asp geldi")     # tek ara parca etiket: maskelenmez (soyad degil, 3 harf)
 
     def test_suffix_whitelist_without_apostrophe(self):
-        for w, exp in (("güçlücüm", "Kişi 1'cüm"), ("guclucum", "Kişi 1'cum"), ("GÜÇLÜCÜĞÜM", "Kişi 1'CÜĞÜM"),
-                       ("gucluya", "Kişi 1'ya"), ("guclunun", "Kişi 1'nun"), ("guclucigima", "Kişi 1'cigima"),
-                       ("Gucludan", "Kişi 1'dan"), ("Kayaya", "Kişi 2'ya"), ("kayalar", "Kişi 2'lar"),
-                       ("@guclucuk", "Kişi 1'cuk")):
+        for w, exp in (("güçlücüm", "Kişi 1'cim"), ("guclucum", "Kişi 1'cim"), ("GÜÇLÜCÜĞÜM", "Kişi 1'CİĞİM"),
+                       ("gucluya", "Kişi 1'e"), ("guclunun", "Kişi 1'in"), ("guclucigima", "Kişi 1'ciğime"),
+                       ("Gucludan", "Kişi 1'den"), ("Kayaya", "Kişi 2'ye"), ("kayalar", "Kişi 2'ler"),
+                       ("@guclucuk", "Kişi 1'cik")):
             with self.subTest(w=w):
                 self.assertEqual(self.t(f"selam {w}!"), f"selam {exp}!")
 
