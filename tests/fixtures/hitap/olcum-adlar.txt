@@ -1,0 +1,32 @@
+# Issue #40, measurement: invented and common first names before the title (invented sentences). Every one must be masked:
+# <name as written> | <sentence>
+fatma | dün fatma hanım aradı
+AYŞE | AYŞE HANIM GELDİ
+eda | eda hanım izinde
+ali | evrakı ali bey getirdi
+NACİ | YARIN NACİ BEY GELECEK
+suzi | suzi hanım nerede
+zelve | zelve hanım aradı
+ZELVE | ZELVE HANIM ARADI
+zelvo | zelvo beyin arabası kapıda
+narvi | narvi bey toplantıda
+DORLA | DORLA HANIM YOK
+keldayı | bugün Kelda hanım ve keldayı hanım sordu
+morvan | morvan bey imzaladı
+tamsele | Tamsele hanım kargoyu aldı
+jale | jale hanım onayladı
+hatice | hatice hanıma söyle
+mustafa | mustafa beyle konuştum
+ELİF | ELİF HANIMA SORUN
+hüseyin | hüseyin beyden haber yok
+Pirune | Pirune hanım yazdı
+vizeli | vizeli bey uğradı
+ZURİ | ZURİ HANIM BEKLİYOR
+belkaya | belkaya hanım aradı
+torvula | torvula hanım geldi
+mirdaki | mirdaki bey geldi
+emine | emine hanımı aradım
+OSMAN | OSMAN BEYE VERDİM
+kerela | kerela hanım kabul etti
+ayla | ayla hanım bekliyor
+Rozeye | Rozeye hanım mesaj attı

@@ -2,6 +2,7 @@
 import io
 import json
 import os
+import re
 import shutil
 import sys
 import tempfile
@@ -525,6 +526,63 @@ class UnknownNameBeforeTitle(unittest.TestCase):
     def test_a_later_stronger_form_still_spreads_in_lower_case(self):
         self.assertEqual(self.mask("zelvo bey geldi", "müdürü var Zelvo bey", "zelvo yok"),
                          ["Kişi 3 bey geldi", "müdürü var Kişi 3 bey", "Kişi 3 yok"])
+
+    def test_inflected_everyday_words_before_the_title_stay(self):
+        for text in (
+                "yemeği hanım yaptı", "arabayı bey aldı", "çocuğu hanım alacak", "işe bey gitti", "okula hanım götürdü",
+                "akşama hanım gelecek", "kapıyı bey açtı", "anahtarla bey açtı", "arabasını bey yıkadı", "Yemeği hanım yaptı",
+                "çocukları hanım aldı", "eve bey geldi", "kitabı hanım okudu", "arabaya bey bindi", "arabayla hanım geldi"):
+            with self.subTest(text=text):
+                self.assertEqual(self.mask(text), [text])
+
+    def test_a_name_that_ends_like_an_inflected_word_is_masked(self):
+        for name in ("zelve", "suzi", "narvi", "dorla", "kelda", "torvula", "zelviye", "kerela", "Rozeye", "belkaya",
+                     "Zelve", "Suzi", "fatma", "ayşe", "eda", "ali", "naci", "maya", "leyla", "safiye"):
+            for title in ("hanım", "bey"):
+                with self.subTest(name=name, title=title):
+                    self.assertEqual(self.mask(f"{name} {title} geldi"), [f"Kişi 3 {title} geldi"])
+
+    def test_more_everyday_words_before_the_title_stay(self):
+        for w in ("mesela", "bazen", "gerçekten", "kayınvalide", "kayınpeder", "müfettiş", "komiser", "asistan", "müşavir",
+                  "profesör", "babaanne"):
+            for text in (f"{w} hanım geldi", f"{w} bey geldi"):
+                with self.subTest(text=text):
+                    self.assertEqual(self.mask(text), [text])
+
+    def test_beyin_is_brain_or_of_the_gentleman(self):
+        for text in ("kafada beyin yok", "kafasında beyin yok", "geçirdiği beyin kanaması", "zorlu beyin ameliyatı bitti",
+                     "kafanda beynin yok"):
+            with self.subTest(text=text):
+                self.assertEqual(self.mask(text), [text])
+        self.assertEqual(self.mask("zelvo beyin arabası"), ["Kişi 3 beyin arabası"])
+        self.assertEqual(self.mask("Zelvo beyin arabası"), ["Kişi 3 beyin arabası"])
+        # with a word of the brain after it only a name that is known otherwise: list, capital in mid-sentence, the chat
+        self.assertEqual(self.mask("mehmet beyin ameliyatı"), ["Kişi 3 beyin ameliyatı"])
+        self.assertEqual(self.mask("dün Zelvo beyin ameliyatı vardı"), ["dün Kişi 3 beyin ameliyatı vardı"])
+        self.assertEqual(self.mask("zelvo beyin ameliyatı bitti", "zelvo bey iyi"),
+                         ["Kişi 3 beyin ameliyatı bitti", "Kişi 3 bey iyi"])
+
+    def _measure(self, name):
+        path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures", "hitap", name)
+        with open(path, encoding="utf-8") as f:
+            return [x.rstrip("\n") for x in f if x.strip() and not x.startswith("#")]
+
+    def test_measured_ordinary_sentences(self):
+        lines = self._measure("olcum-siradan.txt")
+        self.assertEqual(len(lines), 60)
+        wrong = [x for x in lines if self.mask(x) != [x]]
+        print(f"issue 40 measurement: {len(wrong)} of 60 ordinary sentences falsely masked", file=sys.stderr)
+
+    def test_measured_names_are_all_masked(self):
+        lines = self._measure("olcum-adlar.txt")
+        self.assertEqual(len(lines), 30)
+        open_names = []
+        for x in lines:
+            name, text = x.split(" | ")
+            if re.search(rf"\b{name}\b", self.mask(text)[0]):
+                open_names.append(name)
+        print(f"issue 40 measurement: {30 - len(open_names)} of 30 names masked", file=sys.stderr)
+        self.assertEqual(open_names, [])
 
 
 class Credentials(unittest.TestCase):
