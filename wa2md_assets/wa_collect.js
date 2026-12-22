@@ -337,9 +337,9 @@
   const dead = new Set();
   async function saveItem(item, scroller, allowViewer, key) {
     if (item.kind === "image") {
-      if (key && dead.has(key)) return null;
       const b = blobOf(item.el);
       if (b) return fetchBlob(b.src);
+      if (key && dead.has(key)) return null;   // not clicked again; a picture that arrives late is still read above
       const dl = qf(item.el, "download_btn");
       if (dl) {
         // Tiklayinca WhatsApp kucuk resim ogesini yeniden olusturur (eski oge DOM'dan duser): satiri kimlikle, ogeyi sirayla yeniden bul.
@@ -968,23 +968,52 @@
       if (opts.debug) state.log("adim " + steps + " ust=" + (sc.scrollTop | 0) + " yuk=" + sc.scrollHeight + " sira=" + st.order.length + " stale=" + stale);
     }
     // icerigi eksik (sanal) satirlari ve medyasi eksik satirlari tek tek ziyaret et
+    // (a picture marked dead is visited too: it may have arrived since)
     const needRows = () => st.order.filter((id) => {
       const r = st.rows.get(id);
-      return !r || (!opts.noMedia && r.media.some((m, i) => !m.key && !dead.has(shortId(id) + "-" + (i + 1)) && (st.tries.get(shortId(id) + "-" + (i + 1)) || 0) < 8));
+      return !r || (!opts.noMedia && r.media.some((m, i) => !m.key && (m.kind === "image" || !dead.has(shortId(id) + "-" + (i + 1))) && (st.tries.get(shortId(id) + "-" + (i + 1)) || 0) < 8));
     });
+    const unsavedPicture = (id) => !opts.noMedia && !!st.rows.has(id) && st.rows.get(id).media.some((m) => m.kind === "image" && !m.key);
+    const rowAt = (id) => { const el = sc.querySelector("[" + SEL.row_id_attr + '="' + CSS.escape(id) + '"]'); return el && el.closest(SEL.row[0]); };
+    // The list may keep only the rows around the visible part: scroll towards the row until it is drawn again (issue #28).
+    const reach = async (id) => {
+      const at = st.order.indexOf(id);
+      const pos = (el) => st.order.indexOf(el.getAttribute(SEL.row_id_attr));
+      for (let stuck = 0; stuck < 3 && !stopRequested && !rowAt(id);) {
+        const drawn = [...sc.querySelectorAll("[" + SEL.row_id_attr + "]")];
+        const dir = !drawn.length ? 0 : at > pos(drawn[drawn.length - 1]) ? 1 : at < pos(drawn[0]) ? -1 : 0;
+        if (!dir) break;
+        const top = sc.scrollTop;
+        sc.scrollBy({ top: dir * sc.clientHeight * 0.6 });
+        await settle(sc, 2500);
+        await pause(0.3, 0.8);
+        stuck = sc.scrollTop === top ? stuck + 1 : 0;
+        if (stuck) await sleep(200);
+        beat();
+      }
+      return rowAt(id);
+    };
     for (let pass = 0; pass < 2 && !stopRequested; pass++) {
       const need = needRows();
       if (!need.length) break;
+      if (pass) need.reverse();   // the second pass starts at the newest rows
       beat({ phase: "revisit", revisit: need.length });
+      let vain = 0;               // waits for a loading picture that brought nothing, in a row
       for (const id of need) {
         if (stopRequested) break;
         beat();
-        const el = sc.querySelector("[" + SEL.row_id_attr + '="' + CSS.escape(id) + '"]');
-        const rowEl = el && el.closest(SEL.row[0]);
+        const rowEl = unsavedPicture(id) ? await reach(id) : rowAt(id);
         if (!rowEl) continue;
         rowEl.scrollIntoView({ block: "center" });
         await settle(sc, 2500);
         await handleRow(rowEl, true);
+        if (!unsavedPicture(id) || vain >= 3) continue;
+        // still loading (no blob yet): wait for it; a network wait, so pace does not shorten it
+        const loading = () => { const el = rowAt(id); return !!el && qa(el, "image_thumb").some((t) => !blobOf(t)); };
+        for (const end = Date.now() + 4000; Date.now() < end && !stopRequested && loading();) { await sleep(250); beat(); }
+        const again = rowAt(id);
+        if (again) await handleRow(again, true);
+        vain = unsavedPicture(id) ? vain + 1 : 0;
       }
     }
     return st;
