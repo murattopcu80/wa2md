@@ -1,8 +1,9 @@
 //! Issue #36, a randomised check of consecutive tab rounds. Each chat is followed over several rounds, `last5` / `last_iso` of
 //! a reply are handed to the next one, and between two rounds messages arrive (also late ones), are edited and are deleted.
-//! Fixed seed, invented rows only. What must hold:
-//! - no message is lost: after a round that is not refused, every message below the boundary has been returned once;
-//! - no message comes twice, but an edited one may;
+//! Fixed seed (env PROPERTY_SEED=<n> for another walk), invented rows only. What must hold:
+//! - no message is lost: after a round that is not refused, every message below the oldest of the five has been returned (the
+//!   one exception: all known messages are gone and the message arrived late, with an older time than theirs);
+//! - no message comes twice, but an edited one may, and known ones when the oldest of the five and the one above it are gone;
 //! - a refused round has a `reason`, and it is refused only when the rows are out of order or without any date.
 
 use serde_json::{json, Value};
@@ -82,7 +83,7 @@ fn show(chat: &[Msg]) -> String {
 
 #[test]
 fn no_message_is_lost_or_repeated_over_consecutive_rounds() {
-    let mut rng = Rng(0x36_2026_1222);
+    let mut rng = Rng(std::env::var("PROPERTY_SEED").ok().and_then(|s| s.parse().ok()).unwrap_or(0x36_2026_1222));
     let mut seen: BTreeMap<String, usize> = BTreeMap::new();
     let mut bad: BTreeMap<&str, (usize, String)> = BTreeMap::new();
     for _ in 0..1200 {
