@@ -190,7 +190,7 @@ document.addEventListener('click', async e => {
   const v = document.createElement('div'); v.setAttribute('data-testid', 'media-viewer-modal');
   v.innerHTML = '<div data-testid="media-url-provider"><img src="data:image/jpeg;base64,/9j/4AAQ"><div data-testid="media-image"><img src="' + await png(300) + '"></div></div>'; document.body.appendChild(v);
 });
-document.addEventListener('keydown', e => { if (e.key === 'Escape') { const v = document.querySelector('[data-testid=media-viewer-modal]'); if (v) v.remove(); } });
+document.addEventListener('keydown', e => { if (e.key === 'Escape') { const v = document.querySelector('[data-testid=media-viewer-modal]'); if (v && !(window.fakeAlbum && window.fakeAlbum.stuck)) v.remove(); } });
 document.addEventListener('click', e => { if (e.target.closest && e.target.closest('[data-kind]') && !e.target.closest('[data-testid=media-state-download]')) window.mediaTouches++; }, true);
 new MutationObserver(ms => ms.forEach(m => m.addedNodes.forEach(n => { if (n.getAttribute && n.getAttribute('data-testid') === 'media-viewer-modal') window.viewerOpens++; })))
   .observe(document.body, {childList: true});
@@ -202,7 +202,9 @@ new MutationObserver(ms => ms.forEach(m => m.addedNodes.forEach(n => { if (n.get
 // (its size: 210 + its number in the chat). slow: {picture number: ms} (0: never); ends: number of the picture at which the viewer
 // closes itself; other: {number: 1}: a video; wrong: next goes back; jump: {number: 1}: this one is stepped over; opensAt: place
 // at which it opens; total: another total in the counter; labels: 'tr' | 'xx' (a language the collector does not know);
-// stop: number of the picture at which Stop is pressed. window.badPress counts every other button of the viewer.
+// stop: number of the picture at which Stop is pressed; blank: [numbers]: tiles that are not loaded and have no download button;
+// noCount: no counter at all; same: {a: b}: picture a shows the address of b; openMs: the viewer opens that long after the click;
+// stopOnClick: Stop is pressed right after that click; stuck: the viewer does not close. window.badPress counts every other button of the viewer.
 let shots = [];
 const shotUrl = {};
 const shot = async n => shotUrl[n] || (shotUrl[n] = await png(210 + n));
@@ -219,7 +221,7 @@ async function albumBody(m) {
   const n = m.shots.length; let out = '';
   for (let k = 0; k < Math.min(n, 4); k++) {
     const more = k === 3 && n > 4 ? '<div data-testid="media-album-overflow-count-container"><span>' + (window.fakeAlbum.more === '' ? '' : '+' + (window.fakeAlbum.more || n - 3)) + '</span></div>' : '';
-    out += '<div><div role="button" data-testid="image-thumb" data-shot="' + m.shots[k] + '"><div data-testid="media-url-provider"><div><img src="data:image/jpeg;base64,/9j/4AAQ"></div><div><img draggable="true" src="' + await shot(m.shots[k]) + '"></div></div>' + more + '</div></div>';
+    out += '<div><div role="button" data-testid="image-thumb" data-shot="' + m.shots[k] + '"><div data-testid="media-url-provider"><div><img src="data:image/jpeg;base64,/9j/4AAQ"></div>' + ((window.fakeAlbum.blank || []).includes(m.shots[k]) ? '' : '<div><img draggable="true" src="' + await shot(m.shots[k]) + '"></div>') + '</div>' + more + '</div></div>';
   }
   return n > 1 ? '<div data-testid="media-album">' + out + '</div>' : out;
 }
@@ -230,15 +232,15 @@ async function showShot(v, n) {
   if (n === F.stop) document.querySelector('#wa-collect-panel button[data-wa=stop]').click();
   if (n === F.ends) { v.remove(); return; }
   const box = v.querySelector('[data-testid=media-url-provider]'), ms = (F.slow || {})[n], of = m.shots.length;
-  v.querySelector('[data-count]').textContent = of < 2 ? '' : (n - m.shots[0] + 1) + (F.labels === 'tr' ? ' / ' : ' of ') + (F.total || of);
+  v.querySelector('[data-count]').textContent = of < 2 || F.noCount ? '' : (n - m.shots[0] + 1) + (F.labels === 'tr' ? ' / ' : ' of ') + (F.total || of);
   v.querySelector('[data-testid=media-caption]').innerHTML = '<span>2 of 5</span>';
   box.innerHTML = small + (F.other && F.other[n] ? '<video></video>' : '');
   if (ms === 0 || (F.other && F.other[n])) return;
   await new Promise(r => setTimeout(r, ms || 30));
-  const url = await shot(n);
+  const url = await shot(F.same && n in F.same ? F.same[n] : n);
   if (v.shot === n && v.isConnected) box.innerHTML = small + '<div data-testid="media-image"><img src="' + url + '"></div>';
 }
-document.addEventListener('click', e => {
+document.addEventListener('click', async e => {
   const th = e.target.closest && e.target.closest('[data-shot]');
   if (!th || document.querySelector('[data-testid=media-viewer-modal]')) return;
   e.stopImmediatePropagation();
@@ -256,6 +258,8 @@ document.addEventListener('click', e => {
     if (shots[to]) showShot(v, to);
   });
   window.topAtOpen = msgsEl.scrollTop; if (!window.fakeBurst) msgsEl.scrollTop = 0;     // the list moves behind the viewer
+  if (F.stopOnClick) document.querySelector('#wa-collect-panel button[data-wa=stop]').click();
+  if (F.openMs) await new Promise(r => setTimeout(r, F.openMs));
   document.body.appendChild(v); showShot(v, m.shots[(F.opensAt || 1) - 1]);
 }, true);
 // menu oku: yalniz fare ustundeyken

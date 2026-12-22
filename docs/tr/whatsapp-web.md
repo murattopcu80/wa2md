@@ -72,6 +72,7 @@ WhatsApp Web bir albümün en çok dört fotoğrafını çizer; dördüncü kare
 
 - Böyle her mesajda `album` bulunur: `{"expected": 9, "fetched": 4, "sure": true}`. `expected` görüntüleyicinin sayacındaki sayıdır (`sure: true`), yoksa karenin söylediği sayıdır (`sure: false`), karede sayı yoksa `null` olur. Toplamlar `collect.albums` içindedir (`messages`, `expected`, `fetched`, `unsure`). `+N` karesi olmayan mesajda bu alan yoktur.
 - Alınamayan fotoğraf dosyasız bir medya öğesi olarak kalır, `collect.missing` içinde sayılır ve `attachments` ile `mr` değeri `album_rest` olur. `export` ve `import` uyarı yazar. Sıra albümün sırasıdır; ilk dört fotoğrafın yeri ve adı değişmez.
+- Herhangi bir albümün (iki-dört fotoğraflının da) karesi yüklenmemiş fotoğrafı aynı yolla alınır: görüntüleyici hep 1. fotoğrafta açılır, bu yüzden sayaç yoksa o fotoğraf eksik kalır. Albümün iki yerinde sekmedeki adres aynıysa ikisi birden kaydedilmez, ikincisi eksik sayılır.
 - Öğe sayısı kareden gelir. Yalnız sayaç başka bir toplam gösterirse değişir; medya türlerini içeren `k` anahtarı o zaman medyasız turdakinden farklı olur.
 - Yalnız turun döndürdüğü mesajların albümleri açılır; en yeniden başlanır, her biri en çok 90 saniye, onlara geri kaydırmak dahil hepsi en çok 10 dakika sürer. Kalanlar ve **Stop and save** ile yarıda kalanlar eksik sayılır.
 - Eski bir albümü yeniden okumak için onun dakikaları istenir: `boundary={"last5": [], "last_iso": "<ondan bir dakika önce>", "until_iso": "<ondan bir dakika sonra>"}`.
