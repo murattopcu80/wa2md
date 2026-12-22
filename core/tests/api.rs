@@ -128,8 +128,11 @@ fn ordinary_text_stays_cheap() {
         // a thread of its own: the largest request is counted per thread
         let per_byte = std::thread::spawn(move || {
             assert!(call(json!({"op": "config", "lang": lang, "packs": "auto", "pinned": null, "missing": []}))["error"].is_null());
-            let msgs: Vec<Value> = (0..1200).map(|i| json!({"s": ["Naime Xandor", "Orhan Plimm", "Brin Tamsel"][i % 3],
-                                                            "l": [format!("{} {}", lines[i % 6], i % 97)]})).collect();
+            let senders = ["Naime Xandor", "Orhan Plimm", "Brin Tamsel"];
+            let msgs: Vec<Value> = (0..1200).map(|i| {
+                let (sender, line) = (senders[i % 3], format!("{} {}", lines[i % 6], i % 97));
+                json!({"s": sender, "l": [line]})
+            }).collect();
             let q = json!({"op": "mask_chat", "chat": "Deneme", "msgs": msgs, "chat_no": 1, "group": true, "no_media": true});
             assert!(call(q.clone())["error"].is_null());
             wa2md_core::pyre::max_request_steps_seen() / q.to_string().len() as u64
