@@ -185,13 +185,14 @@ pub fn reading(s: &[char], form: Form) -> Option<Plain> {
     plain(s, form).or_else(|| plain(s, Form::Composed))
 }
 
-/// Places with only blanks and punctuation between them, as one place: between two labels a comparison cannot tell which
+/// Places with only blanks and punctuation between them (more than hidden characters), as one place: between two labels a comparison cannot tell which
 /// of the replaced words belongs to which (`Xandor Orhan Yılmaz ORHAN` -> `Kişi 3 Kişi 2`). `all` is in the order of the text.
 pub fn neighbours(s: &[char], all: Vec<Sub>) -> Vec<Sub> {
     let mut out: Vec<Sub> = Vec::with_capacity(all.len());
     for x in all {
         match out.last_mut() {
             Some(y) if y.st < y.en && x.st < x.en && !y.to.is_empty() && !x.to.is_empty() && y.en <= x.st
+                && s[y.en..x.st].iter().any(|c| !is_hidden(*c))
                 && s[y.en..x.st].iter().all(|c| *c != '\n' && *c != '\r' && (is_hidden(*c) || !(uni::is_alnum(*c) || is_mark(*c)))) => {
                 y.to.extend_from_slice(&s[y.en..x.st]);
                 y.to.extend(x.to);
