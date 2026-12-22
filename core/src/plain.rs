@@ -364,6 +364,26 @@ fn script(s: &[char], out: &[char], ts: &[Token], to: &[Token]) -> (usize, usize
     (end.0 as usize, end.1 as usize, kept)
 }
 
+/// A place `st..en` of a text and what stands there in the other text
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Change {
+    pub st: usize,
+    pub en: usize,
+    pub to_st: usize,
+    pub to_en: usize,
+}
+
+/// The places where `out` differs from `s`, in the order of the text; between them both are equal.
+pub fn changes(s: &[char], out: &[char], shapes: &LabelShapes) -> Vec<Change> {
+    if s == out {
+        return Vec::new();
+    }
+    let (ts, to) = (tokens(s, shapes), tokens(out, shapes));
+    let start = |t: &[Token], x: usize, len: usize| t.get(x).map_or(len, |p| p.0);
+    hunks(s, out, &ts, &to).into_iter().map(|[i0, i1, j0, j1]| Change { st: start(&ts, i0, s.len()), en: start(&ts, i1, s.len()),
+        to_st: start(&to, j0, out.len()), to_en: start(&to, j1, out.len()) }).collect()
+}
+
 /// The places where `out` differs from `s`, token by token (Myers' shortest edit script): `out` is `s` with these places
 /// replaced, but for words that a replacement would show.
 pub fn subs(s: &[char], out: &[char], shapes: &LabelShapes) -> Vec<Sub> {
@@ -371,6 +391,13 @@ pub fn subs(s: &[char], out: &[char], shapes: &LabelShapes) -> Vec<Sub> {
         return Vec::new();
     }
     let (ts, to) = (tokens(s, shapes), tokens(out, shapes));
+    let start = |x: usize| ts.get(x).map_or(s.len(), |p| p.0);
+    hunks(s, out, &ts, &to).into_iter().map(|[i0, i1, j0, j1]| mask_only(s, start(i0), start(i1), out, &to[j0..j1]))
+        .filter(|x| x.en > x.st || !x.to.is_empty()).collect()
+}
+
+/// The runs of tokens that differ: `ts[i0..i1]` became `to[j0..j1]`
+fn hunks(s: &[char], out: &[char], ts: &[Token], to: &[Token]) -> Vec<[usize; 4]> {
     let mut kept: Vec<(usize, usize)> = Vec::new();
     let (mut x, mut y) = (0, 0);
     while x < ts.len() || y < to.len() {
@@ -379,7 +406,6 @@ pub fn subs(s: &[char], out: &[char], shapes: &LabelShapes) -> Vec<Sub> {
         (x, y) = (x + n, y + m);
     }
     kept.push((ts.len(), to.len()));
-    let start = |t: &[Token], x: usize, len: usize| t.get(x).map_or(len, |p| p.0);
     let (mut r, mut pi, mut pj) = (Vec::new(), 0, 0);
     for (i, j) in kept {
         if i > pi || j > pj {
@@ -421,8 +447,7 @@ pub fn subs(s: &[char], out: &[char], shapes: &LabelShapes) -> Vec<Sub> {
         }
         h += 1;
     }
-    r.into_iter().map(|[i0, i1, j0, j1]| mask_only(s, start(&ts, i0, s.len()), start(&ts, i1, s.len()), out, &to[j0..j1]))
-        .filter(|x| x.en > x.st || !x.to.is_empty()).collect()
+    r
 }
 
 /// `s` with all places replaced; places that overlap are one, with the replacement of the longest.

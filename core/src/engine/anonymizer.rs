@@ -449,8 +449,7 @@ impl Anonymizer {
                 if v.is_empty() || kind == "omitted" {
                     continue;
                 }
-                // the lines as `text` reads them
-                let v = if kind == "file" { a.k.file_flat.sub_lit(&splitext(v).0, " ") } else { a.drop_tracking(v).into_owned() };
+                let v = if kind == "file" { a.k.file_flat.sub_lit(&splitext(v).0, " ") } else { v.to_string() };
                 z.actx = if kind == "quote" { (CtxKey::S(v.clone()), Src::Text(v.clone())) } else { mctx.clone() };
                 z.sigok = kind == "text";
                 for line in v.split('\n') {
@@ -1242,24 +1241,28 @@ impl Anonymizer {
 
     /// `Anonymizer.text`: the text masked (`masked`), then in text of the Turkish pack the suffixes after labels made to fit
     /// the labels (crate::suffix, issue #38). This is the one place: it runs on the final text, after the masks of all
-    /// readers are united.
+    /// readers are united. Last, the tracking parameters of links go (crate::engine::tracking, issue #10): a mask that went
+    /// with one is not counted.
     pub fn text(&mut self, s: &str, m: Option<usize>, title: bool, cred: bool, count: bool) -> String {
-        let out = self.masked(s, m, title, cred, count);
+        let mut out = self.masked(s, m, title, cred, count);
         let turkish = |a: &Active| a.p.code().split('+').any(|x| x == "tr");
-        if !turkish(&self.a) && !self.readers.iter().any(|r| turkish(&r.an.a)) {
-            return out;
+        if turkish(&self.a) || self.readers.iter().any(|r| turkish(&r.an.a)) {
+            out = suffix::fit(out, &suffix::Shapes::new(&self.a.p.labels, &[]));
         }
-        suffix::fit(out, &suffix::Shapes::new(&self.a.p.labels, &[]))
+        let shapes = self.label_shapes();
+        let (out, gone) = self.a.drop_tracking(s, out, &shapes);
+        if count {
+            for to in gone {
+                self.count_label(&to, &shapes, -1);
+            }
+        }
+        out
     }
 
     /// The masks of `Anonymizer.text`. In a chat with characters that hide what a person reads (crate::plain, issue #37) the readers mask
     /// the text too, and every place that the engine or one of them masks is masked; the rest of the text keeps its
     /// characters. The engine itself never sees the plain forms, so nothing it masks depends on them.
     fn masked(&mut self, s: &str, m: Option<usize>, title: bool, cred: bool, count: bool) -> String {
-        // tracking parameters of links go first: every pass sees the same text (crate::engine::tracking)
-        let a = self.a.clone();
-        let kept = a.drop_tracking(s);
-        let s: &str = &kept;
         let res = self.text_as(s, m, title, cred, count);
         if self.seed.is_none() || PLAIN_OFF.with(|x| x.get()) {
             return res;
@@ -1292,7 +1295,7 @@ impl Anonymizer {
                 let (a, b) = plain::origin(&c, &p, x.st, x.en);
                 let to = self.own_labels(r, &x.to, &shapes);
                 if count && a < b && !all.iter().any(|o| o.st < b && a < o.en) {
-                    self.count_label(&to, &shapes);
+                    self.count_label(&to, &shapes, 1);
                 }
                 mine.push(Sub { st: a, en: b, to });
             }
@@ -1348,8 +1351,8 @@ impl Anonymizer {
         lab
     }
 
-    /// Count a place that only a reader masked
-    fn count_label(&mut self, to: &[char], shapes: &LabelShapes) {
+    /// Count a place that only a reader masked (`n` 1), or take one back that `text` removed (-1)
+    fn count_label(&mut self, to: &[char], shapes: &LabelShapes, n: i64) {
         for (i, j, label) in plain::tokens(to, shapes) {
             if !label {
                 continue;
@@ -1359,7 +1362,14 @@ impl Anonymizer {
                 Some((k, _)) => if k == "user" { "username".to_string() } else { k.clone() },
                 None => self.cat(&t.replace('-', " ")),
             };
-            self.bump(&cat, 1);
+            if n > 0 {
+                self.bump(&cat, n);
+            } else if let Some(x) = self.stats.get_mut(&cat) {
+                *x += n;
+                if *x <= 0 {
+                    self.stats.shift_remove(&cat);
+                }
+            }
         }
     }
 

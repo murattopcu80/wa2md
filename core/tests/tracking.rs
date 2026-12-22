@@ -112,12 +112,16 @@ fn links_with_hidden_characters() {
     }
 }
 
-/// What a name, a phone number or an address is in such a value goes with it
+/// A name or a phone number in such a value goes with it and is not counted; what is masked elsewhere is
 #[test]
-fn a_name_phone_or_address_in_the_value_is_gone() {
-    let (out, stats) = chat(&["https://example.com/?igsh=Xandor&mc_eid=naime@ornek.com&fbclid=905320000000".to_string()]);
-    assert_eq!(out, ["https://example.com/"]);
-    assert!(["password", "phone", "email"].iter().all(|k| stats[*k].is_null()), "{stats}");
+fn a_name_or_phone_in_the_value_is_gone() {
+    let text = "https://example.com/?igsh=Xandor&fbclid=905320000000";
+    let (out, stats) = chat(&[text.to_string()]);
+    assert_eq!((out[0].as_str(), stats), ("https://example.com/", json!({})));
+    let (out, stats) = chat(&[format!("{text}&gclid={LONG} Xandor 0532 000 00 00")]);
+    assert_eq!((out[0].as_str(), stats), ("https://example.com/ Kişi 1 [telefon]", json!({"sender": 1, "phone": 1})));
+    // `@` is no character of these values
+    check(&[("https://example.com/?mc_eid=naime@ornek.com&b=2", "https://example.com/?mc_eid=[e-posta]&b=2")]);
 }
 
 /// Everything else is masked as before the change (the expected texts are the ones of the module before it). Some values
@@ -137,10 +141,10 @@ fn nothing_else_is_masked_less() {
         ("https://www.example.com/a?gclid=abc kod 482913", "https://www.example.com/a kod [kod]"),
         ("kod 482913 https://www.example.com/a?gclid=abc", "kod [kod] https://www.example.com/a"),
         ("şifre: instagram.com/p/x/?igsh=IwAR3xK9dLmN2pQrStUvWxYz0123456789AbCdEf", "şifre: [parola]"),
-        // a keyword inside the value that binds what follows: the parameter stays and is handled as before
+        // a keyword inside the value still masks what follows; `ş` is no character of these values
         ("https://www.example.com/a?igsh=şifre:Zorlu61ab", "https://www.example.com/a?igsh=şifre:[parola]"),
-        ("https://www.example.com/a?igsh=parola Zorlu61ab", "https://www.example.com/a?igsh=parola [parola]"),
-        ("https://www.example.com/a?fbclid=Bearer abcdefgh12345678", "https://www.example.com/a?fbclid=Bearer [parola]"),
+        ("https://www.example.com/a?igsh=parola Zorlu61ab", "https://www.example.com/a [parola]"),
+        ("https://www.example.com/a?fbclid=Bearer abcdefgh12345678", "https://www.example.com/a [parola]"),
         // no link: as before
         same("?igsh=parola123"),
         ("?igsh=MzRlODBiNWFlZA0KbGVnbGVzaGVk", "?[parola]"),
@@ -152,14 +156,14 @@ fn nothing_else_is_masked_less() {
     ]);
 }
 
-/// Seen only as the text stands (a character that shows nothing ends a word there), or only as a person reads it: a rule
-/// that starts in a value and goes on behind it keeps the parameter. The expected texts are the ones of the module before.
+/// Seen only as the text stands (a character that shows nothing ends a word there), or only as a person reads it: a mask
+/// that starts in a value and goes on behind it keeps the parameter, and what a keyword in the value masks stays masked.
 #[test]
-fn a_rule_that_goes_on_behind_the_value_keeps_the_parameter() {
+fn a_mask_that_goes_on_behind_the_value_keeps_the_parameter() {
     check(&[
         ("https://youtu.be/x?si=abc\u{200b}TR33 0006 1005 1978 6457 8413 26", "https://youtu.be/x?si=abc\u{200b}[iban]"),
-        ("https://youtu.be/x?si=abc\u{200b}şifre: Zorlu61ab", "https://youtu.be/x?si=abc\u{200b}şifre: [parola]"),
-        ("https://youtu.be/x?si=abc\u{200b}Bearer abcdefgh12345678", "https://youtu.be/x?si=abc\u{200b}Bearer [parola]"),
+        ("https://youtu.be/x?si=abc\u{200b}şifre: Zorlu61ab", "https://youtu.be/x\u{200b}şifre: [parola]"),
+        ("https://youtu.be/x?si=abc\u{200b}Bearer abcdefgh12345678", "https://youtu.be/x [parola]"),
         ("https://youtu.be/x?si=abc\u{200b}0532 000 00 00", "https://youtu.be/x?si=abc\u{200b}[telefon]"),
         ("https://youtu.be/x?si=34 ABC 123", "https://youtu.be/x?si=[plaka]"),
     ]);
@@ -214,6 +218,14 @@ fn a_long_line_of_links_and_parameters_takes_linear_time() {
     let took = t.elapsed();
     println!("long line: {} characters in {took:?}", text.len());
     assert!(!out.contains("igsh"), "{}", &out[out.len() - 80..]);
+    assert!(took.as_secs() < 5, "{took:?}");
+    // with a mask in every link
+    let text = "https://a.com/34 ABC 123?b=1 https://a.com?igsh=x&b=2 ".repeat(1000);
+    let t = std::time::Instant::now();
+    let out = one(&text);
+    let took = t.elapsed();
+    println!("long line with masks: {} characters in {took:?}", text.len());
+    assert_eq!(out, "https://a.com/[plaka]?b=1 https://a.com?b=2 ".repeat(1000));
     assert!(took.as_secs() < 5, "{took:?}");
 }
 

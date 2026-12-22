@@ -1,30 +1,19 @@
 //! Tracking parameters of a link query (issue #10): their values can tell who shared a link, so key and value are removed
-//! from the link before anything else reads the text. They are not passwords: nothing is labelled or counted. Everything
-//! else in a query is left to the masking rules, and a parameter whose removal could keep a rule from masking what follows
-//! stays (`binds`).
+//! from the link. This is the last step, after all masks: characters are only taken out of the masked text, so nothing that
+//! the masking hides can come back, and the masking itself sees the text as it was written (names it learns, passwords it
+//! expects on the next line). The places are found in the text as written and carried over to the masked text (`plain::
+//! changes`). A parameter stays as the masking left it when a mask covers a part of it together with other text, or when
+//! its value is not one of these values.
 
 use super::patterns::Active;
-use crate::plain::{self, Plain};
+use crate::plain::{self, Change, LabelShapes};
 use crate::uni;
-use std::borrow::Cow;
 
 /// Parameter names, compared without case
 const NAMES: [&str; 17] = ["igsh", "igshid", "fbclid", "gclid", "gbraid", "wbraid", "dclid", "msclkid", "ttclid", "twclid",
                            "li_fat_id", "yclid", "mc_eid", "mc_cid", "_hsenc", "_hsmi", "mkt_tok"];
 /// `si` is a tracking parameter on these hosts and their subdomains only
 const SI_HOSTS: [&str; 5] = ["youtube.com", "youtu.be", "youtube-nocookie.com", "spotify.com", "spotify.link"];
-
-/// How far behind a value a rule that starts in it is followed
-const REACH: usize = 80;
-
-/// A link does not go past a blank, an angle bracket or a double quote
-fn ends_link(c: char) -> bool {
-    uni::is_space(c) || matches!(c, '<' | '>' | '"' | '\u{201c}' | '\u{201d}')
-}
-
-fn starts_scheme(c: &[char]) -> Option<usize> {
-    ["http://", "https://"].iter().find(|s| c.len() >= s.len() && s.chars().zip(c).all(|(a, b)| a == b.to_ascii_lowercase())).map(|s| s.len())
-}
 
 thread_local! {
     static OFF: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
@@ -36,66 +25,168 @@ pub fn off_for_test(off: bool) {
     OFF.with(|x| x.set(off));
 }
 
-/// The text as it stands, where what is read (`c` below) is its plain form
-type Stands<'a> = Option<(&'a [char], &'a Plain)>;
+/// A link does not go past a blank, an angle bracket or a double quote
+fn ends_link(c: char) -> bool {
+    uni::is_space(c) || matches!(c, '<' | '>' | '"' | '\u{201c}' | '\u{201d}')
+}
 
-/// The end of a tracking value that starts at `from`: these values are letters, digits, `-_.=%+`; at anything that can
-/// start something else they end, and what follows is read as before.
-fn value_end(c: &[char], from: usize) -> usize {
-    let mut e = from;
-    while e < c.len() && !ends_link(c[e]) && !"&#,;|()[]{}'`\u{2018}\u{2019}\u{ab}\u{bb}".contains(c[e])
-        && !(e > from && starts_scheme(&c[e..]).is_some()) {
-        e += 1;
+fn starts_scheme(c: &[char]) -> Option<usize> {
+    ["http://", "https://"].iter().find(|s| c.len() >= s.len() && s.chars().zip(c).all(|(a, b)| a == b.to_ascii_lowercase())).map(|s| s.len())
+}
+
+/// The characters of tracking values
+fn in_value(c: char) -> bool {
+    c.is_ascii_alphanumeric() || "-_.=%+".contains(c)
+}
+
+/// One parameter `start..end` of a query, up to the `&` or the end of the query
+struct Param {
+    start: usize,
+    end: usize,
+    /// it is a tracking parameter that ends here (before `end` when other text is glued to the last value)
+    gone: Option<usize>,
+}
+
+/// The query of a link: the place of its `?`, its parameters
+struct Query {
+    q: usize,
+    si: bool,
+    params: Vec<Param>,
+}
+
+impl Query {
+    /// The parameter `start..end`; `more`: another one follows, `text_ends`: the link ends here
+    fn add(&mut self, c: &[char], start: usize, end: usize, more: bool, text_ends: bool) {
+        self.params.push(Param { start, end, gone: self.tracking_end(c, start, end, more, text_ends) });
     }
-    // punctuation of the sentence around the link
-    while e > from && ".:!?\u{2026}*~".contains(c[e - 1]) {
-        e -= 1;
+
+    fn tracking_end(&self, c: &[char], start: usize, end: usize, more: bool, text_ends: bool) -> Option<usize> {
+        let eq = start + c[start..end].iter().position(|x| *x == '=')?;
+        let name = c[start..eq].iter().collect::<String>().to_ascii_lowercase();
+        if !(NAMES.contains(&name.as_str()) || self.si && name == "si") {
+            return None;
+        }
+        let from = eq + 1;
+        let mut e = from;
+        while e < end && in_value(c[e]) && starts_scheme(&c[e..end]).is_none() {
+            e += 1;
+        }
+        // other text is glued to the value: without a value, or with a query that goes on behind it, it is no tracking value
+        if e < end && (more || e == from) {
+            return None;
+        }
+        // the full stop of the sentence around the link
+        while (e < end || text_ends) && e > from && c[e - 1] == '.' {
+            e -= 1;
+        }
+        Some(e)
     }
-    e
+
+    /// The places to remove so that a correct query is left, in the order of the text
+    fn cuts(&self, cuts: &mut Vec<(usize, usize)>) {
+        let p = &self.params;
+        if p.iter().all(|x| x.gone.is_none()) {
+            return;
+        }
+        if p.iter().all(|x| x.gone.is_some() || x.start == x.end) {
+            // no query is left
+            if let Some(last) = p.last() {
+                cuts.push((self.q, last.gone.unwrap_or(last.end)));
+            }
+            return;
+        }
+        // a removed parameter takes the `&` before it, the first ones the `&` after them
+        let mut kept = false;
+        for (n, x) in p.iter().enumerate() {
+            match x.gone {
+                None => kept = true,
+                Some(end) if kept => cuts.push((x.start - 1, end)),
+                Some(_) => cuts.push((x.start, p[n + 1].start)),
+            }
+        }
+    }
+}
+
+/// The place in the masked text of `a..b`, or None when a mask covers one of its ends. What a mask adds right at an end
+/// is outside.
+fn carried(changes: &[Change], a: usize, b: usize, len: usize, masked_len: usize) -> Option<(usize, usize)> {
+    let i = changes.partition_point(|x| x.en <= a);
+    let j = changes.partition_point(|x| x.st < b);
+    if changes.get(i).map_or(false, |x| x.st < a) || j > 0 && changes[j - 1].en > b {
+        return None;
+    }
+    let from = if i == 0 { a } else { changes[i - 1].to_en + (a - changes[i - 1].en) };
+    let to = changes.get(j).map_or(masked_len - (len - b), |x| x.to_st - (x.st - b));
+    Some((from, to))
 }
 
 impl Active {
-    /// `s` without the tracking parameters of its links
-    pub fn drop_tracking<'a>(&self, s: &'a str) -> Cow<'a, str> {
+    /// `masked`, the masked form of `s`, without the tracking parameters of the links of `s`; and the replacements that
+    /// went with them
+    pub fn drop_tracking(&self, s: &str, masked: String, shapes: &LabelShapes) -> (String, Vec<Vec<char>>) {
         if !s.contains(['?', '\u{ff1f}', '\u{fe56}']) || OFF.with(|x| x.get()) {
-            return Cow::Borrowed(s);
+            return (masked, Vec::new());
         }
         let o: Vec<char> = s.chars().collect();
         // a link with characters that show nothing is read as a person reads it (issue #37)
         let p = plain::plain(&o, plain::Form::Composed);
-        let cuts = self.tracking_cuts(p.as_ref().map_or(&o, |p| &p.c), p.as_ref().map(|p| (&o[..], p)));
-        if cuts.is_empty() {
-            return Cow::Borrowed(s);
+        let mut queries = self.queries(p.as_ref().map_or(&o, |p| &p.c));
+        if queries.iter().all(|q| q.params.iter().all(|x| x.gone.is_none())) {
+            return (masked, Vec::new());
         }
-        let mut out = String::with_capacity(s.len());
-        let mut pos = 0;
-        for (a, b) in cuts {
+        let m: Vec<char> = masked.chars().collect();
+        let changes = plain::changes(&o, &m, shapes);
+        let place = |a: usize, b: usize| {
             let (a, b) = p.as_ref().map_or((a, b), |p| plain::origin(&o, p, a, b));
-            out.extend(&o[pos..a.max(pos)]);
-            pos = b.max(pos);
+            carried(&changes, a, b, o.len(), m.len()).map(|to| (a, b, to))
+        };
+        let mut cuts = Vec::new();
+        for q in &mut queries {
+            for x in &mut q.params {
+                x.gone = x.gone.filter(|end| place(x.start, *end).is_some());
+            }
+            q.cuts(&mut cuts);
         }
-        out.extend(&o[pos..]);
-        Cow::Owned(out)
+        let (mut out, mut pos, mut gone) = (String::with_capacity(masked.len()), 0, Vec::new());
+        for (a, b, (from, to)) in cuts.into_iter().filter_map(|(a, b)| place(a, b)) {
+            out.extend(&m[pos..from.max(pos)]);
+            pos = to.max(pos);
+            gone.extend(changes[changes.partition_point(|x| x.st < a)..].iter().take_while(|x| x.en <= b).filter(|x| x.en > x.st)
+                .map(|x| m[x.to_st..x.to_en].to_vec()));
+        }
+        out.extend(&m[pos..]);
+        (out, gone)
     }
 
-    /// The places of `c` to remove, in the order of the text
-    fn tracking_cuts(&self, c: &[char], stands: Stands) -> Vec<(usize, usize)> {
-        let mut cuts = Vec::new();
-        // where the run without blanks starts, and where its part after the last `?` or `#` starts
-        let (mut word, mut part) = (0, 0);
-        for (i, x) in c.iter().enumerate() {
-            if ends_link(*x) {
-                (word, part) = (i + 1, i + 1);
-            } else if *x == '?' || *x == '#' {
-                if *x == '?' {
-                    if let Some(host) = self.link_host(&c[part..i], part > word) {
-                        self.query_cuts(c, stands, i, &host, &mut cuts);
-                    }
+    /// The queries of the links of `c`, in one pass over the text. A query ends with its link, at a `#` and at the `?` of
+    /// another link inside it.
+    fn queries(&self, c: &[char]) -> Vec<Query> {
+        let mut all: Vec<Query> = Vec::new();
+        // where the run without blanks starts, where its part after the last `?` or `#` starts, the open parameter
+        let (mut word, mut part, mut open) = (0, 0, None);
+        for i in 0..=c.len() {
+            let x = c.get(i).copied().unwrap_or('\n');
+            let text_ends = ends_link(x);
+            let host = if x == '?' { self.link_host(&c[part..i], part > word) } else { None };
+            if text_ends || x == '#' || x == '&' || host.is_some() {
+                if let (Some(start), Some(q)) = (open.take(), all.last_mut()) {
+                    q.add(c, start, i, x == '&', text_ends);
+                    open = if x == '&' { Some(i + 1) } else { None };
                 }
+            }
+            if let Some(h) = host {
+                let si = SI_HOSTS.iter().any(|x| h.strip_suffix(x).map_or(false, |x| x.is_empty() || x.ends_with('.')));
+                all.push(Query { q: i, si, params: Vec::new() });
+                open = Some(i + 1);
+            }
+            if text_ends {
+                word = i + 1;
+            }
+            if text_ends || x == '?' || x == '#' {
                 part = i + 1;
             }
         }
-        cuts
+        all
     }
 
     /// The host, if `head` (the text before a `?`) is a link: with a scheme, or `www.` or a bare `host.tld` form. After
@@ -115,76 +206,5 @@ impl Active {
         };
         let host = host.split(':').next().unwrap_or("").trim_end_matches('.').to_ascii_lowercase();
         if host.is_empty() { None } else { Some(host) }
-    }
-
-    /// The query that starts after the `?` at `q`
-    fn query_cuts(&self, c: &[char], stands: Stands, q: usize, host: &str, cuts: &mut Vec<(usize, usize)>) {
-        let si = SI_HOSTS.iter().any(|h| host.strip_suffix(h).map_or(false, |x| x.is_empty() || x.ends_with('.')));
-        // (start, end, is it removed) of every parameter
-        let mut all: Vec<(usize, usize, bool)> = Vec::new();
-        let mut i = q + 1;
-        loop {
-            let mut eq = i;
-            while eq < c.len() && !ends_link(c[eq]) && !matches!(c[eq], '=' | '&' | '#') {
-                eq += 1;
-            }
-            let name: String = c[i..eq].iter().collect::<String>().to_ascii_lowercase();
-            let mut gone = c.get(eq) == Some(&'=') && (NAMES.contains(&name.as_str()) || si && name == "si");
-            let mut end = eq;
-            if gone {
-                end = value_end(c, eq + 1);
-                // a character that shows nothing can end a word where the plain form has none, so both forms are asked
-                gone = !self.binds(c, eq + 1, end) && !stands.map_or(false, |(o, p)| {
-                    let (a, b) = plain::origin(o, p, eq + 1, end);
-                    self.binds(o, a, b)
-                });
-            }
-            if !gone {
-                end = eq;
-                while end < c.len() && !ends_link(c[end]) && !matches!(c[end], '&' | '#') {
-                    end += 1;
-                }
-            }
-            if end > i {
-                all.push((i, end, gone));
-            }
-            if c.get(end) != Some(&'&') {
-                break;
-            }
-            i = end + 1;
-        }
-        if all.iter().all(|p| p.2) {
-            // no query is left
-            if let Some(last) = all.last() {
-                cuts.push((q, last.1));
-            }
-            return;
-        }
-        // a removed parameter takes the `&` before it, the first ones the `&` after them
-        let mut kept = false;
-        for (n, &(start, end, gone)) in all.iter().enumerate() {
-            if !gone {
-                kept = true;
-            } else if kept {
-                cuts.push((all[n - 1].1, end));
-            } else {
-                cuts.push((start, all[n + 1].0));
-            }
-        }
-    }
-
-    /// Does a masking rule that starts in the value `v..e` reach what follows it? Then the value is no tracking value and
-    /// the rules see it as before: a password keyword with its value (on this line or the next ones), `Bearer`, a one-time
-    /// code word, a phone number, IBAN or plate that goes on.
-    fn binds(&self, c: &[char], v: usize, e: usize) -> bool {
-        let line_end = c[v..].iter().position(|x| *x == '\n').map_or(c.len(), |n| v + n);
-        // what a rule needs after the value is short: a line with many links must not be read once for each
-        let (tail, n) = (&c[v..line_end.min(e + REACH)], e - v);
-        let filled = |x: &[char]| x.iter().any(|c| !uni::is_space(*c));
-        self.otp_kw.has(&c[v..e])
-            || self.kw_rx.search(tail).map_or(false, |m| m.start() < n && filled(&tail[m.end()..]))
-            || v + tail.len() == line_end && self.kw_end.search(tail).map_or(false, |m| m.start() < n) && filled(&c[line_end..])
-            || [&self.k.bearer, &self.phone_rx, &self.iban_rx, &self.plaka_rx].iter()
-                .any(|r| r.find_iter(tail).iter().any(|m| m.start() < n && m.end() > n))
     }
 }
