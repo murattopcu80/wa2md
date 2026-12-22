@@ -103,3 +103,64 @@ fn chat_no_and_extra_names_reach_the_anonymizer() {
     assert!(!r["chat"]["msgs"].to_string().contains("Qwyrtle"));
     assert_eq!(r["stats"]["extra_name"], 1);
 }
+
+/// `opts.attachments` (issue #34): per media item the extension (`mx`, known extensions only) and the reason why it was
+/// not saved (`mr`, fixed words only). Off by default.
+#[test]
+fn attachments_report_extension_and_reason_without_the_file_name() {
+    let mut q = req(json!({"select": {}}));
+    q["rows"] = json!([
+        row(1, 19, 1, false, "", json!([{"kind": "document", "key": "media-1", "mime": "application/octet-stream", "label": "\"gizli ad.PDF\"", "ext": "PDF"}])),
+        row(2, 19, 2, false, "", json!([{"kind": "document", "key": "media-2", "mime": "application/pdf", "label": "teklif.naime", "ext": "naime"}])),
+        row(3, 19, 3, false, "", json!([{"kind": "document", "key": "media-3", "mime": "", "label": "teklif.xandor", "ext": "xandor"}])),
+        row(4, 19, 4, false, "", json!([{"kind": "video", "key": null, "mime": null, "label": "", "skip": "too_large"},
+                                        {"kind": "audio", "key": null, "mime": null, "label": "", "skip": "Naime Xandor"},
+                                        {"kind": "sticker", "key": "media-4", "mime": "image/webp", "label": ""},
+                                        {"kind": "Vexlar", "key": null, "mime": null, "label": "", "skip": "off"}])),
+    ]);
+    let plain = call(q.clone());
+    assert!(plain["chat"]["msgs"].as_array().unwrap().iter().all(|m| m.get("mx").is_none() && m.get("mr").is_none()), "{plain}");
+    q["opts"] = json!({"media": true, "attachments": true});
+    let r = call(q);
+    assert_eq!(r["state"], "new", "{r}");
+    let m = r["chat"]["msgs"].as_array().unwrap();
+    assert_eq!((&m[0]["mx"], &m[0]["mr"]), (&json!(["pdf"]), &json!([null])));
+    assert_eq!(m[1]["mx"], json!(["pdf"]), "an unknown ending could be a name: the media type decides");
+    assert_eq!(m[2]["mx"], json!(["bin"]));
+    assert_eq!(m[3]["mk"], json!(["video", "audio", "sticker", "other"]));
+    assert_eq!(m[3]["mx"], json!([null, null, "webp", null]));
+    assert_eq!(m[3]["mr"], json!(["too_large", "failed", null, "off"]), "a reason outside the list is 'failed', never its text");
+    assert_eq!(m[3]["mf"], json!([null, null, "media-4", null]));
+    let text = r.to_string();
+    for raw in ["gizli", "naime", "Naime", "xandor", "Xandor", "Vexlar"] {
+        assert!(!text.contains(raw), "{raw} in the reply");
+    }
+}
+
+/// `transcripts` (issue #34): text the caller took from an attachment (speech, a PDF) is masked as text of its message and
+/// goes through the leak check.
+#[test]
+fn transcripts_are_masked_as_part_of_their_message() {
+    let mut q = req(json!({"select": {}, "opts": {}}));
+    let key = "4-202612201004-document";
+    q["transcripts"] = json!({key: {"0": "Naime Xandor aradı\nnumarası 0500 000 00 00, posta naime@example.org\nVexlar bekliyor"}});
+    let r = call(q.clone());
+    assert_eq!(r["state"], "new", "{r}");
+    let m = &r["chat"]["msgs"][3];
+    assert_eq!(m["k"], key);
+    let parts = m["parts"].as_array().unwrap();
+    assert_eq!(parts.iter().map(|p| p[0].as_str().unwrap()).collect::<Vec<_>>(), ["omitted", "text", "transcript"]);
+    assert_eq!(parts[2], json!(["transcript", "Kişi 1 aradı\nnumarası [telefon], posta [e-posta]\nKişi 2 bekliyor", 0]));
+    // the leak check sees it: with the masking switched off (test hook) the planted name and number are counted
+    let raw = wa2md_core::tab::round_unmasked_for_test(&q).unwrap();
+    let mut without = q.clone();
+    without["transcripts"] = Value::Null;
+    let base = wa2md_core::tab::round_unmasked_for_test(&without).unwrap();
+    assert_eq!(raw["state"], "leak", "{raw}");
+    assert!(raw["leak"].as_u64() > base["leak"].as_u64(), "{raw} {base}");
+    // a key or item the round does not have is an error, not a silent loss
+    for bad in [json!({"9-202612201004-document": {"0": "x"}}), json!({key: {"1": "x"}}), json!({key: {"a": "x"}}), json!({key: "x"})] {
+        q["transcripts"] = bad;
+        assert_eq!(call(q.clone()), json!({"error": "transcripts: no such message or attachment in this round"}));
+    }
+}

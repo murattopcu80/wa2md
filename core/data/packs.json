@@ -362,7 +362,10 @@
 "&"
 ],
 "labels": {
+"attachment": "[{kind}: {ext}]",
+"attachment_bare": "[{kind}]",
 "attachment_not_copied": "_(attachment not copied: {name}, {kind})_",
+"attachment_text": "[text of the {kind}]",
 "chat": "Chat-{n}",
 "chat_fallback": "chat",
 "date_range": "Date range",
@@ -419,6 +422,7 @@
 "document": "document",
 "gif": "gif",
 "image": "photo",
+"sticker": "sticker",
 "video": "video"
 }
 },
@@ -1609,7 +1613,10 @@
 "&"
 ],
 "labels": {
+"attachment": "[{kind}: {ext}]",
+"attachment_bare": "[{kind}]",
 "attachment_not_copied": "_(ek kopyalanmadı: {name}, {kind})_",
+"attachment_text": "[{kind} metni]",
 "chat": "Sohbet-{n}",
 "chat_fallback": "sohbet",
 "date_range": "Tarih aralığı",
@@ -1666,6 +1673,7 @@
 "document": "belge",
 "gif": "gif",
 "image": "fotoğraf",
+"sticker": "çıkartma",
 "video": "video"
 }
 },
@@ -2939,7 +2947,10 @@
 "&"
 ],
 "labels": {
+"attachment": "[{kind}: {ext}]",
+"attachment_bare": "[{kind}]",
 "attachment_not_copied": "_(attachment not copied: {name}, {kind})_",
+"attachment_text": "[text of the {kind}]",
 "chat": "Chat-{n}",
 "chat_fallback": "chat",
 "date_range": "Date range",
@@ -2996,6 +3007,7 @@
 "document": "document",
 "gif": "gif",
 "image": "photo",
+"sticker": "sticker",
 "video": "video"
 }
 },
@@ -3948,7 +3960,10 @@
 "&"
 ],
 "labels": {
+"attachment": "[{kind}: {ext}]",
+"attachment_bare": "[{kind}]",
 "attachment_not_copied": "_(ek kopyalanmadı: {name}, {kind})_",
+"attachment_text": "[{kind} metni]",
 "chat": "Sohbet-{n}",
 "chat_fallback": "sohbet",
 "date_range": "Tarih aralığı",
@@ -4005,6 +4020,7 @@
 "document": "belge",
 "gif": "gif",
 "image": "fotoğraf",
+"sticker": "çıkartma",
 "video": "video"
 }
 },
@@ -5476,7 +5492,10 @@
 "and"
 ],
 "labels": {
+"attachment": "[{kind}: {ext}]",
+"attachment_bare": "[{kind}]",
 "attachment_not_copied": "_(attachment not copied: {name}, {kind})_",
+"attachment_text": "[text of the {kind}]",
 "chat": "Chat-{n}",
 "chat_fallback": "chat",
 "date_range": "Date range",
@@ -5533,6 +5552,7 @@
 "document": "document",
 "gif": "gif",
 "image": "photo",
+"sticker": "sticker",
 "video": "video"
 }
 },
@@ -7682,7 +7702,10 @@
 "and"
 ],
 "labels": {
+"attachment": "[{kind}: {ext}]",
+"attachment_bare": "[{kind}]",
 "attachment_not_copied": "_(ek kopyalanmadı: {name}, {kind})_",
+"attachment_text": "[{kind} metni]",
 "chat": "Sohbet-{n}",
 "chat_fallback": "sohbet",
 "date_range": "Tarih aralığı",
@@ -7739,6 +7762,7 @@
 "document": "belge",
 "gif": "gif",
 "image": "fotoğraf",
+"sticker": "çıkartma",
 "video": "video"
 }
 },
@@ -9635,7 +9659,10 @@
 "&"
 ],
 "labels": {
+"attachment": "[{kind}: {ext}]",
+"attachment_bare": "[{kind}]",
 "attachment_not_copied": "_(attachment not copied: {name}, {kind})_",
+"attachment_text": "[text of the {kind}]",
 "chat": "Chat-{n}",
 "chat_fallback": "chat",
 "date_range": "Date range",
@@ -9692,6 +9719,7 @@
 "document": "document",
 "gif": "gif",
 "image": "photo",
+"sticker": "sticker",
 "video": "video"
 }
 },
@@ -11229,7 +11257,10 @@
 "&"
 ],
 "labels": {
+"attachment": "[{kind}: {ext}]",
+"attachment_bare": "[{kind}]",
 "attachment_not_copied": "_(ek kopyalanmadı: {name}, {kind})_",
+"attachment_text": "[{kind} metni]",
 "chat": "Sohbet-{n}",
 "chat_fallback": "sohbet",
 "date_range": "Tarih aralığı",
@@ -11286,6 +11317,7 @@
 "document": "belge",
 "gif": "gif",
 "image": "fotoğraf",
+"sticker": "çıkartma",
 "video": "video"
 }
 },
