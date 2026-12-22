@@ -334,15 +334,16 @@ class NameForms(unittest.TestCase):
         a = wa2md.Anonymizer("x", msgs)       # Kişi 1 = tek sozcuklu "Güçlü", Kişi 2 = coklu parca
         for w in ("Güçlü", "guclu", "GÜÇLÜ", "Guclu"):
             self.assertEqual(a.text(f"selam {w}!"), "selam Kişi 1!")
-        for w, sx in (("güçlü", "cüm"), ("guclu", "cum"), ("Güçlü", "cüğüm"), ("GUCLU", "yu"), ("guclu", "nun")):
+        for w, sx, to in (("güçlü", "cüm", "cim"), ("guclu", "cum", "cim"), ("Güçlü", "cüğüm", "ciğim"), ("GUCLU", "yu", "i"),
+                          ("guclu", "nun", "in")):
             with self.subTest(w=w, sx=sx):
-                self.assertEqual(a.text(f"ah {w}{sx}, {w}'{sx}"), f"ah Kişi 1'{sx}, Kişi 1'{sx}")
+                self.assertEqual(a.text(f"ah {w}{sx}, {w}'{sx}"), f"ah Kişi 1'{to}, Kişi 1'{to}")
         self.assertEqual(a.text("Güçlü Taşvelen"), "Kişi 2")
 
     def test_ambiguous_without_one_word_participant_uses_neutral_label(self):
         msgs, _ = wa2md.parse("14.11.2026 10:00 - Selim Kaya: a\n14.11.2026 10:01 - Selim Demir: b\n")
         a = wa2md.Anonymizer("x", msgs)
-        self.assertEqual(a.text("Selim geldi, selim'e, Selime, SELIMCIGIM"), "Kişi ? geldi, Kişi ?'e, Kişi ?'e, Kişi ?'CIGIM")
+        self.assertEqual(a.text("Selim geldi, selim'e, Selime, SELIMCIGIM"), "Kişi ? geldi, Kişi ?'e, Kişi ?'e, Kişi ?'CİĞİM")
         self.assertEqual(a.text("Selim Kaya"), "Kişi 1")
         self.assertEqual(a.text("Kaya geldi"), "Kişi 1 geldi")
 
@@ -350,8 +351,8 @@ class NameForms(unittest.TestCase):
         msgs, _ = wa2md.parse("14.11.2026 10:00 - Güçlü Taşvelen Asp: a\n14.11.2026 10:01 - Ece Demir Yan: b\n")
         a = wa2md.Anonymizer("Nakliye Ekibi", msgs, group=True)
         self.assertEqual(a.text("Taşvelen geldi, tasvelen'na, TASVELENNUN, Tasvelencum"),
-                         "Kişi 1 geldi, Kişi 1'na, Kişi 1'NUN, Kişi 1'cum")
-        self.assertEqual(a.text("Demir ve demire"), "Kişi 2 ve Kişi 2'e")
+                         "Kişi 1 geldi, Kişi 1'e, Kişi 1'İN, Kişi 1'cim")
+        self.assertEqual(a.text("Demir ve demire"), "Kişi 2 ve Kişi 2'ye")
         self.assertEqual(a.text("Asp Yan ve asp"), "Asp Yan ve asp")      # <4 harfli parcalar tek basina maskelenmez
         self.assertEqual(a.text("Nakliye Ekibi nakliye ekibi", title=True), "Sohbet-1 Sohbet-1")   # grup adi tam ad
         # kurum/genel ifade olan grup adi metinde dokunulmaz (sohbet etiketiyle degistirilmez)
@@ -359,13 +360,13 @@ class NameForms(unittest.TestCase):
         self.assertEqual(a.text("ekibin nakliyesi"), "ekibin nakliyesi")
         # bire bir sohbette baslik karsidaki kisinin adidir: metinde de maskelenir (hic yazmamis olsa da)
         b = wa2md.Anonymizer("Velo Tarsk", msgs[:1], group=False)
-        self.assertEqual(b.text("Velo Tarsk yarın gelir, Tarsk'a da söyle"), "Kişi 2 yarın gelir, Kişi 2'a da söyle")
+        self.assertEqual(b.text("Velo Tarsk yarın gelir, Tarsk'a da söyle"), "Kişi 2 yarın gelir, Kişi 2'ye da söyle")
 
     def test_shared_middle_part_is_neutral(self):
         msgs, _ = wa2md.parse("14.11.2026 10:00 - Ali Yilmaz Kaya: a\n14.11.2026 10:01 - Ece Kaya: b\n")
         a = wa2md.Anonymizer("x", msgs)
         self.assertEqual(a.text("Yilmaz geldi"), "Kişi 1 geldi")
-        self.assertEqual(a.text("Kaya geldi, kayaya"), "Kişi ? geldi, Kişi ?'ya")
+        self.assertEqual(a.text("Kaya geldi, kayaya"), "Kişi ? geldi, Kişi ?'e")
 
     def test_negatives_no_substring_for_single_parts(self):
         s = "kayak maliyet kayalık Guclulla"
@@ -458,14 +459,14 @@ class SurnameWords(unittest.TestCase):
         self.assertEqual(self.out[4], "Kişi 5 Hanım aradı, kısa bir not")
 
     def test_capitalised_and_apostrophe_forms_are_masked_as_on_main(self):
-        self.assertEqual(self.out[6], "Kişi 3'a söyledim, dün Kişi 3 geldi, Kişi 3 Bey'e ilet, açık'a bak")
+        self.assertEqual(self.out[6], "Kişi 3'e söyledim, dün Kişi 3 geldi, Kişi 3 Bey'e ilet, açık'a bak")
 
     def test_full_name_with_the_word_as_surname_is_masked(self):
-        self.assertEqual(self.out[7], "Sayın Kişi 7, Kişi 7'a sor")
+        self.assertEqual(self.out[7], "Sayın Kişi 7, Kişi 7'ye sor")
 
     def test_mention_follows_the_same_rule(self):
         self.assertEqual(self.out[8], "Kişi 8 nerede")
-        self.assertEqual(self.out[9], "Kişi 8'ı aradım, yavaş gel, yavaş'a söyle")
+        self.assertEqual(self.out[9], "Kişi 8'i aradım, yavaş gel, yavaş'a söyle")
 
     def test_given_name_still_spreads_in_lower_case(self):
         self.assertEqual(self.out[5], "Kişi 6 Bey geldi, Kişi 6 nerede")

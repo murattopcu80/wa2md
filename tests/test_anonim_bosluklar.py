@@ -144,7 +144,7 @@ class Locales(unittest.TestCase):
             with self.subTest(locale=loc):
                 md, _, _ = self.go(text)
                 body = md[md.index("**Kişi 1** 09:07"):]
-                self.assertRegex(body, r"Kişi \d+'e ve Kişi \d+'e selam, Kişi \d+ geldi mi\? Kişi \d+'yı da")
+                self.assertRegex(body, r"Kişi \d+'e ve Kişi \d+'e selam, Kişi \d+ geldi mi\? Kişi \d+'yi da")
                 self.assertRegex(body, r"dün Kişi \d+ abi aradı, Kişi \d+ bey ve Kişi \d+ abi de gelecek")
 
     def test_c_title_not_substituted_in_text(self):
@@ -315,7 +315,7 @@ class Dictionary(unittest.TestCase):
         self.assertIn("deniz kenarında umut var", md)                  # kucuk harf: sozcuk
         self.assertIn("Umut var mı", md)                               # cumle basi: dokunulmaz
         self.assertRegex(md, r"dün Kişi \d+ aradı")                    # cumle ortasinda buyuk harf
-        self.assertRegex(md, r"Kişi \d+'a sor")                        # ozel ad kesme eki
+        self.assertRegex(md, r"Kişi \d+'e sor")                        # ozel ad kesme eki
         self.assertRegex(md, r"\*\*Kişi 1\*\* 09:04\nKişi \d+ geldi")  # Ad + Soyad
         self.assertIn("12 Ekim'de Türk bayrağı", md)
         self.assertIn("Temel Satranç Eğitimi", md)
