@@ -115,7 +115,7 @@ class F02ChatTitle(Tmp):
         res = self.read(out, "Sohbet-1", "Sohbet-1.md")
         for bad in ("Xandor", "Plimm"):
             self.assertNotIn(bad, res)
-        self.assertRegex(res, r"Kişi \d+'e ilet, Kişi \d+ yarın gelir")
+        self.assertRegex(res, r"Kişi \d+'ye ilet, Kişi \d+ yarın gelir")
 
     def test_group_named_after_person_masked_in_text(self):
         out, _ = md(chat(["Plimm Ailesi toplantısı yarın, Plimm'ler gelir"]), title="Plimm Ailesi")

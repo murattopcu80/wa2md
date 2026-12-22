@@ -35,7 +35,7 @@ ROWS = [
     ("N1", HK, ["Hasan - Kaplo"], ["{P:Hasan Kaplo} - {P:Hasan Kaplo}"]),
     ("N1", HK, ["Kaplo teslim etti"], ["{P:Hasan Kaplo} teslim etti"]),
     ("N1", HK, ["Kaplo çıkış yaptı"], ["{P:Hasan Kaplo} çıkış yaptı"]),
-    ("N1", HK, ["Ankara'dan Kaplo'ya mal gönderdim"], ["Ankara'dan {P:Hasan Kaplo}'ya mal gönderdim"]),
+    ("N1", HK, ["Ankara'dan Kaplo'ya mal gönderdim"], ["Ankara'dan {P:Hasan Kaplo}'e mal gönderdim"]),
     ("N1", HK, ["Şanlıurfa ➡️ Kaplo"], ["Şanlıurfa ➡️ {P:Hasan Kaplo}"]),        # ayni bicim, yer listesinde yok
     ("N1", HK, ["Kaplo yüklemeli"], ["{P:Hasan Kaplo} yüklemeli"]),
     # ---- F3 / bilinen gercek veri bicimi: yer listesindeki parca yalniz kanitli guzergahta kalir
@@ -51,14 +51,14 @@ ROWS = [
     ("F3", BZ, [("Brin Tamsel", f"Şanlıurfa ➡️ Bozova {PHONE}")], ["Şanlıurfa ➡️ {P:Veli Karasoy Bozova 2} [telefon]"]),
     ("F3", BZ, [("Brin Tamsel", "Bozova - Tel: 0500 000 00 00")], ["{P:Veli Karasoy Bozova 2} - Tel: [telefon]"]),
     ("F3", BZ, [("Brin Tamsel", "Karasoy ➡️ Konya")], ["{P:Veli Karasoy Bozova 2} ➡️ Konya"]),
-    ("F3", BZ, [("Brin Tamsel", "Veli Bozova'ya gitti")], ["{P:Veli Karasoy Bozova 2}'ya gitti"]),
+    ("F3", BZ, [("Brin Tamsel", "Veli Bozova'ya gitti")], ["{P:Veli Karasoy Bozova 2}'e gitti"]),
     # ---- ilke 2: katilimci adinin ilan sozcugu parcasi main gibi maskelenir; yer parcasi yalniz kanitli guzergahta kalir
     ("P2", VOC, ["10 teker, tır, altı teker fazla"], ["10 {P:Velko Teker}, {P:Tır Fenna}, altı {P:Velko Teker} fazla"]),
     ("P2", VOC, ["Konya çıkışlı kırkayak"], ["Konya çıkışlı kırkayak"]),
     ("P2", VOC, ["Konya aradı"], ["{P:Xandor Konya} aradı"]),
     # main bu iki satiri maskeler; ilke 2 acmayi yasaklar (degismemesi beklentisi bu ilkeyle celisir: belgeli sinir)
     ("P2", None, ["CEYHAN KUM 🧱 VAR"], ["{L1} 🧱 VAR"]),                       # main'deki gibi (2. tur F4 kalkti)
-    ("P2", None, ["Aydın'dan Mersin'e"], ["{L1}'dan Mersin'e"]),                  # il de olan sozluk adi: main gibi
+    ("P2", None, ["Aydın'dan Mersin'e"], ["{L1}'ten Mersin'e"]),                  # il de olan sozluk adi: main gibi
     ("P2", None, ["araç 34 ABC 123 26 ton"], ["araç [plaka] 26 ton"]),           # plaka main'deki gibi
     ("P2", None, [f"yükleme 08:30 TEL {PHONE}"], ["yükleme 08:30 TEL [telefon]"]),   # 0'li obek telefon basidir
     # ---- N3 (2. inceleme): baglamla bulunan ad baska satira tasinmiyordu; ilke 3 guclu kanit: sohbet geneli tek etiket
@@ -458,15 +458,15 @@ ROWS = [
     # dalda da her bicimiyle maskelenir (beklenen cikti main'in maskeledigi her sozcugu maskeler)
     # T7E1: yalniz iletisim kanitiyla (yalniz buyuk harfli) bilinen ad, sonra gelen Sayın kanitiyla her bicimiyle
     ("T7E1", None, [f"Zelvo {PHONE}", "Sayın Zelvo", "zelvo geldi", "Zelvoya sor"],
-     ["{L1} [telefon]", "Sayın {L1}", "{L1} geldi", "{L1}'ya sor"]),
+     ["{L1} [telefon]", "Sayın {L1}", "{L1} geldi", "{L1}'e sor"]),
     ("T7E1", None, [f"Tel: Dorin Zelvo {PHONE}", "Sayın Dorin Zelvo", "dorin zelvo geldi", "dorin aradı"],
      ["Tel: {L1} [telefon]", "Sayın {L1}", "{L1} geldi", "{L1} aradı"]),
     # T7E2: bilinen tam ad ardindaki sozcugu ad kurallarindan saklamaz (hitaptan onceki soyad main gibi ogrenilir)
     ("T7E2", None, ["Sayın Dorin Junvo'ya iletildi", "Dorin Junvo abla nerede", "junvo çıktı"],
-     ["Sayın {L1}'ya iletildi", "{L1} abla nerede", "{L2} çıktı"]),
+     ["Sayın {L1}'e iletildi", "{L1} abla nerede", "{L2} çıktı"]),
     # T7E3: ayni araliktaki iletisim karari ad kuralinin (hitap) ogrenmesini dusurmez
     ("T7E3", None, [f"Tamam {PHONE} - Bavsur kardeş yükledi", "bugün bavsur aradı", "Bavsurdan haber yok"],
-     ["Tamam [telefon] - {L1} kardeş yükledi", "bugün {L1} aradı", "{L1}'dan haber yok"]),
+     ["Tamam [telefon] - {L1} kardeş yükledi", "bugün {L1} aradı", "{L1}'ten haber yok"]),
     # T7E4: bilinen ad + listede soyad, tam ad yalniz iletisimle biliniyor olsa da ad-soyad olarak ogrenilir
     ("T7E4", None, [f"Pelsel Kolcak : {PHONE} ve Sayın Pelsel merhaba", "Pelsel Kolcak çıktı", "pelsel kolcak bekliyor"],
      ["{L1} : [telefon] ve Sayın {L1} merhaba", "{L1} çıktı", "{L1} bekliyor"]),
@@ -478,7 +478,7 @@ ROWS = [
      ["{L1} > [telefon]", "İrtibat: {L2} [telefon]", "Sn. {L1}", "bugün Kişi ? aradı"]),
     ("T7E6", None, [f"Ankara - Samsun\naçık kasa tır\nTarık Doğuş\n{PHONE}"], ["Ankara - Samsun", "açık kasa tır", "{L1}", "[telefon]"]),
     # T7E7: ticari adin icindeki sozluk adi main gibi ogrenilir (apostrofsuz ekli bicimi de maskelenir)
-    ("T7E7", None, [f"Arro Koray Taşımacılık\n{PHONE}", "Arro Korayın sor"], ["[firma] Taşımacılık", "[telefon]", "Arro {L1}'ın sor"]),
+    ("T7E7", None, [f"Arro Koray Taşımacılık\n{PHONE}", "Arro Korayın sor"], ["[firma] Taşımacılık", "[telefon]", "Arro {L1}'ün sor"]),
     # T7E8: yalniz iletisimle bilinen adin sonuna binen ogrenilmis ad tasan sozcuguyle maskelenir
     ("T7E8", ("Ali Veli", "Pelğa Plimöz", "Sargis Çetinkaya"),
      [f"Sorumlu: Plimöz Brinzo Çetinkaya {PHONE}", "dün Brinzo abiye sor", "Plimöz Brinzo Çetinkaya Lojistik geldi"],
@@ -520,7 +520,7 @@ ROWS = [
     ("S27", None, ["LOGO 2 SANİYE GELDİ"], ["LOGO 2 {L1} GELDİ"]),
     ("S27", None, ["LOGO 2 SANİYE ZELVO"], ["LOGO 2 {L1} ZELVO"]),
     ("S27", None, ["LOGO 2 SANİYE HANIM EKRANDA"], ["LOGO 2 {L1} HANIM EKRANDA"]),
-    ("S27", None, ["LOGO 2 SANİYE'DE EKRANDA"], ["LOGO 2 {L1}'DE EKRANDA"]),
+    ("S27", None, ["LOGO 2 SANİYE'DE EKRANDA"], ["LOGO 2 {L1}'TE EKRANDA"]),
     ("S27", None, ["DAİRE 2 SANİYE İÇİNDE"], ["DAİRE 2 {L1} İÇİNDE"]),           # numara, sure degil
     ("S27", None, ["Kamera 2 Saniye ekranda"], ["Kamera 2 {L1} ekranda"]),
     ("S27", None, ["2 DAKİKA 5 SANİYE ZELVO"], ["2 DAKİKA 5 {L1} ZELVO"]),
@@ -656,7 +656,7 @@ class InteractionMainParity(unittest.TestCase):
     maskeledigi karakter araliklari [mesaj, bas, son, istisna]; main araci bir kez calistirilip kaydedildi."""
 
     FIXTURE = os.path.join(HERE, "fixtures", "etkilesim_main.json")
-    MASK = re.compile(r"Kişi (?:\d+|\?)['\u2019]?|\[[a-zçğıöşü\-]+\]|Sohbet-\d+")
+    MASK = re.compile(r"(?:Kişi (?:\d+|\?)|\[[a-zçğıöşü\-]+\]|Sohbet-\d+)(?:['\u2019](?:[aeıiuüdtnykrlcçsm]{1,8}|[AEIİUÜDTNYKRLCÇSM]{1,8})?(?!\w))?")
 
     def masked(self, src, out):
         """out, src'nin bazi parcalari maskelenmis hali -> maskelenen karakter konumlari (etiket ekinin apostrofu dahil)."""

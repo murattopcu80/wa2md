@@ -26,6 +26,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- In text masked with the Turkish pack, a suffix after a label takes the form that fits the label as it is read aloud, not the hidden name (`Naime'ye` → `Kişi 1'e`, a phone followed by `'den` → `[telefon]'dan`); before, the suffix told something about the name ([#38](../../issues/38)).
 - Long chats are masked faster ([#8](../../issues/8)): the regex engine of the masking core checks the first character before it tries an alternative. The output is the same.
 - A name, phone number, e-mail address or listed name with characters inside that show nothing (zero-width characters, soft hyphen, direction marks), combining marks or look-alike letters (`𝐗𝐚𝐧𝐝𝐨𝐫`) is masked, and the leak check of the masked round counts it; before, it stayed readable and uncounted. Emoji sequences and other text keep every character ([#37](../../issues/37)).
 - The masked round of the WhatsApp Web tab masks what its leak check counts (a long number also inside a link, a word that contains a participant's name or a word of the chat title) instead of refusing the whole chat; a message that cannot be cleared is left out as `[hidden]`, and a chat is refused only when a hit is left after that ([#35](../../issues/35)).

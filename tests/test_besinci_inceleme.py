@@ -75,9 +75,9 @@ class ShortPartCombos(unittest.TestCase):
         self.assertNotIn(m.group(1), a._people)            # sozluk adi baska kisi, katilimci etiketi degil
 
     def test_suffix_forms(self):
-        self.check("Volkan Su'nun kalemi", "{p}'nun kalemi")
-        self.check("Eda Su'ya sor", "{p}'ya sor")
-        self.check("Kaan Er'e sor", "{r}'e sor")
+        self.check("Volkan Su'nun kalemi", "{p}'in kalemi")
+        self.check("Eda Su'ya sor", "{p}'e sor")
+        self.check("Kaan Er'e sor", "{r}'ye sor")
         self.check("Ece Er geldi", "{r} geldi")
 
     def test_lowercase_typed(self):
