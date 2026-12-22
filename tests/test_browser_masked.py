@@ -794,6 +794,15 @@ class MaskedRound(unittest.TestCase):
         p, _ = self.at_top({"at": 10}, before=before, date_from="2026-11-14")
         self.assert_end(p, "new", 19, "from", "2026-11-13", True)
 
+    def test_a_late_message_above_a_burst_of_pictures_does_not_look_like_the_start_day(self):
+        # as above, but 31 to 39 are pictures without text: message 30 is the only one with a stamp in the first rows
+        def before(page):
+            page.evaluate("""() => { window.fakeBurst = {from: 31}; window.fakeWhen = {30: ['13.11.2026', '23:50']};
+                for (let i = 20; i < 40; i++) window.fakeWhen[i] = window.fakeWhen[i] || ['14.11.2026', '00:' + String((i - 20) * 2).padStart(2, '0')]; }""")
+            return {}
+        p, _ = self.at_top({"at": 10}, before=before, date_from="2026-11-14")
+        self.assert_end(p, "new", 19, "from", "2026-11-13", True)
+
     def test_messages_after_the_end_of_a_window_do_not_count_for_the_maximum(self):
         # 20 messages stand after until_iso; the window itself has 11
         p = self.flow(lambda page: self.round(page, boundary=dict(ALL_NEW, last_iso="2026-11-13T10:00", until_iso="2026-11-14T13:00"),

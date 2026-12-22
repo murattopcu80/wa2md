@@ -274,7 +274,7 @@ class Bundles(unittest.TestCase):
 
     def test_import_warns_when_the_asked_start_is_not_shown(self):
         """Issue #46: the bundle says why the scrolling ended; its rows say how far it came."""
-        rows = [synth(i, stamp="[14:0%d, 14.11.2026] Naime: " % i, text="Merhaba") for i in (1, 2)]
+        rows = [synth(i, stamp="[14:0%d, 14.11.2026] Naime: " % i, text="Merhaba") for i in range(1, 6)]
         cases = [({"end": "waited"}, {"from": "2026-11-14"}, {}, True), ({"end": "phone"}, {}, {}, True),
                  ({"end": "waited"}, {}, {"date_from": dt.date(2026, 11, 15)}, False),      # a message of the day before was read
                  ({"end": "waited"}, {"from": "2026-11-15"}, {}, False), ({"end": "from"}, {"from": "2026-11-15"}, {"date_from": dt.date(2026, 11, 1)}, True),
@@ -293,6 +293,11 @@ class Bundles(unittest.TestCase):
         a = self.part(1, final=True, rows=rows, total=1, end="from", opts={"from": "2026-11-14"})
         _, _, err = self.run_import(a)
         self.assertIn("kesin değil (from; geriye doğru okunan gün: 2026-11-14)", err)
+        # fewer than five with a stamp (the others are pictures without text) say nothing about it
+        photos = [synth(i, meta="00:3%d" % i, stamp=None, divider="14.11.2026", media=[{"kind": "image", "key": None, "label": ""}]) for i in range(2, 7)]
+        a = self.part(1, final=True, rows=rows[:1] + photos, total=1, end="from", opts={"from": "2026-11-14"})
+        _, _, err = self.run_import(a)
+        self.assertIn("kesin değil (from; geriye doğru okunan gün: -)", err)
 
     def img(self, key, data=b"\xff\xd8jpegdata"):
         return {"key": key, "mime": "image/jpeg", "b64": base64.b64encode(data).decode()}
@@ -1007,8 +1012,9 @@ class CollectorDom(unittest.TestCase):
     def test_the_start_of_a_round_is_shown_by_a_known_message_an_older_row_or_the_first_line(self):
         """Issue #46, startFacts with a stand-in core."""
         got = self.page.evaluate("""() => {
-            // in page order: a late one of the day before on top, a photo without a stamp, two more
-            const at_ = [["2026-11-13", [7, 0]], ["2026-11-20", [9, 0]], ["2026-11-14", [8, 0]], ["2026-11-14", [9, 5]]];
+            // in page order: a late one of the day before on top, a photo without a stamp, four more; the last is not looked at
+            const at_ = [["2026-11-13", [7, 0]], ["2026-11-20", [9, 0]], ["2026-11-14", [8, 0]], ["2026-11-14", [9, 5]],
+                         ["2026-11-14", [9, 0]], ["2026-11-14", [9, 1]], ["2026-11-16", [9, 0]]];
             const core = { call: () => ({ r: at_ }) }, rows = at_.map((_, i) => ({ stamp: i === 1 ? null : "x" }));
             const f = (kind, boundary, opts, end, n) => __waCollect.startFacts(core, rows, "2026-11-16", { boundary_kind: kind, n_new: n || 0 }, boundary, opts || {}, end || "waited");
             const at = (last_iso, ...five) => ({ last_iso, last5: five.map((iso) => ({ iso })) });
@@ -1018,8 +1024,11 @@ class CollectorDom(unittest.TestCase):
                     f("time", at("2000-01-01T00:00"), { from: "2026-11-15" }, "from"),
                     f("select", null, { from: "2026-11-14" }), f("select", null, { from: "2026-11-15" }), f("select", null, { max: 3 }, "max", 3),
                     f("select", null, { max: 3, to: "2026-11-14" }, "max", 2), f("select", null, {}), f("select", null, {}, "chat_start")]
-                .map((x) => x.oldest === "2026-11-14" && x.startReached); }""")
-        self.assertEqual(got, [True, False, True, False, False, False, True, False, True, True, False, False, True])
+                .map((x) => x.oldest === "2026-11-14" && x.startReached).concat([4, 5].map((n) => {     // four with a stamp do not say it, five do
+                    const few = { call: () => ({ r: at_.slice(2, 2 + n) }) }, r = __waCollect.startFacts(few, at_.slice(2, 2 + n).map(() => ({ stamp: "x" })), "2026-11-16", {}, null, { from: "2026-11-17" }, "waited");
+                    return [r.oldest, r.startReached]; })); }""")
+        self.assertEqual(got, [True, False, True, False, False, False, True, False, True, True, False, False, True,
+                               [None, False], ["2026-11-16", True]])
 
     def test_a_row_without_msg_meta_and_container_is_no_message(self):
         self.page.set_content('<body><div role="row"><div data-id="AC41"><span>3 okunmamış mesaj</span></div></div></body>')
