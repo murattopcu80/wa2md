@@ -255,7 +255,7 @@ new MutationObserver(ms => ms.forEach(m => m.addedNodes.forEach(n => { if (n.get
 // closes itself; other: {number: 1}: a video; wrong: next goes back; jump: {number: 1}: this one is stepped over; opensAt: place
 // at which it opens; total: another total in the counter; labels: 'tr' | 'xx' (a language the collector does not know);
 // stop: number of the picture at which Stop is pressed; blank: [numbers]: tiles that are not loaded and have no download button;
-// bare: [message numbers]: own albums without msg-container (issue #41); noCount: no counter at all; same: {a: b}: picture a shows the address of b; openMs: the viewer opens that long after the click;
+// bare: [message numbers]: own albums without msg-container (issue #41); gif: [numbers]: tiles that are gifs (not loaded; give them in `other` too); noCount: no counter at all; same: {a: b}: picture a shows the address of b; openMs: the viewer opens that long after the click;
 // stopOnClick: Stop is pressed right after that click; stuck: the viewer does not close. window.badPress counts every other button of the viewer.
 let shots = [];
 const shotUrl = {};
@@ -273,7 +273,7 @@ async function albumBody(m) {
   const n = m.shots.length; let out = '';
   for (let k = 0; k < Math.min(n, 4); k++) {
     const more = k === 3 && n > 4 ? '<div data-testid="media-album-overflow-count-container"><span>' + (window.fakeAlbum.more === '' ? '' : '+' + (window.fakeAlbum.more || n - 3)) + '</span></div>' : '';
-    out += '<div><div role="button" data-testid="image-thumb" data-shot="' + m.shots[k] + '"><div data-testid="media-url-provider"><div><img src="data:image/jpeg;base64,/9j/4AAQ"></div>' + ((window.fakeAlbum.blank || []).includes(m.shots[k]) ? '' : '<div><img draggable="true" src="' + await shot(m.shots[k]) + '"></div>') + '</div>' + more + '</div></div>';
+    out += '<div><div role="button" data-testid="image-thumb' + ((window.fakeAlbum.gif || []).includes(m.shots[k]) ? '-gif' : '') + '" data-shot="' + m.shots[k] + '"><div data-testid="media-url-provider"><div><img src="data:image/jpeg;base64,/9j/4AAQ"></div>' + ((window.fakeAlbum.blank || []).concat(window.fakeAlbum.gif || []).includes(m.shots[k]) ? '' : '<div><img draggable="true" src="' + await shot(m.shots[k]) + '"></div>') + '</div>' + more + '</div></div>';
   }
   return n > 1 ? '<div data-testid="media-album">' + out + '</div>' : out;
 }
