@@ -687,7 +687,8 @@ def tab_round(page, chat, boundary=None, lang="tr", packs=None, media_dir=None, 
     collect, mask IN THE PAGE and return the reply. The chat name goes in as an argument; no row, name or number
     comes back.
 
-    boundary {last5: [sha256 | {sha256}], last_iso[, until_iso]}: an incremental round (messages after the boundary).
+    boundary {last5, last_iso[, until_iso]}: an incremental round (messages after the boundary). Hand `last5` of the
+    earlier reply back as it is; entries kept by an older version ({iso, sha256} or the hash alone) still work.
     Without it: the selection of `import` (date_from / date_to / max_messages). date_from also limits the scrolling.
     media_dir: a folder to receive the media of the returned messages as media-<n>.<ext> (None: no media is read).
     Media arrives after the final reply and only when its state is `new`, and no file is written to media_dir before
@@ -701,7 +702,7 @@ def tab_round(page, chat, boundary=None, lang="tr", packs=None, media_dir=None, 
     text is masked and leak-checked with its message and comes back as a part of kind `transcript`; an unknown `k` is an error.
     -> payload dict: the core's reply (`state` new | none | leak | mismatch, `n_new`, `first_iso`, `last_iso`, `last5`,
     `stats`, `review_count`, `pack`, and for `new` the masked `chat`; for a round that may miss messages: `mismatch` with
-    `reason` gap | order | shrunk, see docs/whatsapp-web.md) plus `lang`, `packs`, `collect`, `media_files`.
+    `reason` gap | order | undated | shrunk | count, see docs/whatsapp-web.md) plus `lang`, `packs`, `collect`, `media_files`.
     Raises TabRoundError when the collection failed or timed out."""
     packs = list(packs) if packs else None
     if attachments is not None and set(attachments) - {"max_mb", "kinds", "wait_seconds"}:
@@ -874,7 +875,7 @@ def _export_masked(page, name, args, ref_no, chat_no):
             print(f"{wa2md.t('err')} [{ref}]: " + wa2md.t("web_masked_leak", n=p.get("leak")), file=sys.stderr)
             return 0, stopped
         if p.get("state") != "new":
-            why = wa2md.t("web_masked_incomplete", reason=p["reason"]) if p.get("reason") else \
+            why = wa2md.t("web_masked_incomplete", reason=p["reason"]) if p.get("reason") not in (None, "count") else \
                 wa2md.t("web_masked_mismatch", got=p.get("n_real"), want=p.get("n_new"))
             print(f"{wa2md.t('err')} [{ref}]: " + why, file=sys.stderr)
             return 0, stopped

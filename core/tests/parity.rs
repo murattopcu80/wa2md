@@ -7,6 +7,7 @@ use flate2::read::GzDecoder;
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader};
+use wa2md_core::plain;
 
 fn call(q: Value) -> Value {
     serde_json::from_str(&wa2md_core::api::call(&q.to_string())).expect("reply is JSON")
@@ -52,11 +53,17 @@ fn parity() {
     let only_f = std::env::var("PARITY_F").ok();
     let mut run = Run { show: std::env::var("PARITY_SHOW").ok().and_then(|s| s.parse().ok()).unwrap_or(0), mismatches: 0 };
     let mut packs: HashMap<String, Value> = HashMap::new();
-    let (mut anon, mut calls, mut unit, mut skipped) = (0usize, 0usize, 0usize, 0usize);
+    let (mut anon, mut calls, mut unit, mut skipped, mut hidden) = (0usize, 0usize, 0usize, 0usize, 0usize);
     let mut last = json!({"lang": "en", "packs": "auto", "missing": []});
     let t0 = std::time::Instant::now();
     for (idx, line) in rd.lines().enumerate() {
-        let r: Value = serde_json::from_str(&line.expect("line")).expect("record");
+        let line = line.expect("line");
+        // a record with characters that hide a word (issue #37) replays the pass the corpus recorded; the plain forms
+        // only add masks to it (tests/hidden.rs). Every other record runs with them.
+        let hides = !line.is_ascii() && plain::FORMS.iter().any(|f| plain::plain_str(&line, *f).is_some());
+        wa2md_core::engine::anonymizer::plain_forms_off_for_test(hides);
+        hidden += hides as usize;
+        let r: Value = serde_json::from_str(&line).expect("record");
         let t = r["t"].as_str().unwrap_or("");
         if t == "pack" {
             let mut pack = r["pack"].clone();
@@ -149,7 +156,7 @@ fn parity() {
         }
         std::fs::write(out, Value::Object(all).to_string()).expect("write sources");
     }
-    println!("parity: anon={anon} calls={calls} unit={unit} skipped={skipped} mismatches={} ({:.1}s)", run.mismatches,
+    println!("parity: anon={anon} calls={calls} unit={unit} skipped={skipped} hidden={hidden} mismatches={} ({:.1}s)", run.mismatches,
              t0.elapsed().as_secs_f64());
     println!("pyre max steps: {} (limit {}), max steps of a request: {}", wa2md_core::pyre::max_steps_seen(),
              wa2md_core::pyre::step_limit(), wa2md_core::pyre::max_request_steps_seen());
