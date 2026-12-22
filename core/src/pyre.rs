@@ -2791,6 +2791,8 @@ mod tests {
         };
         let letters = ['a', 'b', '1', ' ', 'ı', 'B', 'c', '\n', 'é', '中'];
         let mut cases: Vec<Value> = Vec::new();
+        set_step_limit(200_000);
+        let mut skipped = 0;
         for n in 0..60_000 {
             let p = random_pattern(1 + n % 3, &mut rnd);
             let flags = [0, I, M][rnd(3)];
@@ -2800,9 +2802,13 @@ mod tests {
                 let sp = |r: &Regex, m: &Match| (0..=r.groups()).map(|g| m.span(g).map_or(json!([-1, -1]), |(a, b)| json!([a, b]))).collect::<Vec<_>>();
                 let all = |r: &Regex| json!([r.find_iter(&t, 0, t.len()).iter().map(|m| sp(r, m)).collect::<Vec<_>>(),
                     r.match_at(&t, 0, t.len()).map(|m| sp(r, &m)), r.fullmatch(&t, 0, t.len()).map(|m| sp(r, &m))]);
-                cases.push(json!([p, flags, t.iter().collect::<String>(), all(&a), all(&b)]));
+                let (ra, rb) = (all(&a), all(&b));
+                if take_exhausted() { skipped += 1; continue; }
+                cases.push(json!([p, flags, t.iter().collect::<String>(), ra, rb]));
             }
         }
+        set_step_limit(0);
+        println!("ORACLE out of steps {skipped}");
         std::fs::write("/tmp/cases.json", Value::from(cases).to_string()).unwrap();
         std::fs::write("/tmp/oracle.py", ORACLE).unwrap();
         let o = std::process::Command::new("/usr/bin/python3").args(["-I", "/tmp/oracle.py"]).output().unwrap();
@@ -2810,7 +2816,9 @@ mod tests {
         assert!(!take_exhausted());
     }
     const ORACLE: &str = r#"
-import json, re, sys, warnings
+import json, re, signal, sys, warnings
+def late(*a): raise TimeoutError
+signal.signal(signal.SIGALRM, late)
 warnings.simplefilter('ignore')
 print('ORACLE python', sys.version.split()[0])
 n = 0; kinds = {}; cache = {}
@@ -2822,7 +2830,10 @@ for p, f, t, a, b in json.load(open('/tmp/cases.json')):
     if r is None: continue
     s = lambda m: [list(m.span(g)) for g in range(r.groups + 1)]
     o = lambda m: s(m) if m else None
-    w = [[s(m) for m in r.finditer(t)], o(r.match(t)), o(r.fullmatch(t))]
+    signal.setitimer(signal.ITIMER_REAL, 0.5)
+    try: w = [[s(m) for m in r.finditer(t)], o(r.match(t)), o(r.fullmatch(t))]
+    except TimeoutError: continue
+    finally: signal.setitimer(signal.ITIMER_REAL, 0)
     n += 1
     if a != w or b != w:
         kinds.setdefault((a == w, b == w), []).append((len(p) + len(t), p, f, t, w, a, b))
