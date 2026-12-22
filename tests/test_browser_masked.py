@@ -112,7 +112,8 @@ class MaskedRound(unittest.TestCase):
                 return fn(page)
             finally:
                 real("""() => { window.fakeTexts = window.fakeBurst = window.fakeRows = window.fakeOnThumb = window.fakeOnLook = null;
-                    window.fakeOnVisit = window.fakeIdPrefix = window.fakeSwitched = window.fakeTop = window.fakeNoMenu = window.fakeCloseMs = null; }""")
+                    window.fakeOnVisit = window.fakeIdPrefix = window.fakeSwitched = window.fakeTop = window.fakeNoMenu = window.fakeCloseMs = null;
+                    window.fakeWhen = window.fakeMenuMs = null; }""")
 
     def round(self, page, **kw):
         kw.setdefault("lang", "en")
@@ -783,6 +784,30 @@ class MaskedRound(unittest.TestCase):
         c = p["collect"]
         self.assertEqual((p["state"], p["n_new"], c.get("end"), c.get("oldest"), c.get("gaps"), c["complete"]),
                          (state, n_new, end, oldest, 0, complete))
+
+    def test_a_message_that_came_late_does_not_look_like_the_start_day(self):
+        # 14 November begins at message 20; message 30, among those of 00:18 and 00:22, was sent the day before at 23:50
+        def before(page):
+            page.evaluate("""() => { window.fakeWhen = {30: ['13.11.2026', '23:50']};
+                for (let i = 20; i < 40; i++) window.fakeWhen[i] = window.fakeWhen[i] || ['14.11.2026', '00:' + String((i - 20) * 2).padStart(2, '0')]; }""")
+            return {}
+        p, _ = self.at_top({"at": 10}, before=before, date_from="2026-11-14")
+        self.assert_end(p, "new", 19, "from", "2026-11-13", True)
+
+    def test_messages_after_the_end_of_a_window_do_not_count_for_the_maximum(self):
+        # 20 messages stand after until_iso; the window itself has 11
+        p = self.flow(lambda page: self.round(page, boundary=dict(ALL_NEW, last_iso="2026-11-13T10:00", until_iso="2026-11-14T13:00"),
+                                              max_messages=15), TEXTS)
+        self.assert_end(p, "new", 11, "max", "2026-11-13", True)
+
+    def test_a_menu_that_opens_late_is_closed_at_the_end(self):
+        def go(page):
+            page.evaluate("() => { window.closed = 0; window.fakeNoMenu = [7]; window.fakeMenuMs = 3500; }")
+            p = self.round(page, chat="Ekler Grubu", boundary=ALL_NEW, media_dir=os.path.join(self.tmp, "m-late"),
+                           attachments={"kinds": ["document"], "wait_seconds": 10})
+            return p, page.evaluate("() => [document.querySelectorAll('#ctxmenu').length, window.closed]")
+        p, left = self.flow(go)
+        self.assertEqual((p["chat"]["msgs"][7]["mr"], left), (["failed"], [0, 0]))
 
     def test_older_rows_that_come_after_75_seconds_are_waited_for(self):
         p, _ = self.at_top({"at": 10, "ms": 75000}, top_sec=180, date_from="2026-11-14")

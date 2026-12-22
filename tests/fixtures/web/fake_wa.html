@@ -95,7 +95,8 @@ async function otherRow(m, spec, id, tail, label, meta, tick) {
   return line + '<div role="row"><div data-id="' + id + '" data-testid="conv-msg-' + id + '"' + then + '>' + inner + '</div></div>';
 }
 async function rowHtml(m) {
-  const t = m.hh + ':' + m.mm;
+  // test hook (issue #46): window.fakeWhen = {message index: [day, time]}: another stamp; the day headings stay
+  const [day, t] = (cur === all && window.fakeWhen && window.fakeWhen[m.i]) || [m.day, m.hh + ':' + m.mm];
   const tail = '<span data-testid="tail-' + (m.out ? 'out' : 'in') + '" data-icon="tail-' + (m.out ? 'out' : 'in') + '">' + svg('tail') + '</span>';
   const tick = m.out ? '<div><span aria-hidden="false" aria-label=" Okundu ">' + svg('wds-ic-read') + '</span></div>' : '';
   const meta = '<div><div data-testid="msg-meta" role="button"><span><span>' + t + '</span></span>' + tick + '</div></div>';
@@ -120,7 +121,7 @@ async function rowHtml(m) {
     const blob = m.img ? '<div><img draggable="true" src="' + await png(80) + '"></div>' : '';
     body = '<div role="button" data-testid="image-thumb" data-pending="' + (m.pending ? 1 : 0) + '"><div data-testid="media-url-provider"><div><img src="data:image/jpeg;base64,/9j/4AAQ"></div>' + blob + '</div></div>';
   } else {
-    body = '<div class="copyable-text" data-pre-plain-text="[' + t + ', ' + m.day + '] ' + m.who + ': "><div><span class="selectable-text copyable-text" data-testid="selectable-text"><span>' + (m.text || msgText(m.i)) + '</span></span></div></div>';
+    body = '<div class="copyable-text" data-pre-plain-text="[' + t + ', ' + day + '] ' + m.who + ': "><div><span class="selectable-text copyable-text" data-testid="selectable-text"><span>' + (m.text || msgText(m.i)) + '</span></span></div></div>';
   }
   const label = '<span aria-label="' + (m.out ? 'Sen' : 'Naime') + ':"></span>';
   const id = (window.fakeIdPrefix || 'AC') + String(m.i).padStart(30, '0');
@@ -351,7 +352,10 @@ document.addEventListener('click', e => {
   const c = e.target.closest && e.target.closest('[data-testid=icon-down-context]');
   if (c) {
     document.querySelectorAll('#ctxmenu').forEach(n => n.remove());
-    if ((window.fakeNoMenu || []).some(i => c.closest('[data-id]').getAttribute('data-id').endsWith(String(i).padStart(30, '0')))) return;     // test hook: the menu does not open
+    if (!c.dataset.again && (window.fakeNoMenu || []).some(i => c.closest('[data-id]').getAttribute('data-id').endsWith(String(i).padStart(30, '0')))) {     // test hook: the menu does not open; window.fakeMenuMs: it opens that late
+      if (!window.fakeMenuMs) return;
+      c.dataset.again = 1; setTimeout(() => c.click(), window.fakeMenuMs); return;
+    }
     const m = attach.find(x => c.closest('[data-id]').getAttribute('data-id').endsWith(String(x.i).padStart(30, '0')));
     const ul = document.createElement('ul'); ul.id = 'ctxmenu'; ul.setAttribute('role', 'application'); ul._m = m;
     ul.innerHTML = ['Cevapla', m.gone || (m.load && !m.loaded) ? null : 'İndir', 'İlet', 'Sil'].filter(Boolean).map(t => '<li><div>' + t + '</div></li>').join('');

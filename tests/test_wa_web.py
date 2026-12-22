@@ -286,6 +286,14 @@ class Bundles(unittest.TestCase):
                 _, _, err = self.run_import(a, **kw)
                 self.assertEqual("başlangıca kadar okunduğu kesin değil" in err, warned, err)
 
+    def test_import_judges_the_start_by_the_topmost_messages(self):
+        """Issue #46: a message of the evening before that came late stands on top of the rows read."""
+        rows = [synth(1, stamp="[23:50, 13.11.2026] Naime: ", text="Geç gelen")] + \
+               [synth(i, stamp="[00:3%d, 14.11.2026] Naime: " % i, text="Merhaba") for i in range(2, 7)]
+        a = self.part(1, final=True, rows=rows, total=1, end="from", opts={"from": "2026-11-14"})
+        _, _, err = self.run_import(a)
+        self.assertIn("kesin değil (from; okunan en eski gün: 2026-11-14)", err)
+
     def img(self, key, data=b"\xff\xd8jpegdata"):
         return {"key": key, "mime": "image/jpeg", "b64": base64.b64encode(data).decode()}
 
@@ -999,12 +1007,14 @@ class CollectorDom(unittest.TestCase):
     def test_the_start_of_a_round_is_shown_by_a_known_message_an_older_row_or_the_first_line(self):
         """Issue #46, startFacts with a stand-in core."""
         got = self.page.evaluate("""() => {
-            const core = { call: () => ({ r: [["2026-11-14", [9, 5]], ["2026-11-14", [8, 0]], [null, null], ["2026-11-15", null]] }) };
-            const f = (kind, boundary, opts, end, n) => __waCollect.startFacts(core, [], "2026-11-16", { boundary_kind: kind, n_new: n || 0 }, boundary, opts || {}, end || "waited");
+            // in page order: a late one of the day before on top, a photo without a stamp, two more
+            const at_ = [["2026-11-13", [7, 0]], ["2026-11-20", [9, 0]], ["2026-11-14", [8, 0]], ["2026-11-14", [9, 5]]];
+            const core = { call: () => ({ r: at_ }) }, rows = at_.map((_, i) => ({ stamp: i === 1 ? null : "x" }));
+            const f = (kind, boundary, opts, end, n) => __waCollect.startFacts(core, rows, "2026-11-16", { boundary_kind: kind, n_new: n || 0 }, boundary, opts || {}, end || "waited");
             const at = (last_iso, ...five) => ({ last_iso, last5: five.map((iso) => ({ iso })) });
-            return [f("hash", at("2026-11-13T10:00")), f("time", at("2026-11-13T10:00")), f("time", at("2026-11-14T08:30")),
-                    f("time", at("2026-11-14T08:30", "2026-11-13T07:00")),         // the known ones are gone: the oldest of them counts
-                    f("time", at("2026-11-14T08:00")), f("time", at("2000-01-01T00:00"), { max: 3 }, "max", 3),
+            return [f("hash", at("2026-11-13T10:00")), f("time", at("2026-11-13T10:00")), f("time", at("2026-11-14T09:30")),
+                    f("time", at("2026-11-14T09:30", "2026-11-13T07:30")),         // the known ones are gone: the oldest of them counts
+                    f("time", at("2026-11-14T08:30")), f("time", at("2000-01-01T00:00"), { max: 3 }, "max", 3),
                     f("time", at("2000-01-01T00:00"), { from: "2026-11-15" }, "from"),
                     f("select", null, { from: "2026-11-14" }), f("select", null, { from: "2026-11-15" }), f("select", null, { max: 3 }, "max", 3),
                     f("select", null, { max: 3, to: "2026-11-14" }, "max", 2), f("select", null, {}), f("select", null, {}, "chat_start")]
