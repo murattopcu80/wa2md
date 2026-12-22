@@ -43,11 +43,12 @@
     msg_scroller: ['[data-testid="conversation-panel-messages"]'], // [V] kaydirilan oge
     row: ['[role="row"]'], // [V]
     row_id_attr: "data-id", // [V] satir > div[data-id] (kimlik; "true_/false_" oneki YOK, sadece karma)
-    container: ['[data-testid="msg-container"]'], // [V] sanallastirilmis (bos) satirda yok
+    container: ['[data-testid="msg-container"]'], // [V] sanallastirilmis (bos) satirda yok; kendi albumu de onsuz cizilebilir (issue #41: meta)
     system: ['[data-testid="msg-notification-container"]'], // [U] (sifreleme notu/uye katildi; bu sohbette hic gorulmedi)
     pre_plain: ['.copyable-text[data-pre-plain-text^="["]'], // [V] '[17:17, 14.11.2026] Ad: ' (liste ogelerinde "1. " var: '[' ile baslayani al)
     selectable_text: [".selectable-text"], // [V] data-testid "selectable-text" veya "image-caption selectable-text"
     meta: ['[data-testid="msg-meta"]'], // [V] saat (+ giden mesajda tik: span[aria-label])
+    addon: ['[data-testid="addon-bubble-container"]'], // [V] (issue #41: mesajin altindaki tepki kabi)
     tick: ["span[aria-label]"], // [V] yalniz giden mesajlarin msg-meta'sinda
     tail_out: ['[data-icon="tail-out"]'], // [V] giden balon kuyrugu (serinin ilk mesaji)
     tail_in: ['[data-icon="tail-in"]'], // [V]
@@ -228,14 +229,53 @@
   }
 
   // ------------------------------------------------------------------ satir ayristirma
-  function isOut(mc, scroller) {
+  /** What shows of a row: its text and media outside the reaction holder, as [{el, node, time}] (time: inside msg-meta). */
+  function shown(root) {
+    const parts = [], add = (el, node) => { if (!el.closest(SEL.addon[0])) parts.push({ el, node, time: !!el.closest(SEL.meta[0]) }); };
+    const texts = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    for (let n; (n = texts.nextNode());) if (n.nodeValue.trim()) add(n.parentElement, n);
+    const media = ["image_thumb", "gif_thumb", "video", "audio", "document"].flatMap((k) => SEL[k]);
+    for (const el of root.querySelectorAll(["img", "video", "canvas", "svg", ...media].join(","))) add(el, el);
+    return parts;
+  }
+
+  // The side of a row without msg-container (issue #41), from all that shows of it: text, pictures, icons and, along with
+  // them, the msg-meta. Its content element can be as wide as the list and the time alone stands right of the middle in a
+  // wide message of either side. A side is named only when what shows stands near one edge of the list and clearly further
+  // from the other; else (as wide as the list, in the middle, away from both edges, only the time) null: not guessed. A
+  // wrong sender is worse than a message that is counted as not read.
+  function sideOf(root, scroller) {
+    const s = scroller.getBoundingClientRect(), width = scroller.clientWidth, content = [], time = [];
+    const range = document.createRange();
+    for (const p of shown(root)) {
+      if (p.node.nodeType === 3) range.selectNodeContents(p.node);
+      const rects = p.node.nodeType === 3 ? range.getClientRects() : [p.node.getBoundingClientRect()];
+      for (const b of rects) if (b.width > 1 && b.height > 1 && b.right > s.left && b.left < s.left + width) (p.time ? time : content).push(b);
+    }
+    if (!content.length) return null;
+    const all = content.concat(time);
+    const left = Math.min(...all.map((b) => b.left)) - s.left;
+    const right = s.left + width - Math.max(...all.map((b) => b.right));
+    if (Math.min(left, right) > width * 0.15 || Math.abs(left - right) < Math.max(32, width * 0.08)) return null;
+    return right < left;
+  }
+
+  // Own or other: the tail, the tick, else the side the message stands on. bare: a row drawn without msg-container.
+  function isOut(mc, scroller, bare) {
     if (has(mc, "tail_out")) return true;
     if (has(mc, "tail_in")) return false;
-    const meta = qf(mc, "meta");
-    if (meta && qf(meta, "tick")) return true; // tik yalniz giden mesajda
+    if (qa(mc, "meta").some((m) => qf(m, "tick"))) return true; // tik yalniz giden mesajda
+    if (bare) return sideOf(mc, scroller);
     const b = mc.getBoundingClientRect(), s = scroller.getBoundingClientRect();
     return (b.left + b.right) / 2 > (s.left + s.right) / 2; // son care: sag hizali = giden
   }
+
+  /** The page has drawn this row (a virtualized row has none of these). */
+  const isDrawn = (rowEl) => ["container", "system", "meta"].some((k) => has(rowEl, k));
+  /** A drawn message of which nothing was read (a kind the collector does not know): the core leaves it out. */
+  const givesNothing = (r) => r.system === null && !r.text && !r.media.length && !r.quote && !r.forwarded && !r.deleted;
+  /** One that gives nothing and is no sticker: a sticker is recognised also where it is not collected. */
+  const notRead = (r) => givesNothing(r) && !r.sticker;
 
   /** Bir satir ogesi -> {row, items} | null (sanallastirilmis/bos satir: icerik yok).
    * row: JSON'a girer; items: DOM ogeleri (medya kaydi icin), JSON'a girmez. */
@@ -247,7 +287,8 @@
       deleted: false, forwarded: false, media: [] };
     const sysEl = qf(rowEl, "system");
     if (sysEl) { r.system = textOf(sysEl); return { row: r, items: [] }; }
-    const mc = qf(rowEl, "container");
+    // msg-container; WhatsApp Web can draw a message without it (issue #41): then the row's own content element
+    const mc = qf(rowEl, "container") || (has(rowEl, "meta") ? idEl : null);
     if (!mc) return null;
     const quotes = qa(mc, "quote");
     const inQuote = (el) => quotes.some((q) => q.contains(el));
@@ -261,7 +302,7 @@
     r.text = sel.map((n) => textOf(n, skipEl)).filter(Boolean).join("\n");
     const meta = qf(mc, "meta");
     if (meta) r.meta = textOf(meta);
-    r.out = isOut(mc, scroller);
+    r.out = isOut(mc, scroller, mc === idEl);
     if (!r.out) {
       const au = qa(rowEl, "author").find((n) => !inQuote(n));
       if (au) r.author = (au.getAttribute("aria-label") || "").replace(/:\s*$/, "").trim() || null;
@@ -282,9 +323,10 @@
       if (v) add("video", v);
       else { const a = qa(mc, "audio").find((n) => !inQuote(n)); if (a) add("audio", a); }
     }
-    if (state.att && !items.length) { // sticker [U]: the one loaded picture of a bubble that is none of the kinds above
+    if (!items.length) { // sticker [U]: the one loaded picture of a bubble that is none of the kinds above
       const s = qa(mc, "image_blob").find((n) => !inQuote(n) && !previews.some((p) => p.contains(n)));
-      if (s) add("sticker", s);
+      if (s && state.att) add("sticker", s);
+      else if (s) r.sticker = true;   // collected only with attachments (issue #34)
     }
     const more = qf(mc, "album_more");
     if (more && items.length && !inQuote(more)) addHidden(r, more);
@@ -648,7 +690,7 @@
   // mode: no media part is emitted before the final round has answered "new" (its leak check passed), and then only the
   // media that the returned messages reference (`mf`). A round that ends as leak, mismatch or none, an error or a closed
   // tab emits no media at all; a checkpoint carries none either (page memory holds the chat's media until the end).
-  function makeBundler(emit, chat, maxPartMb, sealCfg, run, maskFn) {
+  function makeBundler(emit, chat, maxPartMb, sealCfg, run, maskFn, unreadFn) {
     const session = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
     // muhurlu pakette dosya adinda da sohbet adi yok
     const slug = maskFn ? "masked" : sealCfg ? "sealed" : (fold(chat).replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 24) || "sohbet");
@@ -675,8 +717,9 @@
         if (body.rows) { // the rows never leave: the core masks them here and only its reply goes into the part
           const rowCount = body.rows.length;
           this_reply = complete(maskFn(body.rows, body.gaps || 0));
+          const at = unreadFn ? unreadFn(body.rows) : [];   // after the round: the core has its language then
           delete body.rows;
-          body = Object.assign(body, { masked: true, rowCount, round: this_reply });
+          body = Object.assign(body, { masked: true, rowCount, round: this_reply, unreadAt: at });
         }
       } else if (sealCfg) { // satirlar + sohbet adi yalniz muhurlu yukte; baslikta ad yok
         if (body.rows) {
@@ -952,7 +995,8 @@
   }
   const isoNum = (s) => (s ? +s.replace(/-/g, "") : null);
 
-  const hasContent = (rowEl) => !!(qf(rowEl, "container") || qf(rowEl, "system"));
+  // The row's content is there. Without msg-container (issue #41) the time alone is not it: such a row is still filling.
+  const hasContent = (rowEl) => has(rowEl, "container") || has(rowEl, "system") || (has(rowEl, "meta") && shown(rowEl).some((p) => !p.time));
   function viewportRows(sc) {
     const r = sc.getBoundingClientRect();
     return [...sc.querySelectorAll(SEL.row[0])].filter((el) => {
@@ -1190,7 +1234,7 @@
   async function collectChat(title, opts, bundler) {
     const sc = document.querySelector(SEL.msg_scroller[0]);
     if (!sc) throw ownErr(T("err_scroller"));
-    const st = { order: [], segs: [], rows: new Map(), divBefore: new Map(), saved: new Set(), tries: new Map(), olderPrompt: false, seq: 0 };
+    const st = { order: [], segs: [], rows: new Map(), pending: new Map(), divBefore: new Map(), saved: new Set(), tries: new Map(), olderPrompt: false, seq: 0 };
     const fromNum = isoNum(opts.from);
     let mdy = false;
     let lookUntil = Infinity;   // the end of the second look's time budget (or of its present part)
@@ -1205,14 +1249,20 @@
       let row = st.rows.get(id);
       // Bilinen, medyasiz (ya da sistem) satir bir daha degismez: her kaydirma adiminda yeniden ayristirmak gereksiz is
       // (sanal listede ayni ~50 satir adim basina tekrar tekrar gorunur).
-      if (row && (row.system !== null || (row.media.length === 0 && opts.noMedia) || (row.media.length === 0 && row.text !== ""))) return;
+      if (row && (row.system !== null || (row.media.length === 0 && opts.noMedia && !notRead(row)) || (row.media.length === 0 && row.text !== ""))) return;
       if (!row) {
         const rm = qf(rowEl, "read_more");
         if (rm) { click(rm); await sleep(250 * state.pace); }
       }
       const got = parseRow(rowEl, sc);
       if (!got) return;
-      if (!row) {
+      // a side once seen is kept: a later look that does not show it (pictures as wide as the list) does not take it away
+      const before = row || st.pending.get(id);
+      if (before && before.out !== null && got.row.out === null) Object.assign(got.row, { out: before.out }, before.out ? { author: null } : {});
+      // Not collected, and read again by a later look: a message whose side does not show (it is given to nobody), and a row
+      // without msg-container from which nothing was read yet (it may still be filling). Counted when it stays so.
+      if (!row && got.row.system === null && (got.row.out === null || (notRead(got.row) && !has(rowEl, "container")))) { st.pending.set(id, got.row); return; }
+      if (!row || (notRead(row) && !notRead(got.row))) {
         row = got.row;
         st.rows.set(id, row);
         const m = STAMP_RE.exec(row.stamp || "");
@@ -1252,7 +1302,7 @@
           if (!idEl) continue;
           const id = idEl.getAttribute(SEL.row_id_attr);
           ids.push(id);
-          if (cur && !st.divBefore.has(id) && (qf(el, "container") || qf(el, "system"))) st.divBefore.set(id, cur);
+          if (cur && !st.divBefore.has(id) && isDrawn(el)) st.divBefore.set(id, cur);
           await handleRow(el);
         } else if (el.children.length === 0 && !el.closest(SEL.row[0])) {
           const t = (el.textContent || "").trim();
@@ -1264,7 +1314,7 @@
       return ids.length;
     };
 
-    const realCount = () => [...st.rows.values()].filter((r) => r.system === null).length;
+    const realCount = () => [...st.rows.values()].filter((r) => r.system === null && !notRead(r)).length;
     const oldestDay = () => {
       let min = null;
       for (const id of st.order) { const r = st.rows.get(id); const d = r && stampDay(r.stamp, mdy); if (d && (min === null || d < min)) min = d; }
@@ -1471,16 +1521,32 @@
 
   // ------------------------------------------------------------------ calistir
   /** Satirlar (DOM sirasi, gun basligi ekli): son parca ve ara kayit ayni bicimi kullanir. */
+  // A row that was drawn and not read is marked `unread` (issue #41); of a pending one only what dates it goes along, so
+  // the core makes no message of it.
   function rowsOf(st) {
     return st.order.map((id) => {
-      const r = st.rows.get(id);
-      return r ? Object.assign({}, r, { divider: st.divBefore.get(id) || null }, r.album ? { album: albumOf(r) } : {}) : null;
+      const r = st.rows.get(id), lost = r ? null : st.pending.get(id);
+      if (!r && !lost) return null;
+      const row = r ? Object.assign({}, r) : Object.assign({}, lost, { author: null, text: "", quote: null, deleted: false,
+        forwarded: false, media: [] });
+      if (lost ? !lost.sticker : notRead(r)) row.unread = true;
+      // a pending row is one unread message and nothing else: its pictures are not counted again
+      return Object.assign(row, { divider: st.divBefore.get(id) || null, album: r && r.album ? albumOf(r) : undefined });
     }).filter(Boolean);
   }
+  // Mask mode: where the unread rows stand, for the count of those inside the asked range (wa_web.unread_in_range): the
+  // core's [day, [hour, minute]] of each (a row without a date of its own takes its neighbours'). No id, no text.
+  function unreadAt(core, rows, today) {
+    if (!rows.some((r) => r.unread)) return [];
+    const when = core.call({ op: "web", f: "resolve_when", a: [rows, today] }).r;
+    return when.filter((_, i) => rows[i].unread);
+  }
+  /** Rows the page listed and never drew. */
+  const neverDrawn = (st) => st.order.filter((id) => !st.rows.has(id) && !st.pending.has(id)).length;
   function infoOf(st, opts, extra) {
     return Object.assign({ exportedAt: new Date().toISOString(), today: new Date().toLocaleDateString("sv-SE"),
       opts: { from: opts.from, to: opts.to, max: opts.max, noMedia: opts.noMedia },
-      gaps: Math.max(0, st.segs.length - 1), olderOnPhone: st.olderPrompt, emptyRows: st.order.length - st.order.filter((id) => st.rows.has(id)).length }, extra || {});
+      gaps: Math.max(0, st.segs.length - 1), olderOnPhone: st.olderPrompt, emptyRows: neverDrawn(st) }, extra || {});
   }
 
   async function exportChat(name, opts, emit, run) {
@@ -1498,14 +1564,15 @@
       returned = new Set();
       return withAlbums(rows, opts.noMedia, (sent) => run.core.call(maskRequest(opts.mask, title, sent, opts, chatNo, gaps)), (id) => returned.add(id));
     } : null;
-    const bundler = makeBundler(emit, title, opts.maxPartMb, !maskFn && opts.seal && opts.seal.kid && opts.seal.key ? opts.seal : null, run, maskFn);
+    const unreadFn = maskFn ? (rows) => unreadAt(run.core, rows, opts.mask.today || new Date().toLocaleDateString("sv-SE")) : null;
+    const bundler = makeBundler(emit, title, opts.maxPartMb, !maskFn && opts.seal && opts.seal.kid && opts.seal.key ? opts.seal : null, run, maskFn, unreadFn);
     const st = await collectChat(title, opts, bundler);
     await readAlbums(st, opts, bundler, () => {
       if (maskFn) maskFn(rowsOf(st), Math.max(0, st.segs.length - 1));
       return returned;
     });
     const rows = rowsOf(st);
-    const empty = st.order.length - rows.length;
+    const empty = neverDrawn(st);
     const media = rows.reduce((n, r) => n + r.media.filter((m) => m.key).length, 0);
     const stopped = stopRequested;
     const parts = await bundler.finish(rows, infoOf(st, opts, stopped ? { stopped: true } : {}));

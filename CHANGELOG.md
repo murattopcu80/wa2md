@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Fixed
+
+- WhatsApp Web collector: a message the page draws without its message container (reported: an own album) was counted as a never-drawn row and lost with its pictures; it is now read as one message with all pictures it draws. A row that is drawn but cannot be read (a kind wa2md does not read, or a side that does not show; a recognised sticker is none) is counted apart from `emptyRows`, as `unreadRows`, within the asked range and boundary, and `export`, `import` and `tab_round` (`collect.unreadRows`) report it ([#41](../../issues/41)).
+
 ### Added
 
 - `wa_web.tab_round(attachments=...)` also reads documents, voice messages, audio, video and stickers; files get neutral names (`media-<n>.<ext>`), the original name never leaves the tab, and every message says why an attachment was not saved. Text taken from an attachment goes back in with `transcripts=` and is masked and checked like the message itself. Off by default; the files themselves are not anonymized ([#34](../../issues/34)).

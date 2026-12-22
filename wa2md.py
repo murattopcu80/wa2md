@@ -222,6 +222,8 @@ MSG = {
                    "tr": "{messages} mesajda WhatsApp Web'in gösterdiği karelerden çok fotoğraf var (\"+N\"): kaydedilen fotoğraf {got}/{want}, ötekiler çıktıda EKSİK."},
     "web_albums_unsure": {"en": "In {unsure} of them the exact number of pictures is not certain.",
                           "tr": "Bunların {unsure} tanesinde fotoğraf sayısı kesin değil."},
+    "web_rows_unread": {"en": "{n} messages were drawn by WhatsApp Web but could not be read (a kind wa2md does not read, such as a sticker, or one whose sender side does not show): they are NOT in the output.",
+                        "tr": "WhatsApp Web {n} mesajı çizdi ama mesaj okunamadı (wa2md'nin okumadığı bir tür, örneğin çıkartma, ya da kimden geldiği belli olmayan mesaj): çıktıda YOK."},
     "web_masked_incomplete": {"en": "messages may be missing (reason: {reason}): nothing was written. Run it again; if it repeats, use another date range (what the reasons mean: docs/whatsapp-web.md).",
                               "tr": "mesaj eksik olabilir (neden: {reason}): hiçbir şey yazılmadı. Yeniden çalıştır; yinelenirse başka bir tarih aralığı ver (nedenlerin anlamı: docs/tr/whatsapp-web.md)."},
     "web_masked_mismatch": {"en": "the masked chat has {got} messages, {want} were expected: nothing was written.",
