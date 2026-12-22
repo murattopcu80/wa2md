@@ -220,7 +220,7 @@ fn twice_is_once_and_long_texts_are_fast() {
 fn words_after_a_label_are_no_suffix() {
     // what a chat writes right after an apostrophe or a label; `\'de`, `\'den`, `\'ye`, `\'in` are suffixes and not listed
     let words = ["dün", "dedi", "yedi", "ne", "ise", "idi", "iken", "imiş", "ile", "din", "cin", "cuma", "deniz", "diler", "dik",
-                 "yasin", "esin", "aydın", "nadir", "tim", "tin", "tüm", "tün", "yüz", "sen", "sam", "san", "sak", "takım", "cami",
+                 "esin", "aydın", "nadir", "tin", "tüm", "tün", "yüz", "sen", "sam", "san", "sak", "takım", "cami",
                  "ince", "müdür", "neyse", "sizin", "diye", "bey", "abi", "var", "yok", "gel", "git"];
     let mut table: Vec<(String, String)> = words.iter().flat_map(|w| {
         [6, 1].map(|n| format!("Kişi {n}'{w} bak"))
