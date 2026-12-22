@@ -18,6 +18,10 @@
 //! caller that owns the request (`api::call`) reads the flag and turns the whole request into an error: a result
 //! computed with a cut-short match never leaves the core (fail closed).
 //!
+//! Prefilters: before the matcher enters a sub-match (a start position of a search, an alternative of a branch, what
+//! follows a single-character repeat) it checks the first character that sub-match needs and a leading `(?<!x)`
+//! (`Gate`). A "no" is the result the sub-match would have had, at the cost of one step; results do not depend on it.
+//!
 //! Request budget: `find_iter`/`sub`/`split` start a new attempt for every match and a request runs many patterns, so
 //! the attempts of a request are also summed (`begin_request`/`end_request`). An attempt may take what is left of the
 //! request budget, at most `step_limit()`; running out of either ends the same way.
@@ -943,6 +947,23 @@ fn parse(src: &mut Source, st: &mut PState, nested: usize, first: bool) -> PResu
 // ---------------------------------------------------------------------------
 // compiled program
 
+/// Code points below this (Latin with the Turkish letters) are answered from a bit map.
+const LOW: u32 = 0x180;
+type Low = [u64; (LOW / 64) as usize];
+
+#[inline]
+fn low_has(low: &Low, ch: u32) -> bool {
+    low[(ch >> 6) as usize] & (1 << (ch & 63)) != 0
+}
+
+fn low_of(f: impl Fn(u32) -> bool) -> Low {
+    let mut low = Low::default();
+    for c in (0..LOW).filter(|&c| f(c)) {
+        low[(c >> 6) as usize] |= 1 << (c & 63);
+    }
+    low
+}
+
 #[derive(Clone, Copy, Debug)]
 enum CItem {
     Lit(u32),
@@ -953,7 +974,8 @@ enum CItem {
 #[derive(Clone, Debug)]
 struct CSet {
     negate: bool,
-    ascii: [u64; 2],
+    /// the answer of `contains` for every code point below `LOW`
+    low: Low,
     ranges: Vec<(u32, u32)>,
     items: Vec<CItem>,
 }
@@ -987,26 +1009,31 @@ impl CSet {
             }
             merged.push((a, b));
         }
-        let mut ascii = [0u64; 2];
-        for &(a, b) in &merged {
-            if a >= 128 {
-                break;
+        let mut set = CSet { negate, low: Low::default(), ranges: merged, items };
+        if set.items.is_empty() {
+            for c in set.ranges.iter().flat_map(|&(a, b)| a..=b.min(LOW - 1)) {
+                set.low[(c >> 6) as usize] |= 1 << (c & 63);
             }
-            for c in a..=b.min(127) {
-                ascii[(c >> 6) as usize] |= 1 << (c & 63);
+            if negate {
+                set.low.iter_mut().for_each(|w| *w = !*w);
             }
+        } else {
+            set.low = low_of(|c| set.slow(c));
         }
-        CSet { negate, ascii, ranges: merged, items }
+        set
     }
     #[inline]
     fn contains(&self, ch: u32) -> bool {
-        let mut hit = if ch < 128 {
-            self.ascii[(ch >> 6) as usize] & (1 << (ch & 63)) != 0
+        if ch < LOW {
+            low_has(&self.low, ch)
         } else {
-            let r = &self.ranges;
-            let i = r.partition_point(|&(_, b)| b < ch);
-            i < r.len() && r[i].0 <= ch
-        };
+            self.slow(ch)
+        }
+    }
+    fn slow(&self, ch: u32) -> bool {
+        let r = &self.ranges;
+        let i = r.partition_point(|&(_, b)| b < ch);
+        let mut hit = i < r.len() && r[i].0 <= ch;
         if !hit {
             for it in &self.items {
                 if match *it {
@@ -1043,9 +1070,10 @@ enum Op {
     InI(usize),
     Mark(usize),
     Jump(usize),
-    Branch(Box<[usize]>),
-    RepeatOne { min: u32, max: u32, tail: usize },
-    MinRepeatOne { min: u32, max: u32, tail: usize },
+    /// (first instruction, gate) of every alternative
+    Branch(Box<[(usize, usize)]>),
+    RepeatOne { min: u32, max: u32, tail: usize, gate: usize },
+    MinRepeatOne { min: u32, max: u32, tail: usize, gate: usize },
     Repeat { min: u32, max: u32, until: usize },
     MaxUntil,
     MinUntil,
@@ -1188,8 +1216,8 @@ impl Compiler {
                         self.code.push(Op::Success);
                         let tail = self.code.len();
                         self.code[pc] = match kind {
-                            RepKind::Max => Op::RepeatOne { min: *min, max: *max, tail },
-                            RepKind::Min => Op::MinRepeatOne { min: *min, max: *max, tail },
+                            RepKind::Max => Op::RepeatOne { min: *min, max: *max, tail, gate: NULL },
+                            RepKind::Min => Op::MinRepeatOne { min: *min, max: *max, tail, gate: NULL },
                         };
                     } else {
                         self.code.push(Op::Failure);
@@ -1241,7 +1269,7 @@ impl Compiler {
                     let mut starts = Vec::with_capacity(alts.len());
                     let mut jumps = Vec::with_capacity(alts.len());
                     for a in alts {
-                        starts.push(self.code.len());
+                        starts.push((self.code.len(), NULL));
                         self.compile(a, flags)?;
                         jumps.push(self.code.len());
                         self.code.push(Op::Jump(0));
@@ -1259,7 +1287,9 @@ impl Compiler {
 }
 
 // ---------------------------------------------------------------------------
-// search prefilter: the set of characters a match can start with
+// prefilters: the set of characters a match can start with, for the start positions of a search (`Prog::start`) and
+// for the places inside of a pattern where the matcher would enter a sub-match only to see it fail at its first
+// character: the alternatives of a branch and what follows a single-character repeat (`Prog::gates`)
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum FI {
@@ -1271,7 +1301,7 @@ enum FI {
 }
 
 struct Filter {
-    ascii: [u64; 2],
+    low: Low,
     exact: Vec<u32>,
     lowered: Vec<u32>,
     others: Vec<FI>,
@@ -1306,22 +1336,36 @@ fn union(a: Option<Vec<FI>>, b: Option<Vec<FI>>) -> Option<Vec<FI>> {
     }
 }
 
-fn firsts(code: &[Op], pc0: usize, memo: &mut HashMap<usize, Option<Vec<FI>>>) -> Option<Vec<FI>> {
+/// The characters the code at `pc0` can start with; None: not known, or it can match without a character. `inner`:
+/// `pc0` may lie in the body of a repeat, whose end also leads back to the start of the body (not followed: None).
+fn firsts(code: &[Op], pc0: usize, inner: bool, memo: &mut HashMap<usize, Option<Vec<FI>>>) -> Option<Vec<FI>> {
     if let Some(r) = memo.get(&pc0) {
         return r.clone();
     }
     let mut pc = pc0;
     let r = loop {
         match &code[pc] {
+            Op::MaxUntil | Op::MinUntil if inner => break None,
             Op::Mark(_) | Op::At(_) | Op::MaxUntil | Op::MinUntil => pc += 1,
-            Op::Assert { next, .. } | Op::AssertNot { next, .. } => pc = *next,
+            // (?!) never matches
+            Op::AssertNot { back: 0, .. } if matches!(code[pc + 1], Op::Success) => break Some(vec![]),
+            Op::Assert { back, next } => {
+                if *back == 0 {
+                    let ahead = firsts(code, pc + 1, inner, memo);
+                    if ahead.is_some() {
+                        break ahead;
+                    }
+                }
+                pc = *next;
+            }
+            Op::AssertNot { next, .. } => pc = *next,
             Op::Jump(t) => pc = *t,
             Op::Success | Op::Any | Op::AnyAll => break None,
             Op::Failure => break Some(vec![]),
             Op::Branch(alts) => {
                 let mut acc = Some(vec![]);
-                for &a in alts.iter() {
-                    acc = union(acc, firsts(code, a, memo));
+                for &(a, _) in alts.iter() {
+                    acc = union(acc, firsts(code, a, inner, memo));
                     if acc.is_none() {
                         break;
                     }
@@ -1336,14 +1380,14 @@ fn firsts(code: &[Op], pc0: usize, memo: &mut HashMap<usize, Option<Vec<FI>>>) -
                 if *min > 0 {
                     break Some(it);
                 }
-                break union(Some(it), firsts(code, *tail, memo));
+                break union(Some(it), firsts(code, *tail, inner, memo));
             }
             Op::Repeat { min, until, .. } => {
-                let b = firsts(code, pc + 1, memo);
+                let b = firsts(code, pc + 1, inner, memo);
                 if *min > 0 {
                     break b;
                 }
-                break union(b, firsts(code, until + 1, memo));
+                break union(b, firsts(code, until + 1, inner, memo));
             }
             op => break fi_of(op).map(|x| vec![x]),
         }
@@ -1354,7 +1398,7 @@ fn firsts(code: &[Op], pc0: usize, memo: &mut HashMap<usize, Option<Vec<FI>>>) -
 
 impl Filter {
     fn build(items: Vec<FI>, sets: &[CSet]) -> Filter {
-        let mut f = Filter { ascii: [0; 2], exact: vec![], lowered: vec![], others: vec![] };
+        let mut f = Filter { low: Low::default(), exact: vec![], lowered: vec![], others: vec![] };
         for it in items {
             match it {
                 FI::Lit(c) => f.exact.push(c),
@@ -1366,11 +1410,7 @@ impl Filter {
         f.exact.dedup();
         f.lowered.sort_unstable();
         f.lowered.dedup();
-        for c in 0u32..128 {
-            if f.slow(c, sets) {
-                f.ascii[(c >> 6) as usize] |= 1 << (c & 63);
-            }
-        }
+        f.low = low_of(|c| f.slow(c, sets));
         f
     }
     fn slow(&self, ch: u32, sets: &[CSet]) -> bool {
@@ -1392,12 +1432,80 @@ impl Filter {
     }
     #[inline]
     fn ok(&self, ch: u32, sets: &[CSet]) -> bool {
-        if ch < 128 {
-            self.ascii[(ch >> 6) as usize] & (1 << (ch & 63)) != 0
+        if ch < LOW {
+            low_has(&self.low, ch)
         } else {
             self.slow(ch, sets)
         }
     }
+}
+
+/// Two conditions the code at some place needs, checked without running it; `behind` is the character class of a
+/// leading `(?<!x)`.
+struct Gate {
+    filter: Option<Filter>,
+    behind: Option<usize>,
+}
+
+impl Gate {
+    fn at(code: &[Op], sets: &[CSet], pc0: usize, inner: bool, memo: &mut HashMap<usize, Option<Vec<FI>>>) -> Gate {
+        let filter = firsts(code, pc0, inner, memo).map(|v| Filter::build(v, sets));
+        let mut pc = pc0;
+        let behind = loop {
+            match code[pc] {
+                Op::Mark(_) | Op::At(_) => pc += 1,
+                Op::AssertNot { back: 1, next } if next == pc + 3 && fi_of(&code[pc + 1]).is_some() => break Some(pc + 1),
+                Op::Assert { next, .. } | Op::AssertNot { next, .. } => pc = next,
+                _ => break None,
+            }
+        };
+        Gate { filter, behind }
+    }
+}
+
+impl Gate {
+    #[inline]
+    fn open(&self, m: &Machine, ptr: usize) -> bool {
+        if let Some(f) = &self.filter {
+            if ptr >= m.end || !f.ok(m.ch(ptr), &m.p.sets) {
+                return false;
+            }
+        }
+        self.behind.map_or(true, |op| ptr == 0 || !m.one(&m.p.code[op], m.ch(ptr - 1)))
+    }
+}
+
+/// Put a gate before every alternative and every rest of a repeat that has a condition to check. A literal (and for
+/// an alternative a class) is checked by the matcher itself.
+fn add_gates(code: &mut [Op], sets: &[CSet]) -> Vec<Gate> {
+    let (mut gates, mut memo) = (Vec::new(), HashMap::new());
+    let mut gate = |code: &[Op], pc: usize| {
+        let g = Gate::at(code, sets, pc, true, &mut memo);
+        if g.filter.is_none() && g.behind.is_none() {
+            return NULL;
+        }
+        gates.push(g);
+        gates.len() - 1
+    };
+    for pc in 0..code.len() {
+        match &code[pc] {
+            Op::Branch(alts) => {
+                let alts = alts.iter().map(|&(a, _)| match code[a] {
+                    Op::Lit(_) | Op::In(_) => (a, NULL),
+                    _ => (a, gate(code, a)),
+                }).collect();
+                code[pc] = Op::Branch(alts);
+            }
+            &Op::RepeatOne { min, max, tail, .. } if !matches!(code[tail], Op::Lit(_) | Op::Success) => {
+                code[pc] = Op::RepeatOne { min, max, tail, gate: gate(code, tail) };
+            }
+            &Op::MinRepeatOne { min, max, tail, .. } if !matches!(code[tail], Op::Success) => {
+                code[pc] = Op::MinRepeatOne { min, max, tail, gate: gate(code, tail) };
+            }
+            _ => {}
+        }
+    }
+    gates
 }
 
 struct Prog {
@@ -1406,7 +1514,8 @@ struct Prog {
     groups: usize,
     names: Rc<Vec<(String, usize)>>,
     minw: usize,
-    filter: Option<Filter>,
+    start: Gate,
+    gates: Vec<Gate>,
     anchored: bool,
 }
 
@@ -1567,6 +1676,16 @@ impl<'a> Machine<'a> {
             Op::AnyAll => true,
             _ => false,
         }
+    }
+
+    /// Can the code behind `gate` match at `ptr`? A "no" counts as one step.
+    #[inline]
+    fn passes(&self, gate: usize, ptr: usize) -> bool {
+        if gate == NULL || self.p.gates[gate].open(self, ptr) {
+            return true;
+        }
+        self.steps.set(self.steps.get() + 1);
+        false
     }
 
     /// SRE(count): how many times the single-character item at `item` matches from `ptr`.
@@ -1792,7 +1911,7 @@ impl<'a> Machine<'a> {
                     }
                     return self.branch_from(0, pc, ptr);
                 }
-                Op::RepeatOne { min, max, tail } => {
+                Op::RepeatOne { min, max, tail, .. } => {
                     let (min, max, tail) = (*min, *max, *tail);
                     if min as isize > end as isize - ptr as isize {
                         return F::Ret(false);
@@ -1824,7 +1943,7 @@ impl<'a> Machine<'a> {
                     }
                     return self.repeat_one_2(pc, ptr, ptrr);
                 }
-                Op::MinRepeatOne { min, max: _, tail } => {
+                Op::MinRepeatOne { min, tail, .. } => {
                     let (min, tail) = (*min, *tail);
                     if min as isize > end as isize - ptr as isize {
                         return F::Ret(false);
@@ -1972,7 +2091,7 @@ impl<'a> Machine<'a> {
             _ => unreachable!(),
         };
         while i < alts.len() {
-            let a = alts[i];
+            let (a, gate) = alts[i];
             match p.code[a] {
                 Op::Lit(c) => {
                     if ptr >= self.end || self.ch(ptr) != c {
@@ -1986,7 +2105,12 @@ impl<'a> Machine<'a> {
                         continue;
                     }
                 }
-                _ => {}
+                _ => {
+                    if !self.passes(gate, ptr) {
+                        i += 1;
+                        continue;
+                    }
+                }
             }
             self.ptr = ptr;
             let c = self.cx();
@@ -2032,14 +2156,19 @@ impl<'a> Machine<'a> {
         F::Ret(false)
     }
 
-    fn repeat_one_2(&mut self, pc: usize, ptr: usize, ptrr: &mut usize) -> F {
+    fn repeat_one_2(&mut self, pc: usize, mut ptr: usize, ptrr: &mut usize) -> F {
         let p = self.p;
-        let (min, tail) = match p.code[pc] {
-            Op::RepeatOne { min, tail, .. } => (min as isize, tail),
+        let (min, tail, gate) = match p.code[pc] {
+            Op::RepeatOne { min, tail, gate, .. } => (min as isize, tail, gate),
             _ => unreachable!(),
         };
-        let count = self.s.ctxs.last().unwrap().count;
+        let mut count = self.s.ctxs.last().unwrap().count;
+        while count >= min && !self.passes(gate, ptr) {
+            ptr = ptr.wrapping_sub(1);
+            count -= 1;
+        }
         if count >= min {
+            self.cx().count = count;
             self.ptr = ptr;
             *ptrr = ptr;
             let tl = self.cx().toplevel;
@@ -2052,14 +2181,21 @@ impl<'a> Machine<'a> {
         F::Ret(false)
     }
 
-    fn min_repeat_one(&mut self, pc: usize, ptr: usize, ptrr: &mut usize) -> F {
+    fn min_repeat_one(&mut self, pc: usize, mut ptr: usize, ptrr: &mut usize) -> F {
         let p = self.p;
-        let (max, tail) = match p.code[pc] {
-            Op::MinRepeatOne { max, tail, .. } => (max, tail),
+        let (max, tail, gate) = match p.code[pc] {
+            Op::MinRepeatOne { max, tail, gate, .. } => (max, tail, gate),
             _ => unreachable!(),
         };
-        let count = self.s.ctxs.last().unwrap().count;
-        if max == MAXREPEAT || count <= max as isize {
+        let mut count = self.s.ctxs.last().unwrap().count;
+        let mut more = true;
+        while more && (max == MAXREPEAT || count <= max as isize) && !self.passes(gate, ptr) {
+            more = self.count(pc + 1, ptr, 1) == 1;
+            ptr += 1;
+            count += 1;
+        }
+        if more && (max == MAXREPEAT || count <= max as isize) {
+            self.cx().count = count;
             self.ptr = ptr;
             *ptrr = ptr;
             let tl = self.cx().toplevel;
@@ -2309,6 +2445,11 @@ impl Regex {
     /// Compile a pattern given in Python source syntax. `flags` may hold
     /// [`I`], [`M`], [`S`] and [`U`].
     pub fn new(pattern: &str, flags: u32) -> Result<Regex, String> {
+        Self::build(pattern, flags, true)
+    }
+
+    /// `gated: false` leaves the prefilters out (the reference of the tests: they must not change a result).
+    fn build(pattern: &str, flags: u32, gated: bool) -> Result<Regex, String> {
         if flags & !(I | M | S | U) != 0 {
             return Err(format!("unsupported flags 0x{:x}", flags & !(I | M | S | U)));
         }
@@ -2328,8 +2469,11 @@ impl Regex {
         c.code.push(Op::Success);
         let (lo, _) = getwidth(&tree);
         let minw = lo.min(u32::MAX as u128) as usize;
-        let mut memo = HashMap::new();
-        let filter = firsts(&c.code, 0, &mut memo).map(|v| Filter::build(v, &c.sets));
+        let (start, gates) = if gated {
+            (Gate::at(&c.code, &c.sets, 0, false, &mut HashMap::new()), add_gates(&mut c.code, &c.sets))
+        } else {
+            (Gate { filter: None, behind: None }, Vec::new())
+        };
         let anchored = matches!(c.code[0], Op::At(AtCode::Beginning) | Op::At(AtCode::BeginningString));
         let groups = st.groups - 1;
         Ok(Regex {
@@ -2339,7 +2483,8 @@ impl Regex {
                 groups,
                 names: Rc::new(st.groupdict),
                 minw,
-                filter,
+                start,
+                gates,
                 anchored,
             }),
             scratch: RefCell::new(Scratch::default()),
@@ -2433,7 +2578,7 @@ impl Regex {
             if minw > 0 && end >= start && end - start < minw {
                 return None;
             }
-            let hit = m.run(0, true);
+            let hit = if self.prog.start.open(&m, start) { m.run(0, true) } else { m.skipped = 1; false };
             if !Self::finish(&m) && hit {
                 Some(self.make_match(&m))
             } else {
@@ -2477,17 +2622,14 @@ impl Regex {
         let mut p = start;
         let mut first = true;
         while p <= last {
-            if let Some(f) = &prog.filter {
-                // skip positions whose character cannot start a match
-                let from = p;
-                while p < end && !f.ok(t[p] as u32, &prog.sets) {
-                    p += 1;
-                }
-                m.skipped += (p - from) as u64;
-                if p >= end || p > last {
-                    Self::finish(&m);
-                    return None;
-                }
+            // skip positions where no match can start
+            let from = p;
+            while p < end && p <= last && !prog.start.open(&m, p) {
+                p += 1;
+            }
+            m.skipped += (p - from) as u64;
+            if p > last || (p >= end && prog.start.filter.is_some()) {
+                break;
             }
             m.lastmark = -1;
             m.lastindex = -1;
@@ -2611,6 +2753,71 @@ mod tests {
         assert!(Regex::new(r"(a)\1", 0).is_err());
         let r = Regex::new(r"a{,2}b{", 0).unwrap();
         assert_eq!(spans(&r, "aaab{"), vec![vec![Some((1, 5))]]);
+    }
+
+    /// A random pattern of groups, alternatives, greedy and lazy repeats and look-around.
+    fn random_pattern(depth: usize, rnd: &mut dyn FnMut(usize) -> usize) -> String {
+        const ATOMS: &[&str] = &["a", "b", "1", " ", "ı", "[ab]", r"\w", r"\d", r"\s", "[^a]", ".", "(?i:B)", "(?i:[a-c])"];
+        const LOOK: &[&str] = &[r"\b", "^", "$", "(?!)", "(?<!a)", r"(?<!\w)", "(?<=a)", "(?=b)", "(?=[ab]b)", "(?!b)", "(?<!a1)"];
+        const REPEAT: &[&str] = &["", "", "", "*", "+", "?", "*?", "+?", "??", "{0,2}", "{1,2}?", "{2}"];
+        let mut out = String::new();
+        for _ in 0..1 + rnd(3) {
+            match rnd(6) {
+                0 => {
+                    out += LOOK[rnd(LOOK.len())];
+                    continue;
+                }
+                1 | 2 if depth > 0 => {
+                    let alts: Vec<String> = (0..1 + rnd(3))
+                        .map(|_| if rnd(8) == 0 { String::new() } else { random_pattern(depth - 1, rnd) }).collect();
+                    out += &format!("{}{})", if rnd(2) == 0 { "(" } else { "(?:" }, alts.join("|"));
+                }
+                _ => out += ATOMS[rnd(ATOMS.len())],
+            }
+            out += REPEAT[rnd(REPEAT.len())];
+        }
+        out
+    }
+
+    #[test]
+    fn prefilters_change_no_result() {
+        let mut x = 0x9E37_79B9_7F4A_7C15u64;
+        let mut rnd = move |k: usize| {
+            x ^= x << 13;
+            x ^= x >> 7;
+            x ^= x << 17;
+            (x >> 11) as usize % k
+        };
+        let letters = ['a', 'b', '1', ' ', 'ı', 'B', 'c', '\n', 'é', '中'];
+        let (mut compared, mut matched) = (0, 0);
+        set_step_limit(200_000);
+        for _ in 0..20_000 {
+            let p = random_pattern(3, &mut rnd);
+            let flags = [0, I, M][rnd(3)];
+            let (with, without) = match (Regex::new(&p, flags), Regex::build(&p, flags, false)) {
+                (Ok(a), Ok(b)) => (a, b),
+                (a, b) => {
+                    assert_eq!(a.is_err(), b.is_err(), "{p:?}");
+                    continue;
+                }
+            };
+            for _ in 0..8 {
+                let t: Vec<char> = (0..rnd(9)).map(|_| letters[rnd(letters.len())]).collect();
+                let (i, j) = (rnd(t.len() + 1), rnd(t.len() + 1));
+                let (i, j) = if rnd(2) == 0 { (0, t.len()) } else { (i.min(j), i.max(j)) };
+                let all = |r: &Regex| (r.find_iter(&t, i, j), r.match_at(&t, i, j), r.fullmatch(&t, i, j));
+                let (a, b) = (all(&with), all(&without));
+                if take_exhausted() {
+                    continue; // nested repeats: cut short, no result to compare
+                }
+                assert_eq!(a, b, "{p:?} flags {flags} on {t:?} {i}..{j}");
+                compared += 1;
+                matched += !a.0.is_empty() as usize;
+            }
+        }
+        set_step_limit(0);
+        println!("prefilters: {compared} texts compared, {matched} with a match");
+        assert!(compared > 100_000 && matched > 20_000);
     }
 
     #[test]
