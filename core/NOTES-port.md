@@ -209,6 +209,11 @@ own Markdown until review round 1; the recorded requests still carry the option)
   bubble right of the scroller's middle). `mk` = media kinds of the row (`image gif video audio document`, anything
   else `other`).
 - Errors are fixed texts; no row content goes into an error.
+- Attachments (issue #34): with `opts.attachments` every message has `mx` (extension per media item, from a fixed list:
+  `extension`) and `mr` (reason a missing item was not saved, one of `SKIP_REASONS`, else `failed`; null when saved).
+  `transcripts {k: {item number: text}}` adds text taken from an attachment: masked as further text lines of its message,
+  returned as one part `["transcript", text, item number]`. Its numbers and addresses are inputs of the leak check too.
+  A `k` (`join_key`) or item number that is not in the round is an error, also when nothing is new.
 
 ### Leak check
 The reader counted raw names, e-mails, handles and digit runs in the Markdown FILE. The core has no Markdown any more
