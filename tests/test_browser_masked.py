@@ -110,7 +110,8 @@ class MaskedRound(unittest.TestCase):
             try:
                 return fn(page)
             finally:
-                real("() => { window.fakeTexts = window.fakeBurst = null; }")
+                real("""() => { window.fakeTexts = window.fakeBurst = window.fakeOnThumb = window.fakeOnLook = null;
+                    window.fakeIdPrefix = window.fakeSwitched = null; }""")
 
     def round(self, page, **kw):
         kw.setdefault("lang", "en")
@@ -341,6 +342,64 @@ class MaskedRound(unittest.TestCase):
 
     def test_a_picture_that_arrives_after_the_download_wait_is_saved(self):
         self.assert_burst_pictures({"last5": [], "last_iso": "2026-11-14T17:20"}, {"from": 39, "slowDl": 5000})
+
+    # ---- the second look stays bounded (issue #28)
+    def second_look(self, burst, action=None, boundary=ALL_NEW, seconds=None):
+        """A round with media on a burst chat. action: JS that sets window.fakeOnLook(i), called at every click on a
+        thumbnail of message i during the second look. seconds: the time budget of the second look. -> (payload, the
+        message numbers clicked in the second look, the scroll position of the message list afterwards)"""
+        media = os.path.join(self.tmp, "media-look")
+
+        def go(page):
+            page.evaluate("""() => { window.fakeLook = []; window.fakeOnThumb = (th) => {
+                if ((window.__waStatus || {}).phase !== 'revisit') return;
+                const i = Number(th.closest('[data-id]').getAttribute('data-id').slice(2));
+                window.fakeLook.push(i); if (window.fakeOnLook) window.fakeOnLook(i); }; }""")
+            if action:
+                page.evaluate(action)
+            run_js = wa_web._RUN_JS if seconds is None else wa_web._RUN_JS.replace("o.emit =", "o.lookSec = %d; o.emit =" % seconds)
+            with mock.patch.object(wa_web, "_RUN_JS", run_js):
+                p = self.round(page, boundary=boundary, media_dir=media)
+            return p, page.evaluate("() => window.fakeLook"), page.evaluate("() => document.getElementById('msgs').scrollTop")
+        return self.flow(go, burst=burst)
+
+    NEVER = {"from": 34, "lazyMs": 10 ** 9}     # six pictures at the end that never load
+
+    def saved(self, p, *numbers):
+        return [p["chat"]["msgs"][i]["mf"][0] in p["media_files"] for i in numbers]
+
+    def test_pictures_that_never_load_end_with_the_time_budget(self):
+        p, clicked, _ = self.second_look(self.NEVER, seconds=3)
+        self.assertEqual((p["state"], self.saved(p, *range(34, 40))), ("new", [False] * 6))
+        self.assertEqual(clicked, [39], "one thumbnail, the newest, fills a budget of 3 s: no further viewer after it")
+
+    def test_stop_in_the_second_look_opens_no_further_picture(self):
+        p, clicked, _ = self.second_look(self.NEVER, "() => { window.fakeOnLook = () => window.__waCollect.stop(); }")
+        self.assertEqual(p["state"], "new")
+        self.assertTrue(p["collect"]["stopped"])
+        self.assertEqual(clicked, [39])
+
+    def test_another_chat_in_the_second_look_is_not_scrolled(self):
+        p, clicked, top = self.second_look(self.NEVER, """() => { window.fakeOnLook = async () => {
+            if (window.fakeSwitched) return;
+            window.fakeSwitched = true; window.fakeBurst = null; window.fakeIdPrefix = 'XX';
+            loading = true; await openChat('Sohbet 05'); msgsEl.scrollTop = 100; loading = false; }; }""")
+        self.assertEqual(p["state"], "new")
+        self.assertEqual((top, clicked), (100, [39]), "the other chat's list was moved")
+
+    def test_a_message_arriving_in_the_second_look_does_not_hide_the_older_rows(self):
+        # picture 20 arrives, and so does a new message, while the second look is at picture 39
+        p, _, _ = self.second_look({"from": 39, "at": [20], "lazyMs": 10 ** 9, "windowed": True}, """() => {
+            window.fakeOnLook = async (i) => {
+                if (i !== 39 || window.fakeSwitched) return;
+                window.fakeSwitched = true;
+                const row = [...msgsEl.children, ...below].find((n) => n.querySelector('[data-id$="00020"]'));
+                await arrive(row.querySelector('[data-testid=image-thumb]'));
+                const box = document.createElement('div');
+                box.innerHTML = await rowHtml({i: 40, day: '14.11.2026', out: false, who: 'Naime', hh: '18', mm: '00'});
+                if (below.length) below.unshift(box.firstChild); else msgsEl.appendChild(box.firstChild);
+            }; }""")
+        self.assertEqual((p["state"], self.saved(p, 20, 39)), ("new", [True, False]))
 
     # ---- the export command
     def test_export_command_masks_in_the_tab_by_default(self):

@@ -48,7 +48,7 @@ async function rowHtml(m) {
   const tick = m.out ? '<div><span aria-hidden="false" aria-label=" Okundu ">' + svg('wds-ic-read') + '</span></div>' : '';
   const meta = '<div><div data-testid="msg-meta" role="button"><span><span>' + t + '</span></span>' + tick + '</div></div>';
   let body;
-  const burst = window.fakeBurst && m.i >= window.fakeBurst.from ? window.fakeBurst : null;
+  const burst = window.fakeBurst && (m.i >= window.fakeBurst.from || (window.fakeBurst.at || []).includes(m.i)) ? window.fakeBurst : null;
   if (burst) {
     const mark = burst.slowDl ? '<div data-testid="media-state-download"><span>136 kB</span></div>' : '';
     body = '<div role="button" data-testid="image-thumb" data-loading="' + (burst.lazyMs || 0) + '">' + mark + '<div data-testid="media-url-provider"><div><img src="data:image/jpeg;base64,/9j/4AAQ"></div></div></div>';
@@ -61,7 +61,7 @@ async function rowHtml(m) {
     body = '<div class="copyable-text" data-pre-plain-text="[' + t + ', ' + m.day + '] ' + m.who + ': "><div><span class="selectable-text copyable-text" data-testid="selectable-text"><span>' + msgText(m.i) + '</span></span></div></div>';
   }
   const label = '<span aria-label="' + (m.out ? 'Sen' : 'Naime') + ':"></span>';
-  const id = 'AC' + String(m.i).padStart(30, '0');
+  const id = (window.fakeIdPrefix || 'AC') + String(m.i).padStart(30, '0');
   return '<div role="row"><div data-id="' + id + '" data-testid="conv-msg-' + id + '"><div><div class="focusable-list-item"><div data-testid="msg-container">' + tail +
     '<div>' + label + '<div>' + body + meta + '</div></div></div></div></div></div></div>';
 }
@@ -78,6 +78,8 @@ async function prepend(count) {
 // no picture). lazyMs: the thumbnail loads that long after it was drawn. slowDl: it has a download button and the picture
 // arrives that long after the click. windowed: rows scrolled out below leave the list and are drawn again on the way back.
 // A burst chat has rows of a real height (without it the unsized tail svg makes every row taller than the list).
+// at: [i, ...] makes single messages such pictures too. window.fakeOnThumb(thumb) sees every click on a thumbnail;
+// window.fakeIdPrefix gives the rows drawn from then on other ids (another chat).
 const below = [];   // rows out of the list, the oldest on top of the stack
 setInterval(() => msgsEl.querySelectorAll('[data-loading]:not([data-loading="0"])').forEach(async th => {
   th.dataset.since = th.dataset.since || Date.now();
@@ -123,6 +125,7 @@ document.addEventListener('click', async e => {
 // medya goruntuleyici: yuklenmemis fotografa tiklaninca buyuk (300px) blob gorseli acar; Escape kapatir
 document.addEventListener('click', async e => {
   const th = e.target.closest && e.target.closest('[data-testid=image-thumb]');
+  if (th && window.fakeOnThumb) window.fakeOnThumb(th);
   if (!th || th.hasAttribute('data-loading') || e.target.closest('[data-testid=media-state-download]') || document.querySelector('[data-testid=media-viewer-modal]')) return;
   const v = document.createElement('div'); v.setAttribute('data-testid', 'media-viewer-modal');
   v.innerHTML = '<div data-testid="media-canvas"><img data-testid="media-image" src="' + await png(300) + '"></div>'; document.body.appendChild(v);
