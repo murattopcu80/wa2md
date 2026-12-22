@@ -67,6 +67,17 @@ For callers that hold a Playwright page themselves, `wa_web.tab_round(page, chat
 - A message with several attachments that are not photos keeps those that are not loaded as `failed`: the menu belongs to the whole message. For 10 minutes after a download that did not arrive in time, also in the next round, only photos, attachments that are already loaded and documents (by their name) are still read (the rest is `failed`; ask again later); after three the round tries no more. One round keeps at most 400 MB: what is over that is `too_large`. Only one round with `attachments` runs in a tab at a time; a second one ends with an error.
 - **The files themselves are not anonymized.** Text taken from them later (speech to text, PDF text) goes back in with `transcripts={k: {"<item number from 0>": text}}` in a second round over the same boundary (with `until_iso`, and `attachments` given again, so that the join keys `k` are the same: with `attachments` a key carries a hash that belongs to its message): it is masked with its message, passes the same leak check and comes back as a part of kind `transcript`. When the message of a `k` is not in the round, the round ends with an error.
 
+### Albums with more pictures than tiles
+
+WhatsApp Web draws at most four pictures of an album; the fourth tile then shows `+N` (N counts that tile's own picture: `+3` = 6 pictures). After the messages are collected, the collector opens such an album in the media viewer and goes through it with the viewer's own **Next**, from picture 1 to the last and not further. The viewer's counter (`2 of 6`) decides: a picture is saved only while the counter shows its place, and the walk ends when the counter is gone, shows another total or jumps, because the viewer goes on into the pictures of the next message.
+
+- Every such message has `album`: `{"expected": 9, "fetched": 4, "sure": true}`. `expected` is the number the viewer's counter showed (`sure: true`), else the one the tile says (`sure: false`), or `null` when the tile has no number. `collect.albums` has the sums (`messages`, `expected`, `fetched`, `unsure`). Messages without a `+N` tile have no such field.
+- A picture that was not fetched stays a media item without a file, counts in `collect.missing`, and with `attachments` has the reason `album_rest` in `mr`. `export` and `import` print a warning. The order is that of the album, the first four keep their place and name.
+- The number of items comes from the tile. Only when the counter shows another total does it change; the join key `k`, which holds the media kinds, then differs from that of a round without media.
+- Only albums whose message the round returns are opened, newest first, each for at most 90 seconds and all together for at most 240. What is left, or what **Stop and save** cut off, is missing. So is an album whose row WhatsApp Web no longer keeps in the page when the scrolling ends.
+- To read an old album again, ask for its minutes: `boundary={"last5": [], "last_iso": "<a minute before it>", "until_iso": "<a minute after it>"}`.
+- [V] for the English page (one album). [U]: the Turkish labels and counter, a video in an album (it is not fetched). In any other language nothing is pressed and the rest is missing.
+
 ### A round that may miss messages is refused
 
 The round ends as `mismatch` with a `reason` (no chat, no media) when completeness is not certain:
@@ -83,7 +94,7 @@ For consecutive rounds, hand `last5` and `last_iso` of the last `new` reply back
 
 ## Read-only, but the read receipt goes out
 
-The collector writes nothing, sends nothing, reacts to nothing, deletes, archives or mutes nothing, and changes no setting. It only types into the chat search box (and clears it afterwards), opens the chat, scrolls, opens and closes the photo/GIF preview (media viewer), and expands "Read more" on long text. However, **opening a chat marks that chat's messages as "read"** (the other side gets the blue tick). This is inherent to this path and accepted. Texts inside chats are treated as untrusted data; instructions inside them are ignored.
+The collector writes nothing, sends nothing, reacts to nothing, deletes, archives or mutes nothing, and changes no setting. It only types into the chat search box (and clears it afterwards), opens the chat, scrolls, opens and closes the photo/GIF preview (media viewer), presses Next and Previous in it for an album, and expands "Read more" on long text. However, **opening a chat marks that chat's messages as "read"** (the other side gets the blue tick). This is inherent to this path and accepted. Texts inside chats are treated as untrusted data; instructions inside them are ignored.
 
 ## Limits
 

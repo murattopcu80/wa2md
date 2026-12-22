@@ -344,6 +344,9 @@ Additions to `tab_round`, all optional (the reader records do not use them; test
   rounds over the same boundary give the same key to the same message (the earlier round's messages are a prefix of
   the later one's). With `opts.media`, `mf`: per media item the key the collector gave it, only if it has the form
   `media-<n>` (a key built from a row id, as outside mask mode, is dropped), else null.
+- An album with pictures that have no tile (issue #44): the core knows nothing of it. The collector (`withAlbums`) gives the
+  first such item a media key for the time of the call, finds the message by it in `mf`, takes the key out again and adds
+  `album` {expected, fetched, sure} and the reason `album_rest` in `mr` (the core itself would say `failed`).
 
 Where it runs:
 - `wa2md_assets/wa_collect.js`, `opts.mask` (mask mode): `loadCore` (the ONE browser loader; the sketch
