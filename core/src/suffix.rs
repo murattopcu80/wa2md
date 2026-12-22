@@ -401,7 +401,7 @@ mod tests {
         let heads: [&[&str]; 13] = [&[], &["lAr"], &["Jm"], &["lAr", "Jm"], &["JmIz"], &["JnIz"], &["CIK", "Jm"], &["CI"], &["lI"],
                                     &["sIz"], &["lIK"], &["CI", "lIK"], &["gil"]];
         let tails: [&[&str]; 24] = [&[], &["YA"], &["YI"], &["NIn"], &["DA"], &["DAn"], &["YlA"], &["CA"], &["DA", "ki"],
-                                    &["NIn", "ki"], &["DA", "ki", "lAr", "ndAn"], &["NIn", "ki", "nA"], &["YDI"], &["YmIş"], &["YsA"],
+                                    &["NIn", "ki"], &["DA", "ki", "lAr", "DAn"], &["NIn", "ki", "nA"], &["YDI"], &["YmIş"], &["YsA"],
                                     &["Yken"], &["DIr"], &["sIn"], &["sInIz"], &["YIz"], &["YDI", "m"], &["YmIş", "lAr"],
                                     &["DA", "YDI"], &["YlA", "DIr"]];
         let mut stems = Vec::new();
