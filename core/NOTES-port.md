@@ -196,8 +196,11 @@ own Markdown until review round 1; the recorded requests still carry the option)
   runs of rows side by side). `order`: a message stands 60 minutes or more before a newer one above it. Smaller steps
   back are messages that arrived late: they are put in time order (stable), those after a known boundary message stay
   new. `order_back` = number of steps back. Messages without a stamp of their own (their
-  date is borrowed) do not count in the check. More unknown messages between the known `last5` than known ones are
-  missing: a late message was put in between, they are new. A late one above all five is not seen.
+  date is borrowed) do not count in the check. Sorting, the time boundary and `until_iso` use one time per message
+  (`order_times`): the minute of its stamp; without one, its borrowed time held between the messages above and below it.
+  An unknown message between the known `last5` is new, unless a `last5` entry of the same minute (`iso`) is missing: that
+  one was edited. Entries without `iso` cannot tell, so every unknown one is new (a repeat, no loss). A late message above
+  all five is not seen.
   `shrunk` is set by the collector (`complete` in wa_collect.js): a later pass has a smaller `n_dated` (new messages with
   a stamp of their own; in the reply only when the request has `gaps`).
 - The leak count runs over the strings of exactly the returned payload (`leak_text`, see "Leak check"), with the

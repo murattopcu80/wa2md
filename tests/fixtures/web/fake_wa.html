@@ -75,35 +75,43 @@ async function rowHtml(m) {
   return '<div role="row"><div data-id="' + id + '" data-testid="conv-msg-' + id + '"><div><div class="focusable-list-item"><div data-testid="msg-container">' + tail +
     '<div>' + label + '<div>' + body + meta + '</div></div></div></div></div></div></div>';
 }
+let opened = 0;         // number of the opening of a chat: what an earlier one was still loading is dropped
 async function prepend(count) {
+  const mine = opened;
   const end = cur.length - loaded, start = Math.max(0, end - count);
   const slice = cur.slice(start, end); let html = '', lastDay = null;
   for (const m of slice) { if (m.day !== lastDay) { html += '<div><div><span>' + m.day + '</span></div></div>'; lastDay = m.day; } html += await rowHtml(m); }
+  if (mine !== opened) return;
   const old = msgsEl.scrollHeight; const wrap = document.createElement('div'); wrap.innerHTML = html;
   msgsEl.prepend(...wrap.childNodes); loaded += slice.length;
   msgsEl.scrollTop += msgsEl.scrollHeight - old;
 }
 let loading = false;
 // test hook (issue #36): window.fakeJump = 'back' | 'stuck': the first load of older messages jumps over ten of them and drops the
-// known ones from the page (as a virtual list can); 'back': scrolling down again shows the messages in between, 'stuck': never
-let jumped = true;      // armed when a chat is open and scrolled down
+// known ones from the page (as a virtual list can); 'back': scrolling down again (three times in a row; the rows are very tall, their
+// end is far away) shows the messages in between, 'stuck': never
+let jumped = true, downs = 0, lastTop = 0;      // jumped = false: armed, a chat is open and scrolled down
 window.jumps = 0;
 async function slice(from, to) { const wrap = document.createElement('div'); let html = ''; for (const m of all.slice(from, to)) html += await rowHtml(m); wrap.innerHTML = html; return [...wrap.childNodes]; }
 msgsEl.addEventListener('scroll', async () => {
+  const top = msgsEl.scrollTop; downs = top > lastTop ? downs + 1 : 0; lastTop = top;
   if (!window.fakeJump || loading) return;
-  if (!jumped && msgsEl.scrollTop < 5 && loaded === 10) {
-    loading = true; jumped = true; window.jumps++; msgsEl.replaceChildren(...await slice(10, 20)); loaded = 30; msgsEl.scrollTop = 60; loading = false;
-  } else if (jumped && loaded === 30 && window.fakeJump === 'back' && msgsEl.scrollTop + msgsEl.clientHeight > msgsEl.scrollHeight - 5) {
+  if (!jumped && top < 5 && loaded === 10) {
+    loading = true; jumped = true; window.jumps++; msgsEl.replaceChildren(...await slice(10, 20)); loaded = 30; msgsEl.scrollTop = 60; downs = 0; loading = false;
+  } else if (jumped && loaded >= 30 && window.fakeJump === 'back' && downs >= 3) {
     loading = true; window.fakeJump = null; msgsEl.append(...await slice(20, 40)); loading = false;
   }
 });
-msgsEl.addEventListener('scroll', async () => { if (msgsEl.scrollTop < 5 && loaded < cur.length && !loading) { loading = true; await new Promise(r => setTimeout(r, 300)); await prepend(10); loading = false; } });
+msgsEl.addEventListener('scroll', async () => { if (msgsEl.scrollTop < 5 && loaded < cur.length && !loading) { const mine = opened; loading = true; await new Promise(r => setTimeout(r, 300)); if (mine === opened) await prepend(10); if (mine === opened) loading = false; } });
 async function openChat(c) {
   // gercek baslik: emoji <img alt> olarak cizilir (textContent'te yok), ardisik bosluklar tek gorunur
   document.querySelector('[data-testid=conversation-info-header-chat-title]').innerHTML =
     c.replace(/\s+/g, ' ').replace(/\p{Extended_Pictographic}/gu, m => '<img alt="' + m + '" src="data:image/gif;base64,R0lGODlhAQABAAAAACw=">');
   cur = c === 'Ekler Grubu' ? attach : all;
-  msgsEl.innerHTML = ''; loaded = 0; jumped = true; await prepend(10); msgsEl.scrollTop = msgsEl.scrollHeight; jumped = false;
+  // emptying the list is a scroll event at the top: nothing older is loaded before the chat is open
+  const mine = ++opened; loading = true; msgsEl.innerHTML = ''; loaded = 0; jumped = true; await prepend(10);
+  if (mine !== opened) return;
+  msgsEl.scrollTop = msgsEl.scrollHeight; jumped = false; loading = false;
 }
 // indirme dugmesi: tiklaninca eski thumb elemani DOM'dan duser, yerine blob'lu yeni eleman gelir (gercek WhatsApp Web davranisi)
 document.addEventListener('click', async e => {
