@@ -537,7 +537,8 @@ class UnknownNameBeforeTitle(unittest.TestCase):
 
     def test_a_name_that_ends_like_an_inflected_word_is_masked(self):
         for name in ("zelve", "suzi", "narvi", "dorla", "kelda", "torvula", "zelviye", "kerela", "Rozeye", "belkaya",
-                     "Zelve", "Suzi", "fatma", "ayşe", "eda", "ali", "naci", "maya", "leyla", "safiye"):
+                     "Zelve", "Suzi", "fatma", "ayşe", "eda", "ali", "naci", "maya", "leyla", "safiye", "helen", "helena", "eva", "ella",
+                     "marta", "martina", "karima", "halina", "belinda", "amina", "hana", "vera"):
             for title in ("hanım", "bey"):
                 with self.subTest(name=name, title=title):
                     self.assertEqual(self.mask(f"{name} {title} geldi"), [f"Kişi 3 {title} geldi"])

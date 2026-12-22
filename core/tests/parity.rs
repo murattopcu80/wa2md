@@ -15,10 +15,11 @@ fn call(q: Value) -> Value {
 
 /// Word lists that a language pack got after the corpus was recorded: a recorded custom pack has them empty (the rule
 /// is off, as it was at the recording).
-const FIELDS_ADDED_SINCE: [&str; 6] = ["unit_names", "unit_subjects", "unit_after", "unit_before", "firm_category",
-                                       "honorific_name_stop"];
+const FIELDS_ADDED_SINCE: [&str; 7] = ["unit_names", "unit_subjects", "unit_after", "unit_before", "firm_category",
+                                       "honorific_name_stop", "honorific_name_soft"];
 /// The same for regex fields: they never match
-const RULES_ADDED_SINCE: [&str; 2] = ["honorific_name", "honorific_name_ending"];
+const RULES_ADDED_SINCE: [&str; 4] = ["honorific_name", "honorific_name_ending", "honorific_name_verb",
+                                      "honorific_name_unsure"];
 
 struct Run {
     show: usize,

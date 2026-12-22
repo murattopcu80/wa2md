@@ -576,6 +576,16 @@ impl Anonymizer {
         sc.tcl.unwrap()
     }
 
+    /// Token `x` (key `title`) may be another word than the title, by the word after it: 'beyin ameliyatı' (issue #40).
+    fn unsure_title(&self, sc: &Sc, x: usize, title: &str) -> bool {
+        match sc.toks.get(x + 1) {
+            Some(t) if blank(&sc.line[sc.toks[x].en.min(t.st)..t.st]) => {
+                self.a.hon_name_unsure.full_s(&format!("{title} {}", self.a.key(apos_head(&t.w))))
+            }
+            _ => false,
+        }
+    }
+
     fn surname_like(&mut self, sc: &mut Sc, nb: &str, nk: &str, k: &str, j: usize) -> u8 {
         let a = self.a.clone();
         let (g, f, al) = (&a.lists.g, &a.lists.f, &a.lists.a);
@@ -746,7 +756,8 @@ impl Anonymizer {
             let nb: String = nxt.map(|x| apos_head(&sc.toks[x].w).to_string()).unwrap_or_default();
             let nk = a.key(&nb);
             // issue #40: a name of no list that only the title after it shows
-            let bare = nxt.is_some() && !g.contains(&k) && a.name_before_title(&k, &nk);
+            let bare = nxt.is_some() && !g.contains(&k) && a.name_before_title(&k, &nk)
+                && (self.by_key.contains_key(&k) || !self.unsure_title(&sc, i, &nk));
             if !cap && !g.contains(&k) && !bare {
                 continue;
             }

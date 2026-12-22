@@ -324,6 +324,9 @@ pub struct Active {
     pub hon_name: Rx,
     pub hon_name_stop: HashSet<String>,
     pub hon_name_ending: Rx,
+    pub hon_name_soft: Vec<(char, char)>,
+    pub hon_name_verb: Rx,
+    pub hon_name_unsure: Rx,
     pub inst_any: Rx,
     pub inst_cap: Rx,
     pub inst_any_k: Vec<String>,
@@ -802,6 +805,10 @@ impl Active {
             hon_name: Rx::new(p.s("honorific_name"))?,
             hon_name_stop: keyset("honorific_name_stop"),
             hon_name_ending: Rx::new(p.s("honorific_name_ending"))?,
+            hon_name_soft: p.list("honorific_name_soft").iter()
+                .filter_map(|x| { let mut c = x.chars(); Some((c.next()?, c.next()?)) }).collect(),
+            hon_name_verb: Rx::new(p.s("honorific_name_verb"))?,
+            hon_name_unsure: Rx::new(p.s("honorific_name_unsure"))?,
             inst_any,
             inst_cap,
             inst_cap_k: inst_cap_l.into_iter().collect(),
@@ -1002,21 +1009,35 @@ impl Active {
         self.lists.p.contains_key(&k) || self.ilan_place.contains(&k)
     }
 
-    /// Is `k` a name because of the title after it, though no list has it (issue #40)? Not an ordinary word and not on the
-    /// rule's stop list, also without a case ending ('müdürün hanımı', 'evde hanım'), and no verb form.
+    /// Is `k` a name because of the title after it, though no list has it (issue #40)? Not an ordinary word, not on the
+    /// rule's stop list, also with an ending ('müdürün hanımı', 'yemeği hanım yaptı'), and no verb form. A listed surname
+    /// is not taken for a word with an ending.
     pub fn name_before_title(&self, k: &str, title: &str) -> bool {
-        if BARE_OFF.with(|x| x.get()) || !self.hon_name.full_s(title) {
+        if BARE_OFF.with(|x| x.get()) || !self.hon_name.full_s(title) || self.hon_name_stop.contains(k) || self.ordinary(k) {
             return false;
         }
-        let stays = |w: &str| self.hon_name_stop.contains(w) || self.ordinary(w);
-        if stays(k) {
-            return false;
+        if self.lists.f.contains(k) {
+            return true;
         }
-        let c = cv(k);
-        match self.hon_name_ending.search(&c) {
-            Some(m) => m.span(1).map_or(false, |(from, to)| !stays(&st(&c[from..to]))),
-            None => true,
-        }
+        !self.hon_name_verb.full_s(k) && !self.inflected_stop(&cv(k))
+    }
+
+    /// Is the word one of `honorific_name_stop` with an ending? Tries every place where the ending may begin.
+    fn inflected_stop(&self, c: &[char]) -> bool {
+        (2..c.len()).filter(|&cut| self.hon_name_ending.match_at(c, cut).is_some()).any(|cut| {
+            let mut stem = c[..cut].to_vec();
+            if self.hon_name_stop.contains(&st(&stem)) {
+                return true;
+            }
+            // a hard last letter is soft before a vowel: 'yemek', 'yemeği'
+            match self.hon_name_soft.iter().find(|(soft, _)| *soft == c[cut - 1]) {
+                Some((_, hard)) if "aeiou".contains(c[cut]) => {
+                    stem[cut - 1] = *hard;
+                    self.hon_name_stop.contains(&st(&stem))
+                }
+                _ => false,
+            }
+        })
     }
 
     /// `_ordinary`
