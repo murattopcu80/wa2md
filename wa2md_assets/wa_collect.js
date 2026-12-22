@@ -1336,14 +1336,15 @@
 
     const realCount = () => [...st.rows.values()].filter((r) => r.system === null && !notRead(r)).length;
     // The day the rows reach back to: the newest among the topmost five that have a stamp. Not the oldest of all: a message
-    // that came late has the time it was sent and stands lower, among newer ones (issue #46).
+    // that came late has the time it was sent and stands lower, among newer ones (issue #46). null with fewer than five (pictures
+    // without text have no stamp): then the date says nothing yet.
     const reachDay = () => {
       const days = [];
       for (const id of st.order) {
         const r = st.rows.get(id), d = r && stampDay(r.stamp, mdy);
         if (d && days.push(d) >= TOP_ROWS) break;
       }
-      return days.length ? Math.max(...days) : null;
+      return days.length >= TOP_ROWS ? Math.max(...days) : null;
     };
 
     const headTitle = () => { const h = qf(document, "header_title"); return h ? h.textContent : ""; };
@@ -1619,13 +1620,13 @@
     const two = (n) => String(n).padStart(2, "0");
     return core.call({ op: "web", f: "resolve_when", a: [rows, today] }).r.map(([day, hm]) => day && day + "T" + (hm ? two(hm[0]) + ":" + two(hm[1]) : "23:59"));
   }
-  /** Mask mode: what the round can say about its start (issue #46) -> {oldest: the day the rows reach back to, startReached}. With a
+  /** Mask mode: what the round can say about its start (issue #46) -> {oldest: the day the rows reach back to (null: fewer than TOP_ROWS stamps), startReached}. With a
    * boundary: a known message was found (the core's boundary_kind "hash": whatever came after it is in the round, or the
    * gap would refuse it), or the topmost rows (TOP_ROWS) are older than every time of the boundary. `date_from` limits the scrolling by the caller's
    * wish and counts too. Without a boundary also: as many messages as asked for. Or the chat begins here. */
   function startFacts(core, rows, today, reply, boundary, opts, end) {
     const top = whenOf(core, rows, today).filter((t, i) => t && rows[i].stamp).slice(0, TOP_ROWS).sort();
-    const oldest = top.length ? top[top.length - 1] : null, r = reply || {};
+    const oldest = top.length >= TOP_ROWS ? top[top.length - 1] : null, r = reply || {};
     const asked = boundary && [boundary.last_iso].concat((boundary.last5 || []).map((x) => x && x.iso)).filter((x) => typeof x === "string").sort()[0];
     return { oldest: oldest && oldest.slice(0, 10), startReached: end === "chat_start" || (!!boundary && r.boundary_kind === "hash") ||
       (!!oldest && ((!!asked && oldest < asked) || (!!opts.from && oldest.slice(0, 10) < opts.from))) ||
@@ -1741,8 +1742,8 @@
         } catch (e) {
           status.results.push(Object.assign(opts.mask ? {} : { chat: name }, { error: T("err_collect") + errText(e).slice(0, 200) }));
         }
-        if (state.att && state.att.lateMenu) { escape(); state.att.lateMenu = false; }     // a menu that opened after its wait
         await pause(1.5, 3.0);
+        if (state.att && state.att.lateMenu) { escape(); state.att.lateMenu = false; }     // a menu that opened after its wait
       }
       status.state = "done";
       if (stopRequested) status.stopped = true;

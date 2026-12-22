@@ -422,9 +422,9 @@ def import_bundles(inputs, out_dir, date_from=None, date_to=None, max_messages=N
                 unread = unread_in_range(at, [m["dt"].strftime("%Y-%m-%dT%H:%M") for m in msgs if m["sender"]],
                                          d_from, d_to, maxm)
             # how far the rows reach back: the topmost five with a stamp, as TOP_ROWS in wa_collect.js (a message that came
-            # late is older than those around it)
+            # late is older than those around it); fewer than five say nothing
             days = [str(w[0]) for r, w in zip(rows, when) if r.get("stamp") and w[0]][:5]
-            oldest = max(days) if days else None
+            oldest = max(days) if len(days) >= 5 else None
             # the start (issue #46; in a masked round: startFacts in wa_collect.js)
             reached = final.get("end") == "chat_start" or bool(d_from and oldest and oldest < _iso_day(d_from)) or \
                 bool(maxm and sum(1 for m in msgs if m["sender"]) >= maxm)
@@ -784,7 +784,7 @@ def tab_round(page, chat, boundary=None, lang="tr", packs=None, media_dir=None, 
     `stats`, `review_count`, `pack`, and for `new` the masked `chat`; for a round that may miss messages: `mismatch` with
     `reason` gap | order | undated | shrunk | count, see docs/whatsapp-web.md) plus `lang`, `packs`, `collect`, `media_files`.
     `collect.complete` False: it is not shown that the round reaches back to the asked start (issue #46): `collect.end` says why
-    the scrolling ended (END_WORDS), `collect.oldest` the day the reading reaches back to. `state` stays new / none: a `none` with
+    the scrolling ended (END_WORDS), `collect.oldest` the day the reading reaches back to (None: fewer than five messages with a stamp). `state` stays new / none: a `none` with
     it does not mean that nothing is new. Keep the old boundary and ask again; when `end` is max with a larger max_messages (or 0),
     else the same round again brings the same messages. Messages from `until_iso` on do not count for max_messages.
     Raises TabRoundError when the collection failed or timed out."""
