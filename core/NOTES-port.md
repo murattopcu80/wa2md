@@ -168,6 +168,13 @@ word is found to change). The recorded corpus and tab rounds are older than the 
 `suffix::off_for_test`; `tests/parity.rs` replays the corpus with the rule on as well and allows a difference in
 suffixes after labels only.
 
+## The name only a title shows (issue #40)
+`patterns.rs` `name_before_title` (pack fields `honorific_name*`): a word of no list directly before `Bey` / `Hanım`.
+Such a finding is marked `honorific_bare`: `learn` spreads it in capitalised forms only, the first scan learns it after
+all other evidence (no label of the other rules changes its number), and it is no context for the word next to it. The
+corpus is older than the rule and replays with `title_names_off_for_test`; `tests/parity.rs` replays it with the rule on
+as well, allows new person labels only and prints every newly masked word.
+
 ## `// py set order` spots (Python iterates a set; here: code point order, then stable by length)
 - `patterns.rs` `sorted_len_desc`: `_alt`, sector keys, `_WEB_KEYS` (also the replace order in `_web_distinct`).
 - `anonymizer.rs`: `sfx_names`, `names` / `cats` / `caps` in `_compile` (order of trie siblings of equal depth and of
