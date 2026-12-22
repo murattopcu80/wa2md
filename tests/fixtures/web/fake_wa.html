@@ -71,7 +71,7 @@ async function otherInner(m, spec, tail, label, full, tick) {
   let body = '';
   if (spec.kind === 'audio') body = '<div data-kind="audio"><span role="button" data-icon="audio-play"><svg width="24" height="24"></svg></span></div>';
   else if (spec.kind === 'sticker') body = '<div><img draggable="true" src="' + await png(64) + '"></div>';
-  else if (spec.kind === 'loading') body = '<div><svg width="24" height="24"></svg></div>';
+  else if (spec.kind === 'loading') body = '<div><svg width="240" height="24"></svg></div>';   // a placeholder as wide as the bubble
   else if (spec.kind === 'time') body = '';
   else if (spec.kind === 'poll') body = '<div data-testid="poll-bubble" aria-label="Gizli anket Naime:"><span>Gizli anket sorusu</span></div>';
   else {

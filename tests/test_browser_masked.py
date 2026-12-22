@@ -338,7 +338,7 @@ class MaskedRound(unittest.TestCase):
 
     def test_a_side_once_seen_is_kept_and_a_row_unclear_at_first_is_read_later(self):
         album = self.OWN_ALBUM
-        rows = {31: {"kind": "loading", "bare": True, "notick": True,     # own by the side it stands on; no content yet
+        rows = {31: {"kind": "loading", "bare": True, "notick": True,     # own by the side its placeholder stands on
                      "then": dict(album, noside=True)},                   # later the pictures, as wide as the list
                 33: {"kind": "time", "bare": True, "noside": True,        # unclear at first
                      "then": album},                                      # later the side shows
