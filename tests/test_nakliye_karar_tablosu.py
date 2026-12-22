@@ -622,7 +622,7 @@ class ZeroWidthMainParity(unittest.TestCase):
     ayni); (2) main'in maskeledigi her sozcuk (\\w+ dizisi) dalda da maskelidir."""
 
     FIXTURE = os.path.join(HERE, "fixtures", "sifir_genislik_main.json")
-    MASK = re.compile(r"(?:Kişi (?:\d+|\?)|\[[a-zçğıöşü\-]+\]|Sohbet-\d+)(?:['\u2019]\w*)?")
+    MASK = re.compile(r"Kişi (?:\d+|\?)|\[[a-zçğıöşü\-]+\]|Sohbet-\d+")
 
     def masked(self, src, out):
         """out, src'nin bazi parcalari maskelenmis hali -> maskelenen karakter konumlari."""

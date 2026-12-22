@@ -157,7 +157,9 @@ which `media_name` compares with), and one for the labels that the tab round's c
 in its composed plain form (`crate::plain`) and replaces only the suffix. Grammar and generator are the same templates:
 a template matches what any stem can give, `realize` writes what the label gives, so the output depends on the chain of
 morphemes and the label alone. A new label shape goes into `Shapes`, a new suffix into the move tables, each with a
-line in tests/suffix.rs. The recorded corpus and tab rounds are older than the rule and replay with
+line in tests/suffix.rs. Words must not change: the apostrophe stands directly after the label, without one only after a name label inside a
+token (`moves(_, true)`, a smaller grammar), and `WORDS` lists the chains that are everyday words (add one there when a
+word is found to change). The recorded corpus and tab rounds are older than the rule and replay with
 `suffix::off_for_test`; `tests/parity.rs` replays the corpus with the rule on as well and allows a difference in
 suffixes after labels only.
 
