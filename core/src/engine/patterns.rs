@@ -1011,9 +1011,11 @@ impl Active {
 
     /// Is `k` a name because of the title after it, though no list has it (issue #40)? Not an ordinary word, not on the
     /// rule's stop list, also with an ending ('müdürün hanımı', 'yemeği hanım yaptı'), and no verb form. A listed surname
-    /// is not taken for a word with an ending.
+    /// is not taken for a word with an ending. The endings of `ordinary` are no proof here: 'Kristin' and 'Jodi' have them.
     pub fn name_before_title(&self, k: &str, title: &str) -> bool {
-        if BARE_OFF.with(|x| x.get()) || !self.hon_name.full_s(title) || self.hon_name_stop.contains(k) || self.ordinary(k) {
+        if BARE_OFF.with(|x| x.get()) || !self.hon_name.full_s(title) || self.hon_name_stop.contains(k)
+            || self.ordinary_word(k)
+        {
             return false;
         }
         if self.lists.f.contains(k) {
@@ -1050,12 +1052,16 @@ impl Active {
         v
     }
 
-    fn ordinary_raw(&self, k: &str) -> bool {
-        if self.ord_w.contains(k) || self.hon_stop.contains(k) || self.filler.contains(k) || self.filler_pfx_hit(k)
+    /// The part of `ordinary` that the word lists decide, without its endings.
+    fn ordinary_word(&self, k: &str) -> bool {
+        self.ord_w.contains(k) || self.hon_stop.contains(k) || self.filler.contains(k) || self.filler_pfx_hit(k)
             || self.contact.contains(k) || self.legal_k.contains(k) || self.takvim.contains(k) || self.capword.contains(k)
             || self.sayin_stop.contains(k) || self.hon.full_s(k) || self.inst(k) || self.is_sector(k)
             || self.lists.ilan.contains(k) || self.pure_place(k)
-        {
+    }
+
+    fn ordinary_raw(&self, k: &str) -> bool {
+        if self.ordinary_word(k) {
             return true;
         }
         if self.lists.g.contains(k) || self.lists.f.contains(k) {

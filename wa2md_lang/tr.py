@@ -407,20 +407,32 @@ PACK = LanguagePack(
         "çatısını duşu duşa duşla duşunu duşuna ütüyü ütüye ütüyle ütüsü ütüsünü yemeğe "
         # honorifics and offices: readable alone already (honorific_stop), here as stems ('hocanın hanımı')
         "müdür müdürlük şube merkez bölge ekip dernek vakıf kulüp meclis kurul federasyon komisyon komutan şef kaptan "
-        "başkan reis ").split(),
+        "başkan reis "
+        # verb stems (imperatives), here for their past tense and the like; short forms
+        "dedim yedim kaldı etti ettim ettik oldum olduk oldular sağolsun haklısın acıktı acıktım bulunsun "
+        "ayır ayrıl bat bayıl beğen bit böl bozul buluş büyü çağır çıkar çiz çöz dağıt değiş değiştir dik dol dolaş "
+        "doldur dök duy düzelt ekle evlen geçir gez giy görüş hallet hatırla hazırlan hisset ısıt ilerle imzala "
+        "iyileş izle kapan karış kaybet kaybol kaydet kes kırıl kon konuş kurtul mahvet okut onayla onaylan ödet "
+        "öğren ört özle paylaş planla reddet sağla sev sun susa tamamla tamamlan tanı taşın tart tat toplan uğraş "
+        "unut uzat üşü üzül var vur yakala yapış yat yatır yenile yor yorul yükle zorla ").split(),
     # What may follow a word of the list, matched from the end of that word. The first line: genitive, locative, ablative, 'ki'.
     # The others (object, dative, instrumental, with plural and possessive; past tense) look like the end of many names
     # ('Fatma', 'Suzi', 'Zelve'): only after four letters or more, and with the right buffer letter ('arabayı', 'yemeği').
     honorific_name_ending=(
-        r"(?:n?[iu]n|[dt][ae]n?|k[iu]|(?<=.{4})(?:(?:l[ae]r)?(?:"
+        r"(?:n?[iu]n|[dt][ae](?:n|k[iu])?|k[iu]|(?<=.{4})(?:(?:l[ae]r)?(?:"
         r"(?:(?<![aeiou])[iu]|(?<=[aeiou])s[iu])(?:n(?:[iu]n|[iu]|[ae]|d[ae](?:n|k[iu])?)|yl[ae])"    # his: 'kitabını', 'arabasına'
         r"|(?:(?<![aeiou])[iu][mn]|(?:(?<![aeiou])[iu]|(?<=[aeiou]))[mn][iu]z)(?:[iu]n|[iu]|[ae]|l[ae]|[dt][ae](?:n|k[iu])?)"
         r"|(?<=[aeiou])[mn](?:l[ae]|[dt][ae]n?)"                                                      # 'arabamla', 'kafanda'
         r"|(?<=[aeiou])s[iu]|(?<![aeiou])(?:[iu]n|[iu]|[ae]|l[ae]|[dt][ae](?:n|k[iu])?)"             # 'okula', 'anahtarla'
         r"|(?<=[aeiou])(?:n[iu]n|y[iu]|y[ae]|yl[ae]|[dt][ae](?:n|k[iu])?))"                          # 'kapıyı', 'arabayla'
-        r"|l[ae]r|[dt][iu](?:[mnk]|n[iu]z|l[ae]r)?))$"),
+        r"|l[ae]r)"
+        r"|(?<=.{3})(?:m[ae])?(?:(?:[dt][iu]|s[iu]n|m[iu]s)(?:l[ae]r)?|[dt][iu]n|m[ae]l[iu]))$"),  # 'aradı', 'baksın'
     honorific_name_soft=("gk", "bp", "dt"),
-    honorific_name_verb=r"^.{2,}(?:[dt][iu]g[iu](?:m|n|miz|niz)?|[ae][ly][iu]m|[iu]yor(?:[iu]m|s[iu]n|[iu]z|l[ae]r)?)$",
+    honorific_name_verb=(
+        r"^(?!abd).{2,}(?:[dt][iu]g[iu](?:m|n|miz|niz)?|[ae][ly][iu]m|[iu]yor(?:[iu]m|s[iu]n|[iu]z|l[ae]r|d[iu][mk]?)?"
+        r"|.[dt][iu](?:[mk]|n[iu]z)|[ae]c[ae](?:k(?:s[iu]n|l[ae]r|t[iu])?|g[iu][mz])|[ae]bil[iu]r(?:[iu][mz]|s[iu]n|l[ae]r)?"
+        r"|.m[ae]k|.l[ae]r(?:d[ae]n?|[iu]n|l[ae]|[iu]m[iu]z)"
+        r"|(?:[iu]r[iu]|[ae]r[iu](?=z)|.[ae]r[iu])[mz]|.(?:[iu]l|l[iae]n)d[iu]|.[iu]n[iu]z)$"),
     # 'beyin' is 'of the gentleman' and 'brain': with one of these words after it only a name that is known otherwise counts
     honorific_name_unsure=r"beyin (?:yok|bedava|(?:kana|ameliyat|tumor|kanser|cerrah|goc|firtina|olum|sarsinti|damar|hucre"
                           r"|jimnasti|emar|iltihab|odem|hasar)[a-z]*)",
