@@ -13,6 +13,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -340,7 +341,8 @@ class TabRoundWithScriptedPage(unittest.TestCase):
     def test_reply_media_and_the_core_as_an_argument(self):
         media = os.path.join(self.tmp, "m")
         # the page sends the masked reply first and media only after it (and only for a `new` reply)
-        page = ScriptedPage([part(1, final=True, masked=True, rowCount=3, emptyRows=0, round=self.reply()),
+        page = ScriptedPage([part(1, final=True, masked=True, rowCount=3, emptyRows=0, round=self.reply(), end="from", gaps=0,
+                                  oldest="2026-11-13", startReached=True),
                              part(2, media=[{"key": "media-1", "mime": "image/png", "b64": PNG},
                                             {"key": "media-2", "mime": "image/png", "b64": PNG},
                                             {"key": "../evil", "mime": "image/png", "b64": PNG}]),
@@ -352,7 +354,8 @@ class TabRoundWithScriptedPage(unittest.TestCase):
         self.assertEqual(sorted(os.listdir(media)), ["media-2.png", "media-5.mp4"])     # media-1: no message refers to it
         self.assertEqual(os.stat(os.path.join(media, "media-2.png")).st_mode & 0o077, 0 if os.name != "nt" else os.stat(os.path.join(media, "media-2.png")).st_mode & 0o077)
         self.assertEqual(p["collect"], {"rows": 3, "emptyRows": 0, "unreadRows": 0, "part": 1, "olderOnPhone": False,
-                                        "stopped": False, "complete": True, "media": 2, "missing": 1, "run_stopped": False})
+                                        "stopped": False, "complete": True, "end": "from", "oldest": "2026-11-13",
+                                        "gaps": 0, "media": 2, "missing": 1, "run_stopped": False})
         (js, opts), = [c for c in page.calls if c[0] is wa_web._RUN_JS]
         self.assertEqual(base64.b64decode(opts["mask"]["core"]), b"\0asm-test")           # bytes travel as an argument
         self.assertEqual(opts["chats"], ["Some Chat"])
@@ -361,6 +364,30 @@ class TabRoundWithScriptedPage(unittest.TestCase):
         source = page.calls[0][0]                                                        # the injected collector source
         self.assertIn("__waCollect", source)
         self.assertNotIn(opts["mask"]["core"], source)
+
+    def test_a_round_whose_start_is_not_shown_is_not_complete(self):
+        """Issue #46: the state stays (the caller can go on), `complete` says it."""
+        for reached in ({"startReached": False}, {}):
+            page = ScriptedPage([part(1, final=True, masked=True, rowCount=3, round=self.reply(), end="waited", oldest="2026-11-14", **reached)], DONE)
+            p = wa_web.tab_round(page, "Some Chat", lang="en", poll_ms=1, core=b"x")
+            c = p["collect"]
+            self.assertEqual((p["state"], c["complete"], c.get("end"), c.get("oldest"), c.get("gaps")), ("new", False, "waited", "2026-11-14", 0))
+
+    def export(self, lang="en", state="new", **collect):
+        reply = self.reply() if state == "new" else {"state": "none", "n_new": 0}
+        payload = dict(reply, lang=lang, packs=None, media_files={}, collect=dict({"complete": False, "end": "waited", "oldest": "2026-11-14"}, **collect))
+        args = mock.Mock(no_media=True, out=self.tmp, date_from=None, date_to=None, max_messages=0, extra_names=None)
+        with mock.patch.object(wa_web, "tab_round", return_value=payload), mock.patch.object(wa2md, "current_lang", return_value=lang), \
+                contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()) as e:
+            wa_web._export_masked(None, "Some Chat", args, 1, 1)
+        return e.getvalue()
+
+    def test_export_warns_when_the_start_is_not_shown(self):
+        self.assertIn("not certain that the chat was read back to the asked start (waited; read back to: 2026-11-14)", self.export())
+        self.assertIn("not certain that the chat was read back", self.export(state="none", end="phone"))
+        self.assertIn("istenen başlangıca kadar okunduğu kesin değil (waited; geriye doğru okunan gün: 2026-11-14)", self.export("tr"))
+        self.assertNotIn("not certain that", self.export(complete=True, end="from"))
+        self.assertNotIn("not certain that", self.export(end=None))      # a checkpoint: said by its own note
 
     def test_the_count_of_unread_rows_is_the_one_the_page_made(self):
         page = ScriptedPage([part(1, final=True, masked=True, rowCount=3, round=self.reply(), unreadRows=4)], DONE)
