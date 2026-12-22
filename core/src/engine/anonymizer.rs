@@ -6,6 +6,7 @@ use super::patterns::*;
 use super::rx::{Rx, M};
 use super::secrets::Sink;
 use super::system::{pv, Msg, Part};
+use crate::plain::{self, Form};
 use crate::pystr::*;
 use crate::uni;
 use indexmap::IndexMap;
@@ -16,6 +17,8 @@ use std::rc::Rc;
 pub enum CtxKey {
     None,
     Msg(usize),
+    /// a message in plain form (crate::plain)
+    Plain(usize, Form),
     S(String),
 }
 
@@ -102,6 +105,28 @@ pub struct AnonArgs<'a> {
     pub group: Option<bool>,
 }
 
+thread_local! {
+    static PLAIN_OFF: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Test hook (not reachable through `api::call` or the C ABI): the engine without the plain forms, as the frozen corpus of
+/// tests/parity.rs recorded it.
+pub fn plain_forms_off_for_test(off: bool) {
+    PLAIN_OFF.with(|x| x.set(off));
+}
+
+/// Runs of more pieces than this are compared as a whole only (`glued_parts`)
+const MAX_PIECES: usize = 12;
+
+/// The parts of a message in plain form; None when no part has one of its own.
+fn plain_parts(ps: &[Part], form: Form) -> Option<Rc<Vec<Part>>> {
+    let new: Vec<Option<String>> = ps.iter().map(|p| pv(p).and_then(|v| plain::plain_str(v, form))).collect();
+    if new.iter().all(|x| x.is_none()) {
+        return None;
+    }
+    Some(Rc::new(ps.iter().zip(new).map(|(p, n)| (p.0.clone(), n.or_else(|| p.1.clone()))).collect()))
+}
+
 fn clen(s: &str) -> usize {
     s.chars().count()
 }
@@ -150,6 +175,8 @@ impl Anonymizer {
             l.clone()
         } else if let Some(l) = self.by_key.get(&kr) {
             l.clone()
+        } else if let Some(l) = self.forms().iter().filter_map(|f| plain::plain_str(real, *f)).find_map(|p| self.by_key.get(&a.key(&join_ws(&p)))) {
+            l.clone()
         } else {
             let l = a.p.labels.person(self.label_counts.len() + 1);
             self.origin.insert(l.clone(), origin.to_string());
@@ -157,6 +184,15 @@ impl Anonymizer {
         };
         self.lset(Lmap::Labels, real, &lab);
         self.by_key.entry(kr).or_insert_with(|| lab.clone());
+        // the name as it is read, when characters inside it hide it (crate::plain)
+        for &form in self.forms() {
+            if let Some(p) = plain::plain_str(real, form).map(|p| join_ws(&p)) {
+                if p.chars().any(uni::is_alpha) && !self.labels.contains_key(&p) {
+                    self.lset(Lmap::Labels, &p, &lab);
+                    self.by_key.entry(a.key(&p)).or_insert_with(|| lab.clone());
+                }
+            }
+        }
         let clean = join_ws(&a.k.clean_name.sub_lit(real, " "));
         if !clean.is_empty() && clean != real && clean.chars().any(uni::is_alpha) && !self.labels.contains_key(&clean) {
             self.lset(Lmap::Labels, &clean, &lab);
@@ -216,6 +252,8 @@ impl Anonymizer {
         if !z.group {
             z.person(&chat, "chat_name", None);
         }
+        // from here on the title is compared as it is read
+        let chat = z.forms().iter().rev().find_map(|f| plain::plain_str(&chat, *f)).unwrap_or(chat);
         z.people = z.labels.values().cloned().collect();
         z.single = z.labels.keys().filter(|r| count_ws(&nfc(r)) == 1).map(|r| a.key(r)).collect();
         let mtext: Vec<String> = mparts.iter().map(|ps| {
@@ -326,48 +364,10 @@ impl Anonymizer {
             if m.sender.is_none() {
                 continue;
             }
-            let mctx = (CtxKey::Msg(mi), Src::Parts(ps.clone()));
-            z.prev_line = None;
-            for (kind, v0) in ps.iter() {
-                let v = v0.as_deref().unwrap_or("");
-                if v.is_empty() || kind == "omitted" || kind != "text" {
-                    z.prev_line = None;
-                }
-                if v.is_empty() || kind == "omitted" {
-                    continue;
-                }
-                let v = if kind == "file" { a.k.file_flat.sub_lit(&splitext(v).0, " ") } else { v.to_string() };
-                z.actx = if kind == "quote" { (CtxKey::S(v.clone()), Src::Text(v.clone())) } else { mctx.clone() };
-                z.sigok = kind == "text";
-                for line in v.split('\n') {
-                    z.ad_used = false;
-                    let dec = z.scan(&cv(line));
-                    z.prev_line = Some(line.to_string());
-                    if dec.is_empty() && kind != "file" {
-                        if z.ad_used {
-                            z.quiet_m.insert((z.actx.0.clone(), line.to_string()));
-                        } else {
-                            z.quiet.insert(line.to_string());
-                        }
-                    }
-                    for d in &dec {
-                        if d.act == "rx" || d.act == "learn" {
-                            z.learn(&d.disp, &d.why);
-                        } else if d.act == "ctx" {
-                            z.ctx_label(&d.k, &d.why, Some(&d.disp));
-                        }
-                    }
-                    let loc: Vec<Dec> = dec.iter().filter(|d| d.act == "ctx" || d.act == "company").cloned().collect();
-                    let done = !dec.is_empty() && dec.iter().all(|d| {
-                        d.act == "learn" || (matches!(d.act, "rx" | "ctx" | "company")
-                            && matches!(d.why.as_str(), "contact" | "signature" | "company"))
-                    });
-                    if !loc.is_empty() && kind != "file" {
-                        z.pre.entry((z.actx.0.clone(), line.to_string())).or_insert((loc, done));
-                        z.pre_keys.insert(z.actx.0.clone());
-                    } else if done && kind != "file" {
-                        z.quiet_m.insert((z.actx.0.clone(), line.to_string()));
-                    }
+            z.first_scan(CtxKey::Msg(mi), ps);
+            for &form in z.forms() {
+                if let Some(ps) = plain_parts(ps, form) {
+                    z.first_scan(CtxKey::Plain(mi, form), &ps);
                 }
             }
         }
@@ -474,6 +474,59 @@ impl Anonymizer {
         z.url_rx = Rx::new(&format!(r"(?:{}|{})[\w\-]*(?:\.[\w\-]+)*?\.(?i:{URL_TLD})(?P<ur>[/?#][^\s]*)", a.url_labels,
                                     re_escape(&code)))?;
         Ok(z)
+    }
+
+    /// The first scan of one message of the chat: learns its names and keeps what the scan decided per line
+    fn first_scan(&mut self, key: CtxKey, ps: &Rc<Vec<Part>>) {
+        let mctx = (key, Src::Parts(ps.clone()));
+        self.prev_line = None;
+        for (kind, v0) in ps.iter() {
+            let v = v0.as_deref().unwrap_or("");
+            if v.is_empty() || kind == "omitted" || kind != "text" {
+                self.prev_line = None;
+            }
+            if v.is_empty() || kind == "omitted" {
+                continue;
+            }
+            let v = if kind == "file" { self.a.k.file_flat.sub_lit(&splitext(v).0, " ") } else { v.to_string() };
+            self.actx = if kind == "quote" { (CtxKey::S(v.clone()), Src::Text(v.clone())) } else { mctx.clone() };
+            self.sigok = kind == "text";
+            for line in v.split('\n') {
+                self.ad_used = false;
+                let dec = self.scan(&cv(line));
+                self.prev_line = Some(line.to_string());
+                if dec.is_empty() && kind != "file" {
+                    if self.ad_used {
+                        self.quiet_m.insert((self.actx.0.clone(), line.to_string()));
+                    } else {
+                        self.quiet.insert(line.to_string());
+                    }
+                }
+                for d in &dec {
+                    if d.act == "rx" || d.act == "learn" {
+                        self.learn(&d.disp, &d.why);
+                    } else if d.act == "ctx" {
+                        self.ctx_label(&d.k, &d.why, Some(&d.disp));
+                    }
+                }
+                let loc: Vec<Dec> = dec.iter().filter(|d| d.act == "ctx" || d.act == "company").cloned().collect();
+                let done = !dec.is_empty() && dec.iter().all(|d| {
+                    d.act == "learn" || (matches!(d.act, "rx" | "ctx" | "company")
+                        && matches!(d.why.as_str(), "contact" | "signature" | "company"))
+                });
+                if !loc.is_empty() && kind != "file" {
+                    self.pre.entry((self.actx.0.clone(), line.to_string())).or_insert((loc, done));
+                    self.pre_keys.insert(self.actx.0.clone());
+                } else if done && kind != "file" {
+                    self.quiet_m.insert((self.actx.0.clone(), line.to_string()));
+                }
+            }
+        }
+    }
+
+    /// The plain forms that are compared besides the text itself
+    fn forms(&self) -> &'static [Form] {
+        if PLAIN_OFF.with(|x| x.get()) { &[] } else { &plain::FORMS }
     }
 
     /// `Anonymizer._compile`
@@ -1123,8 +1176,112 @@ impl Anonymizer {
         self.extra_msgs.insert(id, Rc::new(parts));
     }
 
-    /// `Anonymizer.text`
+    /// `Anonymizer.text`: the text masked as it is and, when characters inside its words hide what a reader sees
+    /// (crate::plain, issue #37), also in its plain forms; every place that one of them masks is masked. The rest of the
+    /// text keeps its characters.
     pub fn text(&mut self, s: &str, m: Option<usize>, title: bool, cred: bool, count: bool) -> String {
+        let c = if s.is_ascii() { Vec::new() } else { cv(s) };
+        let forms: Vec<(Form, plain::Plain)> = self.forms().iter().filter_map(|f| plain::plain(&c, *f).map(|p| (*f, p))).collect();
+        if forms.is_empty() {
+            return self.text_as(s, m, None, title, cred, count);
+        }
+        let pend = if m.is_none() || m != self.cur { 0 } else { self.pend };
+        let person = cv(&self.a.person_word);
+        let before = self.stats.clone();
+        let mut res = self.text_as(s, m, None, title, cred, count);
+        let mut last = self.pend;
+        let mut most = std::mem::replace(&mut self.stats, before.clone());
+        let mut all = plain::subs(&c, &cv(&res), &person);
+        for (form, p) in &forms {
+            self.pend = pend;
+            let out = cv(&self.text_as(&st(&p.c), m, Some(*form), title, cred, count));
+            last = last.max(self.pend);
+            // the counts of the form that found most
+            for (k, v) in std::mem::replace(&mut self.stats, before.clone()) {
+                let e = most.entry(k).or_insert(0);
+                *e = v.max(*e);
+            }
+            all = match (all, plain::subs(&p.c, &out, &person)) {
+                (Some(mut all), Some(new)) => {
+                    all.extend(new.into_iter().map(|x| {
+                        let (st, en) = plain::origin(&c, p, x.st, x.en);
+                        plain::Sub { st, en, to: x.to }
+                    }));
+                    Some(all)
+                }
+                _ => None,
+            };
+        }
+        match all {
+            Some(mut all) => {
+                self.glued_parts(&c, title, &mut all);
+                res = st(&plain::unite(&c, all));
+            }
+            // too many places to compare: the masked text itself is masked again in plain form
+            None => for (form, _) in &forms {
+                if let Some(p) = plain::plain_str(&res, *form) {
+                    self.pend = pend;
+                    res = self.text_as(&p, m, Some(*form), title, cred, false);
+                }
+            },
+        }
+        self.stats = most;
+        self.pend = last;
+        res
+    }
+
+    /// A name that hidden characters both split and glue to other words (`selam|Xan|dor`, `|` a hidden character): the
+    /// pieces of such a run are joined two by two and more, and a joined piece that is a name of its own is masked.
+    fn glued_parts(&mut self, c: &[char], title: bool, all: &mut Vec<plain::Sub>) {
+        let word = |x: char| uni::is_alnum(x) || plain::is_mark(x);
+        let (pend, cur) = (self.pend, self.cur);
+        let mut i = 0;
+        while i < c.len() {
+            if !word(c[i]) {
+                i += 1;
+                continue;
+            }
+            let mut pieces: Vec<(usize, usize)> = Vec::new();
+            loop {
+                let a = i;
+                while i < c.len() && word(c[i]) {
+                    i += 1;
+                }
+                pieces.push((a, i));
+                let mut j = i;
+                while j < c.len() && plain::is_hidden(c[j]) {
+                    j += 1;
+                }
+                if j == i || j == c.len() || !word(c[j]) {
+                    break;
+                }
+                i = j;
+            }
+            if !(3..=MAX_PIECES).contains(&pieces.len()) {
+                continue;
+            }
+            for a in 0..pieces.len() {
+                for b in a + 1..pieces.len() {
+                    let (x, y) = (pieces[a].0, pieces[b].1);
+                    if b - a + 1 == pieces.len() || all.iter().any(|s| s.st <= x && y <= s.en) {
+                        continue;
+                    }
+                    let one: String = c[x..y].iter().filter(|x| !plain::is_hidden(**x)).collect();
+                    if clen(&one) < 3 {
+                        continue;
+                    }
+                    let out = self.text_as(&one, None, None, title, false, false);
+                    if out != one {
+                        all.push(plain::Sub { st: x, en: y, to: cv(&out) });
+                    }
+                }
+            }
+        }
+        (self.pend, self.cur) = (pend, cur);
+    }
+
+    /// One masking pass; `form`: `s` is the plain form of a text of message `m`
+    fn text_as(&mut self, s: &str, m: Option<usize>, form: Option<Form>, title: bool, cred: bool, count: bool) -> String {
         let a = self.a.clone();
         let l = &a.p.labels;
         if m.is_none() || m != self.cur {
@@ -1203,7 +1360,10 @@ impl Anonymizer {
         let mut joined = out.join("\n");
         self.counting = count;
         self.actx = match m {
-            Some(i) => (CtxKey::Msg(i), Src::Parts(self.msg_parts(i))),
+            Some(i) => match form.and_then(|f| plain_parts(&self.msg_parts(i), f).map(|p| (f, p))) {
+                Some((f, ps)) => (CtxKey::Plain(i, f), Src::Parts(ps)),
+                None => (CtxKey::Msg(i), Src::Parts(self.msg_parts(i))),
+            },
             None => (CtxKey::S(s.to_string()), Src::Text(s.to_string())),
         };
         if count {
