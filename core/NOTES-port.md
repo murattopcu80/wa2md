@@ -308,10 +308,13 @@ senders who differ only in an accent, one whose own name holds a hidden characte
 readers (`plain_forms_off_for_test`); tests/hidden.rs covers them and compares both.
 
 ### Tracking parameters of links (issue #10, after the port; `engine/tracking.rs`)
-`Anonymizer::text` and the first scan of the chat's lines drop them before anything else reads the text, so the plain-form
-readers, the line keys of `pre`/`quiet` and the statistics all see the same text (no `[password]` to count, nothing to
-unite). `binds` keeps a parameter whose removal could cost a later mask. Message hashes, boundaries and `raw` renders read
-the raw text and do not change. The frozen corpora hold no such parameter, so their replay needs no test hook.
+`Anonymizer::text` takes them out of its result as the last step, after the masks of the readers are united and the
+suffixes fitted. The engine sees the text as written, so learned names, label numbers, `pend`, `pre`/`quiet` are those of
+the masking alone, and the result is its text with characters missing: no mask can be lost, whatever a cut joins. The
+places are found in the text as written (one pass) and carried over with `plain::changes`, the edit script that the
+readers use; a parameter with a mask over one of its ends stays. Labels inside a removed place are taken back from the
+statistics (`count_label`); the review words are not. Message hashes, boundaries and `raw` renders read the raw text and
+do not change. Test hook: `tracking::off_for_test` (tests/tracking.rs compares random texts with the masking alone).
 
 ### Order and state (kept as in Python)
 `config(lang, packs)` (= `init_lang`) -> `build_messages`, hashes, cut, `is_group`, `mark_system_lines` on the pack

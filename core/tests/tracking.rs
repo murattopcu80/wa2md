@@ -251,7 +251,7 @@ fn random_texts_are_masked_as_before_outside_the_parameters() {
     let hex = "0a".repeat(16);
     let (long, param) = (format!("?a={TOKEN}"), format!("?gclid={TOKEN}"));
     let links = ["https://example.com/s", "https://example.org/Xandor", "www.example.com/5", "https://youtu.be/x",
-                 "https://a.example.com/?u=https://example.org/", "example.com/34"];
+                 "https://a.example.com/?u=https://example.org/", "example.com/7"];
     let params = ["?igsh=abc", "&fbclid=x1", "?a=12&igsh=abc", "&igsh=", param.as_str(), "&si=34", "?igsh=905320000000", "?igsh=Xandor",
                   "&igsh=parola", "?gclid=kod", "?mc_eid=naime@ornek.com", "?fbclid=x'y", "&igsh=Bearer"];
     let others = ["&b=2", long.as_str(), "?token=abc"];
@@ -260,9 +260,9 @@ fn random_texts_are_masked_as_before_outside_the_parameters() {
     let seps = [" ", " ", ",", ":", "/", ".", "'", "&", "#", "?", "\u{1f447}", "\u{2013}", "\n", "(", ")", "\u{200b}", "=", "-", "", ""];
     let raw = ["0532 000 00 00", "0006 1005", "34 ABC 123", TOKEN, "naime@ornek.com", "Xandor", "Naime", "Zorlu61ab", "aaaabbbb",
                "482913", hex.as_str(), "Tavro"];
-    // what a parameter of `params` can hold, so that a mask can go with it
+    // what a parameter of `params` can hold, so that a mask can go with it (`Bearer` becomes a name in some of the chats)
     let labels = [("[iban]", vec![]), ("[plaka]", vec!["&si=34"]), ("[telefon]", vec!["?igsh=905320000000"]),
-                  ("[e-posta]", vec!["?mc_eid=naime@ornek.com"]), ("[kod]", vec![]), ("Ki\u{15f}i", vec!["?igsh=Xandor"])];
+                  ("[e-posta]", vec!["?mc_eid=naime@ornek.com"]), ("[kod]", vec![]), ("Ki\u{15f}i", vec!["?igsh=Xandor", "&igsh=Bearer"])];
     let mut seed = std::env::var("TRACKING_SEED").ok().and_then(|x| x.parse().ok()).unwrap_or(10u64);
     let mut below = |n: usize| {
         seed ^= seed << 13;
@@ -271,7 +271,7 @@ fn random_texts_are_masked_as_before_outside_the_parameters() {
         ((seed.wrapping_mul(0x2545_F491_4F6C_DD1D) >> 33) % n as u64) as usize
     };
     let (mut wrong, mut shorter, mut all) = (Vec::new(), 0, 0);
-    for _ in 0..200 {
+    for _ in 0..500 {
         // a text, and how many secrets stand glued to a value, so that they are a part of it
         let made: Vec<(String, usize)> = (0..12).map(|_| {
             let (mut t, mut glued) = (String::new(), 0);
@@ -307,6 +307,6 @@ fn random_texts_are_masked_as_before_outside_the_parameters() {
         }
     }
     println!("random texts: {all}, with a removal {shorter}, wrong {}", wrong.len());
-    assert!(wrong.is_empty(), "{} of {all}:\n{}", wrong.len(), wrong[..wrong.len().min(5)].join("\n"));
+    assert!(wrong.is_empty(), "{} of {all}:\n{}", wrong.len(), wrong[..wrong.len().min(12)].join("\n"));
     assert!(shorter * 2 > all, "{shorter} of {all}");
 }
