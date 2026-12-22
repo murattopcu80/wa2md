@@ -411,17 +411,29 @@ fn disorder(all: &[WMsg], stamped: &HashSet<&str>) -> (usize, i64) {
     (steps, most)
 }
 
-/// Stable time order; a message without a stamp of its own stays behind the stamped one above it.
-fn sort_by_time(msgs: &mut Vec<WMsg>, stamped: &HashSet<&str>) {
-    let mut at = msgs.iter().find(|m| stamped.contains(m.id.as_str())).map(|m| m.dt);
-    let mut keyed: Vec<(Option<Dt>, WMsg)> = msgs.drain(..).map(|m| {
-        if stamped.contains(m.id.as_str()) {
-            at = Some(m.dt);
+/// The one time of each message by which a round sorts and cuts. A message with a stamp of its own has that minute. The day of
+/// the others is borrowed, so theirs is held between the messages above and below it: never before the one above, not after
+/// the next stamped one.
+fn order_times(all: &[WMsg], stamped: &HashSet<&str>) -> Vec<Dt> {
+    let own = |m: &WMsg| stamped.contains(m.id.as_str());
+    let mut next = None;
+    let mut below: Vec<Option<Dt>> = all.iter().rev().map(|m| {
+        let n = next;
+        if own(m) {
+            next = Some(m.dt);
         }
-        (at, m)
+        n
     }).collect();
-    keyed.sort_by_key(|x| x.0);
-    msgs.extend(keyed.into_iter().map(|x| x.1));
+    below.reverse();
+    let mut above: Option<Dt> = None;
+    all.iter().zip(below).map(|(m, below)| {
+        let t = if own(m) { m.dt } else {
+            let t = below.map_or(m.dt, |b| m.dt.min(b));
+            above.map_or(t, |a| t.max(a))
+        };
+        above = Some(t);
+        t
+    }).collect()
 }
 
 fn prepare(q: &Value) -> Result<Prep, String> {
@@ -455,6 +467,7 @@ fn prepare(q: &Value) -> Result<Prep, String> {
                 Some(v) => Date::parse(v.as_str().unwrap_or("")).map(Some).ok_or_else(|| what.to_string()),
             }
         };
+        let mut order = order_times(&all, &stamped);
         let (cut, kind) = if select.is_some() {
             (0, "select")
         } else {
@@ -462,7 +475,7 @@ fn prepare(q: &Value) -> Result<Prep, String> {
                 Some(i) => (i + 1, "hash"),
                 None => {
                     let lim = parse_iso(b["last_iso"].as_str().unwrap_or("")).ok_or("boundary.last_iso missing (YYYY-MM-DDTHH:MM)")?;
-                    (real.iter().filter(|m| (m.dt, 0) <= lim).count(), "time")
+                    (all.iter().zip(&order).filter(|(m, t)| m.who().is_some() && (**t, 0) <= lim).count(), "time")
                 }
             }
         };
@@ -473,15 +486,23 @@ fn prepare(q: &Value) -> Result<Prep, String> {
             Value::Null => None,
             v => Some(parse_iso(v.as_str().unwrap_or("")).ok_or("boundary.until_iso malformed (YYYY-MM-DDTHH:MM)")?),
         };
-        // Between the known messages (last5 stood next to each other) more unknown ones than known ones are missing: a late
-        // message was put in between. They are new. Not more: a known message was edited or deleted and has another hash.
+        // An unknown message between the known ones (last5 stood next to each other) is a late one, so it is new, or a known
+        // one that was edited: that has the minute of a last5 entry that is missing now. With more unknown messages of a
+        // minute than missing ones, or without the minutes, all of them are new: rather twice than never.
         let mut late: HashSet<String> = HashSet::new();
         if kind == "hash" {
+            let known: Vec<(Option<&str>, &str)> = b["last5"].as_array().unwrap_or(&empty).iter()
+                .filter_map(|x| x.as_str().or_else(|| x["sha256"].as_str()).map(|h| (x["iso"].as_str(), h))).collect();
+            let seen: HashSet<&str> = hashes.iter().map(|h| h.as_str()).collect();
+            let missing: Vec<&str> = known.iter().filter(|x| !seen.contains(x.1)).filter_map(|x| x.0).collect();
             let first = hashes.iter().position(|h| old.contains(h.as_str())).unwrap_or(0);
-            let unknown: Vec<usize> = (first..cut).filter(|i| !old.contains(hashes[*i].as_str())).collect();
-            if unknown.len() > old.len() - (cut - first - unknown.len()).min(old.len()) {
-                late = unknown.iter().map(|i| real[*i].id.clone()).collect();
-            }
+            // the oldest known one is missing: what stands above the next one and is newer than it was between them too
+            let oldest = known.first().filter(|x| !seen.contains(x.1)).and_then(|x| x.0);
+            let unknown: Vec<(usize, String)> = (0..cut).filter(|i| !old.contains(hashes[*i].as_str()))
+                .map(|i| (i, real[i].dt.iso())).filter(|(i, t)| *i > first || oldest.map_or(false, |o| t.as_str() > o)).collect();
+            late = unknown.iter().filter(|(_, t)| {
+                unknown.iter().filter(|x| x.1 == *t).count() > missing.iter().filter(|x| **x == t.as_str()).count()
+            }).map(|(i, _)| real[*i].id.clone()).collect();
         }
         let collected = real.len();
         let last_iso = real.last().map(|m| m.dt.iso());
@@ -492,18 +513,24 @@ fn prepare(q: &Value) -> Result<Prep, String> {
             let known = if kind != "hash" { 0 } else {
                 all.iter().position(|m| std::ptr::eq(m, real[cut + late.len() - 1])).map_or(0, |i| i + 1)
             };
-            let mut after = all.split_off(known);
-            let (moved, mut before): (Vec<WMsg>, Vec<WMsg>) = all.drain(..).partition(|m| late.contains(&m.id));
+            let mut after: Vec<(Dt, WMsg)> = order.drain(..).zip(all.drain(..)).collect();
+            let mut before: Vec<(Dt, WMsg)> = after.drain(..known).collect();
+            let (moved, kept): (Vec<_>, Vec<_>) = before.drain(..).partition(|x| late.contains(&x.1.id));
+            before = kept;
             after.splice(0..0, moved);
-            sort_by_time(&mut before, &stamped);
-            sort_by_time(&mut after, &stamped);
+            before.sort_by_key(|x| x.0);
+            after.sort_by_key(|x| x.0);
             before.append(&mut after);
-            all = before;
+            for (t, m) in before {
+                order.push(t);
+                all.push(m);
+            }
         }
         let real: Vec<&WMsg> = all.iter().filter(|m| m.who().is_some()).collect();
         let mut new = &real[cut.min(real.len())..];
         if let Some(u) = until {
-            new = &new[..new.iter().take_while(|m| (m.dt, 0) < u).count()];
+            let times = all.iter().zip(&order).filter(|(m, _)| m.who().is_some()).map(|(_, t)| *t).skip(cut.min(real.len()));
+            new = &new[..times.take_while(|t| (*t, 0) < u).count()];
         }
         let (sel_from, sel_to) = (day(select.and_then(|s| s.get("from")), "select.from malformed (YYYY-MM-DD)")?,
                                   day(select.and_then(|s| s.get("to")), "select.to malformed (YYYY-MM-DD)")?);
