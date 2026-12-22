@@ -157,9 +157,9 @@ which `media_name` compares with), and one for the labels that the tab round's c
 in its composed plain form (`crate::plain`) and replaces only the suffix. Grammar and generator are the same templates:
 a template matches what any stem can give, `realize` writes what the label gives, so the output depends on the chain of
 morphemes and the label alone. A new label shape goes into `Shapes`, a new suffix into the move tables, each with a
-line in tests/suffix.rs. The recorded corpus is older than the rule and replays with `suffix::off_for_test`;
-`tests/parity.rs` replays it with the rule on as well and allows a difference in suffixes after labels only (no
-recorded tab round has such a suffix).
+line in tests/suffix.rs. The recorded corpus and tab rounds are older than the rule and replay with
+`suffix::off_for_test`; `tests/parity.rs` replays the corpus with the rule on as well and allows a difference in
+suffixes after labels only.
 
 ## `// py set order` spots (Python iterates a set; here: code point order, then stable by length)
 - `patterns.rs` `sorted_len_desc`: `_alt`, sector keys, `_WEB_KEYS` (also the replace order in `_web_distinct`).

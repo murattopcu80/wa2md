@@ -389,3 +389,59 @@ pub fn fit(text: String, shapes: &Shapes) -> String {
     out.extend_from_slice(&s[kept..]);
     out.into_iter().collect()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Every chain as every kind of stem writes it gives the one form of the label: so the suffix after a label says
+    /// nothing about the name (and a second run changes nothing: the result is the chain on one more stem)
+    #[test]
+    fn every_stem_gives_every_chain_the_same_form() {
+        let heads: [&[&str]; 13] = [&[], &["lAr"], &["Jm"], &["lAr", "Jm"], &["JmIz"], &["JnIz"], &["CIK", "Jm"], &["CI"], &["lI"],
+                                    &["sIz"], &["lIK"], &["CI", "lIK"], &["gil"]];
+        let tails: [&[&str]; 24] = [&[], &["YA"], &["YI"], &["NIn"], &["DA"], &["DAn"], &["YlA"], &["CA"], &["DA", "ki"],
+                                    &["NIn", "ki"], &["DA", "ki", "lAr", "ndAn"], &["NIn", "ki", "nA"], &["YDI"], &["YmIş"], &["YsA"],
+                                    &["Yken"], &["DIr"], &["sIn"], &["sInIz"], &["YIz"], &["YDI", "m"], &["YmIş", "lAr"],
+                                    &["DA", "YDI"], &["YlA", "DIr"]];
+        let mut stems = Vec::new();
+        for vowel in "aeıioöuü".chars() {
+            for (open, hard) in [(true, false), (false, false), (false, true)] {
+                stems.push(Sound { vowel, open, hard });
+            }
+        }
+        let labels: Vec<Sound> = ["bir", "iki", "üç", "altı", "dokuz", "kırk", "yüz", "firma"].iter().map(|w| Sound::of(w)).collect();
+        let mut wrong = Vec::new();
+        for head in heads {
+            for tail in tails {
+                let chain: Vec<&str> = head.iter().chain(tail).copied().collect();
+                if chain.is_empty() {
+                    continue;
+                }
+                for stem in &stems {
+                    let typed = realize(&chain, *stem);
+                    for label in &labels {
+                        let want = realize(&chain, *label);
+                        let got = refit(&typed, *label);
+                        if got.as_ref() != Some(&want) {
+                            wrong.push(format!("{chain:?} typed {:?}: {:?}, expected {:?}", typed.iter().collect::<String>(),
+                                               got.map(|x| x.into_iter().collect::<String>()), want.iter().collect::<String>()));
+                        }
+                    }
+                }
+            }
+        }
+        wrong.sort();
+        wrong.dedup();
+        assert!(wrong.is_empty(), "{}:\n{}", wrong.len(), wrong.iter().take(40).cloned().collect::<Vec<_>>().join("\n"));
+    }
+
+    #[test]
+    fn the_last_word_of_a_number() {
+        let word = |n: &str| number_word(&n.chars().collect::<Vec<_>>());
+        for (n, want) in [("0", "sıfır"), ("7", "yedi"), ("40", "kırk"), ("300", "yüz"), ("1000", "bin"), ("250000", "bin"),
+                          ("1000000", "milyon"), ("2000000000", "milyar"), ("1001", "bir")] {
+            assert_eq!(word(n), want, "{n}");
+        }
+    }
+}
