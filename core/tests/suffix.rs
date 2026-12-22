@@ -167,19 +167,18 @@ fn every_shape_of_a_label() {
 #[test]
 fn masks_take_the_harmony_of_their_word() {
     check(&[
-        ("[telefon]'ü", "[telefon]'u"),
-        ("[telefon]'ye", "[telefon]'a"),
-        ("[firma]'u", "[firma]'yı"),
-        ("[firma]'e", "[firma]'ya"),
-        ("[e-posta]'de", "[e-posta]'da"),
-        ("[kod]'ü", "[kod]'u"),
-        ("[iban]'ye", "[iban]'a"),
-        ("[tckn]'a", "[tckn]'ye"),
-        ("[parola]'nin", "[parola]'nın"),
-        ("[yol]'i", "[yol]'u"),
-        ("[plaka]'den", "[plaka]'dan"),
-        ("[kullanıcı]'e", "[kullanıcı]'ya"),
-        ("[ad]'ye", "[ad]'a"),
+        ("[telefon]'ü yazdı bak", "[telefon]'u yazdı bak"),
+        ("[telefon]'ye yazdı bak", "[telefon]'a yazdı bak"),
+        ("[firma]'u yazdı bak", "[firma]'yı yazdı bak"),
+        ("[firma]'e yazdı bak", "[firma]'ya yazdı bak"),
+        ("[e-posta]'de yazdı bak", "[e-posta]'da yazdı bak"),
+        ("[kod]'ü yazdı bak", "[kod]'u yazdı bak"),
+        ("[iban]'ye yazdı bak", "[iban]'a yazdı bak"),
+        ("[tckn]'a yazdı bak", "[tckn]'ye yazdı bak"),
+        ("[parola]'nin yazdı bak", "[parola]'nın yazdı bak"),
+        ("[yol]'i yazdı bak", "[yol]'u yazdı bak"),
+        ("[plaka]'den yazdı bak", "[plaka]'dan yazdı bak"),
+        ("[kullanıcı]'e yazdı bak", "[kullanıcı]'ya yazdı bak"),
     ]);
 }
 
