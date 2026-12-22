@@ -408,6 +408,16 @@ class MaskedRound(unittest.TestCase):
         self.assertNotIn("chat", stuck)
         self.assert_nothing_raw_crossed()
 
+    def test_the_way_back_over_a_jump_waits_for_a_page_that_loads_slowly(self):
+        """Issue #43: the way back was 40 steps, however fast they are; the page needs its time to load the rows in between."""
+        def go(page):
+            page.evaluate("() => { window.jumps = 0; window.fakeBackMs = 4000; window.fakeJump = 'back'; }")
+            r = self.round(page, boundary=ALL_NEW)
+            self.assertEqual(page.evaluate("() => window.jumps"), 1, "the page did not jump")
+            return r
+        r = self.flow(go, TEXTS)
+        self.assertEqual((r["state"], r["n_new"]), ("new", 40), {k: v for k, v in r.items() if k != "chat"})
+
     def test_errors_and_status_carry_no_name(self):
         def go(page):
             with self.assertRaises(wa_web.TabRoundError) as c:

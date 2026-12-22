@@ -95,7 +95,7 @@ async function prepend(count) {
 let loading = false;
 // test hook (issue #36): window.fakeJump = 'back' | 'stuck': the first load of older messages jumps over ten of them and drops the
 // known ones from the page (as a virtual list can); 'back': scrolling down again (three times in a row; the rows are very tall, their
-// end is far away) shows the messages in between, 'stuck': never
+// end is far away) shows the messages in between, 'stuck': never; window.fakeBackMs: how long the page takes to load them (issue #43)
 let jumped = true, downs = 0, lastTop = 0;      // jumped = false: armed, a chat is open and scrolled down
 window.jumps = 0;
 async function slice(from, to) { const wrap = document.createElement('div'); wrap.innerHTML = await html(all.slice(from, to)); return [...wrap.childNodes]; }
@@ -105,7 +105,7 @@ msgsEl.addEventListener('scroll', async () => {
   if (!jumped && top < 5 && loaded === 10) {
     loading = true; jumped = true; window.jumps++; msgsEl.replaceChildren(...await slice(10, 20)); loaded = 30; msgsEl.scrollTop = 60; downs = 0; loading = false;
   } else if (jumped && loaded >= 30 && window.fakeJump === 'back' && downs >= 3) {
-    loading = true; window.fakeJump = null; msgsEl.append(...await slice(20, 40)); loading = false;
+    loading = true; window.fakeJump = null; await new Promise(r => setTimeout(r, window.fakeBackMs || 0)); msgsEl.append(...await slice(20, 40)); loading = false;
   }
 });
 msgsEl.addEventListener('scroll', async () => { if (msgsEl.scrollTop < 5 && loaded < cur.length && !loading) { const mine = opened; loading = true; await new Promise(r => setTimeout(r, 300)); if (mine === opened) await prepend(10); if (mine === opened) loading = false; } });
