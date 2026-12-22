@@ -676,6 +676,9 @@ def _masked_payload(part, files, media_dir, lang, packs, complete):
     return p
 
 
+ATTACHMENT_KINDS = ("image", "gif", "video", "audio", "document", "sticker")
+
+
 def tab_round(page, chat, boundary=None, lang="tr", packs=None, media_dir=None, extra=None, chat_no=1, date_from=None,
               date_to=None, max_messages=0, today=None, older_from_phone=False, checkpoint_minutes=10, pace=None,
               timeout=1800, poll_ms=2000, core=None, attachments=None, transcripts=None):
@@ -703,8 +706,11 @@ def tab_round(page, chat, boundary=None, lang="tr", packs=None, media_dir=None, 
     packs = list(packs) if packs else None
     if attachments is not None and set(attachments) - {"max_mb", "kinds", "wait_seconds"}:
         raise ValueError("attachments: only max_mb, kinds, wait_seconds")
+    kinds = None if attachments is None else attachments.get("kinds")
+    if kinds is not None and (isinstance(kinds, str) or not kinds or set(kinds) - set(ATTACHMENT_KINDS)):
+        raise ValueError("attachments: kinds is a list of " + ", ".join(ATTACHMENT_KINDS))
     att = None if attachments is None else {"maxMb": attachments.get("max_mb"), "waitSec": attachments.get("wait_seconds"),
-                                            "kinds": list(attachments["kinds"]) if attachments.get("kinds") else None}
+                                            "kinds": list(kinds) if kinds else None}
     opts = {"chats": [chat], "attachments": att, "from": _iso_day(date_from), "to": _iso_day(date_to), "max": int(max_messages or 0),
             "noMedia": media_dir is None, "olderFromPhone": bool(older_from_phone),
             "pace": float(os.environ.get("WA_PACE", "1")) if pace is None else float(pace), "lang": lang,

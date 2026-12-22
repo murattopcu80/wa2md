@@ -107,7 +107,7 @@ def render(chat, lang=None, files=None, media_dir_name="media", labels=None, att
                 rendered.append("_%s_" % val)
             elif kind == "transcript":  # text taken from an attachment, masked with its message
                 of = (m.get("mk") or [])[part[2]]
-                quoted.add(len(rendered))
+                quoted.update((len(rendered), len(rendered) + 1))
                 rendered.append(L.attachment_text.format(kind=L.web_kinds.get(of, L.kinds["other"])))
                 rendered.append("\n".join("> " + l for l in val.split("\n")))
             elif kind == "omitted" and m.get("mx"):

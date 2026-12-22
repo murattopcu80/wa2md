@@ -378,6 +378,9 @@ class TabRoundWithScriptedPage(unittest.TestCase):
         (_, opts), = [c for c in page.calls if c[0] is wa_web._RUN_JS]
         self.assertEqual(opts["attachments"], {"maxMb": 25, "kinds": ["document", "audio", "video", "image"], "waitSec": 90})
         self.assertEqual(opts["mask"]["transcripts"], {"3-202611150900-document": {"0": "text"}})
+        for kinds in ([], "audio", ["documents"]):
+            with self.assertRaises(ValueError):
+                wa_web.tab_round(ScriptedPage([], DONE), "Some Chat", core=b"x", attachments={"kinds": kinds})
         # off by default: the page gets no such option
         page = ScriptedPage([part(1, final=True, masked=True, rowCount=3, round=self.reply())], DONE)
         wa_web.tab_round(page, "Some Chat", lang="en", poll_ms=1, core=b"x")

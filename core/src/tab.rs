@@ -383,6 +383,10 @@ struct Prep {
     own: Vec<bool>,
     kinds: Vec<Vec<String>>,
     keys: Vec<Vec<Value>>,
+    /// the request's `transcripts` without invisible characters (as in every message text)
+    transcripts: Value,
+    /// join keys carry the hash of the row id
+    bound: bool,
     exts: Vec<Vec<Value>>,
     reasons: Vec<Vec<Value>>,
     leak: LeakInput,
@@ -437,23 +441,30 @@ fn extension(item: &Value) -> Option<String> {
 }
 
 /// `k`: the neutral join key of a message (position in the round, minute, media kinds): two rounds over the same boundary
-/// give the same key to the same message; nothing of the row id or the text is in it
+/// give the same key to the same message; nothing of the row id or the text is in it. With attachments (issue #34) also a
+/// hash of the row id: a transcript comes back in another round, where the positions can be others.
 fn join_key(p: &Prep, i: usize) -> String {
-    format!("{}-{}-{}", i + 1, p.msgs[i].dt.iso().replace(['-', 'T', ':'], ""),
+    let mark = if p.bound { format!("-{}", id_mark(&p.msgs[i].id)) } else { String::new() };
+    format!("{}-{}-{}{mark}", i + 1, p.msgs[i].dt.iso().replace(['-', 'T', ':'], ""),
             if p.kinds[i].is_empty() { "0".to_string() } else { p.kinds[i].join("+") })
 }
 
+fn id_mark(id: &str) -> String {
+    Sha256::digest(format!("wa2md-k\0{id}").as_bytes()).iter().take(8).map(|b| format!("{b:02x}")).collect()
+}
+
 /// `transcripts {k: {item number from 0: text}}` -> per message [(item number, text)] in item order. Every key must be a
-/// message and an attachment of this round.
-fn transcripts(q: &Value, p: &Prep) -> Result<Vec<Vec<(usize, String)>>, String> {
+/// message and an attachment of this round: the hash and the media kinds count, the position does not.
+fn transcripts(p: &Prep) -> Result<Vec<Vec<(usize, String)>>, String> {
     let mut out = vec![Vec::new(); p.msgs.len()];
-    let given = match &q["transcripts"] {
+    let given = match &p.transcripts {
         Value::Null => return Ok(out),
         v => v.as_object().ok_or(TRANSCRIPT_ERROR)?,
     };
-    let at: HashMap<String, usize> = (0..p.msgs.len()).map(|i| (join_key(p, i), i)).collect();
+    // minute-kinds-hash
+    let at: HashMap<String, usize> = (0..p.msgs.len()).filter_map(|i| join_key(p, i).split_once('-').map(|x| (x.1.to_string(), i))).collect();
     for (k, items) in given {
-        let i = *at.get(k).ok_or(TRANSCRIPT_ERROR)?;
+        let i = *k.split_once('-').and_then(|x| at.get(x.1)).ok_or(TRANSCRIPT_ERROR)?;
         for (n, text) in items.as_object().ok_or(TRANSCRIPT_ERROR)? {
             let n = n.parse::<usize>().ok().filter(|n| *n < p.kinds[i].len()).ok_or(TRANSCRIPT_ERROR)?;
             out[i].push((n, text.as_str().ok_or(TRANSCRIPT_ERROR)?.to_string()));
@@ -606,10 +617,16 @@ fn prepare(q: &Value) -> Result<Prep, String> {
         let (sel_from, sel_to) = (day(select.and_then(|s| s.get("from")), "select.from malformed (YYYY-MM-DD)")?,
                                   day(select.and_then(|s| s.get("to")), "select.to malformed (YYYY-MM-DD)")?);
         let sel_max = select.and_then(|s| s.get("max")).and_then(|x| x.as_u64()).map(|x| x as usize);
+        let mut seen = q["transcripts"].clone();
+        for t in seen.as_object_mut().into_iter().flat_map(|o| o.values_mut()).filter_map(|v| v.as_object_mut()).flat_map(|o| o.values_mut()) {
+            if let Some(v) = t.as_str().map(|x| w.visible(x)) {
+                *t = json!(v);
+            }
+        }
         let mut p = Prep { title: title.clone(), collected, kind, last5, last_iso, steps_back, most_back, n_dated: 0,
                            n_new: new.len(), first_iso: String::new(), new_last_iso: String::new(), group: false, msgs: Vec::new(),
                            senders: Vec::new(), own: Vec::new(), kinds: Vec::new(), keys: Vec::new(),
-                           exts: Vec::new(), reasons: Vec::new(),
+                           transcripts: seen, bound: truthy(&q["opts"]["attachments"]), exts: Vec::new(), reasons: Vec::new(),
                            leak: LeakInput { tokens: BTreeSet::new(), digits: BTreeSet::new(), title: BTreeSet::new() } };
         if new.is_empty() {
             return Ok(p);
@@ -640,7 +657,7 @@ fn prepare(q: &Value) -> Result<Prep, String> {
             p.new_last_iso = sel[sel.len() - 1].dt.iso();
         }
         // a number or address that only a transcript names is raw text too
-        let spoken = q["transcripts"].as_object().into_iter().flat_map(|o| o.values()).filter_map(|v| v.as_object())
+        let spoken = p.transcripts.as_object().into_iter().flat_map(|o| o.values()).filter_map(|v| v.as_object())
             .flat_map(|o| o.values()).filter(|t| t.is_string()).map(|t| json!({"text": t}));
         p.leak = leak_input(&w, &rows.iter().cloned().chain(spoken).collect::<Vec<_>>(), chat)?;
         p.n_dated = p.msgs.iter().filter(|m| m.who().is_some() && stamped.contains(m.id.as_str())).count();
@@ -683,7 +700,7 @@ fn round(q: &Value, raw: bool, clear: bool) -> R {
         out["order_back"] = json!(p.steps_back);
         return Ok(out);
     }
-    let spoken = transcripts(q, &p)?;       // also when nothing is new: text for a message that is not here is an error
+    let spoken = transcripts(&p)?;       // also when nothing is new: text for a message that is not here is an error
     if p.n_new == 0 {
         if !q["gaps"].is_null() {
             out["n_dated"] = json!(0);
