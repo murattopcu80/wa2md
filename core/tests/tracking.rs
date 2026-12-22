@@ -151,3 +151,16 @@ fn nothing_else_is_masked_less() {
         same("https://www.example.com/a?code=482913"),
     ]);
 }
+
+/// Seen only as the text stands (a character that shows nothing ends a word there), or only as a person reads it: a rule
+/// that starts in a value and goes on behind it keeps the parameter. The expected texts are the ones of the module before.
+#[test]
+fn a_rule_that_goes_on_behind_the_value_keeps_the_parameter() {
+    check(&[
+        ("https://youtu.be/x?si=abc\u{200b}TR33 0006 1005 1978 6457 8413 26", "https://youtu.be/x?si=abc\u{200b}[iban]"),
+        ("https://youtu.be/x?si=abc\u{200b}şifre: Zorlu61ab", "https://youtu.be/x?si=abc\u{200b}şifre: [parola]"),
+        ("https://youtu.be/x?si=abc\u{200b}Bearer abcdefgh12345678", "https://youtu.be/x?si=abc\u{200b}Bearer [parola]"),
+        ("https://youtu.be/x?si=abc\u{200b}0532 000 00 00", "https://youtu.be/x?si=abc\u{200b}[telefon]"),
+        ("https://youtu.be/x?si=34 ABC 123", "https://youtu.be/x?si=[plaka]"),
+    ]);
+}
