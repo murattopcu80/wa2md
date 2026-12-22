@@ -5,7 +5,8 @@
                                                built by core/build.sh; WA2MD_WASM names another file)
 
 Checks: the module imports nothing; `unit _key`; every round of tests/data/tab.jsonl.gz replayed in recording order
-gives the recorded reply of the Python reference (the planted-leak rounds marked "raw" need a test hook that is not
+gives the recorded reply of the Python reference (a recorded `leak` may also be a round whose hits were masked, issue #35:
+the check alone is compared in tab_parity.rs; the planted-leak rounds marked "raw" need a test hook that is not
 exported: they run only to carry the pack state forward); one 200-message `tab_round` gives byte for byte the reply
 of the native build. Prints the timings and one line `wasm smoke: ... ok`; exit code 1 on any difference.
 """
@@ -79,6 +80,11 @@ def main():
             continue
         n += 1
         exp = dict(r["r"])
+        if exp["state"] == "leak" and got.get("state") == "new":
+            if got["leak"] != 0:
+                diffs += 1
+                bad.append("%s: let through without masking" % r["name"])
+            continue
         d = [k for k, v in exp.items() if got.get(k) != v]
         if exp["state"] != "new" and ("chat" in got or "md" in got):
             d.append("chat present")

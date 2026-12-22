@@ -217,6 +217,17 @@ split over two parts is one run in both.
   beyond what the payload already shows next to the mark; where the choice was free the stricter reading was taken
   (labels and days are in the text, the placeholder stands at every left-out media item).
 
+### Masking what the check counted (issue #35; deliberate difference from the reader)
+The check above is unchanged and decides alone. When it counts something, `clear_leaks` first masks in the messages
+exactly what it counts: e-mails, digit runs (also inside links and over several lines), and the whole word around a name, a handle or a word
+of the chat title (labels `cleared_*` of the pack). A message that still has a hit of its own (a title word that is also in the label) keeps its place and media, its text becomes `cleared_message`. Then
+the same check runs again over the whole payload without the output's own fixed strings (`payload_text`: header labels,
+placeholder, day lines, the code `Sohbet-<n>`), which show nothing of the chat but made a participant "Ali" or a file name
+with a date refuse every round; any hit left (for example a title word that is part of the sender
+labels) is `leak` as before. The reply of such a round has `cleared` (replacements) and `hidden` (messages left out); a
+round without a hit has neither field and is unchanged. `tab::round_uncleared_for_test` is the check alone: the recorded
+rounds are compared with it, and the full round may differ from it only where the check counted something.
+
 ### Order and state (kept as in Python)
 `config(lang, packs)` (= `init_lang`) -> `build_messages`, hashes, cut, `is_group`, `mark_system_lines` on the pack
 state the previous round left (`active_pack()`) -> `select_packs` inside `mask_chat` -> labels of the new state for
