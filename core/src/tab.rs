@@ -507,14 +507,16 @@ fn prepare(q: &Value) -> Result<Prep, String> {
             (0..real.len()).rev().find(|i| same(*i) || row_of(*i) && !stamped.contains(real[*i].id.as_str()))
                 .or_else(|| (0..real.len()).rev().find(|i| row_of(*i))).or_else(|| at(above))
         };
+        let mut gone: Option<(Dt, i64)> = None;      // the time of the oldest of the five when all known messages are gone
         let (cut, kind) = match last_known {
             _ if select.is_some() => (0, "select"),
             Some(i) => (i + 1, "hash"),
             None => {
                 let lim = parse_iso(b["last_iso"].as_str().unwrap_or("")).ok_or("boundary.last_iso missing (YYYY-MM-DDTHH:MM)")?;
-                // all known messages are gone: what is not older than the oldest of the five is new
-                let oldest = known.first().filter(|_| by_row).and_then(|k| parse_iso(k.iso?)).filter(|o| *o <= lim);
-                (all.iter().zip(&order).filter(|(m, t)| m.who().is_some() && oldest.map_or((**t, 0) <= lim, |o| (**t, 0) < o)).count(), "time")
+                gone = known.first().filter(|_| by_row).and_then(|k| parse_iso(k.iso?)).filter(|o| *o <= lim);
+                (if gone.is_some() { real.len() } else {
+                    all.iter().zip(&order).filter(|(m, t)| m.who().is_some() && (**t, 0) <= lim).count()
+                }, "time")
             }
         };
         let k = real.len().saturating_sub(5);
@@ -537,6 +539,9 @@ fn prepare(q: &Value) -> Result<Prep, String> {
                     .filter(|i| known[0].iso.map_or(false, |o| real[*i].dt.iso().as_str() < o)).last()
             });
             late = (top.map_or(0, |i| i + 1)..cut).filter(|i| !same(*i) && !row_of(*i)).map(|i| real[i].id.clone()).collect();
+        } else if let Some(o) = gone {
+            // what is not older than the oldest of the five is new; the borrowed time of a photo counts in both its readings
+            late = all.iter().zip(&order).filter(|(m, t)| m.who().is_some() && ((**t, 0) >= o || (m.dt, 0) >= o)).map(|(m, _)| m.id.clone()).collect();
         } else if kind == "hash" {
             // without row hashes it may also be a known one that was edited: that has the minute of an entry that is missing
             // now. With more unknown messages of a minute than missing ones, or without the minutes, all of them are new.
@@ -557,7 +562,7 @@ fn prepare(q: &Value) -> Result<Prep, String> {
         if steps_back > 0 || !late.is_empty() {
             // everything below is cut by position, so the messages are put in time order first; those after a known boundary
             // message stay after it, whatever their minute (a late one is new)
-            let known = if kind != "hash" { 0 } else {
+            let known = if kind != "hash" && gone.is_none() { 0 } else {
                 all.iter().position(|m| std::ptr::eq(m, real[cut + late.len() - 1])).map_or(0, |i| i + 1)
             };
             let mut after: Vec<(Dt, WMsg)> = order.drain(..).zip(all.drain(..)).collect();
