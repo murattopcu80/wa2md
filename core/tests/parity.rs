@@ -15,7 +15,10 @@ fn call(q: Value) -> Value {
 
 /// Word lists that a language pack got after the corpus was recorded: a recorded custom pack has them empty (the rule
 /// is off, as it was at the recording).
-const FIELDS_ADDED_SINCE: [&str; 5] = ["unit_names", "unit_subjects", "unit_after", "unit_before", "firm_category"];
+const FIELDS_ADDED_SINCE: [&str; 6] = ["unit_names", "unit_subjects", "unit_after", "unit_before", "firm_category",
+                                       "honorific_name_stop"];
+/// The same for regex fields: they never match
+const RULES_ADDED_SINCE: [&str; 2] = ["honorific_name", "honorific_name_case"];
 
 struct Run {
     show: usize,
@@ -47,14 +50,91 @@ fn configure(cfg: &Value, packs: &HashMap<String, Value>) -> Value {
 
 #[test]
 fn parity() {
-    replay(false);
+    replay(false, false);
+}
+
+/// Issue #40: with the title rule, the replay of the whole corpus differs from the record only where a word is a person
+/// label now (or a later label has a new number); prints every newly masked word of the invented corpus, by kind.
+#[test]
+fn the_title_rule_only_adds_masks() {
+    let changed = replay(false, true);
+    let mut kinds: std::collections::BTreeMap<(&str, String), usize> = Default::default();
+    let mut wrong = Vec::new();
+    for (was, now) in &changed {
+        match new_masks(was, now) {
+            Some(found) => {
+                for (word, title) in found {
+                    let kind = match word.chars().next() {
+                        Some('#') => "renumbered",
+                        Some(c) if c.is_uppercase() => "capitalised",
+                        _ => "lower case",
+                    };
+                    *kinds.entry((kind, format!("{word} {title}"))).or_insert(0) += 1;
+                }
+            }
+            None => wrong.push((was, now)),
+        }
+    }
+    println!("title rule: {} recorded texts differ", changed.len());
+    for ((kind, what), n) in &kinds {
+        println!("title rule new mask: {kind} | {what} | {n}");
+    }
+    assert!(wrong.is_empty(), "more than a new label differs ({}): {:#?}", wrong.len(), &wrong[..wrong.len().min(20)]);
+}
+
+/// The words of `was` that are person labels in `now`, each with the word that follows; `#` for a changed label number.
+/// None: the texts differ in something else.
+fn new_masks(was: &str, now: &str) -> Option<Vec<(String, String)>> {
+    let (a, b): (Vec<char>, Vec<char>) = (was.chars().collect(), now.chars().collect());
+    let label = |j: usize| -> Option<usize> {
+        for w in ["Kişi ", "Kişi-", "Person ", "Person-"] {
+            let w: Vec<char> = w.chars().collect();
+            if b[j..].starts_with(&w) {
+                let digits = b[j + w.len()..].iter().take_while(|c| c.is_ascii_digit() || **c == '?').count();
+                if digits > 0 {
+                    return Some(j + w.len() + digits);
+                }
+            }
+        }
+        None
+    };
+    let (mut i, mut j, mut found) = (0, 0, Vec::new());
+    loop {
+        while i < a.len() && j < b.len() && a[i] == b[j] {
+            i += 1;
+            j += 1;
+        }
+        if i == a.len() && j == b.len() {
+            return Some(found);
+        }
+        // a label of the record with another number
+        if i < a.len() && j < b.len() && a[i].is_ascii_digit() && b[j].is_ascii_digit() {
+            i += a[i..].iter().take_while(|c| c.is_ascii_digit()).count();
+            j += b[j..].iter().take_while(|c| c.is_ascii_digit()).count();
+            found.push(("#".to_string(), String::new()));
+            continue;
+        }
+        // back to the start of the word
+        while i > 0 && j > 0 && a[i - 1].is_alphabetic() && a[i - 1] == b[j - 1] {
+            i -= 1;
+            j -= 1;
+        }
+        let end = i + a[i.min(a.len())..].iter().take_while(|c| c.is_alphabetic()).count();
+        let after = label(j)?;
+        if end == i {
+            return None;
+        }
+        let title: String = a[end..].iter().skip_while(|c| **c == ' ').take_while(|c| c.is_alphabetic()).collect();
+        found.push((a[i..end].iter().collect(), title));
+        (i, j) = (end, after);
+    }
 }
 
 /// Issue #38: with the suffixes after labels fitted to the labels, the replay of the whole corpus differs from the record
 /// in such suffixes only: every other byte of every masked text, and the stats and review words, are as recorded.
 #[test]
 fn the_suffix_rewrite_changes_suffixes_only() {
-    let changed = replay(true);
+    let changed = replay(true, false);
     let wrong: Vec<&(String, String)> = changed.iter().filter(|(was, now)| !only_suffixes(was, now)).take(20).collect();
     println!("suffix rewrite: {} recorded texts differ", changed.len());
     assert!(changed.len() > 100, "the corpus has Turkish suffixes after labels: {}", changed.len());
@@ -102,10 +182,12 @@ fn only_suffixes(was: &str, now: &str) -> bool {
     }
 }
 
-/// Replay the corpus. `fit`: with the suffix rewrite (issue #38), which the recorded engine did not have; the texts that
+/// Replay the corpus. `titles`: with the title rule of issue #40, returned like `fit` (its stats and review words are not
+/// compared). `fit`: with the suffix rewrite (issue #38), which the recorded engine did not have; the texts that
 /// then differ from the record are returned as (recorded, now) instead of counted as mismatches.
-fn replay(fit: bool) -> Vec<(String, String)> {
+fn replay(fit: bool, titles: bool) -> Vec<(String, String)> {
     wa2md_core::suffix::off_for_test(!fit);
+    wa2md_core::engine::patterns::title_names_off_for_test(!titles);
     let mut changed = Vec::new();
     let path = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/corpus.jsonl.gz");
     let rd = BufReader::new(GzDecoder::new(std::fs::File::open(path).expect("corpus")));
@@ -130,6 +212,10 @@ fn replay(fit: bool) -> Vec<(String, String)> {
             for f in FIELDS_ADDED_SINCE {
                 assert!(pack[f].is_null(), "recorded pack with a field added later: {f}");
                 pack[f] = json!([]);
+            }
+            for f in RULES_ADDED_SINCE {
+                assert!(pack[f].is_null(), "recorded pack with a field added later: {f}");
+                pack[f] = json!("(?!)");
             }
             packs.insert(r["key"].as_str().unwrap().to_string(), pack);
             continue;
@@ -199,7 +285,7 @@ fn replay(fit: bool) -> Vec<(String, String)> {
                                c["count"], r["cfg"]);
             if !got["error"].is_null() {
                 run.diff(idx, &what, &c["r"], &got);
-            } else if let (true, "text", Some(was), Some(now)) = (fit, f, c["r"].as_str(), got["r"].as_str()) {
+            } else if let (true, "text", Some(was), Some(now)) = (fit || titles, f, c["r"].as_str(), got["r"].as_str()) {
                 if was != now {
                     changed.push((was.to_string(), now.to_string()));
                 }
@@ -208,8 +294,10 @@ fn replay(fit: bool) -> Vec<(String, String)> {
             }
         }
         let s = call(json!({"op": "anon_state", "id": id}));
-        run.diff(idx, "stats", &r["stats"], &s["stats"]);
-        run.diff(idx, "review", &r["review"], &s["review"]);
+        if !titles {
+            run.diff(idx, "stats", &r["stats"], &s["stats"]);
+            run.diff(idx, "review", &r["review"], &s["review"]);
+        }
         call(json!({"op": "anon_free", "id": id}));
     }
     if let Ok(out) = std::env::var("SOURCES_OUT") {

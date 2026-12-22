@@ -258,6 +258,42 @@ PACK = LanguagePack(
         "selamlar selamün aleyküm aleykümselam teşekkürlerim kardeşim abim başkanım hocamız ustam hayırdır günler geceler "
         "akşamlar iyiyim tebrikler tebrik bravo süper harika güzel aferin maşallah inşallah amin hakkınızda hakkın "
         "doktor dr av müh öğretmen kaptan komutan şef ekibimiz arkadaşlar arkadaşım dostum kanka reisim").split(),
+    # issue #40: 'hava hanım', 'zelvo bey': the word directly before these titles is a name, whatever the lists say (singular;
+    # 'iyi günler hanımlar' and 'beyefendi' are greetings as often as not). Kept readable: the ordinary words, the list below,
+    # and both with a genitive or locative ending ('müdürün hanımı', 'evde hanım').
+    honorific_name=r"(?:bey|hanim)(?:imiz|miz|im|m)?(?:cigim|cim)?"
+                   r"(?:['\u2019]?(?:yle|yla|nin|den|dan|ye|ya|yi|in|de|da|le|la|si|e|a|i))?",
+    honorific_name_stop=(
+        "bir bu şu her hangi kaç hiç tüm bütün bazı başka diğer öteki beriki aynı kendi biri birisi kim kimin hani "
+        "hangisi böyle şöyle öyle şimdiki bizim benim senin onun sizin onların bizde sizde bana sana ona bize size "
+        "onlara beni seni onu bizi sizi onları bende sende onda benden senden ondan bunlar şunlar bunu şunu buna "
+        "şuna bunun şunun burda burada şurda orda orada nerde nerede hepsi herkes kimse birkaç birçok çoğu iki üç "
+        "dört beş altı yedi sekiz dokuz ilk son ikinci üçüncü için gibi göre kadar daha çok biraz artık hala henüz "
+        "sonra önce şimdi demin hemen birazdan galiba sanki herhalde belki acaba meğer yine gene yeniden tekrar "
+        "sadece yalnız bile falan filan diye değil yani ayrıca hem ama fakat ancak çünkü eğer zaten hatta mutlaka "
+        "kesin aslında maalesef hep asla tam pek epey gayet oldukça iyice bayağı buradan ordan oradan şuradan dışarı "
+        "içeri yukarı aşağı geri ileri beraber birlikte karşı yan üst alt ön arka yanında dün bugün yarın akşam "
+        "sabah öğlen gece gündüz haftaya seneye geçen gelecek genç yaşlı küçük büyük güzel tatlı kibar nazik sarışın "
+        "esmer uzun kısa şişman zayıf yaşlıca orta saygın kötü hasta ufak koca minik tek üvey evli bekar dul hamile "
+        "yabancı yerli köylü şehirli zengin fakir yakışıklı terbiyeli sevimli tanıdık meşhur ünlü mavi siyah beyaz "
+        "kırmızı sarı yeşil gözlüklü başörtülü sakallı bıyıklı ufacık yardımcı sorumlu yetkili görevli nöbetçi "
+        "ilgili gelen giden arayan soran bekleyen oturan alan satan veren yazan bakan duran çalışan yapan olan kalan "
+        "isteyen getiren götüren konuşan ödeyen süren taşıyan gelince gelip gidip bakıp derken gelirken giderken "
+        "anne annem annen baba babam baban abim ablam eşim eşin oğlum oğlan kız kızım kızın kardeşim dedem nenem "
+        "ninem teyzem halam yengem yenge eniştem enişte gelin damat dünür görümce elti baldız bacanak torun yeğen "
+        "kuzen bebek çocuk kadın adam insan misafir konuk komşu komşum arkadaşı sahibi sahip patron kiracı kapıcı "
+        "veli şoför yazar hemşire ebe esnaf bakkal manav kasap fırıncı berber kuaför terzi amir memur memure işçi "
+        "sekreter avukat mühendis mimar muhasebeci satıcı alıcı müşteri öğrenci stajyer eczacı dişçi veteriner polis "
+        "jandarma asker bekçi güvenlik garson aşçı temizlikçi bahçıvan çoban çiftçi pilot hostes rehber kurye "
+        "tamirci boyacı marangoz elektrikçi tesisatçı nakliyeci emlakçı galerici vekil muhtar vali kaymakam imam "
+        "savcı hakim noter milletvekili danışman uzman teknisyen operatör sürücü yolcu üye yönetici koordinatör "
+        "temsilci başhekim hekim psikolog diyetisyen antrenör alo hoşçakal güle görüşürüz buyur buyurun efendim aman "
+        "yahu vay hey haydi bre ulan pardon affedersiniz özür sağolasın bayramınız mübarek cumanız gel git bak dur "
+        "bekle söyle yaz ara sor ver gir çık otur kalk geç aç kapat bakın durun olmaz gelir gelmez gider bilir "
+        "bilmez bakar bakmaz arar aramaz ister istemez sorar yapar yapmaz bekler söyler verir vermez olsa der "
+        "bakalım bakayım gelelim gidelim soralım sorayım arayalım arayayım yapalım olalım alalım görelim edelim "
+        "diyelim yazalım verelim lazım gerek mümkün hazır müsait meşgul burdayım tamamdır musun misin mıydı değilmi ").split(),
+    honorific_name_case=r"^(.{2,}?)(?:n?[iu]n|[dt][ae]n?)$",
     title_before=frozenset({"sayin", "sn"}),
     title_not_name_suffix=r"(?:imiz|umuz|miz|muz|lar|ler|larimiz|lerimiz)$",
     title_stop=(

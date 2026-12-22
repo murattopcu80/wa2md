@@ -2,7 +2,7 @@
 //! The nested closures of the Python methods are methods here; their shared locals live in `Sc` / `Sp`.
 
 use super::anonymizer::Anonymizer;
-use super::names::{dec, Dec, Lm, Tok};
+use super::names::{dec, Dec, Lm, Tok, TITLE_BARE};
 use super::patterns::DASH_CH;
 use crate::pystr::*;
 use std::collections::HashSet;
@@ -739,22 +739,28 @@ impl Anonymizer {
                 }
                 continue;
             }
-            if blen < 3 || (!cap && !g.contains(&k)) || a.hon.full_s(&k) {
-                continue;
-            }
-            if self.mstart.contains(&k) && self.pfull(&sc, i - 1, true) {
+            if blen < 3 || a.hon.full_s(&k) {
                 continue;
             }
             let nxt: Option<usize> = if i < n && blank(&line[en.min(sc.toks[i].st)..sc.toks[i].st]) { Some(i) } else { None };
             let nb: String = nxt.map(|x| apos_head(&sc.toks[x].w).to_string()).unwrap_or_default();
             let nk = a.key(&nb);
+            // issue #40: a name of no list that only the title after it shows
+            let bare = nxt.is_some() && !g.contains(&k) && a.name_before_title(&k, &nk);
+            if !cap && !g.contains(&k) && !bare {
+                continue;
+            }
+            if self.mstart.contains(&k) && self.pfull(&sc, i - 1, true) {
+                continue;
+            }
             if self.by_key.contains_key(&k) {
                 let sl = if cap && nxt.is_some() { self.surname_like(&mut sc, &nb, &nk, &k, i) } else { 0 };
                 if sl != 0 && !self.known(&a.key(&format!("{base} {nb}"))) && !self.pfull(&sc, i, false) {
                     i = self.pair(&mut sc, i, s, nxt.unwrap(), &nb, "dictionary", sl == 2);
                     continue;
                 }
-                if self.known(&k) {
+                // a name that spreads capitalised only is still masked in lower case before its title
+                if self.known(&k) && (cap || !bare) {
                     continue;
                 }
             }
@@ -788,15 +794,18 @@ impl Anonymizer {
             if nxt.is_some() && a.hon.full_s(&nk) {
                 if g.contains(&k) {
                     self.emit(&mut sc, s, s + blen, &k, &base, if al.contains(&k) { "ctx" } else { "rx" }, "honorific");
-                } else if cap && !a.hon_stop.contains(&k) && !a.takvim.contains(&k) && !a.hon_org.full_s(&nk) {
-                    let act = if f.contains(&k) {
-                        "rx"
-                    } else if ini {
-                        if self.capparts.contains_key(&k) { "ctx" } else { "review" }
+                } else if (cap || bare) && !a.hon_stop.contains(&k) && !a.takvim.contains(&k) && !a.hon_org.full_s(&nk) {
+                    // at the start of a sentence a capital says nothing: without the title rule the word is only listed
+                    let unsure = cap && ini && !f.contains(&k);
+                    let act = if unsure && self.capparts.contains_key(&k) {
+                        "ctx"
+                    } else if unsure && !bare {
+                        "review"
                     } else {
                         "rx"
                     };
-                    self.emit(&mut sc, s, s + blen, &k, &base, act, "honorific");
+                    let only_title = bare && (!cap || (unsure && act == "rx"));
+                    self.emit(&mut sc, s, s + blen, &k, &base, act, if only_title { TITLE_BARE } else { "honorific" });
                 }
                 continue;
             }

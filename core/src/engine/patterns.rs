@@ -235,6 +235,16 @@ impl Statics {
     }
 }
 
+thread_local! {
+    static BARE_OFF: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Test hook (not reachable through `api::call` or the C ABI): the engine without the title rule of issue #40, as the
+/// frozen corpus of tests/parity.rs recorded it.
+pub fn title_names_off_for_test(off: bool) {
+    BARE_OFF.with(|x| x.set(off));
+}
+
 /// Everything derived from the active pack set (and its dictionaries).
 pub struct Active {
     pub k: Rc<Statics>,
@@ -311,6 +321,9 @@ pub struct Active {
     pub hon: Rx,
     pub hon_org: Rx,
     pub hon_stop: HashSet<String>,
+    pub hon_name: Rx,
+    pub hon_name_stop: HashSet<String>,
+    pub hon_name_case: Rx,
     pub inst_any: Rx,
     pub inst_cap: Rx,
     pub inst_any_k: Vec<String>,
@@ -786,6 +799,9 @@ impl Active {
             hon: Rx::new(p.s("honorific_after"))?,
             hon_org: Rx::new(p.s("honorific_org"))?,
             hon_stop: keyset("honorific_stop"),
+            hon_name: Rx::new(p.s("honorific_name"))?,
+            hon_name_stop: keyset("honorific_name_stop"),
+            hon_name_case: Rx::new(p.s("honorific_name_case"))?,
             inst_any,
             inst_cap,
             inst_cap_k: inst_cap_l.into_iter().collect(),
@@ -984,6 +1000,23 @@ impl Active {
     pub fn route_place(&self, w: &str) -> bool {
         let k = self.key(w);
         self.lists.p.contains_key(&k) || self.ilan_place.contains(&k)
+    }
+
+    /// Is `k` a name because of the title after it, though no list has it (issue #40)? Not an ordinary word and not on the
+    /// rule's stop list, also without a case ending ('müdürün hanımı', 'evde hanım').
+    pub fn name_before_title(&self, k: &str, title: &str) -> bool {
+        if BARE_OFF.with(|x| x.get()) || !self.hon_name.full_s(title) {
+            return false;
+        }
+        let stays = |w: &str| self.hon_name_stop.contains(w) || self.ordinary(w);
+        if stays(k) {
+            return false;
+        }
+        let c = cv(k);
+        match self.hon_name_case.search(&c).and_then(|m| m.span(1)) {
+            Some((from, to)) => !stays(&st(&c[from..to])),
+            None => true,
+        }
     }
 
     /// `_ordinary`
