@@ -322,7 +322,7 @@ impl Anonymizer {
                 el.remove(0);
             }
             // 'YÜK ŞAHIS NAKLİYECİ': the kind of carrier alone is no trade name
-            if !legal && el.iter().all(|e| e.2 == 't' || (e.2 == 'd' && a.firm_category.contains(&a.key_c(&line[e.0..e.1])))) {
+            if !legal && el.iter().all(|e| a.firm_category.contains(&a.key_c(&line[e.0..e.1]))) {
                 continue;
             }
             if el.iter().any(|e| e.2 == 'd') || (fam && el.iter().any(|e| e.2 != 'l')) {

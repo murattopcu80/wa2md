@@ -161,7 +161,8 @@ class LanguagePack:
     #                                 its legal form (off: lower case is the ordinary word)
     unit_names: Sequence[str]       # given names that are also a time unit ("Saniye"): readable only as a duration, that is
     unit_subjects: Sequence[str]    #   after a thing that lasts ("logo", "video") and a number, and
-    unit_after: Sequence[str]       #   before a duration word ("ekranda", "sürer"); everything else is masked as a name
+    unit_after: Sequence[str]       #   before a duration word ("ekranda", "sürer") or, with a larger unit between, the end
+    #                                 of the line; everything else is masked as a name
     unit_before: Sequence[str]      # larger units that may stand between ("video 2 dakika 5 saniye")
     contraction_suffixes: frozenset  # endings after an apostrophe that make the word a contraction, not a name with
     #                                 a suffix ('t: "don't", "ain't"; empty for Turkish)
