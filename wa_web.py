@@ -434,6 +434,9 @@ def import_bundles(inputs, out_dir, date_from=None, date_to=None, max_messages=N
             if skipped:
                 print(wa2md.t("web_skipped_media", n=skipped))
             _warn_rows(counts, gaps=final.get("gaps") or 0)
+            if not (o.get("noMedia") or no_media):
+                kept = {m["id"] for m in msgs}
+                _warn_albums(album_counts(r for r in final["rows"] if r.get("id") in kept))
             if final.get("olderOnPhone"):
                 print(wa2md.t("web_older_on_phone"))
             if not complete:
@@ -459,6 +462,23 @@ def import_bundles(inputs, out_dir, date_from=None, date_to=None, max_messages=N
     release_keys(inputs, touched)
     print(wa2md.t("web_done", done=done, failed=failed))
     return done, failed
+
+
+def album_counts(msgs):
+    """The albums with more pictures than tiles ("+N" on the last one, issue #44) of rows or masked messages, summed up ->
+    {messages, expected, fetched, unsure} | None. unsure: albums whose number the viewer did not confirm; an unknown number counts as one more
+    than was fetched."""
+    a = [m["album"] for m in msgs if m.get("album")]
+    return {"messages": len(a), "expected": sum(x["fetched"] + 1 if x["expected"] is None else x["expected"] for x in a),
+            "fetched": sum(x["fetched"] for x in a), "unsure": sum(not x["sure"] for x in a)} if a else None
+
+
+def _warn_albums(n, ref=None):
+    if n and (n["fetched"] < n["expected"] or n["unsure"]):
+        text = wa2md.t("web_albums", messages=n["messages"], got=n["fetched"], want=n["expected"])
+        if n["unsure"]:
+            text += " " + wa2md.t("web_albums_unsure", unsure=n["unsure"])
+        print(f"{wa2md.t('warn')}{' [%s]' % ref if ref else ''}: {text}", file=sys.stderr)
 
 
 def unread_in_range(at, kept, date_from=None, date_to=None, max_messages=None):
@@ -709,6 +729,9 @@ def _masked_payload(part, files, media_dir, lang, packs, complete):
     p["collect"] = {"rows": part.get("rowCount") or 0, "emptyRows": part.get("emptyRows") or 0,
                     "unreadRows": part.get("unreadRows") or 0, "part": part.get("part"),
                     "olderOnPhone": bool(part.get("olderOnPhone")), "stopped": bool(part.get("stopped")), "complete": complete}
+    albums = album_counts((p.get("chat") or {}).get("msgs", []))
+    if albums:
+        p["collect"]["albums"] = albums
     return p
 
 
@@ -732,7 +755,9 @@ def tab_round(page, chat, boundary=None, lang="tr", packs=None, media_dir=None, 
     attachments (issue #34; None: photos and the media the viewer shows, as before): {} or {max_mb, kinds, wait_seconds}:
     documents, voice messages, audio and video are read too, through WhatsApp's own Download item (nothing is played or
     opened). Every message with media then has `mx` (extension per item, from a fixed list) and `mr` (why an item was not
-    saved: too_large | not_on_server | failed | off, else None). The file name never leaves the page.
+    saved: too_large | not_on_server | failed | off | album_rest, else None). The file name never leaves the page.
+    An album with more pictures than tiles ("+N", issue #44): its message has `album` {expected, fetched, sure}, `collect` has
+    the sums as `albums`; the pictures without a tile are fetched through the viewer when media is read.
     transcripts {k: {"<item number from 0>": text}}: text the caller took from attachments of an earlier round; `k` as in
     that round's messages. Give the same boundary with `until_iso`, and `attachments` again, so that `k` is the same. The
     text is masked and leak-checked with its message and comes back as a part of kind `transcript`; an unknown `k` is an error.
@@ -918,6 +943,8 @@ def _export_masked(page, name, args, ref_no, chat_no):
             return 0, stopped
         write_masked(p, args.out, media_dir)
         _warn_rows(col, ref)
+        if media_dir:
+            _warn_albums(col.get("albums"), ref)
         if col.get("olderOnPhone"):
             print(wa2md.t("web_older_on_phone"))
         if salvaged:
