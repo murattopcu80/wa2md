@@ -428,6 +428,9 @@ def import_bundles(inputs, out_dir, date_from=None, date_to=None, max_messages=N
                 print(wa2md.t("web_skipped_media", n=skipped))
             if final.get("emptyRows") or final.get("gaps"):
                 print(f"{wa2md.t('warn')}: " + wa2md.t("web_rows_missing", n=final.get("emptyRows") or 0, gaps=final.get("gaps") or 0), file=sys.stderr)
+            if not (o.get("noMedia") or no_media):
+                kept = {m["id"] for m in msgs}
+                _warn_albums(album_counts(r for r in final["rows"] if r.get("id") in kept))
             if final.get("olderOnPhone"):
                 print(wa2md.t("web_older_on_phone"))
             if not complete:
@@ -453,6 +456,23 @@ def import_bundles(inputs, out_dir, date_from=None, date_to=None, max_messages=N
     release_keys(inputs, touched)
     print(wa2md.t("web_done", done=done, failed=failed))
     return done, failed
+
+
+def album_counts(msgs):
+    """The albums with more pictures than tiles ("+N" on the last one, issue #44) of rows or masked messages, summed up ->
+    {messages, expected, fetched, unsure} | None. unsure: albums whose number the viewer did not confirm; an unknown number counts as one more
+    than was fetched."""
+    a = [m["album"] for m in msgs if m.get("album")]
+    return {"messages": len(a), "expected": sum(x["fetched"] + 1 if x["expected"] is None else x["expected"] for x in a),
+            "fetched": sum(x["fetched"] for x in a), "unsure": sum(not x["sure"] for x in a)} if a else None
+
+
+def _warn_albums(n, ref=None):
+    if n and (n["fetched"] < n["expected"] or n["unsure"]):
+        text = wa2md.t("web_albums", messages=n["messages"], got=n["fetched"], want=n["expected"])
+        if n["unsure"]:
+            text += " " + wa2md.t("web_albums_unsure", unsure=n["unsure"])
+        print(f"{wa2md.t('warn')}{' [%s]' % ref if ref else ''}: {text}", file=sys.stderr)
 
 
 def _delete_bundles(paths):
@@ -673,6 +693,9 @@ def _masked_payload(part, files, media_dir, lang, packs, complete):
     p["media_files"] = {k: files[k] for k in sorted(used) if k in files}
     p["collect"] = {"rows": part.get("rowCount") or 0, "emptyRows": part.get("emptyRows") or 0, "part": part.get("part"),
                     "olderOnPhone": bool(part.get("olderOnPhone")), "stopped": bool(part.get("stopped")), "complete": complete}
+    albums = album_counts((p.get("chat") or {}).get("msgs", []))
+    if albums:
+        p["collect"]["albums"] = albums
     return p
 
 
@@ -882,6 +905,8 @@ def _export_masked(page, name, args, ref_no, chat_no):
         write_masked(p, args.out, media_dir)
         if col.get("emptyRows"):
             print(f"{wa2md.t('warn')} [{ref}]: " + wa2md.t("web_rows_missing", n=col["emptyRows"], gaps=0), file=sys.stderr)
+        if media_dir:
+            _warn_albums(col.get("albums"), ref)
         if col.get("olderOnPhone"):
             print(wa2md.t("web_older_on_phone"))
         if salvaged:

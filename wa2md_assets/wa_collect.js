@@ -63,7 +63,12 @@
     gif_thumb: ['[data-testid="image-thumb-gif"]'], // [U] (ornek sohbette gif gorulmedi) role=button; ici yalniz bulanik arka plan, video goruntuleyicide
     download_btn: ['[data-testid="media-state-download"]', '[data-icon="media-download"]'], // [V] media-state-download: henuz inmemis fotograf (ustunde '136 kB'); tiklayinca ~1 sn'de blob gelir ve kucuk resim ogesi yeniden olusur. media-download: [U]
     viewer: ['[data-testid="media-viewer-modal"]'], // [V]
-    viewer_img: ['[data-testid="media-image"]'], // [V] goruntuleyicideki buyuk gorsel
+    viewer_img: ['[data-testid="media-image"] img', 'img[data-testid="media-image"]'], // [V] goruntuleyicideki buyuk gorsel (yanindaki kucuk img degil)
+    viewer_next: ['[aria-label="Next"]', '[aria-label="Sonraki"]'], // [V] Next (the only mark of the button); [U] Turkish label
+    viewer_prev: ['[aria-label="Previous"]', '[aria-label="\u00d6nceki"]'], // [V] Previous; [U] Turkish label
+    viewer_close: ['[aria-label="Close"]', '[aria-label="Kapat"]'], // [V] Close; [U] Turkish label (only when Escape does not close it)
+    viewer_caption: ['[data-testid="media-caption"]'], // [V]
+    album_more: ['[data-testid="media-album-overflow-count-container"]'], // [V] '+3' on the last tile = 6 pictures: that tile's own is counted too
     viewer_video: ['[data-testid="media-gif"] video', "video"], // [U] gif/video (ornek sohbette gorulmedi)
     video: ["video", '[data-icon="media-play"]', '[data-testid="video-content"]'], // [U]
     audio: ["audio", '[data-icon="audio-play"]', '[data-testid="audio-play"]', '[data-icon="ptt-status"]'], // [U]
@@ -281,6 +286,8 @@
       const s = qa(mc, "image_blob").find((n) => !inQuote(n) && !previews.some((p) => p.contains(n)));
       if (s) add("sticker", s);
     }
+    const more = qf(mc, "album_more");
+    if (more && items.length && !inQuote(more)) addHidden(r, more);
     if (state.att) for (const m of r.media) { const e = /\.([a-z0-9]{1,5})(?![a-z0-9])[^.]*$/i.exec(m.label); if (e) m.ext = e[1].toLowerCase(); }
     return { row: r, items };
   }
@@ -334,13 +341,18 @@
       }
     }
     const got = best ? await fetchBlob(best.src) : null;
+    await closeViewer();
+    return got;
+  }
+  async function closeViewer() {
     const esc = (t) => new KeyboardEvent(t, { key: "Escape", code: "Escape", keyCode: 27, which: 27, bubbles: true, cancelable: true });
     for (let i = 0; i < 3 && qf(document, "viewer"); i++) {
       const tgt = qf(document, "viewer") || document.body;
       tgt.dispatchEvent(esc("keydown")); tgt.dispatchEvent(esc("keyup"));
       await sleep(500);
     }
-    return got;
+    const x = qf(document, "viewer") && qf(qf(document, "viewer"), "viewer_close");
+    if (x) { click(x); await sleep(500); }
   }
 
   /** Bir satirin tek medya ogesini kaydet -> {mime, b64} | null (henuz hazir degil / indirilemedi). */
@@ -600,7 +612,7 @@
     const q = { op: "tab_round", rows, chat: title, today: mask.today || new Date().toLocaleDateString("sv-SE"),
       lang: mask.lang || LANG, packs: mask.packs || null, extra: mask.extra || null, chat_no: chatNo, gaps,
       transcripts: mask.transcripts || null,
-      opts: { media: !opts.noMedia, attachments: !!state.att, regex_steps: mask.regexSteps || null } };   // null: the core's budget for a tab round
+      opts: { media: !opts.noMedia || rows.some((r) => r.album), attachments: !!state.att, regex_steps: mask.regexSteps || null } };   // null: the core's budget for a tab round
     if (mask.boundary) q.boundary = mask.boundary;
     else q.select = { from: opts.from || null, to: opts.to || null, max: opts.max || null };
     return q;
@@ -986,6 +998,166 @@
     segs.cur = run;
   }
 
+  /** A media item that was read: its key and type on the item, its bytes to the bundler. k: its name outside mask mode. */
+  async function keepMedia(st, opts, bundler, m, k, res) {
+    if (!res) return;
+    if (res.skip) { m.skip = res.skip; return; }
+    if (res.ext) m.ext = res.ext;
+    // mask mode: the key that leaves the page is media-<n> (the order of saving); k (built from the row id) stays here
+    const outKey = opts.mask ? "media-" + (st.seq += 1) : k;
+    m.key = outKey; m.mime = res.mime;
+    delete m.skip;
+    await bundler.addMedia(outKey, res.mime, res.b64);
+  }
+
+  // ------------------------------------------------------------------ albums with more pictures than tiles (issue #44)
+  // The page draws four tiles and '+N' on the last one; N counts the picture of that tile too [V, one album: '+3' = 6].
+  // row.album = {tiles, more: N | null (no number), total: the number the viewer's own counter showed}. The pictures without
+  // a tile are media items with skip "album_rest" (the reason of their own) until they are fetched. They are made from the
+  // tile alone, so a round without media has the same number of items (join key `k`).
+  function addHidden(r, el) {
+    const m = /^\D*(\d{1,3})\D*$/.exec(el.textContent || ""), more = m ? +m[1] : 0;
+    r.album = { tiles: r.media.length, more: more || null };
+    fitAlbum(r, r.media.length + (more ? more - 1 : 1));
+  }
+  const hidden = (m) => !m.key && m.skip === "album_rest";
+  function fitAlbum(r, total) {
+    while (r.media.length < total) r.media.push({ kind: "image", key: null, mime: null, label: "", skip: "album_rest" });
+    while (r.media.length > total && hidden(r.media[r.media.length - 1])) r.media.pop();
+  }
+  /** What leaves the page of an album: expected (null: no number on the tile), fetched, sure: the viewer's counter showed that number. */
+  const albumOf = (r) => ({ tiles: r.album.tiles, expected: r.album.total || (r.album.more ? r.album.tiles + r.album.more - 1 : null),
+    fetched: r.media.filter((m) => m.key).length, sure: !!r.album.total });
+  /** Mask mode: the core returns neither row ids nor these counts. The first item without a tile gets a media key for the time
+   * of the call; it leads from a message of the reply back to its row. isNew(row id): called for every album in the reply. */
+  function withAlbums(rows, noMedia, call, isNew) {
+    const at = new Map(), spot = (r) => Math.min(r.album.tiles, r.media.length - 1);
+    let n = Math.max(0, ...rows.flatMap((r) => r.media.map((m) => +String(m.key || "").replace("media-", "") || 0)));
+    const reply = call(rows.map((r) => {
+      if (!r.album) return r;
+      const i = spot(r);
+      const key = r.media[i].key || "media-" + (n += 1);
+      at.set(key, r);
+      return Object.assign({}, r, { media: r.media.map((m, j) => (j === i ? Object.assign({}, m, { key }) : m)) });
+    }));
+    for (const m of at.size && reply && reply.chat ? reply.chat.msgs : []) {
+      const r = at.get((m.mf || []).find((k) => at.has(k)));
+      if (r) {
+        const { expected, fetched, sure } = r.album, i = spot(r);
+        m.album = { expected, fetched, sure };
+        if (!r.media[i].key) { m.mf[i] = null; if (m.mx) m.mx[i] = null; }
+        if (m.mr) r.media.forEach((x, j) => { if (hidden(x)) m.mr[j] = x.skip; else if (j === i && !x.key) m.mr[j] = x.skip || "failed"; });
+        if (isNew) isNew(r.id);
+      }
+      if (noMedia) delete m.mf;
+    }
+    return reply;
+  }
+
+  // The viewer shows '2 of 6' for a picture of an album; it goes on into the next message, where the counter is gone or another
+  // one. Only its own element counts: the whole text of exactly one element without children, not in the caption. The form with
+  // a slash is not verified (a date looks like it): taken only when its total is the one the tile says. No text leaves here.
+  function viewerCount(expected) {
+    const v = qf(document, "viewer"), found = [];
+    for (const n of v ? v.querySelectorAll("*") : []) {
+      if (n.childElementCount || n.closest(SEL.viewer_caption[0])) continue;
+      const m = /^(\d{1,3})( of | ?\/ ?)(\d{1,3})$/.exec((n.textContent || "").replace(/[\u200e\u200f]/g, "").trim());
+      if (m && (m[2] === " of " || +m[3] === expected)) found.push({ at: +m[1], total: +m[3] });
+    }
+    return found.length === 1 && found[0].at >= 1 && found[0].at <= found[0].total ? found[0] : null;
+  }
+  /** Press the viewer's own button, known by its exact label alone -> done. Any other language: nothing is pressed. */
+  function viewerPress(key) {
+    const v = qf(document, "viewer"), b = v ? qa(v, key).filter((n) => n.matches('button, [role="button"]')) : [];
+    if (b.length !== 1 || b[0].disabled || b[0].getAttribute("aria-disabled") === "true") return false;
+    click(b[0]);
+    return true;
+  }
+  /** Wait until the counter has gone from `was` to `at` -> {src} of the loaded picture (another one than `old`), {} when it did
+   * not load in time or is none (a video), null: stop here (Stop, time, viewer closed, counter gone, another total, a jump).
+   * Network waits: not shortened by pace. */
+  async function viewerStep(was, at, total, old, end, wantPicture) {
+    let last = null, odd = 0;
+    for (const from = Date.now(); Date.now() < from + 9000;) {
+      await sleep(100);
+      beat();
+      const v = qf(document, "viewer");
+      if (stopRequested || Date.now() >= end || !v) return null;
+      const c = viewerCount(total);
+      if (c && c.total === total && c.at === was) { if (Date.now() > from + 3000) return null; continue; }
+      if (!c || c.total !== total || c.at !== at) { if ((odd += 1) > 3) return null; continue; }   // it may be drawn anew: a moment
+      odd = 0;
+      const img = qf(v, "viewer_img");
+      if (!wantPicture || (!img && qf(v, "viewer_video"))) return {};
+      if (img && img.src !== old && img.src.startsWith("blob:") && img.complete && img.naturalWidth > 200 && img.src === last) return { src: img.src };
+      last = img && img.src;
+    }
+    return {};
+  }
+
+  /** One album through the viewer: from picture 1 to the last with its own "next", never beyond. A picture is saved only while
+   * the counter shows its place and the total: a picture of the neighbour in this album would be worse than a missing one. */
+  async function readAlbum(row, tiles, end, save) {
+    const a = row.album, expected = albumOf(row).expected;
+    click(tiles[tiles.length - 1]);
+    let c = null;
+    for (let from = Date.now(), open = false; !c && Date.now() < from + (open ? 3000 : 9000);) {
+      await sleep(100);
+      beat();
+      if (stopRequested || Date.now() >= end) return;
+      if (!open && qf(document, "viewer")) { open = true; from = Date.now(); }
+      c = viewerCount(expected);
+    }
+    if (!c || c.total < a.tiles) return;
+    const total = a.total = c.total;
+    fitAlbum(row, total);          // the viewer's number has the last word
+    for (let at = c.at; at > 1; at--) {
+      if (!viewerPress("viewer_prev") || !await viewerStep(at, at - 1, total, null, end, false)) return;
+    }
+    const srcs = tiles.map((t) => { const b = blobOf(t); return b && b.src; });
+    let old = null;
+    for (let at = 1; at <= total; at++) {
+      if (at > 1 && !viewerPress("viewer_next")) return;
+      const p = await viewerStep(at - 1, at, total, old, end, true);
+      if (!p) return;
+      if (!p.src) continue;
+      if (srcs[at - 1] && srcs[at - 1] !== p.src && srcs.includes(p.src)) return;   // the picture of another tile: not the order of the album
+      old = p.src;
+      const m = row.media[at - 1];
+      if (!m || m.key || (m.skip && !hidden(m))) continue;
+      const res = await fetchBlob(p.src), now = viewerCount(total), img = qf(document, "viewer") && qf(qf(document, "viewer"), "viewer_img");
+      if (!now || now.at !== at || now.total !== total || !img || img.src !== p.src) return;
+      await save(at - 1, res);
+    }
+  }
+
+  /** All albums of the round, newest first, after everything else. fresh(): the row ids whose message this round returns | null
+   * (all). An album has opts.albumSec (90), all together opts.albumsSec (240); what is left stays missing. */
+  async function readAlbums(st, opts, bundler, fresh) {
+    const sc = document.querySelector(SEL.msg_scroller[0]);
+    let ids = st.order.filter((id) => { const r = st.rows.get(id); return r && r.album && r.media.some(hidden); });
+    if (opts.noMedia || !ids.length || stopRequested) return;
+    const only = fresh();
+    if (only) ids = ids.filter((id) => only.has(id));
+    const roundEnd = Date.now() + (+opts.albumsSec || 240) * 1000;
+    const rowAt = (id) => { const e = sc.querySelector("[" + SEL.row_id_attr + '="' + CSS.escape(id) + '"]'); return e && e.closest(SEL.row[0]); };
+    for (const id of ids.reverse()) {
+      if (stopRequested || Date.now() >= roundEnd || qf(document, "viewer")) break;
+      beat({ phase: "albums", albums: ids.length });
+      const row = st.rows.get(id), rowEl = rowAt(id), tiles = rowEl ? parseRow(rowEl, sc).items.map((i) => i.el) : [];
+      if (!tiles.length || tiles.length !== row.album.tiles) continue;
+      const y = rowEl.getBoundingClientRect().top;
+      try {
+        await readAlbum(row, tiles, Math.min(roundEnd, Date.now() + (+opts.albumSec || 90) * 1000),
+          (i, res) => keepMedia(st, opts, bundler, row.media[i], shortId(id) + "-" + (i + 1), res));
+      } finally {
+        await closeViewer();
+        const el = rowAt(id);
+        if (el) sc.scrollTop += el.getBoundingClientRect().top - y;      // the list stands where it was
+      }
+    }
+  }
+
   async function collectChat(title, opts, bundler) {
     const sc = document.querySelector(SEL.msg_scroller[0]);
     if (!sc) throw ownErr(T("err_scroller"));
@@ -1018,6 +1190,10 @@
       } else if (got.row.media.length > row.media.length) {
         row.media.push(...got.row.media.slice(row.media.length)); // albumun gec yuklenen kucuk resimleri
       }
+      if (got.row.album && row !== got.row) {   // '+N' came or changed after the first look (issue #44)
+        row.album = got.row.album;
+        for (const m of row.media.slice(0, row.album.tiles)) if (m.skip === "album_rest") delete m.skip;
+      }
       if (state.att) for (const m of row.media) if (opts.noMedia || !state.att.kinds.has(m.kind)) m.skip = "off";
       if (opts.noMedia) return;
       for (let i = 0; i < row.media.length; i++) {
@@ -1028,14 +1204,7 @@
         if (tries >= (last ? 8 : 4)) continue;
         st.tries.set(k, tries + 1);
         const res = await saveItem(it, sc, tries >= 1 || last, k, row.media.length === 1);
-        if (res && res.skip) m.skip = res.skip;
-        else if (res) {
-          if (res.ext) m.ext = res.ext;
-          // mask mode: the key that leaves the page is media-<n> (the order of saving); k (built from the row id) stays here
-          const outKey = opts.mask ? "media-" + (st.seq += 1) : k;
-          m.key = outKey; m.mime = res.mime;
-          await bundler.addMedia(outKey, res.mime, res.b64);
-        }
+        await keepMedia(st, opts, bundler, m, k, res);
       }
     };
 
@@ -1167,7 +1336,7 @@
   function rowsOf(st) {
     return st.order.map((id) => {
       const r = st.rows.get(id);
-      return r ? Object.assign({}, r, { divider: st.divBefore.get(id) || null }) : null;
+      return r ? Object.assign({}, r, { divider: st.divBefore.get(id) || null }, r.album ? { album: albumOf(r) } : {}) : null;
     }).filter(Boolean);
   }
   function infoOf(st, opts, extra) {
@@ -1186,9 +1355,16 @@
     beat({ phase: "opened" });
     await pause(1.0, 2.0);
     const chatNo = opts.mask ? (+opts.mask.chatNo || 1) + run.written : 0;
-    const maskFn = opts.mask ? (rows, gaps) => run.core.call(maskRequest(opts.mask, title, rows, opts, chatNo, gaps)) : null;
+    const maskFn = opts.mask ? (rows, gaps, isNew) => withAlbums(rows, opts.noMedia,
+      (sent) => run.core.call(maskRequest(opts.mask, title, sent, opts, chatNo, gaps)), isNew) : null;
     const bundler = makeBundler(emit, title, opts.maxPartMb, !maskFn && opts.seal && opts.seal.kid && opts.seal.key ? opts.seal : null, run, maskFn);
     const st = await collectChat(title, opts, bundler);
+    await readAlbums(st, opts, bundler, () => {
+      if (!maskFn) return null;
+      const ids = new Set();
+      maskFn(rowsOf(st), Math.max(0, st.segs.length - 1), (id) => ids.add(id));
+      return ids;
+    });
     const rows = rowsOf(st);
     const empty = st.order.length - rows.length;
     const media = rows.reduce((n, r) => n + r.media.filter((m) => m.key).length, 0);
