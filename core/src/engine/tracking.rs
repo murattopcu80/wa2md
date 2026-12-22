@@ -26,6 +26,16 @@ fn starts_scheme(c: &[char]) -> Option<usize> {
     ["http://", "https://"].iter().find(|s| c.len() >= s.len() && s.chars().zip(c).all(|(a, b)| a == b.to_ascii_lowercase())).map(|s| s.len())
 }
 
+thread_local! {
+    static OFF: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Test hook (not reachable through `api::call` or the C ABI): links keep their tracking parameters, so that a test can
+/// compare with the masking alone.
+pub fn off_for_test(off: bool) {
+    OFF.with(|x| x.set(off));
+}
+
 /// The text as it stands, where what is read (`c` below) is its plain form
 type Stands<'a> = Option<(&'a [char], &'a Plain)>;
 
@@ -47,7 +57,7 @@ fn value_end(c: &[char], from: usize) -> usize {
 impl Active {
     /// `s` without the tracking parameters of its links
     pub fn drop_tracking<'a>(&self, s: &'a str) -> Cow<'a, str> {
-        if !s.contains(['?', '\u{ff1f}', '\u{fe56}']) {
+        if !s.contains(['?', '\u{ff1f}', '\u{fe56}']) || OFF.with(|x| x.get()) {
             return Cow::Borrowed(s);
         }
         let o: Vec<char> = s.chars().collect();

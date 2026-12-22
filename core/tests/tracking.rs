@@ -164,3 +164,137 @@ fn a_rule_that_goes_on_behind_the_value_keeps_the_parameter() {
         ("https://youtu.be/x?si=34 ABC 123", "https://youtu.be/x?si=[plaka]"),
     ]);
 }
+
+/// A value that the random-word rule takes for a password, with few different characters
+const TOKEN: &str = "Aa1Aa1Aa1Aa1Aa1Aa1";
+
+/// The chat as the masking alone gives it: the same engine with the tracking parameters left in
+fn before(texts: &[String]) -> (Vec<String>, Value) {
+    wa2md_core::engine::tracking::off_for_test(true);
+    let r = chat(texts);
+    wa2md_core::engine::tracking::off_for_test(false);
+    r
+}
+
+/// Is `a` the text `b` with characters taken out?
+fn only_less(a: &str, b: &str) -> bool {
+    let mut rest = b.chars();
+    a.chars().all(|x| rest.any(|y| x == y))
+}
+
+/// Review finding 1: a removal joins its two sides; a mask that touched the cut must stay
+#[test]
+fn a_mask_next_to_a_removed_parameter_stays() {
+    let with_token = format!("https://example.com/s?a={TOKEN}&igsh=abc: bak");
+    check(&[
+        ("https://example.com/s/5?igsh=abc,0532 000 00 00", "https://example.com/s/5,[telefon]"),
+        ("https://example.com/s?a=12&igsh=abc,0532 000 00 00", "https://example.com/s?a=12,[telefon]"),
+        ("https://example.com/s/5?igsh=abc,34 ABC 123", "https://example.com/s/5,[plaka]"),
+        (&with_token, "https://example.com/s?[parola]: bak"),
+        ("https://example.com/Xandor?igsh=abchttps://example.org/x", "https://example.com/Kişi 1https://example.org/x"),
+    ]);
+}
+
+/// Review finding 2: only the characters of such values belong to the value
+#[test]
+fn text_glued_to_the_value_stays() {
+    check(&[
+        ("https://example.com/s?igsh=abc\u{1f447}Fiyat 500 TL", "https://example.com/s\u{1f447}Fiyat 500 TL"),
+        ("https://example.com/s?igsh=abc\u{2013}Fiyat 500 TL", "https://example.com/s\u{2013}Fiyat 500 TL"),
+        ("https://example.com/s?igsh=abc/Fiyat 500 TL", "https://example.com/s/Fiyat 500 TL"),
+    ]);
+}
+
+/// Review finding 3
+#[test]
+fn a_long_line_of_links_and_parameters_takes_linear_time() {
+    let text = "https://a.com?b=".repeat(2000) + &"&igsh=x".repeat(2000);
+    let t = std::time::Instant::now();
+    let out = one(&text);
+    let took = t.elapsed();
+    println!("long line: {} characters in {took:?}", text.len());
+    assert!(!out.contains("igsh"), "{}", &out[out.len() - 80..]);
+    assert!(took.as_secs() < 5, "{took:?}");
+}
+
+/// Review finding 4
+#[test]
+fn nested_links_odd_values_and_learned_names() {
+    let nested = "https://a.example.com/?u=https://example.org/?igsh=x1&fbclid=y1";
+    assert_eq!(one(nested), "https://a.example.com/?u=https://example.org/");
+    assert_eq!(one(&one(nested)), one(nested));
+    // what follows the value is part of the query: the parameter is handled as before
+    check(&[("https://example.com/s?fbclid=x'y&b=2", "https://example.com/s?fbclid=x'y&b=2")]);
+    let texts = ["https://example.com/s?igsh=@Tavro".to_string(), "Tavro geldi".to_string()];
+    let (now, old) = (chat(&texts).0, before(&texts).0);
+    assert_ne!(old[1], "Tavro geldi");
+    assert_eq!(now[1], old[1]);
+}
+
+/// Texts of links, parameters, secrets and separators in random order (env TRACKING_SEED=<n> for another walk): the output
+/// is the one of the masking alone with characters taken out, nothing it masks is readable, and its masks outside the
+/// parameters are all there.
+#[test]
+fn random_texts_are_masked_as_before_outside_the_parameters() {
+    let hex = "0a".repeat(16);
+    let (long, param) = (format!("?a={TOKEN}"), format!("?gclid={TOKEN}"));
+    let links = ["https://example.com/s", "https://example.org/Xandor", "www.example.com/5", "https://youtu.be/x",
+                 "https://a.example.com/?u=https://example.org/", "example.com/34"];
+    let params = ["?igsh=abc", "&fbclid=x1", "?a=12&igsh=abc", "&igsh=", param.as_str(), "&si=34", "?igsh=905320000000", "?igsh=Xandor",
+                  "&igsh=parola", "?gclid=kod", "?mc_eid=naime@ornek.com", "?fbclid=x'y", "&igsh=Bearer"];
+    let others = ["&b=2", long.as_str(), "?token=abc"];
+    let secrets = ["0532 000 00 00", "TR33 0006 1005 1978 6457 8413 26", "34 ABC 123", TOKEN, "naime@ornek.com", "Xandor",
+                   "Naime Xandor", "\u{15f}ifre: Zorlu61ab", "Bearer aaaabbbbcccc1234", "kod 482913", hex.as_str(), "@Tavro", "482913"];
+    let seps = [" ", " ", ",", ":", "/", ".", "'", "&", "#", "?", "\u{1f447}", "\u{2013}", "\n", "(", ")", "\u{200b}", "=", "-", "", ""];
+    let raw = ["0532 000 00 00", "0006 1005", "34 ABC 123", TOKEN, "naime@ornek.com", "Xandor", "Naime", "Zorlu61ab", "aaaabbbb",
+               "482913", hex.as_str(), "Tavro"];
+    // what a parameter of `params` can hold, so that a mask can go with it
+    let labels = [("[iban]", vec![]), ("[plaka]", vec!["&si=34"]), ("[telefon]", vec!["?igsh=905320000000"]),
+                  ("[e-posta]", vec!["?mc_eid=naime@ornek.com"]), ("[kod]", vec![]), ("Ki\u{15f}i", vec!["?igsh=Xandor"])];
+    let mut seed = std::env::var("TRACKING_SEED").ok().and_then(|x| x.parse().ok()).unwrap_or(10u64);
+    let mut below = |n: usize| {
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        ((seed.wrapping_mul(0x2545_F491_4F6C_DD1D) >> 33) % n as u64) as usize
+    };
+    let (mut wrong, mut shorter, mut all) = (Vec::new(), 0, 0);
+    for _ in 0..200 {
+        // a text, and how many secrets stand glued to a value, so that they are a part of it
+        let made: Vec<(String, usize)> = (0..12).map(|_| {
+            let (mut t, mut glued) = (String::new(), 0);
+            for _ in 0..2 + below(3) {
+                t += seps[below(seps.len())];
+                t += links[below(links.len())];
+                for _ in 0..1 + below(3) {
+                    t += if below(4) == 0 { others[below(others.len())] } else { params[below(params.len())] };
+                }
+                let sep = seps[below(seps.len())];
+                glued += ["", "-", "=", ".", "\u{200b}"].contains(&sep) as usize;
+                t += sep;
+                t += secrets[below(secrets.len())];
+            }
+            (t, glued)
+        }).collect();
+        let texts: Vec<String> = made.iter().map(|x| x.0.clone()).collect();
+        let (now, old) = (chat(&texts).0, before(&texts).0);
+        for (((t, glued), a), b) in made.iter().zip(&now).zip(&old) {
+            all += 1;
+            shorter += (a.len() < b.len()) as usize;
+            let count = |s: &str, x: &str| s.matches(x).count();
+            let why = if !only_less(a, b) {
+                "not the masked text with characters taken out"
+            } else if raw.iter().any(|x| count(a, x) > count(b, x)) {
+                "readable"
+            } else if labels.iter().any(|(l, from)| count(a, l) + glued + from.iter().map(|p| count(t, p)).sum::<usize>() < count(b, l)) {
+                "a mask outside a parameter is missing"
+            } else {
+                continue;
+            };
+            wrong.push(format!("{why}: {t:?}\n    masked  {b:?}\n    removed {a:?}"));
+        }
+    }
+    println!("random texts: {all}, with a removal {shorter}, wrong {}", wrong.len());
+    assert!(wrong.is_empty(), "{} of {all}:\n{}", wrong.len(), wrong[..wrong.len().min(5)].join("\n"));
+    assert!(shorter * 2 > all, "{shorter} of {all}");
+}
