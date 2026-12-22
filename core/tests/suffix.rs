@@ -110,7 +110,7 @@ fn chains_and_other_suffixes() {
         ("Kişi 9'm", "Kişi 9'um"),
         ("Kişi 2'sı", "Kişi 2'yi"),
         ("Kişi 9'ni", "Kişi 9'u"),
-        ("Kişi 9'ne", "Kişi 9'a"),
+        ("Kişi 2'na", "Kişi 2'ye"),
         ("Kişi 2'muş", "Kişi 2'ymiş"),
         ("Kişi 9'ydi", "Kişi 9'du"),
         ("Kişi 3'dır", "Kişi 3'tür"),
@@ -148,19 +148,18 @@ fn every_shape_of_a_label() {
         ("_Kişi 6_'ye", "_Kişi 6_'ya"),
         ("\"Kişi 6\"'nin", "\"Kişi 6\"'nın"),
         ("(Kişi 6)'den", "(Kişi 6)'dan"),
-        ("Kişi 6 'nin", "Kişi 6 'nın"),
         ("Kişi-6in", "Kişi-6nın"),
         ("Kişi-3da", "Kişi-3te"),
         ("Kişi-6de.", "Kişi-6da."),
         ("Kişi 6'y\u{200b}e", "Kişi 6'ya"),
-        ("Kişi 6\u{200b}'ye", "Kişi 6\u{200b}'ya"),
         ("Kişi 6'u\u{308}n", "Kişi 6'nın"),
     ]);
     // what masking makes: the glued forms of a name and of a phone number
     config(&["tr"], "tr");
     let got = mask("Xandor Vexlar", &["xandorvexlarda", "xandorvexların", "0500 111 22 33den ara", "0500 111 22 33ü",
                                       "0500 111 22 33'den"]);
-    assert_eq!(got, ["Kişi-1de", "Kişi-1in", "[telefon]dan ara", "[telefon]u", "[telefon]'dan"]);
+    // a phone number is no name: without an apostrophe its suffix stays as typed
+    assert_eq!(got, ["Kişi-1de", "Kişi-1in", "[telefon]den ara", "[telefon]ü", "[telefon]'dan"]);
 }
 
 /// A mask in brackets takes the harmony of its own word
@@ -186,7 +185,8 @@ fn masks_take_the_harmony_of_their_word() {
 fn what_is_no_suffix_stays() {
     let same = ["Kişi 6'Aradı", "Kişi 6'bey", "Kişi 6's", "Kişi 6'll", "Kişi 6'diye", "Kişi 6'ile", "Kişi 6'Den", "Kişi 6' de",
                 "Kişi 6 de", "Kişi 6'", "'Kişi 6' dedi", "Kişi 6'ya2", "Kişi 6'yavaş", "Kişi 6geldi", "Ankara'ye", "Kişiler 6'ye",
-                "[not]'ye", "Kişi 6'denizlerdenizlerdenizlerdenizler"];
+                "[not]'ye", "Kişi 6'denizlerdenizlerdenizlerdenizler", "Kişi 6 'nin", "Kişi 6\u{200b}'ye", "[telefon]den",
+                "[telefon]-den", "Kişi 6-geldi", "Kişi 6-2", "Kişi-6dir", "Kişi-6dedi"];
     check(&same.map(|s| (s, s)));
 }
 
@@ -205,7 +205,7 @@ fn english_is_not_affected() {
 #[test]
 fn twice_is_once_and_long_texts_are_fast() {
     config(&["tr"], "tr");
-    let once = mask("Orhan Plimm", &["Orhan'ya, Plimm'un, Kişi 6'dekilerden, [telefon]den, Kişi-9in"]);
+    let once = mask("Orhan Plimm", &["Orhan'ya, Plimm'un, Kişi 6'dekilerden, [telefon]'den, Kişi-9in"]);
     assert_eq!(mask("Orhan Plimm", &[once[0].as_str()]), once);
     for piece in ["Kişi 6'ye ", "Kişi 6'cicicicicicicicicicicicicicicicicicicix ", "Kişi 6'dekidekidekidekidekidekidekix ", "Kişi 6"] {
         let long = piece.repeat(65_000 / piece.chars().count());
@@ -213,4 +213,52 @@ fn twice_is_once_and_long_texts_are_fast() {
         mask("Orhan Plimm", &[long.as_str()]);
         assert!(t.elapsed().as_secs() < 10, "{piece:?} {:?}", t.elapsed());
     }
+}
+
+/// A quotation, a word behind a hidden character, a word glued to a number and a word that only looks like a suffix stay
+#[test]
+fn words_after_a_label_are_no_suffix() {
+    // what a chat writes right after an apostrophe or a label; `\'de`, `\'den`, `\'ye`, `\'in` are suffixes and not listed
+    let words = ["dün", "dedi", "yedi", "ne", "ise", "idi", "iken", "imiş", "ile", "din", "cin", "cuma", "deniz", "diler", "dik",
+                 "yasin", "esin", "aydın", "nadir", "tim", "tin", "tüm", "tün", "yüz", "sen", "sam", "san", "sak", "takım", "cami",
+                 "ince", "müdür", "neyse", "sizin", "diye", "bey", "abi", "var", "yok", "gel", "git"];
+    let mut table: Vec<(String, String)> = words.iter().flat_map(|w| {
+        [6, 1].map(|n| format!("Kişi {n}'{w} bak"))
+    }).map(|x| (x.clone(), x)).collect();
+    for same in ["Kişi 1 'dün geldim' dedi", "Kişi 6 'yedi gibi", "Kişi 6 'a' harfi", "Kişi 6\u{200b}'de", "Kişi-1dün",
+                 "[telefon]dedi", "Kişi-6ne"] {
+        table.push((same.to_string(), same.to_string()));
+    }
+    check(&table.iter().map(|x| (x.0.as_str(), x.1.as_str())).collect::<Vec<_>>());
+    // the same from what masking makes
+    config(&["tr"], "tr");
+    let got = mask("Xandor Vexlar", &["Xandor 'dün geldim' dedi", "Xandor\u{200b}dün geldi", "05001112233dedi", "Xandor'ise",
+                                      "Xandor'dedi"]);
+    assert_eq!(got, ["Kişi 1 'dün geldim' dedi", "Kişi 1\u{200b}dün geldi", "[telefon]dedi", "Kişi 1'ise", "Kişi 1'dedi"]);
+}
+
+/// Chains that 9a8ff71 left as typed: capitals with a plain `I`, "I am", the question, `-ceğiz`, other apostrophes, `-`
+#[test]
+fn no_suffix_is_left_over() {
+    check(&[
+        ("Kişi 6'DEKI", "Kişi 6'DAKİ"),
+        ("Kişi 6'DAKI", "Kişi 6'DAKİ"),
+        ("Kişi 1'DAKI", "Kişi 1'DEKİ"),
+        ("Kişi 6'NINKI", "Kişi 6'NINKİ"),
+        ("Kişi 1'UNKI", "Kişi 1'İNKİ"),
+        ("Kişi 6'DEKILERDEN", "Kişi 6'DAKİLERDEN"),
+        ("Kişi 6'deyim", "Kişi 6'dayım"),
+        ("Kişi 1'dayım", "Kişi 1'deyim"),
+        ("Kişi 6'denim", "Kişi 6'danım"),
+        ("Kişi 1'danım", "Kişi 1'denim"),
+        ("Kişi 6'demi", "Kişi 6'damı"),
+        ("Kişi 1'damı", "Kişi 1'demi"),
+        ("Kişi 6'ceğiz", "Kişi 6'cağız"),
+        ("Kişi 1'cağız", "Kişi 1'ceğiz"),
+        ("Kişi 6`ye", "Kişi 6`ya"),
+        ("`Kişi 6`'ye", "`Kişi 6`'ya"),
+        ("Kişi 6\u{201b}ye", "Kişi 6\u{201b}ya"),
+        ("Kişi 6-de", "Kişi 6-da"),
+        ("Sohbet-6-ye", "Sohbet-6-ya"),
+    ]);
 }
