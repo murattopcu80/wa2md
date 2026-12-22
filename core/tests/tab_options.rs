@@ -536,7 +536,7 @@ fn a_number_over_two_lines_is_masked_in_both() {
 /// Combining marks and zero width characters do not end a word: nothing of it is left next to the label.
 #[test]
 fn a_word_is_masked_with_its_marks_and_invisible_characters() {
-    for (text, want) in [("pelins\u{327}ah geldi", "[ad] geldi"), ("pelinsu\u{200b}gil geldi", "[ad] geldi"), ("pelinsu\u{2019}ya sor", "[ad]\u{2019}ya sor")] {
+    for (text, want) in [("pelins\u{327}ah geldi", "[ad] geldi"), ("pelinsu\u{200b}gil geldi", "[ad] geldi"), ("pelinsu\u{2019}ya sor", "[ad]\u{2019}a sor")] {
         let r = call(group_round("Lale Craft", &[text]));
         assert_eq!((r["state"].as_str(), text_of(&r, 0)), (Some("new"), want), "{text:?}");
     }

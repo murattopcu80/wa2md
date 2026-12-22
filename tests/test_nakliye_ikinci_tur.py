@@ -292,7 +292,7 @@ class F3_RouteContext(unittest.TestCase):
 
     def test_masked_otherwise(self):
         self.check("Bozova aradı", "{p} aradı")
-        self.check("Veli Bozova'ya gitti", "{p}'ya gitti")
+        self.check("Veli Bozova'ya gitti", "{p}'e gitti")
         self.check("Karasoy ➡️ Konya", "{p} ➡️ Konya")           # soyad bicimli parca guzergahta da maskelenir
         out, _ = one("Veli yüklemeli", sender="Brin Tamsel", people=self.PEOPLE)   # ilk ad parcasi (iki katilimcida: ?)
         self.assertEqual(out, "Kişi ? yüklemeli")

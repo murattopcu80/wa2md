@@ -255,7 +255,7 @@ ROWS = [
     # both packs: an English given name that is an ordinary Turkish word is a word-name (and the reverse)
     ("M", None, ["ben geldim", "kim aradı", "kira ne kadar", "ara beni", "sal gitsin"],
      ["ben geldim", "kim aradı", "kira ne kadar", "ara beni", "sal gitsin"]),
-    ("M", None, ["ben Mehmet'i aradım, Mehmet kim dedi"], ["ben {L1}'i aradım, {L1} kim dedi"]),
+    ("M", None, ["ben Mehmet'i aradım, Mehmet kim dedi"], ["ben {L1}'ü aradım, {L1} kim dedi"]),
     ("M", None, ["yesterday Ben called, then Kim said hi"], ["yesterday {L1} called, then {L2} said hi"]),
     ("M", (H, "Kim Arslan"), [("Kim Arslan", "selam"), "Kim burada mı?"], ["selam", "{P:Kim Arslan} burada mı?"]),
     # both packs: a lower-case English given name that is an ordinary English word stays the word, as with 'en' alone

@@ -54,7 +54,7 @@ fn a_name_with_a_hidden_character_is_masked() {
         assert_eq!(t, "Kişi 1 geldi");
     }
     for t in masked("Naime Xandor", &each(|c| format!("dün X{c}a{c}n{c}d{c}o{c}r'a verdim"))) {
-        assert_eq!(t, "dün Kişi 1'a verdim");
+        assert_eq!(t, "dün Kişi 1'e verdim");
     }
     for t in masked("Naime Xandor", &each(|c| format!("Naime Xan{c}dor ile Or{c}han"))) {
         assert_eq!(t, "Kişi 1 ile Kişi 2");
