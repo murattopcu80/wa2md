@@ -50,6 +50,11 @@ over the budget ends as "no match" and raises a flag; while the flag is up every
 thread is dropped (anonymizers and caches could hold results of the cut-short match). Hosts: `wa2md_core.call`
 raises `CoreError` and starts from a fresh instance; in the tab `core.call` throws, the collector reports the fixed
 text `wa2md core: regex step limit exceeded` and emits no chat and no media.
+- Prefilters (issue #8): before `pyre` enters a sub-match (a start position of a search, an alternative of a branch,
+  what follows a single-character repeat) it checks the first character that sub-match needs and a leading `(?<!x)`.
+  A "no" costs one step and stands for the failed sub-match; results do not depend on it
+  (`prefilters_change_no_result` compares random patterns with and without). A text therefore takes fewer steps than
+  before; the budgets are unchanged. The largest numbers below were measured before the prefilters.
 - Two budgets: one for a MATCH ATTEMPT and one for the whole REQUEST. `find_iter` and `sub` start a new attempt for
   every match and a request runs many patterns, so the steps of all its attempts are summed as well (plus the
   characters the start filter of a search skips); an attempt gets at most what is left of the request. Running out of
@@ -164,7 +169,10 @@ after a change to `wa2md_lang/` run `python core/tools/export_data.py`, after an
 - `mask_chat` takes the export's file names from the host (`f`: per message the real name of each file part, or
   null); without `f` every attachment goes through `media_name(basename)`. It returns the kind of each (`fk`).
 - Speed (issue #8): `render()` makes two requests per chat (`render_parts`, `mask_chat`) instead of one per part; the
-  test suite takes 22 s (before: 40 s; former Python engine: 87 s).
+  test suite takes 22 s (before: 40 s; former Python engine: 87 s). Where the time of a long chat went, measured per
+  pattern: the combined pattern of all names, phones and links entered each alternative at each character. With the
+  prefilters `mask_chat` on 50,000 invented lines takes 192 million steps instead of 531 (Turkish) and 345 instead of
+  1,036 (English); tests/api.rs `ordinary_text_stays_cheap` holds the steps per byte.
 - Two short date functions exist on both sides: `wa2md.detect_mdy` / `to_datetime` read the dates of a phone export
   (`parse`), `web.rs` has the same rules for the rows of the tab. The phone export is parsed in Python and never
   reaches `web.rs`; not unified in this fix.
