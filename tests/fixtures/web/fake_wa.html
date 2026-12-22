@@ -60,10 +60,13 @@ async function rowHtml(m) {
   return '<div role="row"><div data-id="' + id + '" data-testid="conv-msg-' + id + '"><div><div class="focusable-list-item"><div data-testid="msg-container">' + tail +
     '<div>' + label + '<div>' + body + meta + '</div></div></div></div></div></div></div>';
 }
+let opened = 0;         // number of the opening of a chat: what an earlier one was still loading is dropped
 async function prepend(count) {
+  const mine = opened;
   const end = all.length - loaded, start = Math.max(0, end - count);
   const slice = all.slice(start, end); let html = '', lastDay = null;
   for (const m of slice) { if (m.day !== lastDay) { html += '<div><div><span>' + m.day + '</span></div></div>'; lastDay = m.day; } html += await rowHtml(m); }
+  if (mine !== opened) return;
   const old = msgsEl.scrollHeight; const wrap = document.createElement('div'); wrap.innerHTML = html;
   msgsEl.prepend(...wrap.childNodes); loaded += slice.length;
   msgsEl.scrollTop += msgsEl.scrollHeight - old;
@@ -82,12 +85,15 @@ msgsEl.addEventListener('scroll', async () => {
     loading = true; window.fakeJump = null; msgsEl.append(...await slice(20, 40)); loading = false;
   }
 });
-msgsEl.addEventListener('scroll', async () => { if (msgsEl.scrollTop < 5 && loaded < all.length && !loading) { loading = true; await new Promise(r => setTimeout(r, 300)); await prepend(10); loading = false; } });
+msgsEl.addEventListener('scroll', async () => { if (msgsEl.scrollTop < 5 && loaded < all.length && !loading) { const mine = opened; loading = true; await new Promise(r => setTimeout(r, 300)); if (mine === opened) await prepend(10); if (mine === opened) loading = false; } });
 async function openChat(c) {
   // gercek baslik: emoji <img alt> olarak cizilir (textContent'te yok), ardisik bosluklar tek gorunur
   document.querySelector('[data-testid=conversation-info-header-chat-title]').innerHTML =
     c.replace(/\s+/g, ' ').replace(/\p{Extended_Pictographic}/gu, m => '<img alt="' + m + '" src="data:image/gif;base64,R0lGODlhAQABAAAAACw=">');
-  msgsEl.innerHTML = ''; loaded = 0; jumped = true; await prepend(10); msgsEl.scrollTop = msgsEl.scrollHeight; jumped = false;
+  // emptying the list is a scroll event at the top: nothing older is loaded before the chat is open
+  const mine = ++opened; loading = true; msgsEl.innerHTML = ''; loaded = 0; jumped = true; await prepend(10);
+  if (mine !== opened) return;
+  msgsEl.scrollTop = msgsEl.scrollHeight; jumped = false; loading = false;
 }
 // indirme dugmesi: tiklaninca eski thumb elemani DOM'dan duser, yerine blob'lu yeni eleman gelir (gercek WhatsApp Web davranisi)
 document.addEventListener('click', async e => {
