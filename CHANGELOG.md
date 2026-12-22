@@ -8,6 +8,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- WhatsApp Web collector: the scrolling could end before the asked start without a word, and messages were lost. `collect` (and the bundle) now says why it ended (`end`), the oldest day read (`oldest`) and `gaps`; `collect.complete` is true only when the asked start was reached, and `export` and `import` warn otherwise. At the top the collector waits for up to 180 s (before: about 65 s) and moves the list before each further wait ([#46](../../issues/46)).
+- WhatsApp Web collector: it could close the chat it was reading. It pressed Escape also when no menu was open (after an attachment that did not arrive in time, or a menu that did not open) and more than once while the media viewer was closing; WhatsApp Web closes the chat then, and the closed list looked like the top of the chat. Escape is now pressed only while a menu or the viewer is open, the viewer is closed with its own button, and a chat that goes away is reported (`end` is `lost`; a masked round that had not reached its start is refused as `gap`) ([#46](../../issues/46)).
 - WhatsApp Web collector: a message the page draws without its message container (reported: an own album) was counted as a never-drawn row and lost with its pictures; it is now read as one message with all pictures it draws. A row that is drawn but cannot be read (a kind wa2md does not read, or a side that does not show; a recognised sticker is none) is counted apart from `emptyRows`, as `unreadRows`, within the asked range and boundary, and `export`, `import` and `tab_round` (`collect.unreadRows`) report it ([#41](../../issues/41)).
 
 ### Added

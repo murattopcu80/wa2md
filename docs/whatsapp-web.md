@@ -79,11 +79,35 @@ WhatsApp Web draws at most four pictures of an album; the fourth tile then shows
 - To read an old album again, ask for its minutes: `boundary={"last5": [], "last_iso": "<a minute before it>", "until_iso": "<a minute after it>"}`.
 - [V] for the English page (one album). [U]: the Turkish labels and counter, a video in an album (it is not fetched). In any other language nothing is pressed and the rest is missing.
 
+### Why the scrolling ended, and whether the asked start was reached
+
+`collect.end` (also in the bundle of the console path) is one fixed word:
+
+| `end` | Meaning |
+|---|---|
+| `from` | a message older than the start day was read |
+| `boundary` | the boundary of the round was already reached, and nothing older came at the top |
+| `max` | as many messages as `max_messages` were read |
+| `chat_start` | the chat begins here: WhatsApp's own first line (the encryption notice) stands on top, and nothing came above it. [U]: this line was never seen on the real page; without it the start of a chat is never claimed |
+| `waited` | nothing older came within the wait; this can be the start of the chat, or a page that did not load |
+| `phone` | WhatsApp Web offers older messages only from the phone (`--older-from-phone`) |
+| `stopped` | **Stop and save** |
+| `gap` | rows were jumped over (the round is refused, see below) |
+| `lost` | the chat was closed, or another one was opened. A masked round that had not reached its start is then refused as `gap` |
+| `limit` | the limit of scroll steps |
+
+`collect.oldest` is the oldest day read, `collect.gaps` the number of gaps. **`collect.complete` is true only when the round reaches back to the asked start**: a message older than the start day was read (`date_from`), or a known message of the boundary was found (or one older than all of its times), or, without a boundary, `max_messages` messages are there, or `chat_start`. In a round with a boundary `max_messages` only ends the scrolling: then it is not complete.
+
+- With `complete: false` the `state` stays `new` or `none`, because a short chat that really begins there looks the same: the caller can go on. But older messages may be missing. **`none` with `complete: false` does not mean that there is nothing new: read the range again.** After `new` with `complete: false` keep the old boundary, or ask again for the time before the first message returned; with the boundary of the new reply the missing ones never come.
+- When a second round ends as `waited` at the same `oldest` day, the chat probably begins there (not certain).
+- `export` and `import` print a warning. An export without `--from` and `--max-messages` asks for the whole chat, so it warns unless the first line was seen.
+- At the top the collector waits for up to 180 seconds after the last new row, with a small movement of the list down and up between the waits; it goes on as soon as rows come and ends at once with **Stop and save**. A pass to the real start of a chat takes about 2 minutes longer than before (before: about 65 seconds of waiting). It stays at 65 seconds when the boundary is already reached or older messages are only on the phone. A round that ends at its start day does not wait there.
+
 ### A round that may miss messages is refused
 
 The round ends as `mismatch` with a `reason` (no chat, no media) when completeness is not certain:
 
-- `gap`: while scrolling, WhatsApp Web jumped over rows and scrolling back did not show both sides together (`gaps` = how many places).
+- `gap`: while scrolling, WhatsApp Web jumped over rows and scrolling back did not show both sides together (`gaps` = how many places), or the chat went away before the asked start was reached (`collect.end` is `lost`).
 - `order`: rows are not in date order, a message stands an hour or more before a newer one above it (`order_back` = number of steps back). Messages that arrived a few minutes late are put in time order.
 - `undated`: no message on the page has a date (only photos, and no day heading was seen). Scrolling further up (an earlier start date) brings a heading or a text message into the round.
 - `count`: the masked chat does not have the expected number of messages (`n_real`, `n_new`).

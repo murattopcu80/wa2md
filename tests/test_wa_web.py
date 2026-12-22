@@ -276,8 +276,8 @@ class Bundles(unittest.TestCase):
         """Issue #46: the bundle says why the scrolling ended; its rows say how far it came."""
         rows = [synth(i, stamp="[14:0%d, 14.11.2026] Naime: " % i, text="Merhaba") for i in (1, 2)]
         cases = [({"end": "waited"}, {"from": "2026-11-14"}, {}, True), ({"end": "phone"}, {}, {}, True),
-                 ({"end": "waited"}, {}, {"date_from": dt.date(2026, 11, 15)}, True),      # a day without messages: still said
-                 ({"end": "waited"}, {"from": "2026-11-15"}, {}, True), ({"end": "from"}, {"from": "2026-11-15"}, {"date_from": dt.date(2026, 11, 1)}, True),
+                 ({"end": "waited"}, {}, {"date_from": dt.date(2026, 11, 15)}, False),      # a message of the day before was read
+                 ({"end": "waited"}, {"from": "2026-11-15"}, {}, False), ({"end": "from"}, {"from": "2026-11-15"}, {"date_from": dt.date(2026, 11, 1)}, True),
                  ({"end": "max"}, {"max": 2}, {}, False), ({"end": "max"}, {"max": 2, "to": "2026-11-13"}, {}, True),
                  ({"end": "chat_start"}, {"from": "2026-11-01"}, {}, False), ({}, {"from": "2026-11-01"}, {}, False)]
         for i, (more, opts, kw, warned) in enumerate(cases):

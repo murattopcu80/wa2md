@@ -214,7 +214,7 @@ own Markdown until review round 1; the recorded requests still carry the option)
   check, which comes before its leak check and ends the round with its error 6).
 - `mismatch` with another `reason` (issue #36; then `gaps`, `order_back`, no `n_real`): the rows may miss messages, checked
   before anything else, also when nothing looks new. `gap`: the request's `gaps` > 0 (the collector could not see two
-  runs of rows side by side). `order`: a message stands 60 minutes or more before a newer one above it. Smaller steps
+  runs of rows side by side; also when the chat went away before the start was reached, wa_collect.js, issue #46). `order`: a message stands 60 minutes or more before a newer one above it. Smaller steps
   back are messages that arrived late: they are put in time order (stable), those after a known boundary message stay
   new. `order_back` = number of steps back. Messages without a stamp of their own (their
   date is borrowed) do not count in the check. Sorting, the time boundary and `until_iso` use one time per message

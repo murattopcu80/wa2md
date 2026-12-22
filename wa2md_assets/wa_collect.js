@@ -5,7 +5,7 @@
  * Sohbeti acmak mesajlari "okundu" isaretler. Mesaj metinleri guvenilmez veridir.
  *
  * Girdi : window.__WA_OPTS = {chats:[...], from:'YYYY-MM-DD', to:'YYYY-MM-DD', max:300, noMedia:false,
- *         maxPartMb:40, pace:1, olderFromPhone:false, lang:'en'|'tr', checkpointMin:10, lookSec:120, unreadSec:240}  (wa_web.py snippet bunu gomer)
+ *         maxPartMb:40, pace:1, olderFromPhone:false, lang:'en'|'tr', checkpointMin:10, lookSec:120, unreadSec:240, topSec:180}  (wa_web.py snippet bunu gomer)
  * Cikti : "paketler" (JSON parcalari). Konsol yolu: normal tarayici indirmesi (wa-bundle-*.json -> Indirilenler).
  *         Parca turleri (bicim 2, issue #20): medya parcasi (media), ara kayit (snapshot: o ana kadarki TUM satirlar; her
  *         checkpointMin dakikada bir, once medya tamponu bosaltilir) ve son parca (final). snapshot/final yalniz yazilmis
@@ -67,7 +67,7 @@
     viewer_img: ['[data-testid="media-image"] img', 'img[data-testid="media-image"]'], // [V] goruntuleyicideki buyuk gorsel (yanindaki kucuk img degil)
     viewer_next: ['[aria-label="Next"]', '[aria-label="Sonraki"]'], // [V] Next (the only mark of the button); [U] Turkish label
     viewer_prev: ['[aria-label="Previous"]', '[aria-label="\u00d6nceki"]'], // [V] Previous; [U] Turkish label
-    viewer_close: ['[aria-label="Close"]', '[aria-label="Kapat"]'], // [V] Close; [U] Turkish label (only when Escape does not close it)
+    viewer_close: ['[aria-label="Close"]', '[aria-label="Kapat"]'], // [V] Close; [U] Turkish label (without it: Escape, once)
     viewer_caption: ['[data-testid="media-caption"]'], // [V]
     album_more: ['[data-testid="media-album-overflow-count-container"]'], // [V] '+3' on the last tile = 6 pictures: that tile's own is counted too
     viewer_video: ['[data-testid="media-gif"] video', "video"], // [U] gif/video (ornek sohbette gorulmedi)
@@ -82,6 +82,8 @@
   const DIVIDER_RE = /^(\d{1,2}[./]\d{1,2}[./]\d{2,4}|[^\s\d]{3,12})$/; // [V] ('Sal\u0131' gibi tek kelime)
   // "Telefonunuzdaki eski mesajlari almak icin buraya tiklayin." dugmesi [V] (varligi gorulde, tiklanmadi)
   const OLDER_RE = /(telefon\w*\s.*(eski|ge\u00e7mi)|eski\s.*telefon|older messages.*phone|get older messages|load older)/i;
+  // The encryption notice, WhatsApp's own first line of a chat [U: its row was never seen on the real page]
+  const FIRST_LINE_RE = /end-to-end encrypted|u\u00e7tan uca \u015fifreli/i;
   const BLOB_MAX = 80 * 1024 * 1024;
   const HELD_MAX = 400 * 1024 * 1024; // all attachments: bytes one run keeps in the page until the final reply is "new"
 
@@ -394,15 +396,17 @@
       return null;
     });
   }
+  /** Close the viewer with its own button; Escape only without one, and once: an Escape while nothing is open (the viewer may be on
+   * its way out) closes the chat [V, seen once] (issue #46). Then wait until it is gone. */
   async function closeViewer() {
-    const esc = (t) => new KeyboardEvent(t, { key: "Escape", code: "Escape", keyCode: 27, which: 27, bubbles: true, cancelable: true });
-    for (let i = 0; i < 3 && qf(document, "viewer"); i++) {
-      const tgt = qf(document, "viewer") || document.body;
-      tgt.dispatchEvent(esc("keydown")); tgt.dispatchEvent(esc("keyup"));
-      await sleep(500);
+    const v = qf(document, "viewer");
+    if (!v) return;
+    if (!viewerPress("viewer_close")) {
+      for (const t of ["keydown", "keyup"]) v.dispatchEvent(new KeyboardEvent(t, { key: "Escape", code: "Escape", keyCode: 27, which: 27, bubbles: true, cancelable: true }));
     }
-    const x = qf(document, "viewer") && qf(qf(document, "viewer"), "viewer_close");
-    if (x) { click(x); await sleep(500); }
+    const end = Date.now() + 3000;
+    await sleep(500);
+    while (qf(document, "viewer") && Date.now() < end) await sleep(100);
   }
 
   /** Bir satirin tek medya ogesini kaydet -> {mime, b64} | null (henuz hazir degil / indirilemedi). */
@@ -526,7 +530,9 @@
     };
     return () => { if (D.run === me) D.run = null; release(); };
   }
-  const escape = () => document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", code: "Escape", keyCode: 27, which: 27, bubbles: true }));
+  const menuOpen = () => qa(document, "menu_item").length > 0;
+  // Escape only while a menu is open: with nothing open it closes the chat [V, seen once] (issue #46)
+  const escape = () => { if (menuOpen()) document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", code: "Escape", keyCode: 27, which: 27, bubbles: true })); };
   async function menuFetch(item) {
     const rowEl = item.el.closest(SEL.row[0]);
     const D = window.__waHeldFiles;
@@ -536,13 +542,15 @@
     if (owedNow(D).length && !(named(item) && D.owed.every((o) => o.kind !== "document" || (named(o) && o.label !== item.label)))) return null;
     const mc = qf(rowEl, "container") || rowEl;
     const wait = async (ms, fn) => { for (const end = Date.now() + ms; Date.now() < end;) { const x = fn(); if (x) return x; await sleep(150); } return null; };
+    if (state.att.lateMenu) { escape(); await wait(1000, () => !menuOpen()); }   // one that opened after its wait: of another message
+    state.att.lateMenu = false;
     const btn = await wait(2500, () => { // the arrow exists only while the mouse is over the message
       for (const t of ["pointerover", "mouseover", "pointermove", "mousemove"]) mc.dispatchEvent(new MouseEvent(t, { bubbles: true, view: window, relatedTarget: document.body }));
       return qf(rowEl, "msg_menu_btn");
     });
     if (!btn) return null;
     click(btn);
-    if (!await wait(3000, () => qa(document, "menu_item").length)) { escape(); return null; }
+    if (!await wait(3000, menuOpen)) { state.att.lateMenu = true; return null; }
     const dl = await wait(600, () => qa(document, "menu_item").find((li) => DOWNLOAD_ITEM_RE.test((li.innerText || "").trim())));
     if (!dl) { escape(); return { skip: "not_on_server" }; } // the menu is there and offers no download
     const mine = D.run;
@@ -690,7 +698,7 @@
   // mode: no media part is emitted before the final round has answered "new" (its leak check passed), and then only the
   // media that the returned messages reference (`mf`). A round that ends as leak, mismatch or none, an error or a closed
   // tab emits no media at all; a checkpoint carries none either (page memory holds the chat's media until the end).
-  function makeBundler(emit, chat, maxPartMb, sealCfg, run, maskFn, unreadFn) {
+  function makeBundler(emit, chat, maxPartMb, sealCfg, run, maskFn, factsFn) {
     const session = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
     // muhurlu pakette dosya adinda da sohbet adi yok
     const slug = maskFn ? "masked" : sealCfg ? "sealed" : (fold(chat).replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 24) || "sohbet");
@@ -717,9 +725,9 @@
         if (body.rows) { // the rows never leave: the core masks them here and only its reply goes into the part
           const rowCount = body.rows.length;
           this_reply = complete(maskFn(body.rows, body.gaps || 0));
-          const unreadRows = unreadFn ? unreadFn(body.rows, this_reply) : 0;   // after the round: the core has its language then
+          const facts = factsFn ? factsFn(body.rows, this_reply) : { unreadRows: 0 };   // after the round: the core has its language then
           delete body.rows;
-          body = Object.assign(body, { masked: true, rowCount, round: this_reply, unreadRows });
+          body = Object.assign(body, { masked: true, rowCount, round: this_reply }, facts);
         }
       } else if (sealCfg) { // satirlar + sohbet adi yalniz muhurlu yukte; baslikta ad yok
         if (body.rows) {
@@ -1240,10 +1248,11 @@
     }
   }
 
-  async function collectChat(title, opts, bundler) {
-    const sc = document.querySelector(SEL.msg_scroller[0]);
+  /** startShown(st) (a round with a boundary): the rows collected so far reach back to it. */
+  async function collectChat(title, opts, bundler, startShown) {
+    let sc = document.querySelector(SEL.msg_scroller[0]);
     if (!sc) throw ownErr(T("err_scroller"));
-    const st = { order: [], segs: [], rows: new Map(), pending: new Map(), divBefore: new Map(), saved: new Set(), tries: new Map(), olderPrompt: false, seq: 0 };
+    const st = { order: [], segs: [], rows: new Map(), pending: new Map(), divBefore: new Map(), saved: new Set(), tries: new Map(), olderPrompt: false, seq: 0, end: null };
     const fromNum = isoNum(opts.from);
     let mdy = false;
     let lookUntil = Infinity;   // the end of the second look's time budget (or of its present part)
@@ -1330,10 +1339,58 @@
       return min;
     };
 
+    const headTitle = () => { const h = qf(document, "header_title"); return h ? h.textContent : ""; };
+    const head = headTitle();
+    // The list of this chat is gone: the chat was closed, or another one is open. An element that is no longer in the page has
+    // scrollTop 0 for ever, which looks like the top of the chat (issue #46). Drawn anew, it is taken up again.
+    const gone = async () => {
+      for (const end = Date.now() + 3000; ; await sleep(200)) {
+        if (headTitle() === head) {
+          if (sc.isConnected) return false;
+          const again = document.querySelector(SEL.msg_scroller[0]);
+          if (again) { sc = again; return false; }
+        }
+        if (stopRequested || Date.now() >= end) return true;
+      }
+    };
+    // One wait for older rows at the top (issue #46) -> why the scrolling ends here | null: go on (rows came, Stop, or the time
+    // is not over). Older rows come from the local database or the phone, sometimes late and sometimes only after the list
+    // was moved, so every wait but the first starts with a movement down and up. The whole time since the last new row is
+    // limited, not shortened by pace: topSec; 65 s when older messages are only on the phone or the boundary is reached.
+    const TOP = (+opts.topSec || 180) * 1000, TOP_SHORT = Math.min(65000, TOP);
+    let still = null;
+    const atTop = async () => {
+      if (!still || still.row !== st.order[0]) still = { row: st.order[0], since: Date.now(), tries: 0, clicked: 0, reached: null };
+      const older = [...sc.querySelectorAll("button, [role='button']")].find((e) => OLDER_RE.test((e.textContent || "").trim()));
+      if (older) {
+        st.olderPrompt = true;
+        if (opts.olderFromPhone && Date.now() - still.clicked > 20000) { click(older); still.clicked = Date.now(); await pause(2.0, 3.0); }
+      }
+      const topRow = () => { const e = sc.querySelector("[" + SEL.row_id_attr + "]"); return e ? e.getAttribute(SEL.row_id_attr) : null; };
+      const height = sc.scrollHeight;
+      const came = () => { const id = topRow(); return !sc.isConnected || (id !== null && !st.order.includes(id)) || (sc.scrollTop > 5 && sc.scrollHeight > height); };
+      const rest = async (until) => { while (Date.now() < until && !stopRequested && !came()) { await sleep(150); beat(); } };
+      if (still.tries > 0) {
+        const y = Math.min(150 * 2 ** ((still.tries - 1) % 3), sc.clientHeight);
+        sc.scrollBy({ top: y });
+        await sleep(400);
+      }
+      sc.scrollTop = 0;
+      still.tries += 1;
+      const limit = () => still.since + (still.reached === false && !(older && !opts.olderFromPhone) ? TOP : TOP_SHORT);
+      await rest(Math.min(limit(), Date.now() + 5000 * 2 ** ((still.tries - 1) % 3)));       // 5, 10, 20 s, again
+      if (stopRequested || came() || Date.now() < limit()) return null;
+      if (still.reached === null) { still.reached = !!startShown && startShown(st); if (Date.now() < limit()) return null; }
+      if (still.reached) return "boundary";
+      if (older) return "phone";
+      const first = st.rows.get(st.order[0]);
+      return first && first.system !== null && FIRST_LINE_RE.test(first.system) && topRow() === st.order[0] ? "chat_start" : "waited";
+    };
+
     sc.scrollTop = sc.scrollHeight;
     await pause(1.0, 1.6);
     await settle(sc);
-    let stale = 0, steps = 0, back = 0, backEnd = 0;
+    let steps = 0, back = 0, backEnd = 0;
     // sayac kosulari O(satir sayisi): her 5 adimda bir hesaplanir, aradakilerde yalniz kalp atisi yenilenir
     const report = () => {
       if (steps % 5 !== 1) return beat({ phase: "collect", steps });
@@ -1354,9 +1411,10 @@
     };
     while (steps < 20000) {
       steps += 1;
+      if (!stopRequested && await gone() && !stopRequested) { st.end = "lost"; break; }
       await snapshot();
       report();
-      if (stopRequested) { state.log(T("log_stopped")); break; }
+      if (stopRequested) { st.end = "stopped"; state.log(T("log_stopped")); break; }
       await checkpoint();
       if (st.segs.length > 1 && !back) backEnd = Date.now() + 10000;
       if (st.segs.length > 1 && (back < 40 || Date.now() < backEnd)) { // rows were jumped over: go back down until both sides are seen together
@@ -1367,39 +1425,24 @@
         await yieldNow();
         continue;
       }
-      if (st.segs.length > 1 && opts.mask) break;   // not closed: the core refuses the round (reason "gap")
+      if (st.segs.length > 1 && opts.mask) { st.end = "gap"; break; }   // not closed: the core refuses the round (reason "gap")
       if (st.segs.length === 1) back = 0;
-      if (opts.max && realCount() >= opts.max) break;
-      if (fromNum && steps % 3 === 0) { const d = oldestDay(); if (d !== null && d < fromNum) break; }
+      if (opts.max && realCount() >= opts.max) { st.end = "max"; break; }
+      if (fromNum && (steps % 3 === 0 || sc.scrollTop <= 5)) { const d = oldestDay(); if (d !== null && d < fromNum) { st.end = "from"; break; } }
       if (sc.scrollTop <= 5) {
-        const older = [...sc.querySelectorAll("button, [role='button']")].find((e) => OLDER_RE.test((e.textContent || "").trim()));
-        if (older) {
-          st.olderPrompt = true;
-          if (opts.olderFromPhone) { click(older); await pause(2.0, 3.0); stale = 0; }
-        }
-        // sohbetin basindayiz ya da eski mesajlar yerel veritabanindan yukleniyor: yukseklik degisene kadar bekle
-        // (ag/veritabani beklemesi oldugu icin pace ile kisaltilmaz); gerekirse kaydirmayi d\u00fcrt
-        const topId = () => { const e = sc.querySelector("[" + SEL.row_id_attr + "]"); return e ? e.getAttribute(SEL.row_id_attr) : ""; };
-        const sig = () => sc.scrollHeight + ":" + topId();
-        const h = sig();
-        let grew = false;
-        for (let attempt = 0; attempt < 4 && !grew; attempt++) {
-          sc.scrollTop = 0;
-          const end = Date.now() + 5000;
-          while (Date.now() < end) { await sleep(300); if (sig() !== h || sc.scrollTop > 5) { grew = true; break; } }
-          if (!grew) { sc.scrollBy({ top: 150 }); await sleep(400); }
-        }
-        stale = grew ? 0 : stale + 1;
-        if (stale >= 3) break;
+        st.end = await atTop();
+        if (st.end) break;
+        if (sc.scrollTop <= 5) { await yieldNow(); continue; }     // nothing new yet: look at the rows again, then the next wait
         await pause(0.8, 1.5);
-      } else stale = 0;
+      }
       sc.scrollBy({ top: -sc.clientHeight * 0.6 });
       await settle(sc);
       await pause(0.3, 0.8);
       if (steps % 30 === 0) state.log(realCount() + T("log_collected"));
       await yieldNow();
-      if (opts.debug) state.log("adim " + steps + " ust=" + (sc.scrollTop | 0) + " yuk=" + sc.scrollHeight + " sira=" + st.order.length + " stale=" + stale);
+      if (opts.debug) state.log("adim " + steps + " ust=" + (sc.scrollTop | 0) + " yuk=" + sc.scrollHeight + " sira=" + st.order.length);
     }
+    st.end = st.end || "limit";
     // icerigi eksik (sanal) satirlari ve medyasi eksik satirlari tek tek ziyaret et
     // (a picture marked dead is visited too: it may have arrived since)
     const needRows = () => st.order.filter((id) => {
@@ -1408,15 +1451,13 @@
     });
     const unsavedPicture = (id) => !opts.noMedia && !!st.rows.has(id) && st.rows.get(id).media.some((m) => m.kind === "image" && !m.key && !m.skip);
     const rowAt = (id) => { const el = sc.querySelector("[" + SEL.row_id_attr + '="' + CSS.escape(id) + '"]'); return el && el.closest(SEL.row[0]); };
-    const headTitle = () => { const h = qf(document, "header_title"); return h ? h.textContent : ""; };
     // The second look (issue #28) has three parts, each with an end on the clock (lookUntil: no viewer after it):
     //   1. messages never read whose row is drawn now: one visit each                      unreadMs
     //   2. pictures not saved yet                                                          lookSec, starts after part 1
     //   3. messages still not read: what has come meanwhile, then one visit to the others  what part 1 left of unreadMs
     // So neither can use up the time of the other, and the whole look ends after lookSec + unreadSec + the visit under way.
-    const head = headTitle();
     let unreadMs = (+opts.unreadSec || 240) * 1000;
-    let left = false;   // the list shows another chat now: nothing is scrolled any more
+    let left = st.end === "lost";   // the list shows another chat now, or is gone: nothing is scrolled any more
     const drawnIds = () => [...sc.querySelectorAll("[" + SEL.row_id_attr + "]")].map((el) => el.getAttribute(SEL.row_id_attr));
     let seen = new Set(drawnIds());   // the rows of the last look that was at this chat
     // newest first: the end of a burst is what the first look misses
@@ -1565,12 +1606,26 @@
       return !(low && day < low) && !(high && day > high);
     }).length;
   }
+  /** Mask mode: what the round can say about its start (issue #46) -> {oldest: the oldest day of the rows, startReached}. With a
+   * boundary: a known message was found (the core's boundary_kind "hash": whatever came after it is in the round, or the
+   * gap would refuse it), or a row is older than every time of the boundary. `date_from` limits the scrolling by the caller's
+   * wish and counts too. Without a boundary also: as many messages as asked for. Or the chat begins here. */
+  function startFacts(core, rows, today, reply, boundary, opts, end) {
+    const two = (n) => String(n).padStart(2, "0");
+    const at = core.call({ op: "web", f: "resolve_when", a: [rows, today] }).r.filter(([day]) => day)
+      .map(([day, hm]) => day + "T" + (hm ? two(hm[0]) + ":" + two(hm[1]) : "23:59")).sort();
+    const oldest = at.length ? at[0] : null, r = reply || {};
+    const asked = boundary && [boundary.last_iso].concat((boundary.last5 || []).map((x) => x && x.iso)).filter((x) => typeof x === "string").sort()[0];
+    return { oldest: oldest && oldest.slice(0, 10), startReached: end === "chat_start" || (!!boundary && r.boundary_kind === "hash") ||
+      (!!oldest && ((!!asked && oldest < asked) || (!!opts.from && oldest.slice(0, 10) < opts.from))) ||
+      (!boundary && !!opts.max && r.n_new >= opts.max) };
+  }
   /** Rows the page listed and never drew. */
   const neverDrawn = (st) => st.order.filter((id) => !st.rows.has(id) && !st.pending.has(id)).length;
   function infoOf(st, opts, extra) {
     return Object.assign({ exportedAt: new Date().toISOString(), today: new Date().toLocaleDateString("sv-SE"),
       opts: { from: opts.from, to: opts.to, max: opts.max, noMedia: opts.noMedia },
-      gaps: Math.max(0, st.segs.length - 1), olderOnPhone: st.olderPrompt, emptyRows: neverDrawn(st) }, extra || {});
+      gaps: Math.max(0, st.segs.length - 1), olderOnPhone: st.olderPrompt, emptyRows: neverDrawn(st), end: st.end }, extra || {});
   }
 
   async function exportChat(name, opts, emit, run) {
@@ -1586,12 +1641,22 @@
     let returned = null;   // mask mode: the row ids of the albums in the newest reply
     const maskFn = opts.mask ? (rows, gaps) => {
       returned = new Set();
-      return withAlbums(rows, opts.noMedia, (sent) => run.core.call(maskRequest(opts.mask, title, sent, opts, chatNo, gaps)), (id) => returned.add(id));
+      const ask = (n) => withAlbums(rows, opts.noMedia, (sent) => run.core.call(maskRequest(opts.mask, title, sent, opts, chatNo, n)), (id) => returned.add(id));
+      const r = ask(gaps);
+      // the chat went away before the start was reached: what is missing below the start is a gap, and another round can get it
+      return st && st.end === "lost" && !gaps && !facts(rows, r, "lost").startReached ? ask(1) : r;
     } : null;
-    const unreadFn = maskFn ? (rows, reply) => countUnread(run.core, rows, opts.mask.today || new Date().toLocaleDateString("sv-SE"),
-      reply, opts.mask.boundary, opts) : null;
-    const bundler = makeBundler(emit, title, opts.maxPartMb, !maskFn && opts.seal && opts.seal.kid && opts.seal.key ? opts.seal : null, run, maskFn, unreadFn);
-    const st = await collectChat(title, opts, bundler);
+    const today = () => opts.mask.today || new Date().toLocaleDateString("sv-SE");
+    const facts = (rows, reply, end) => startFacts(run.core, rows, today(), reply, opts.mask.boundary, opts, end);
+    let st = null;
+    const factsFn = maskFn ? (rows, reply) => Object.assign({ unreadRows: countUnread(run.core, rows, today(), reply, opts.mask.boundary, opts) },
+      facts(rows, reply, st && st.end)) : null;
+    // asked once, before the long wait at the top of a chat; an error of the core shows at the final reply
+    const startShown = maskFn && opts.mask.boundary ? (s) => {
+      try { const rows = rowsOf(s); return facts(rows, maskFn(rows, Math.max(0, s.segs.length - 1)), null).startReached; } catch (e) { return false; }
+    } : null;
+    const bundler = makeBundler(emit, title, opts.maxPartMb, !maskFn && opts.seal && opts.seal.kid && opts.seal.key ? opts.seal : null, run, maskFn, factsFn);
+    st = await collectChat(title, opts, bundler, startShown);
     await readAlbums(st, opts, bundler, () => {
       if (maskFn) maskFn(rowsOf(st), Math.max(0, st.segs.length - 1));
       return returned;
@@ -1607,10 +1672,10 @@
     if (maskFn) {
       const r = bundler.reply() || {};
       if (r.state === "new") run.written += 1;
-      return { rows: rows.length, media, missing, parts, emptyRows: empty, olderOnPhone: st.olderPrompt, stopped,
+      return { rows: rows.length, media, missing, parts, emptyRows: empty, olderOnPhone: st.olderPrompt, stopped, end: st.end,
         round: r.state || null, newCount: r.n_new || 0 };
     }
-    return { chat: title, rows: rows.length, media, missing, parts, emptyRows: empty, olderOnPhone: st.olderPrompt, stopped };
+    return { chat: title, rows: rows.length, media, missing, parts, emptyRows: empty, olderOnPhone: st.olderPrompt, stopped, end: st.end };
   }
 
   async function run(options) {
@@ -1677,7 +1742,7 @@
     return status;
   }
 
-  window.__waCollect = { SEL, run, stop, loadCore, hookDownloads, stopped: () => stopRequested, seal, headerAad, listChats, openChat, parseRow, pickChat, normName, squash, partBlob, blobToB64, textOf, quoteText, shortId, mergeOrder, mergeSegments, makeBundler, stampDay, countUnread };
+  window.__waCollect = { SEL, run, stop, loadCore, hookDownloads, stopped: () => stopRequested, seal, headerAad, listChats, openChat, parseRow, pickChat, normName, squash, partBlob, blobToB64, textOf, quoteText, shortId, mergeOrder, mergeSegments, makeBundler, stampDay, countUnread, startFacts };
   if (window.__WA_OPTS) {
     const o = window.__WA_OPTS;
     delete window.__WA_OPTS;
