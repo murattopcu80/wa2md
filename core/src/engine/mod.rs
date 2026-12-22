@@ -226,8 +226,15 @@ impl Engine {
 
     /// `Anonymizer(chat, msgs, chat_no, code, extra, group)` -> id
     pub fn anon_new(&mut self, args: AnonArgs) -> Result<u64, String> {
+        // hidden characters can change the selection: the plain form of a chat selects its own packs (issue #37)
+        let mut readers = Vec::new();
+        for f in anonymizer::plain_forms(args.msgs, args.chat, &args.extra) {
+            let msgs: Vec<Msg> = args.msgs.iter().map(|m| anonymizer::read_msg(m, f)).collect();
+            self.select_packs(&msgs)?;
+            readers.push((f, self.active.clone(), self.dominant.clone()));
+        }
         self.select_packs(args.msgs)?;
-        let an = Anonymizer::new(self.active.clone(), self.dominant.clone(), args)?;
+        let an = Anonymizer::new(self.active.clone(), self.dominant.clone(), args, readers)?;
         let id = self.next_id;
         self.next_id += 1;
         self.anons.insert(id, an);

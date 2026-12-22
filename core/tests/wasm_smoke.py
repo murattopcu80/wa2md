@@ -80,11 +80,16 @@ def main():
             continue
         n += 1
         exp = dict(r["r"])
+        for x in got.get("last5") or []:        # the row hashes of issue #36 (tab_parity.rs checks their form)
+            x.pop("rid", None)
+            x.pop("above", None)
         if exp["state"] == "leak" and got.get("state") == "new":
             if got["leak"] != 0:
                 diffs += 1
                 bad.append("%s: let through without masking" % r["name"])
             continue
+        if exp["state"] == "mismatch" and got.get("state") == "new" and got["n_new"] == got["n_real"] == exp["n_new"]:
+            continue                            # complete since issue #36 (start day; tab_parity.rs)
         d = [k for k, v in exp.items() if got.get(k) != v]
         if exp["state"] != "new" and ("chat" in got or "md" in got):
             d.append("chat present")
