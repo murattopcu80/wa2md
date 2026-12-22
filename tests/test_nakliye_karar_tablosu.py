@@ -656,7 +656,7 @@ class InteractionMainParity(unittest.TestCase):
     maskeledigi karakter araliklari [mesaj, bas, son, istisna]; main araci bir kez calistirilip kaydedildi."""
 
     FIXTURE = os.path.join(HERE, "fixtures", "etkilesim_main.json")
-    MASK = re.compile(r"(?:Kişi (?:\d+|\?)|\[[a-zçğıöşü\-]+\]|Sohbet-\d+)(?:['\u2019]\w*)?")
+    MASK = re.compile(r"(?:Kişi (?:\d+|\?)|\[[a-zçğıöşü\-]+\]|Sohbet-\d+)(?:['\u2019](?:[aeıiuüdtnykrlcçsm]{1,8}|[AEIİUÜDTNYKRLCÇSM]{1,8})?(?!\w))?")
 
     def masked(self, src, out):
         """out, src'nin bazi parcalari maskelenmis hali -> maskelenen karakter konumlari (etiket ekinin apostrofu dahil)."""

@@ -221,7 +221,7 @@ fn words_after_a_label_are_no_suffix() {
     // what a chat writes right after an apostrophe or a label; `\'de`, `\'den`, `\'ye`, `\'in` are suffixes and not listed
     let words = ["dün", "dedi", "yedi", "ne", "ise", "idi", "iken", "imiş", "ile", "din", "cin", "cuma", "deniz", "diler", "dik",
                  "esin", "aydın", "nadir", "tin", "tüm", "tün", "yüz", "sen", "sam", "san", "sak", "takım", "cami",
-                 "ince", "müdür", "neyse", "sizin", "diye", "bey", "abi", "var", "yok", "gel", "git"];
+                 "ince", "insan", "müdür", "neyse", "sizin", "diye", "bey", "abi", "var", "yok", "gel", "git"];
     let mut table: Vec<(String, String)> = words.iter().flat_map(|w| {
         [6, 1].map(|n| format!("Kişi {n}'{w} bak"))
     }).map(|x| (x.clone(), x)).collect();
@@ -260,5 +260,17 @@ fn no_suffix_is_left_over() {
         ("Kişi 6\u{201b}ye", "Kişi 6\u{201b}ya"),
         ("Kişi 6-de", "Kişi 6-da"),
         ("Sohbet-6-ye", "Sohbet-6-ya"),
+        // the question word right after the label; `my ...` as an object is written the same way
+        ("Kişi 1'mi geldi", "Kişi 1'mi geldi"),
+        ("Kişi 3'mi", "Kişi 3'mü"),
+        ("Kişi 1'mı", "Kişi 1'mi"),
+        ("Kişi 1'ımı", "Kişi 1'mi"),
+        ("[telefon]'mi", "[telefon]'mu"),
+        ("Kişi 6'midir", "Kişi 6'mıdır"),
+        // they are at ...; ... too
+        ("Kişi 6'deler", "Kişi 6'dalar"),
+        ("Kişi 3'talar", "Kişi 3'teler"),
+        ("Kişi 6'yede", "Kişi 6'yada"),
+        ("Kişi 1'ada", "Kişi 1'ede"),
     ]);
 }
