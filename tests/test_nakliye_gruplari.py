@@ -118,7 +118,7 @@ class A_Phones(unittest.TestCase, KeepMixin):
 
     def test_context_kept(self):
         out, _ = one(f"Tel:{PHONE}'den ara, 2 araç")
-        self.assertEqual(out, "Tel:[telefon]'den ara, 2 araç")
+        self.assertEqual(out, "Tel:[telefon]'dan ara, 2 araç")
         out, _ = one(f"15.11.2026 {PHONE} 26 ton")
         self.assertEqual(out, "15.11.2026 [telefon] 26 ton")
 

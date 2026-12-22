@@ -186,3 +186,5 @@ are built from Wikidata, CC0).
 * `MSG` and the help text (console layer, both languages in one table).
 * The apostrophe written between a label and a closed-list suffix (`Kişi 1'cüm`): only active when a pack has
   `name_suffixes`.
+* The suffix after a label is made to fit the label (`Kişi 1'e`, core/src/suffix.rs, issue #38): Turkish vowel and
+  consonant harmony, on when a pack of the set has the code `tr`.

@@ -8,8 +8,10 @@
 use crate::api;
 use crate::engine::rx::Rx;
 use crate::engine::system::Msg;
+use crate::packs::Pack;
 use crate::plain::{self, Form};
 use crate::pystr::*;
+use crate::suffix;
 use crate::uni;
 use crate::web::{self, filter_messages, truthy, Date, Dt, WMsg, WebLabels};
 use serde_json::{json, Map, Value};
@@ -368,12 +370,15 @@ fn clear_texts(rx: &LeakRx, head: &str, texts: &mut [Option<String>], input: &Le
 /// Mask what `leak_count` counted in the messages of a payload; the text of a message that still has a hit of its own is
 /// left out as a whole. The caller runs the unchanged check again: only a payload without a hit leaves the page.
 /// -> (replacements in the text that stays, messages left out)
-fn clear_leaks(labels: &Value, chat: &mut Value, input: &LeakInput) -> Result<(u64, u64), String> {
+fn clear_leaks(pack: &Pack, labels: &Value, chat: &mut Value, input: &LeakInput) -> Result<(u64, u64), String> {
     let get = |k: &str| labels.get(k).and_then(|x| x.as_str());
     let l = ClearLabels { name: get("cleared_name").unwrap_or("[-]"), group: get("cleared_group").unwrap_or("[-]"),
                           number: get("cleared_number").unwrap_or("[-]"), message: get("cleared_message").unwrap_or("[-]"),
                           email: labels["masks"]["email"].as_str().unwrap_or("[-]") };
     let rx = LeakRx::new()?;
+    // a label that takes the place of a find can stand before the suffix of the word it replaced (issue #38)
+    let shapes = pack.code().split('+').any(|x| x == "tr")
+        .then(|| suffix::Shapes::new(&pack.labels, &[l.name, l.group, l.number, l.message]));
     let msgs = match chat["msgs"].take() {
         Value::Array(a) => a,
         _ => Vec::new(),
@@ -390,7 +395,10 @@ fn clear_leaks(labels: &Value, chat: &mut Value, input: &LeakInput) -> Result<(u
             let mut texts: Vec<Option<String>> = m["parts"].as_array().into_iter().flatten().map(|p| p[1].as_str().map(|t| t.to_string())).collect();
             let n = clear_texts(&rx, &head, &mut texts, input, &l);
             for (p, t) in m["parts"].as_array_mut().into_iter().flatten().zip(texts) {
-                p[1] = json!(t);
+                p[1] = json!(t.map(|t| match &shapes {
+                    Some(x) => suffix::fit(t, x),
+                    None => t,
+                }));
             }
             if hits(&m) > 0 {
                 hidden += 1;
@@ -844,7 +852,9 @@ fn round(q: &Value, raw: bool, clear: bool) -> R {
     }).collect();
     let mut chat = json!({"code": masked["code"], "people": masked["people"], "msgs": rows});
     // `_L` after select_packs: the labels the writer will use
-    let (labels, pack) = api::with_engine(|e| Ok((e.active.p.v.get("labels").cloned().unwrap_or(Value::Null), e.active.set_key.clone())))?;
+    let (labels, pack, shipped) = api::with_engine(|e| {
+        Ok((e.active.p.v.get("labels").cloned().unwrap_or(Value::Null), e.active.set_key.clone(), e.active.p.clone()))
+    })?;
     let o = out.as_object_mut().unwrap();
     o.insert("first_iso".into(), json!(p.first_iso));
     o.insert("last_iso".into(), json!(p.new_last_iso));
@@ -861,7 +871,7 @@ fn round(q: &Value, raw: bool, clear: bool) -> R {
     }
     let mut leak = leak_count(&leak_text(&labels, &chat), &p.leak)?;
     if leak > 0 && clear {
-        let (cleared, hidden) = clear_leaks(&labels, &mut chat, &p.leak)?;
+        let (cleared, hidden) = clear_leaks(&shipped, &labels, &mut chat, &p.leak)?;
         leak = leak_count(&payload_text(&labels, &chat, false), &p.leak)?;
         o.insert("cleared".into(), json!(cleared));
         o.insert("hidden".into(), json!(hidden));

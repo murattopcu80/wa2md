@@ -1084,7 +1084,7 @@
     sc.scrollTop = sc.scrollHeight;
     await pause(1.0, 1.6);
     await settle(sc);
-    let stale = 0, steps = 0, back = 0;
+    let stale = 0, steps = 0, back = 0, backEnd = 0;
     // sayac kosulari O(satir sayisi): her 5 adimda bir hesaplanir, aradakilerde yalniz kalp atisi yenilenir
     const report = () => {
       if (steps % 5 !== 1) return beat({ phase: "collect", steps });
@@ -1109,10 +1109,12 @@
       report();
       if (stopRequested) { state.log(T("log_stopped")); break; }
       await checkpoint();
-      if (st.segs.length > 1 && back < 40) { // rows were jumped over: go back down until both sides are seen together
+      if (st.segs.length > 1 && !back) backEnd = Date.now() + 10000;
+      if (st.segs.length > 1 && (back < 40 || Date.now() < backEnd)) { // rows were jumped over: go back down until both sides are seen together
         back += 1;
         sc.scrollBy({ top: sc.clientHeight * 0.6 });
         await settle(sc);
+        if (back > 40) await sleep(200);      // the page loads the rows in its own time: that wait is not shortened by pace (issue #43)
         await yieldNow();
         continue;
       }

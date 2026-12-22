@@ -8,6 +8,7 @@ pub mod lists;
 pub mod packs;
 pub mod plain;
 pub mod pystr;
+pub mod suffix;
 pub mod tab;
 pub mod web;
 mod web_tables;

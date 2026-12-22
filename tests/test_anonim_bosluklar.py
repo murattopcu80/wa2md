@@ -144,7 +144,7 @@ class Locales(unittest.TestCase):
             with self.subTest(locale=loc):
                 md, _, _ = self.go(text)
                 body = md[md.index("**Kişi 1** 09:07"):]
-                self.assertRegex(body, r"Kişi \d+'e ve Kişi \d+'e selam, Kişi \d+ geldi mi\? Kişi \d+'yı da")
+                self.assertRegex(body, r"Kişi \d+'e ve Kişi \d+'e selam, Kişi \d+ geldi mi\? Kişi \d+'yi da")
                 self.assertRegex(body, r"dün Kişi \d+ abi aradı, Kişi \d+ bey ve Kişi \d+ abi de gelecek")
 
     def test_c_title_not_substituted_in_text(self):
@@ -254,7 +254,7 @@ class SystemPeople(unittest.TestCase):
     def test_system_person_all_forms_in_body(self):
         a = anon("14.11.2026 09:00 - Ali Veli, Arvo Kestel'i ekledi\n14.11.2026 09:01 - Ali Veli: selam\n")
         self.assertEqual(a.text("Arvo'ya, ARVO KESTEL, kestel'in, ArvoKestel, arvo.kestel"),
-                         "Kişi 2'ya, Kişi 2, Kişi 2'in, Kişi 2, Kişi 2")
+                         "Kişi 2'ye, Kişi 2, Kişi 2'nin, Kişi 2, Kişi 2")
 
     def test_emoji_in_contact_name(self):
         a = anon("14.11.2026 09:00 - Ali Veli, Tavro 🚒'yu ekledi\n14.11.2026 09:01 - Ali Veli: Tavro nerede\n")
@@ -315,7 +315,7 @@ class Dictionary(unittest.TestCase):
         self.assertIn("deniz kenarında umut var", md)                  # kucuk harf: sozcuk
         self.assertIn("Umut var mı", md)                               # cumle basi: dokunulmaz
         self.assertRegex(md, r"dün Kişi \d+ aradı")                    # cumle ortasinda buyuk harf
-        self.assertRegex(md, r"Kişi \d+'a sor")                        # ozel ad kesme eki
+        self.assertRegex(md, r"Kişi \d+'e sor")                        # ozel ad kesme eki
         self.assertRegex(md, r"\*\*Kişi 1\*\* 09:04\nKişi \d+ geldi")  # Ad + Soyad
         self.assertIn("12 Ekim'de Türk bayrağı", md)
         self.assertIn("Temel Satranç Eğitimi", md)
@@ -355,13 +355,13 @@ class ExtraNamesAndReview(unittest.TestCase):
     def test_extra_names_comma_and_file(self):
         out = os.path.join(self.tmp, "o1")
         run(self.src, "--out", out, "--ek-adlar", "Zorbek Tuvaq")
-        self.assertIn("Kişi 2 ile Kişi 2'e sorduk", self.md(out))
+        self.assertIn("Kişi 2 ile Kişi 2'ye sorduk", self.md(out))
         p = os.path.join(self.tmp, "adlar.txt")
         with open(p, "w", encoding="utf-8") as f:
             f.write("# yorum\nZorbek Tuvaq\n")
         out = os.path.join(self.tmp, "o2")
         code, o, e = run(self.src, "--out", out, "--extra-names", "@" + p)
-        self.assertIn("Kişi 2 ile Kişi 2'e sorduk", self.md(out))
+        self.assertIn("Kişi 2 ile Kişi 2'ye sorduk", self.md(out))
         self.assertIn("ek ad 2", o)
         self.assertNotIn("zorbek", (o + e).lower())
 

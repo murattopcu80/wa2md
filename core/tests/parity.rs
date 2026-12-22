@@ -47,6 +47,66 @@ fn configure(cfg: &Value, packs: &HashMap<String, Value>) -> Value {
 
 #[test]
 fn parity() {
+    replay(false);
+}
+
+/// Issue #38: with the suffixes after labels fitted to the labels, the replay of the whole corpus differs from the record
+/// in such suffixes only: every other byte of every masked text, and the stats and review words, are as recorded.
+#[test]
+fn the_suffix_rewrite_changes_suffixes_only() {
+    let changed = replay(true);
+    let wrong: Vec<&(String, String)> = changed.iter().filter(|(was, now)| !only_suffixes(was, now)).take(20).collect();
+    println!("suffix rewrite: {} recorded texts differ", changed.len());
+    assert!(changed.len() > 100, "the corpus has Turkish suffixes after labels: {}", changed.len());
+    assert!(wrong.is_empty(), "more than a suffix differs: {wrong:#?}");
+}
+
+/// The two texts are equal except for runs of letters right after a label (and its apostrophe)
+fn only_suffixes(was: &str, now: &str) -> bool {
+    let (a, b): (Vec<char>, Vec<char>) = (was.chars().collect(), now.chars().collect());
+    let apostrophe = |c: char| "'\u{2019}\u{2bc}\u{2018}\u{b4}\u{2032}".contains(c);
+    let unseen = |c: char| matches!(c, '\u{ad}' | '\u{200b}'..='\u{200f}' | '\u{2060}' | '\u{feff}') || plain::is_mark(c);
+    let part = |c: char| c.is_alphabetic() && !apostrophe(c) || unseen(c);
+    let label_before = |end: usize| {
+        let mut e = end;
+        while e > 0 && (apostrophe(a[e - 1]) || " *_~\"\u{201d}\u{bb})`".contains(a[e - 1]) || unseen(a[e - 1])) {
+            e -= 1;
+        }
+        let head: String = a[e.saturating_sub(24)..e].iter().collect();
+        let person = head.trim_end_matches('?').trim_end_matches(|c: char| c.is_ascii_digit());
+        // `Pers` and `<ph>`: the labels of a custom pack of the corpus
+        head.ends_with(']') || head.ends_with("<ph>")
+            || (person.len() < head.len() && ["Kişi ", "Kişi-", "Person ", "Person-", "Pers ", "Pers-", "Sohbet-", "Chat-"]
+                .iter().any(|w| person.ends_with(w)))
+    };
+    let (mut i, mut j) = (0, 0);
+    loop {
+        while i < a.len() && j < b.len() && a[i] == b[j] {
+            i += 1;
+            j += 1;
+        }
+        if i == a.len() && j == b.len() {
+            return true;
+        }
+        // back to the start of the letters in which they differ
+        while i > 0 && j > 0 && part(a[i - 1]) && a[i - 1] == b[j - 1] {
+            i -= 1;
+            j -= 1;
+        }
+        let run = |c: &[char], from: usize| from + c[from..].iter().take_while(|x| part(**x)).count();
+        let (x, y) = (run(&a, i), run(&b, j));
+        if a[i..x] == b[j..y] || x == i || y == j || x - i > 40 || y - j > 40 || !label_before(i) {
+            return false;
+        }
+        (i, j) = (x, y);
+    }
+}
+
+/// Replay the corpus. `fit`: with the suffix rewrite (issue #38), which the recorded engine did not have; the texts that
+/// then differ from the record are returned as (recorded, now) instead of counted as mismatches.
+fn replay(fit: bool) -> Vec<(String, String)> {
+    wa2md_core::suffix::off_for_test(!fit);
+    let mut changed = Vec::new();
     let path = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/corpus.jsonl.gz");
     let rd = BufReader::new(GzDecoder::new(std::fs::File::open(path).expect("corpus")));
     let only_t = std::env::var("PARITY_T").ok();
@@ -139,6 +199,10 @@ fn parity() {
                                c["count"], r["cfg"]);
             if !got["error"].is_null() {
                 run.diff(idx, &what, &c["r"], &got);
+            } else if let (true, "text", Some(was), Some(now)) = (fit, f, c["r"].as_str(), got["r"].as_str()) {
+                if was != now {
+                    changed.push((was.to_string(), now.to_string()));
+                }
             } else {
                 run.diff(idx, &what, &c["r"], &got["r"]);
             }
@@ -167,4 +231,5 @@ fn parity() {
         assert!(anon >= 1573 && calls >= 45186 && unit >= 32541, "parity: too few records (anon={anon} calls={calls} unit={unit})");
     }
     assert_eq!(run.mismatches, 0, "parity mismatches");
+    changed
 }
