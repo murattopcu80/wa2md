@@ -383,9 +383,9 @@ class TabRoundWithScriptedPage(unittest.TestCase):
         return e.getvalue()
 
     def test_export_warns_when_the_start_is_not_shown(self):
-        self.assertIn("not certain that the chat was read back to the asked start (waited; oldest day read: 2026-11-14)", self.export())
+        self.assertIn("not certain that the chat was read back to the asked start (waited; read back to: 2026-11-14)", self.export())
         self.assertIn("not certain that the chat was read back", self.export(state="none", end="phone"))
-        self.assertIn("istenen başlangıca kadar okunduğu kesin değil (waited; okunan en eski gün: 2026-11-14)", self.export("tr"))
+        self.assertIn("istenen başlangıca kadar okunduğu kesin değil (waited; geriye doğru okunan gün: 2026-11-14)", self.export("tr"))
         self.assertNotIn("not certain that", self.export(complete=True, end="from"))
         self.assertNotIn("not certain that", self.export(end=None))      # a checkpoint: said by its own note
 

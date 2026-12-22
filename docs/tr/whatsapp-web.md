@@ -84,9 +84,9 @@ WhatsApp Web bir albümün en çok dört fotoğrafını çizer; dördüncü kare
 
 | `end` | Anlamı |
 |---|---|
-| `from` | başlangıç gününden eski bir mesaj okundu |
+| `from` | okunan en üstteki mesajlar başlangıç gününden eski |
 | `boundary` | turun sınırına zaten ulaşılmıştı, en üstte daha eskisi gelmedi |
-| `max` | `max_messages` kadar mesaj okundu |
+| `max` | `max_messages` kadar mesaj okundu (`until_iso` ve sonrası sayılmaz) |
 | `chat_start` | sohbet burada başlıyor: en üstte WhatsApp'ın kendi ilk satırı (şifreleme notu) duruyor ve üstüne bir şey gelmedi. [U]: bu satır gerçek sayfada hiç görülmedi; o yoksa sohbetin başı olduğu söylenmez |
 | `waited` | bekleme süresinde daha eskisi gelmedi; sohbetin başı da olabilir, yüklemeyen bir sayfa da |
 | `phone` | WhatsApp Web daha eski mesajları yalnız telefondan veriyor (`--older-from-phone`) |
@@ -95,10 +95,11 @@ WhatsApp Web bir albümün en çok dört fotoğrafını çizer; dördüncü kare
 | `lost` | sohbet kapandı ya da başka bir sohbet açıldı. Başlangıcına ulaşmamış maskeli tur o zaman `gap` olarak reddedilir |
 | `limit` | kaydırma adımı sınırı |
 
-`collect.oldest` okunan en eski gün, `collect.gaps` boşluk sayısıdır. **`collect.complete` yalnız tur istenen başlangıca ulaştıysa doğrudur**: başlangıç gününden eski bir mesaj okundu (`date_from`), ya da sınırın bilinen bir mesajı (ya da sınırın bütün zamanlarından eski bir mesaj) bulundu, ya da sınır verilmediyse `max_messages` kadar mesaj var, ya da `chat_start`. Sınırlı turda `max_messages` yalnız kaydırmayı bitirir: tur o zaman tam sayılmaz.
+`collect.oldest` okumanın geriye ulaştığı gündür: tarihi görünen en üstteki beş mesajın en yeni günü (tek bir mesaj kanıt değildir: geç gelen bir mesaj daha yenilerin arasında durur). Bu, sıradan bir tura en çok yaklaşık bir kaydırma adımı (yaklaşık bir saniye) ekler. `collect.gaps` boşluk sayısıdır. **`collect.complete` yalnız tur istenen başlangıca ulaştıysa doğrudur**: bu beş mesaj başlangıç gününden eski (`date_from`), ya da sınırın bilinen bir mesajı bulundu (ya da beşi de sınırın bütün zamanlarından eski), ya da sınır verilmediyse `max_messages` kadar mesaj var, ya da `chat_start`. Sınırlı turda `max_messages` yalnız kaydırmayı bitirir: tur o zaman tam sayılmaz.
 
-- `complete: false` iken `state` `new` ya da `none` kalır, çünkü gerçekten orada başlayan kısa bir sohbet de aynı görünür: çağıran devam edebilir. Ama daha eski mesajlar eksik olabilir. **`complete: false` ile gelen `none`, yeni bir şey yok demek değildir: aralığı yeniden okuyun.** `complete: false` ile gelen `new` sonrasında eski sınırı koruyun ya da dönen ilk mesajdan önceki zamanı yeniden isteyin; yeni yanıtın sınırıyla eksik olanlar hiç gelmez.
-- İkinci bir tur aynı `oldest` gününde yine `waited` ile biterse sohbet büyük olasılıkla orada başlıyordur (kesin değil).
+- `complete: false` iken `state` `new` ya da `none` kalır, çünkü gerçekten orada başlayan kısa bir sohbet de aynı görünür: çağıran devam edebilir. Ama daha eski mesajlar eksik olabilir. **`complete: false` ile gelen `none`, yeni bir şey yok demek değildir: aralığı yeniden okuyun.** `complete: false` ile gelen `new` sonrasında eski sınırı koruyun; yeni yanıtın sınırıyla eksik olanlar hiç gelmez.
+- `max` sonrasında ilerlemenin yolu: eski sınırla ve daha büyük bir `max_messages` ya da `0` (sınırsız) ile yeniden isteyin. Aynı `max_messages` yine aynı en yeni mesajları getirir.
+- `waited` sonrasında ilerlemenin yolu: eski sınırla yeniden isteyin. İkinci tur da aynı `oldest` ve aynı satır sayısıyla (`collect.rows`; yeni mesaj gelmediyse) `waited` diye biterse sohbetin orada başladığını kabul edin ve o yanıtın sınırıyla devam edin; bundan sonra bilinen mesajlar bulunur ve turlar tam olur. Bu, çağıranın kararıdır, kanıt değildir. Eski mesajları kimse istemiyorsa `phone` sonrasında da aynı yol doğrudur. Başlangıç gününden önce yalnız bir ila dört mesajı olan bir sohbet de `waited` ile biter.
 - `export` ve `import` uyarı yazar. `--from` ve `--max-messages` olmadan yapılan aktarım bütün sohbeti ister; ilk satır görülmediyse uyarır.
 - Toplayıcı en üstte, son yeni satırdan sonra en çok 180 saniye bekler; beklemeler arasında listeyi biraz aşağı ve yukarı kaydırır, satır gelince hemen devam eder, **Durdur ve kaydet** ile hemen biter. Sohbetin gerçek başına kadar giden bir geçiş öncekinden yaklaşık 2 dakika uzun sürer (önceden yaklaşık 65 saniye beklenirdi). Sınıra zaten ulaşıldıysa ya da eski mesajlar yalnız telefondaysa süre 65 saniye kalır. Başlangıç gününde biten tur orada beklemez.
 

@@ -292,7 +292,7 @@ class Bundles(unittest.TestCase):
                [synth(i, stamp="[00:3%d, 14.11.2026] Naime: " % i, text="Merhaba") for i in range(2, 7)]
         a = self.part(1, final=True, rows=rows, total=1, end="from", opts={"from": "2026-11-14"})
         _, _, err = self.run_import(a)
-        self.assertIn("kesin değil (from; okunan en eski gün: 2026-11-14)", err)
+        self.assertIn("kesin değil (from; geriye doğru okunan gün: 2026-11-14)", err)
 
     def img(self, key, data=b"\xff\xd8jpegdata"):
         return {"key": key, "mime": "image/jpeg", "b64": base64.b64encode(data).decode()}
