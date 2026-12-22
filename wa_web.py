@@ -461,23 +461,21 @@ def import_bundles(inputs, out_dir, date_from=None, date_to=None, max_messages=N
     return done, failed
 
 
-def unread_in_range(at, kept, date_from=None, date_to=None, max_messages=None, boundary=None):
-    """How many of the unread rows (drawn but not read, issue #41) stand in what was asked for. at: the core's
+def unread_in_range(at, kept, date_from=None, date_to=None, max_messages=None):
+    """`import`: how many of the unread rows (drawn but not read, issue #41) stand in what was asked for. at: the core's
     [day, [hour, minute]] of these rows (resolve_when: a row without a date of its own takes its neighbours'); kept: the
-    minutes ('YYYY-MM-DDTHH:MM') of the messages that were selected; boundary: tab_round's, which takes no --max-messages.
-    A row whose place is unclear counts: no day, or no time on the day of a limit, or the minute of the boundary."""
+    minutes ('YYYY-MM-DDTHH:MM') of the messages that were selected. A row whose place is unclear counts: no day, or no
+    time on the day of the oldest selected one, or its minute. (A round in the tab counts in the page: countUnread.)"""
     low, high = _iso_day(date_from), _iso_day(date_to)
-    floor = min(kept) if max_messages and not boundary and kept and len(kept) >= max_messages else None
-    after, until = (boundary or {}).get("last_iso"), (boundary or {}).get("until_iso")
+    floor = min(kept) if max_messages and kept and len(kept) >= max_messages else None
     n = 0
     for day, hm in at:
         if day is None:
             n += 1
             continue
         minute = f"{day}T{hm[0]:02d}:{hm[1]:02d}" if hm else None
-        older = any(limit and (minute < limit if minute else day < limit[:10]) for limit in (floor, after))
-        late = until and (minute >= until if minute else day > until[:10])
-        if not (older or late or (low and day < low) or (high and day > high)):
+        older = floor and (minute < floor if minute else day < floor[:10])
+        if not (older or (low and day < low) or (high and day > high)):
             n += 1
     return n
 
@@ -694,9 +692,9 @@ def _iso_day(d):
     return d.isoformat() if hasattr(d, "isoformat") else (d or None)
 
 
-def _masked_payload(part, files, media_dir, lang, packs, complete, asked):
+def _masked_payload(part, files, media_dir, lang, packs, complete):
     """A masked row part -> the payload: the core's reply plus `lang`, `packs` (the option, None = auto), `collect`
-    (counts and flags of the collection; `asked`: the range of the round, for `unreadRows`) and `media_files` {media key: file name in media_dir} of the files that the
+    (counts and flags of the collection) and `media_files` {media key: file name in media_dir} of the files that the
     returned messages reference (the page sends no others; a file no returned message references is removed)."""
     p = dict(part.get("round") or {})
     used = {k for m in (p.get("chat") or {}).get("msgs", []) for k in (m.get("mf") or []) if k}
@@ -708,9 +706,8 @@ def _masked_payload(part, files, media_dir, lang, packs, complete, asked):
                 pass
     p["lang"], p["packs"] = lang, packs
     p["media_files"] = {k: files[k] for k in sorted(used) if k in files}
-    kept = [m["dt"] for m in (p.get("chat") or {}).get("msgs", []) if m.get("s")]
     p["collect"] = {"rows": part.get("rowCount") or 0, "emptyRows": part.get("emptyRows") or 0,
-                    "unreadRows": unread_in_range(part.get("unreadAt") or [], kept, **asked), "part": part.get("part"),
+                    "unreadRows": part.get("unreadRows") or 0, "part": part.get("part"),
                     "olderOnPhone": bool(part.get("olderOnPhone")), "stopped": bool(part.get("stopped")), "complete": complete}
     return p
 
@@ -781,10 +778,9 @@ def tab_round(page, chat, boundary=None, lang="tr", packs=None, media_dir=None, 
             f.write(base64.b64decode(item.get("b64", "")))
         files[key] = name
     deadline = time.monotonic() + timeout
-    asked = {"date_from": date_from, "date_to": date_to, "max_messages": int(max_messages or 0), "boundary": boundary}
 
     def partial():
-        return _masked_payload(snap, files, media_dir, lang, packs, False, asked) if snap else None
+        return _masked_payload(snap, files, media_dir, lang, packs, False) if snap else None
 
     while True:
         page.wait_for_timeout(poll_ms)
@@ -822,7 +818,7 @@ def tab_round(page, chat, boundary=None, lang="tr", packs=None, media_dir=None, 
     res = (status.get("results") or [{}])[0]
     if status.get("state") != "done" or res.get("error") or final is None:
         raise TabRoundError("collect", str(status.get("error") or res.get("error") or ""), partial())
-    payload = _masked_payload(final, files, media_dir, lang, packs, True, asked)
+    payload = _masked_payload(final, files, media_dir, lang, packs, True)
     payload["collect"].update(media=res.get("media", 0), missing=res.get("missing", 0), run_stopped=bool(status.get("stopped")))
     return payload
 

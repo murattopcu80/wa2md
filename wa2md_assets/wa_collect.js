@@ -697,9 +697,9 @@
         if (body.rows) { // the rows never leave: the core masks them here and only its reply goes into the part
           const rowCount = body.rows.length;
           this_reply = complete(maskFn(body.rows, body.gaps || 0));
-          const at = unreadFn ? unreadFn(body.rows) : [];   // after the round: the core has its language then
+          const unreadRows = unreadFn ? unreadFn(body.rows, this_reply) : 0;   // after the round: the core has its language then
           delete body.rows;
-          body = Object.assign(body, { masked: true, rowCount, round: this_reply, unreadAt: at });
+          body = Object.assign(body, { masked: true, rowCount, round: this_reply, unreadRows });
         }
       } else if (sealCfg) { // satirlar + sohbet adi yalniz muhurlu yukte; baslikta ad yok
         if (body.rows) {
@@ -1334,12 +1334,27 @@
       return Object.assign(row, { divider: st.divBefore.get(id) || null });
     }).filter(Boolean);
   }
-  // Mask mode: where the unread rows stand, for the count of those inside the asked range (wa_web.unread_in_range): the
-  // core's [day, [hour, minute]] of each (a row without a date of its own takes its neighbours'). No id, no text.
-  function unreadAt(core, rows, today) {
-    if (!rows.some((r) => r.unread)) return [];
+  // Mask mode: how many unread rows (issue #41) stand in what the round returns, counted here so that nothing of a single
+  // row leaves the page. The core dates them (a row without a date of its own takes its neighbours'); a row whose place is
+  // unclear counts: no day, or no time on the day of a limit, or the minute of the limit. The rows are those of the
+  // messages: with a boundary the ones after it (before until_iso), from / to / max do not apply then; without one from / to,
+  // and with a binding max none older than the oldest message returned. (`import` has the same rule: wa_web.unread_in_range.)
+  function countUnread(core, rows, today, reply, boundary, opts) {
+    if (!rows.some((r) => r.unread)) return 0;
     const when = core.call({ op: "web", f: "resolve_when", a: [rows, today] }).r;
-    return when.filter((_, i) => rows[i].unread);
+    const kept = ((reply && reply.chat && reply.chat.msgs) || []).filter((m) => m.s).map((m) => m.dt).sort();
+    const low = boundary ? null : opts.from, high = boundary ? null : opts.to;
+    const floor = boundary ? boundary.last_iso : opts.max && kept.length >= opts.max ? kept[0] : null;
+    const until = boundary && boundary.until_iso;
+    const two = (n) => String(n).padStart(2, "0");
+    return when.filter(([day, hm], i) => {
+      if (!rows[i].unread) return false;
+      if (!day) return true;
+      const at = hm ? day + "T" + two(hm[0]) + ":" + two(hm[1]) : null;
+      if (floor && (at ? at < floor : day < floor.slice(0, 10))) return false;
+      if (until && (at ? at >= until : day > until.slice(0, 10))) return false;
+      return !(low && day < low) && !(high && day > high);
+    }).length;
   }
   /** Rows the page listed and never drew. */
   const neverDrawn = (st) => st.order.filter((id) => !st.rows.has(id) && !st.pending.has(id)).length;
@@ -1360,7 +1375,8 @@
     await pause(1.0, 2.0);
     const chatNo = opts.mask ? (+opts.mask.chatNo || 1) + run.written : 0;
     const maskFn = opts.mask ? (rows, gaps) => run.core.call(maskRequest(opts.mask, title, rows, opts, chatNo, gaps)) : null;
-    const unreadFn = maskFn ? (rows) => unreadAt(run.core, rows, opts.mask.today || new Date().toLocaleDateString("sv-SE")) : null;
+    const unreadFn = maskFn ? (rows, reply) => countUnread(run.core, rows, opts.mask.today || new Date().toLocaleDateString("sv-SE"),
+      reply, opts.mask.boundary, opts) : null;
     const bundler = makeBundler(emit, title, opts.maxPartMb, !maskFn && opts.seal && opts.seal.kid && opts.seal.key ? opts.seal : null, run, maskFn, unreadFn);
     const st = await collectChat(title, opts, bundler);
     const rows = rowsOf(st);
@@ -1442,7 +1458,7 @@
     return status;
   }
 
-  window.__waCollect = { SEL, run, stop, loadCore, hookDownloads, stopped: () => stopRequested, seal, headerAad, listChats, openChat, parseRow, pickChat, normName, squash, partBlob, blobToB64, textOf, quoteText, shortId, mergeOrder, mergeSegments, makeBundler, stampDay };
+  window.__waCollect = { SEL, run, stop, loadCore, hookDownloads, stopped: () => stopRequested, seal, headerAad, listChats, openChat, parseRow, pickChat, normName, squash, partBlob, blobToB64, textOf, quoteText, shortId, mergeOrder, mergeSegments, makeBundler, stampDay, countUnread };
   if (window.__WA_OPTS) {
     const o = window.__WA_OPTS;
     delete window.__WA_OPTS;
