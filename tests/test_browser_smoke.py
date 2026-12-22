@@ -52,6 +52,10 @@ class Smoke(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         os.environ["WA_PACE"] = "0.02"
+        real = wa_web.collector_opts        # the wait at the top of a chat is 180 s (issue #46): shorter here
+        opts = mock.patch.object(wa_web, "collector_opts", lambda *a: dict(real(*a), topSec=20))
+        opts.start()
+        cls.addClassCleanup(opts.stop)
         cls.udd = tempfile.mkdtemp(prefix="wa_smoke_")
         cls.proc = subprocess.Popen(
             [CHROME, "--headless=new", f"--user-data-dir={cls.udd}", "--remote-debugging-port=0",

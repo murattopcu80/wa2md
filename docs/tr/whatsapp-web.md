@@ -78,11 +78,36 @@ WhatsApp Web bir albümün en çok dört fotoğrafını çizer; dördüncü kare
 - Eski bir albümü yeniden okumak için onun dakikaları istenir: `boundary={"last5": [], "last_iso": "<ondan bir dakika önce>", "until_iso": "<ondan bir dakika sonra>"}`.
 - [V] İngilizce sayfada (tek albüm). [U]: Türkçe düğme adları ve sayaç, albümdeki video (alınmaz). Başka bir dilde hiçbir düğmeye basılmaz, kalanlar eksik sayılır.
 
+### Kaydırma neden bitti, istenen başlangıca ulaşıldı mı
+
+`collect.end` (konsol yolunun paketinde de var) tek bir sabit sözcüktür:
+
+| `end` | Anlamı |
+|---|---|
+| `from` | okunan en üstteki mesajlar başlangıç gününden eski |
+| `boundary` | turun sınırına zaten ulaşılmıştı, en üstte daha eskisi gelmedi |
+| `max` | `max_messages` kadar mesaj okundu (`until_iso` ve sonrası sayılmaz) |
+| `chat_start` | sohbet burada başlıyor: en üstte WhatsApp'ın kendi ilk satırı (şifreleme notu) duruyor ve üstüne bir şey gelmedi. [U]: bu satır gerçek sayfada hiç görülmedi; o yoksa sohbetin başı olduğu söylenmez |
+| `waited` | bekleme süresinde daha eskisi gelmedi; sohbetin başı da olabilir, yüklemeyen bir sayfa da |
+| `phone` | WhatsApp Web daha eski mesajları yalnız telefondan veriyor (`--older-from-phone`) |
+| `stopped` | **Durdur ve kaydet** |
+| `gap` | satırlar atlandı (tur reddedilir, aşağıya bakın) |
+| `lost` | sohbet kapandı ya da başka bir sohbet açıldı. Başlangıcına ulaşmamış maskeli tur o zaman `gap` olarak reddedilir |
+| `limit` | kaydırma adımı sınırı |
+
+`collect.oldest` okumanın geriye ulaştığı gündür: tarihi görünen en üstteki beş mesajın en yeni günü (tek bir mesaj kanıt değildir: geç gelen bir mesaj daha yenilerin arasında durur). Metinsiz fotoğrafların böyle bir tarihi yoktur; tarihli mesaj beşten azsa `oldest` `null` olur, tarih ulaşılmış sayılmaz ve kaydırma sürer. Bu, sıradan bir tura en çok yaklaşık bir kaydırma adımı (yaklaşık bir saniye) ekler. `collect.gaps` boşluk sayısıdır. **`collect.complete` yalnız tur istenen başlangıca ulaştıysa doğrudur**: bu beş mesaj başlangıç gününden eski (`date_from`), ya da sınırın bilinen bir mesajı bulundu (ya da beşi de sınırın bütün zamanlarından eski), ya da sınır verilmediyse `max_messages` kadar mesaj var, ya da `chat_start`. Sınırlı turda `max_messages` yalnız kaydırmayı bitirir: tur o zaman tam sayılmaz.
+
+- `complete: false` iken `state` `new` ya da `none` kalır, çünkü gerçekten orada başlayan kısa bir sohbet de aynı görünür: çağıran devam edebilir. Ama daha eski mesajlar eksik olabilir. **`complete: false` ile gelen `none`, yeni bir şey yok demek değildir: eski sınırı koruyun ve aralığı yeniden okuyun** (böyle bir yanıtta `last5` yoktur). `complete: false` ile gelen `new` sonrasında eski sınırı koruyun; yeni yanıtın sınırıyla eksik olanlar hiç gelmez.
+- `max` sonrasında ilerlemenin yolu: eski sınırla ve daha büyük bir `max_messages` ya da `0` (sınırsız) ile yeniden isteyin. Aynı `max_messages` yine aynı en yeni mesajları getirir.
+- `waited` sonrasında ilerlemenin yolu: eski sınırla yeniden isteyin. İkinci tur da aynı `oldest` ve aynı satır sayısıyla (`collect.rows`; yeni mesaj gelmediyse) `waited` diye biterse sohbetin orada başladığını kabul edin ve o yanıtın sınırıyla devam edin (`none` sonrasında yeni sınır yoktur: eskisini koruyun); bundan sonra bilinen mesajlar bulunur ve turlar tam olur. Bu, çağıranın kararıdır, kanıt değildir. Eski mesajları kimse istemiyorsa `phone` sonrasında da aynı yol doğrudur. Başlangıç gününden önce yalnız bir ila dört tarihli mesajı olan ya da toplam beşten az tarihli mesajı olan bir sohbet de `waited` ile biter.
+- `export` ve `import` uyarı yazar. `--from` ve `--max-messages` olmadan yapılan aktarım bütün sohbeti ister; ilk satır görülmediyse uyarır.
+- Toplayıcı en üstte, son yeni satırdan sonra en çok 180 saniye bekler; beklemeler arasında listeyi biraz aşağı ve yukarı kaydırır, satır gelince hemen devam eder, **Durdur ve kaydet** ile hemen biter. Sohbetin gerçek başına kadar giden bir geçiş öncekinden yaklaşık 2 dakika uzun sürer (önceden yaklaşık 65 saniye beklenirdi). Sınıra zaten ulaşıldıysa ya da eski mesajlar yalnız telefondaysa süre 65 saniye kalır. Başlangıç gününde biten tur orada beklemez.
+
 ### Mesaj eksik olabilecek bir tur reddedilir
 
 Eksiksizlik kesin değilse tur `mismatch` durumuyla ve bir `reason` (neden) ile biter (sohbet de medya da dönmez):
 
-- `gap`: kaydırırken WhatsApp Web bazı satırları atladı ve geri kaydırınca iki yan birlikte görülemedi (`gaps` = kaç yerde).
+- `gap`: kaydırırken WhatsApp Web bazı satırları atladı ve geri kaydırınca iki yan birlikte görülemedi (`gaps` = kaç yerde) ya da istenen başlangıca ulaşılmadan sohbet kapandı (`collect.end` değeri `lost`).
 - `order`: satırlar tarih sırasında değil, bir mesaj üstündeki daha yeni bir mesajdan bir saat ya da daha eski (`order_back` = geriye adım sayısı). Birkaç dakika geç gelen mesajlar zaman sırasına konur.
 - `undated`: sayfadaki hiçbir mesajın tarihi yok (yalnız fotoğraf var, gün başlığı görülmedi). Daha yukarı kaydırmak (daha erken bir başlangıç tarihi) tura bir başlık ya da metin mesajı katar.
 - `count`: maskelenmiş sohbette beklenen sayıda mesaj yok (`n_real`, `n_new`).

@@ -8,6 +8,7 @@ pub mod rx;
 pub mod scan;
 pub mod secrets;
 pub mod system;
+pub mod tracking;
 
 use crate::packs::{Pack, PackData};
 use crate::pystr::*;

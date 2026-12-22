@@ -224,7 +224,7 @@ own Markdown until review round 1; the recorded requests still carry the option)
   check, which comes before its leak check and ends the round with its error 6).
 - `mismatch` with another `reason` (issue #36; then `gaps`, `order_back`, no `n_real`): the rows may miss messages, checked
   before anything else, also when nothing looks new. `gap`: the request's `gaps` > 0 (the collector could not see two
-  runs of rows side by side). `order`: a message stands 60 minutes or more before a newer one above it. Smaller steps
+  runs of rows side by side; also when the chat went away before the start was reached, wa_collect.js, issue #46). `order`: a message stands 60 minutes or more before a newer one above it. Smaller steps
   back are messages that arrived late: they are put in time order (stable), those after a known boundary message stay
   new. `order_back` = number of steps back. Messages without a stamp of their own (their
   date is borrowed) do not count in the check. Sorting, the time boundary and `until_iso` use one time per message
@@ -316,6 +316,15 @@ over one place the longer one names it, of two equally long ones the one with fe
 reader that is made by a text that comes after the start does not know names learned from other late texts; and of two
 senders who differ only in an accent, one whose own name holds a hidden character can get the label of the other. The frozen corpus replays its records with such characters without the
 readers (`plain_forms_off_for_test`); tests/hidden.rs covers them and compares both.
+
+### Tracking parameters of links (issue #10, after the port; `engine/tracking.rs`)
+`Anonymizer::text` takes them out of its result as the last step, after the masks of the readers are united and the
+suffixes fitted. The engine sees the text as written, so learned names, label numbers, `pend`, `pre`/`quiet` are those of
+the masking alone, and the result is its text with characters missing: no mask can be lost, whatever a cut joins. The
+places are found in the text as written (one pass) and carried over with `plain::changes`, the edit script that the
+readers use; a parameter with a mask over one of its ends stays. Labels inside a removed place are taken back from the
+statistics (`count_label`); the review words are not. Message hashes, boundaries and `raw` renders read the raw text and
+do not change. Test hook: `tracking::off_for_test` (tests/tracking.rs compares random texts with the masking alone).
 
 ### Order and state (kept as in Python)
 `config(lang, packs)` (= `init_lang`) -> `build_messages`, hashes, cut, `is_group`, `mark_system_lines` on the pack
