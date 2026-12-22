@@ -212,7 +212,7 @@ fn nothing_is_masked_less_than_before_nor_than_in_the_plain_text() {
     };
     let label = |t: &str| -> Vec<String> {
         // the words that are left readable: letters of a run that is no label
-        let t = seen(t).replace("Kişi-", "Kişi ");
+        let t = seen(t).replace("Kişi-", "Kişi ").replace("[kod]", " ");
         let mut v: Vec<String> = t.split(|c: char| !(c.is_alphanumeric() || c == '_')).filter(|w| w.chars().count() > 2)
             .map(|w| w.trim_end_matches("Kişi").to_string()).filter(|w| !w.is_empty()).collect();
         v.sort();
