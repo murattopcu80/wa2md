@@ -99,20 +99,27 @@ pub fn plain(s: &[char], form: Form) -> Option<Plain> {
             None => r.push((*c, i)),
         }
     }
-    // a keycap emoji on its own (`1` + VS16 + U+20E3) is no word; a number written with keycaps is
-    let keycap = |i: usize| -> bool {
-        let part = |x: char| matches!(x, '\u{fe0f}' | '\u{20e3}');
-        let (mut a, mut b) = (i, i + 1);
-        while a > 0 && part(r[a].0) {
-            a -= 1;
+    // a keycap emoji on its own (`1` + VS16 + U+20E3) is no word; a number written with keycaps is. One pass over the text:
+    // a run of these characters can be as long as a message.
+    let part = |x: char| matches!(x, '\u{fe0f}' | '\u{20e3}');
+    let alone = |x: Option<&(char, usize)>| x.map_or(true, |x| !uni::is_alnum(x.0) && !is_mark(x.0) && !is_hidden(x.0));
+    let mut keycap = vec![false; r.len()];
+    let mut b = 0;
+    while b < r.len() {
+        let a = b;
+        b += 1;
+        if part(r[a].0) {
+            continue;
         }
+        let mut key = false;
         while b < r.len() && part(r[b].0) {
+            key |= r[b].0 == '\u{20e3}';
             b += 1;
         }
-        let alone = |x: Option<&(char, usize)>| x.map_or(true, |x| !uni::is_alnum(x.0) && !is_mark(x.0) && !is_hidden(x.0));
-        matches!(r[a].0, '0'..='9' | '#' | '*') && r[a + 1..b].iter().any(|x| x.0 == '\u{20e3}')
-            && alone(a.checked_sub(1).and_then(|k| r.get(k))) && alone(r.get(b))
-    };
+        if key && matches!(r[a].0, '0'..='9' | '#' | '*') && alone(a.checked_sub(1).and_then(|k| r.get(k))) && alone(r.get(b)) {
+            keycap[a + 1..b].fill(true);
+        }
+    }
     let wordy = |x: Option<char>| x.map_or(false, |x| uni::is_alnum(x) || is_mark(x));
     let texty = |x: Option<char>| x.map_or(true, |x| x.is_ascii() || uni::is_alnum(x) || is_mark(x) || uni::is_space(x));
     let mut p = Plain { c: Vec::with_capacity(r.len()), at: Vec::with_capacity(r.len()) };
@@ -135,7 +142,7 @@ pub fn plain(s: &[char], form: Form) -> Option<Plain> {
             }
         }
         let (c, at) = r[i];
-        if matches!(c, '\u{fe0f}' | '\u{20e3}') && keycap(i) {
+        if keycap[i] {
             left = Some(c);
             p.c.push(c);
             p.at.push(at);

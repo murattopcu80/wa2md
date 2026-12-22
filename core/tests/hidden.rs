@@ -4,6 +4,7 @@
 //! Invented names and numbers only.
 
 use serde_json::{json, Value};
+use wa2md_core::plain::{plain_str, FORMS};
 
 fn call(q: Value) -> Value {
     serde_json::from_str(&wa2md_core::api::call(&q.to_string())).expect("reply is JSON")
@@ -210,6 +211,18 @@ fn the_bare_form_has_no_hidden_characters() {
     assert_eq!(plain[2], "Kişi 3 Kişi 3");
     let r = chat(&[("Naime Xandor", "selam"), ("Orhan Plimm", "selam"), ("Orhan Plimm", "Kony\u{301}a Konya"), ("Orhan Plimm", &third("\u{34f}"))]);
     assert_eq!(r[2], plain[2]);
+}
+
+/// Third review: a message that is one long run of such characters takes no noticeable time
+#[test]
+fn a_long_run_takes_no_time() {
+    let t = std::time::Instant::now();
+    for (a, b) in [("1", "\u{fe0f}\u{20e3}"), ("x", "\u{fe0f}\u{20e3}"), ("1", "\u{200b}"), ("a", "\u{301}"), ("", "1\u{fe0f}\u{20e3}")] {
+        for form in FORMS {
+            plain_str(&format!("{a}{} Xandor", b.repeat(100_000)), form);
+        }
+    }
+    assert!(t.elapsed().as_secs() < 5, "{:?}", t.elapsed());
 }
 
 /// Second review: hidden characters change the language packs that are selected; the plain form selects its own
