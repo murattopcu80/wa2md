@@ -1186,12 +1186,12 @@ impl Anonymizer {
             return self.text_as(s, m, None, title, cred, count);
         }
         let pend = if m.is_none() || m != self.cur { 0 } else { self.pend };
-        let person = cv(&self.a.person_word);
+        let words = self.label_words();
         let before = self.stats.clone();
         let mut res = self.text_as(s, m, None, title, cred, count);
         let mut last = self.pend;
         let mut most = std::mem::replace(&mut self.stats, before.clone());
-        let mut all = plain::subs(&c, &cv(&res), &person);
+        let mut all = plain::subs(&c, &cv(&res), &words);
         for (form, p) in &forms {
             self.pend = pend;
             let out = cv(&self.text_as(&st(&p.c), m, Some(*form), title, cred, count));
@@ -1201,7 +1201,7 @@ impl Anonymizer {
                 let e = most.entry(k).or_insert(0);
                 *e = v.max(*e);
             }
-            all = match (all, plain::subs(&p.c, &out, &person)) {
+            all = match (all, plain::subs(&p.c, &out, &words)) {
                 (Some(mut all), Some(new)) => {
                     all.extend(new.into_iter().map(|x| {
                         let (st, en) = plain::origin(&c, p, x.st, x.en);
@@ -1230,11 +1230,16 @@ impl Anonymizer {
         res
     }
 
+    /// The words that numbered labels start with: a person, a chat
+    fn label_words(&self) -> [Vec<char>; 2] {
+        [cv(&self.a.person_word), self.code.chars().take_while(|c| uni::is_alpha(*c)).collect()]
+    }
+
     /// A name that hidden characters both split and glue to other words (`selam|Xan|dor`, `|` a hidden character): the
     /// pieces of such a run are joined two by two and more, and a joined piece that is a name of its own is masked.
     fn glued_parts(&mut self, c: &[char], title: bool, all: &mut Vec<plain::Sub>) {
         let word = |x: char| (uni::is_alnum(x) && !plain::is_hidden(x)) || plain::is_mark(x);
-        let (pend, cur) = (self.pend, self.cur);
+        let (pend, cur, words) = (self.pend, self.cur, self.label_words());
         let mut i = 0;
         while i < c.len() {
             if !word(c[i]) {
@@ -1266,13 +1271,14 @@ impl Anonymizer {
                     if b - a + 1 == pieces.len() || all.iter().any(|s| s.st <= x && y <= s.en) {
                         continue;
                     }
-                    let one: String = c[x..y].iter().filter(|x| !plain::is_hidden(**x)).collect();
-                    if clen(&one) < 3 {
+                    let at: Vec<usize> = (x..y).filter(|i| !plain::is_hidden(c[*i])).collect();
+                    if at.len() < 3 {
                         continue;
                     }
-                    let out = self.text_as(&one, None, None, title, false, false);
-                    if out != one {
-                        all.push(plain::Sub { st: x, en: y, to: cv(&out) });
+                    let one: Vec<char> = at.iter().map(|i| c[*i]).collect();
+                    let out = cv(&self.text_as(&st(&one), None, None, title, false, false));
+                    for d in plain::subs(&one, &out, &words).unwrap_or_default().into_iter().filter(|d| d.en > d.st) {
+                        all.push(plain::Sub { st: at[d.st], en: at[d.en - 1] + 1, to: d.to });
                     }
                 }
             }

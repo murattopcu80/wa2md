@@ -331,29 +331,30 @@ ROWS = [
     ("T5N6", None, [f"Tel: {PHONE} Ofis Hasan Kaplo"], ["Tel: [telefon] Ofis {L1}"]),
     ("T5N6", None, [f"{PHONE} Ofis: Hasan Tavro", f"{PHONE} Sadece WhatsApp", f"{PHONE} Ofis Gebze"],
      ["[telefon] Ofis: {L1}", "[telefon] Sadece WhatsApp", "[telefon] Ofis Gebze"]),
-    # ==== 6. tur: sifir genislikli karakter (U+200B, U+200C, U+200D, U+2060) ve yumusak tire kapsam disindadir:
-    # ad ve metinde main'deki gibi kalir (silinmez, bosluk olmaz; ad eslesmesinde sozcuk siniridir)
+    # ==== 6. tur + issue #37: icinde sifir genislikli karakter (U+200B, U+200C, U+200D, U+2060) ya da yumusak tire olan metin iki
+    # kez maskelenir: yazildigi gibi (karakter sozcuk siniridir) ve okundugu gibi (karakter yok); birinin maskeledigi her yer
+    # maskelidir, kalan metin karakterlerini korur
     # ---- ZM: beklenen cikti ayni girdide main'in (onceki surum) ciktisidir. 'main:' notlu satirda dalin baska kurali (iletisim
     # alani, ticari ad) ek maske koyar; main'in maskeledigi her sey yine maskelidir. Ilk dort obek besinci incelemenin
     # bulgulari, dort karakterin her biriyle: yer adi parcasindan sonraki soyad, bolunmus adlardan sonraki soyad, buyuk harfe
     # yapisik soyad, tire ve hukuki bicim yanindaki ad
     ("ZM", None, ["Yetkili: İsta\u200bnbul Kaya"], ["Yetkili: {L1}\u200bnbul {L2}"]),   # main: yalniz soyad
-    ("ZM", None, ["E\u200bmine ile Deni\u200bz Kader geldi"], ["E\u200bmine ile Deni\u200bz {L1} geldi"]),
+    ("ZM", None, ["E\u200bmine ile Deni\u200bz Kader geldi"], ["{L2} ile Deni\u200bz {L1} geldi"]),
     ("ZM", None, ["Kelvor\u200bYılmaz geldi", "Yetkili\u200bKelvor\u200bYılmaz"], ["Kelvor\u200b{L1} geldi", "Yetkili\u200bKelvor\u200b{L1}"]),
     ("ZM", None, ["Mehmet\u200b-\u200bYılmaz", "Tic. Ltd. Şti.\u200bHüseyin", "LTD ŞTİ\u200bDemir"],
      ["{L1}\u200b-\u200b{L2}", "Tic. Ltd. Şti.\u200b{L3}", "LTD ŞTİ\u200b{L4}"]),
     ("ZM", None, ["Yetkili: İsta\u200cnbul Kaya"], ["Yetkili: {L1}\u200cnbul {L2}"]),   # main: yalniz soyad
-    ("ZM", None, ["E\u200cmine ile Deni\u200cz Kader geldi"], ["E\u200cmine ile Deni\u200cz {L1} geldi"]),
+    ("ZM", None, ["E\u200cmine ile Deni\u200cz Kader geldi"], ["{L2} ile Deni\u200cz {L1} geldi"]),
     ("ZM", None, ["Kelvor\u200cYılmaz geldi", "Yetkili\u200cKelvor\u200cYılmaz"], ["Kelvor\u200c{L1} geldi", "Yetkili\u200cKelvor\u200c{L1}"]),
     ("ZM", None, ["Mehmet\u200c-\u200cYılmaz", "Tic. Ltd. Şti.\u200cHüseyin", "LTD ŞTİ\u200cDemir"],
      ["{L1}\u200c-\u200c{L2}", "Tic. Ltd. Şti.\u200c{L3}", "LTD ŞTİ\u200c{L4}"]),
     ("ZM", None, ["Yetkili: İsta\u200dnbul Kaya"], ["Yetkili: {L1}\u200dnbul {L2}"]),   # main: yalniz soyad
-    ("ZM", None, ["E\u200dmine ile Deni\u200dz Kader geldi"], ["E\u200dmine ile Deni\u200dz {L1} geldi"]),
+    ("ZM", None, ["E\u200dmine ile Deni\u200dz Kader geldi"], ["{L2} ile Deni\u200dz {L1} geldi"]),
     ("ZM", None, ["Kelvor\u200dYılmaz geldi", "Yetkili\u200dKelvor\u200dYılmaz"], ["Kelvor\u200d{L1} geldi", "Yetkili\u200dKelvor\u200d{L1}"]),
     ("ZM", None, ["Mehmet\u200d-\u200dYılmaz", "Tic. Ltd. Şti.\u200dHüseyin", "LTD ŞTİ\u200dDemir"],
      ["{L1}\u200d-\u200d{L2}", "Tic. Ltd. Şti.\u200d{L3}", "LTD ŞTİ\u200d{L4}"]),
     ("ZM", None, ["Yetkili: İsta\u2060nbul Kaya"], ["Yetkili: {L1}\u2060nbul {L2}"]),   # main: yalniz soyad
-    ("ZM", None, ["E\u2060mine ile Deni\u2060z Kader geldi"], ["E\u2060mine ile Deni\u2060z {L1} geldi"]),
+    ("ZM", None, ["E\u2060mine ile Deni\u2060z Kader geldi"], ["{L2} ile Deni\u2060z {L1} geldi"]),
     ("ZM", None, ["Kelvor\u2060Yılmaz geldi", "Yetkili\u2060Kelvor\u2060Yılmaz"], ["Kelvor\u2060{L1} geldi", "Yetkili\u2060Kelvor\u2060{L1}"]),
     ("ZM", None, ["Mehmet\u2060-\u2060Yılmaz", "Tic. Ltd. Şti.\u2060Hüseyin", "LTD ŞTİ\u2060Demir"],
      ["{L1}\u2060-\u2060{L2}", "Tic. Ltd. Şti.\u2060{L3}", "LTD ŞTİ\u2060{L4}"]),
@@ -367,18 +368,18 @@ ROWS = [
     ("ZM", None, ["tamam\u00adtamsel", "yarın\u2060brin gelir", "tamam\u200dtamsel\u200cgeldi"],
      ["tamam\u00ad{P:Brin Tamsel}", "yarın\u2060{P:Brin Tamsel} gelir", "tamam\u200d{P:Brin Tamsel}\u200cgeldi"]),
     ("ZM", None, ["selam\u200bar\u200bvo", "selam\u200bali\u200bveli", "ar\u200bvo geldi"],
-     ["selam\u200bar\u200bvo", "selam\u200b{P:Ali Veli}\u200b{P:Ali Veli}", "ar\u200bvo geldi"]),
+     ["selam\u200b{P:Arvo Kestel}", "selam\u200bKişi-1", "{P:Arvo Kestel} geldi"]),
     ("ZM", None, ["selam\u200bmehmet", "33\u200bMehmet geldi"], ["selam\u200b{L1}", "33\u200b{L1} geldi"]),
     ("ZM", None, ["selam\u200bgeldi", "yük\u200dteslim", "tamam\u00adolur", "dorse\u2060yola çıktı"],
      ["selam\u200bgeldi", "yük\u200dteslim", "tamam\u00adolur", "dorse\u2060yola çıktı"]),
-    ("ZM", None, ["A\u200bLİ geldi", "ALİ geldi", "MER\u200bSİN", "T\u200bON"], ["A\u200bLİ geldi", "{P:Ali Veli} geldi", "MER\u200bSİN", "T\u200bON"]),
-    ("ZM", None, ["KAPLO NAKLİ\u200bYAT LTD. ŞTİ."], ["KAPLO NAKLİ\u200b[firma] LTD. ŞTİ."]),   # main: maske yok (ticari ad kurali)
+    ("ZM", None, ["A\u200bLİ geldi", "ALİ geldi", "MER\u200bSİN", "T\u200bON"], ["{P:Ali Veli} geldi", "{P:Ali Veli} geldi", "MER\u200bSİN", "T\u200bON"]),
+    ("ZM", None, ["KAPLO NAKLİ\u200bYAT LTD. ŞTİ."], ["[firma] NAKLİ\u200b[firma] LTD. ŞTİ."]),
     ("ZM", None, ["Meh\u200bmet geldi", "Meh\u00admet geldi", "Meh\u200cmet geldi", "Meh\u200dmet geldi", "Meh\u2060met geldi"],
-     ["Meh\u200bmet geldi", "Meh\u00admet geldi", "Meh\u200cmet geldi", "Meh\u200dmet geldi", "Meh\u2060met geldi"]),   # sinir (issue)
+     ["{L1} geldi"] + ["{L1} geldi"] * 4),
     ("ZM", None, ["İrtibat: Ha\u200dsan Tav\u200cro 0500 000 00 00"],
-     ["İrtibat: {L1}\u200dsan Tav\u200cro [telefon]"]),                          # main: yalniz telefon (iletisim alani)
+     ["İrtibat: {L1} [telefon]"]),
     ("ZM", PEOPLE + ("KAP\u200bLO TAVRO",), ["Kaplo geldi", "KAP\u200bLO geldi", "Tavro geldi"],
-     ["Kaplo geldi", "{P:KAP\u200bLO TAVRO} geldi", "{P:KAP\u200bLO TAVRO} geldi"]),
+     ["{P:KAP\u200bLO TAVRO} geldi", "{P:KAP\u200bLO TAVRO} geldi", "{P:KAP\u200bLO TAVRO} geldi"]),
     ("ZM", None, ["Mehmet\u200b, Yılmaz geldi", "(Mehmet\u200b) aradı", "Mehmet.\u200bYılmaz", "Hasan\u200c: geldi", "Naime!\u200dgeldi"],
      ["{L1}\u200b, {L2} geldi", "({L1}\u200b) aradı", "{L1}.\u200bYılmaz", "{L3}\u200c: geldi", "{L4}!\u200dgeldi"]),
     ("ZM", None, ["KAYSERI - Ada\u200bna", "İstanbul\u200bKaya geldi", "Adana\u200bMehmet aradı"],

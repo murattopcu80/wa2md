@@ -150,8 +150,9 @@ pub struct Sub {
 /// A piece of a text: (start, end, is it a label)
 type Token = (usize, usize, bool);
 
-/// runs of letters, runs of digits, labels (`[...]`, `<person> 12`, `<person> ?`) and single other characters
-fn tokens(c: &[char], person: &[char]) -> Vec<Token> {
+/// runs of letters, runs of digits, labels and single other characters. A label is `[...]` or a label word with its number
+/// (`Kişi 12`, `Kişi-12`, `Kişi ?`), also at the end of a run of letters (`selamKişi-1`).
+fn tokens(c: &[char], words: &[Vec<char>]) -> Vec<Token> {
     let digit = |x: char| uni::is_decimal(x);
     let letter = |x: char| !digit(x) && ((uni::is_alnum(x) && !is_hidden(x)) || x == '_' || is_mark(x));
     let run = |from: usize, of: &dyn Fn(char) -> bool| c[from..].iter().position(|x| !of(*x)).map_or(c.len(), |n| from + n);
@@ -160,11 +161,17 @@ fn tokens(c: &[char], person: &[char]) -> Vec<Token> {
         let (mut j, mut label) = (i + 1, false);
         if letter(c[i]) {
             j = run(i, &letter);
-            if !person.is_empty() && c[i..j] == *person && c.get(j) == Some(&' ') {
-                let k = if c.get(j + 1) == Some(&'?') { j + 2 } else { run(j + 1, &digit) };
-                if k > j + 1 {
-                    (j, label) = (k, true);
+            let k = match c.get(j) {
+                Some(' ' | '-') if c.get(j + 1) == Some(&'?') => j + 2,
+                Some(' ' | '-') => run(j + 1, &digit),
+                _ => 0,
+            };
+            if let Some(w) = words.iter().find(|w| k > j + 1 && !w.is_empty() && c[i..j].ends_with(w)) {
+                if j - i > w.len() {
+                    out.push((i, j - w.len(), false));
+                    i = j - w.len();
                 }
+                (j, label) = (k, true);
             }
         } else if digit(c[i]) {
             j = run(i, &digit);
@@ -202,9 +209,9 @@ fn mask_only(s: &[char], mut st: usize, mut en: usize, out: &[char], to: &[Token
 const MAX_EDITS: usize = 1500;
 
 /// The places where `out` differs from `s`, token by token (Myers' shortest edit script): `out` is `s` with these places
-/// replaced. `person`: the word of the person labels. None: too many places.
-pub fn subs(s: &[char], out: &[char], person: &[char]) -> Option<Vec<Sub>> {
-    let (ts, to) = (tokens(s, person), tokens(out, person));
+/// replaced. `words`: the words of the numbered labels. None: too many places.
+pub fn subs(s: &[char], out: &[char], words: &[Vec<char>]) -> Option<Vec<Sub>> {
+    let (ts, to) = (tokens(s, words), tokens(out, words));
     let same = |i: usize, j: usize| s[ts[i].0..ts[i].1] == out[to[j].0..to[j].1];
     let (n, m) = (ts.len() as isize, to.len() as isize);
     // forward pass: v[k] = the furthest i on diagonal k = i - j; `trace` keeps v of every number of edits
@@ -363,7 +370,7 @@ mod tests {
     fn subs_and_unite() {
         let s = cv("Ali geldi, Ali ve Veli gitti");
         let o = cv("Kişi 1 geldi, Kişi 1 ve Kişi 2 gitti");
-        let subs = |a: &[char], b: &[char]| subs(a, b, &cv("Kişi"));
+        let subs = |a: &[char], b: &[char]| subs(a, b, &[cv("Kişi"), cv("Sohbet")]);
         let d = subs(&s, &o).unwrap();
         assert_eq!(d.len(), 3);
         assert_eq!(st(&unite(&s, d)), st(&o));
@@ -381,6 +388,10 @@ mod tests {
         assert_eq!(d, vec![Sub { st: 13, en: 27, to: cv("[telefon]") }]);
         let d = subs(&cv("KestelAradı"), &cv("Kişi 2'Aradı")).unwrap();
         assert_eq!(d, vec![Sub { st: 0, en: 6, to: cv("Kişi 2'") }]);
+        let d = subs(&cv("Kestelaliveli dün"), &cv("KestelKişi-1 dün")).unwrap();
+        assert_eq!(d, vec![Sub { st: 6, en: 13, to: cv("Kişi-1") }]);
+        let d = subs(&cv("xandorDenemeGrubu"), &cv("xandorSohbet-1")).unwrap();
+        assert_eq!(d, vec![Sub { st: 6, en: 17, to: cv("Sohbet-1") }]);
         assert_eq!(subs(&cv("XandorVexlarXandor"), &cv("[1]Vexlar[2]")).unwrap(), vec![Sub { st: 0, en: 18, to: cv("[1][2]") }]);
         // the longer of two places that overlap gives the replacement
         let x = |st: usize, en: usize, to: &str| Sub { st, en, to: cv(to) };
