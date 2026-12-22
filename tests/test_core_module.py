@@ -65,6 +65,45 @@ class Module(unittest.TestCase):
 
 
 class NoRulesInTheHost(unittest.TestCase):
+    def test_a_collected_anonymizer_does_not_touch_a_request_in_progress(self):
+        """The garbage collector may run Anonymizer.__del__ between the steps of another request."""
+        msgs, _ = wa2md.parse("11/14/26, 9:00 AM - Ali Veli: selam\n11/14/26, 9:01 AM - Brin Tamsel: tamam\n")
+
+        class Memory:
+            """The memory of the module; drops the last handle right after the step `when`."""
+            def write(self, store, data, at):
+                memory.write(store, data, at)
+                if when == "write":
+                    dropped.clear()
+
+            def read(self, *a):
+                return memory.read(*a)
+
+        def run_and_drop(*a):
+            packed = run(*a)
+            if when == "run":
+                dropped.clear()
+            return packed
+
+        text = "Ali Veli bugün geldi, tamam mı?"
+        for when in ("write", "run"):
+            with self.subTest(after=when):
+                kept = wa2md.Anonymizer("Deneme", msgs, 1, None, group=False)
+                expected = kept.text(text)
+                dropped = [wa2md.Anonymizer("Deneme", msgs, 1, None, group=False)]
+                gone = dropped[0]._id
+                core = wa2md_core._CORE[0]
+                memory, run = core[1], core[4]
+                core[1], core[4] = Memory(), run_and_drop
+                try:
+                    self.assertEqual(kept.text(text), expected)
+                finally:
+                    core[1], core[4] = memory, run
+                self.assertEqual(dropped, [])
+                self.assertEqual(kept.text(text), expected)
+                with self.assertRaises(wa2md_core.CoreError):       # the handle is freed by the next request
+                    wa2md_core.call("anon_state", id=gone)
+
     def test_wa2md_py_defines_no_engine(self):
         with open(os.path.join(ROOT, "wa2md.py"), encoding="utf-8") as f:
             src = f.read()

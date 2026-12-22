@@ -24,6 +24,7 @@ except ImportError:     # run as a script in isolated mode (python -I wa2md.py):
 
 WASM = os.path.join(os.path.dirname(os.path.abspath(__file__)), "wa2md_assets", "wa2md_core.wasm")
 _CORE = []          # [[store, memory, alloc, free, call, request buffer, its size]] once loaded
+_RELEASED = []      # (handle, generation) of collected anonymizers, freed before the next request
 GENERATION = [0]    # counts the loads: handles and state of an earlier instance are gone after a reload
 
 
@@ -78,8 +79,22 @@ def _encode(req):
         return "".join("\ufffd" if 0xD800 <= ord(c) <= 0xDFFF else c for c in text).encode("utf-8")
 
 
+def release(handle, generation):
+    """Free an anonymizer of the core before the next request. Only notes it: the garbage collector calls this at any
+    moment, also between the steps of a request in progress, whose buffers a nested request would overwrite."""
+    _RELEASED.append((handle, generation))
+
+
 def call(op, **args):
     """One request to the core: op and its arguments -> the reply dict. A refusal raises CoreError."""
+    while _RELEASED:
+        handle, generation = _RELEASED.pop()
+        if _CORE and generation == GENERATION[0]:
+            _request("anon_free", id=handle)
+    return _request(op, **args)
+
+
+def _request(op, **args):
     if not _CORE:
         _CORE.append(_load())
     core = _CORE[0]
