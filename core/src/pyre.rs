@@ -2445,6 +2445,11 @@ impl Regex {
     /// Compile a pattern given in Python source syntax. `flags` may hold
     /// [`I`], [`M`], [`S`] and [`U`].
     pub fn new(pattern: &str, flags: u32) -> Result<Regex, String> {
+        Self::build(pattern, flags, true)
+    }
+
+    /// `gated: false` leaves the prefilters out (the reference of the tests: they must not change a result).
+    fn build(pattern: &str, flags: u32, gated: bool) -> Result<Regex, String> {
         if flags & !(I | M | S | U) != 0 {
             return Err(format!("unsupported flags 0x{:x}", flags & !(I | M | S | U)));
         }
@@ -2464,8 +2469,11 @@ impl Regex {
         c.code.push(Op::Success);
         let (lo, _) = getwidth(&tree);
         let minw = lo.min(u32::MAX as u128) as usize;
-        let start = Gate::at(&c.code, &c.sets, 0, false, &mut HashMap::new());
-        let gates = add_gates(&mut c.code, &c.sets);
+        let (start, gates) = if gated {
+            (Gate::at(&c.code, &c.sets, 0, false, &mut HashMap::new()), add_gates(&mut c.code, &c.sets))
+        } else {
+            (Gate { filter: None, behind: None }, Vec::new())
+        };
         let anchored = matches!(c.code[0], Op::At(AtCode::Beginning) | Op::At(AtCode::BeginningString));
         let groups = st.groups - 1;
         Ok(Regex {
@@ -2745,6 +2753,67 @@ mod tests {
         assert!(Regex::new(r"(a)\1", 0).is_err());
         let r = Regex::new(r"a{,2}b{", 0).unwrap();
         assert_eq!(spans(&r, "aaab{"), vec![vec![Some((1, 5))]]);
+    }
+
+    /// A random pattern of groups, alternatives, greedy and lazy repeats and look-around.
+    fn random_pattern(depth: usize, rnd: &mut dyn FnMut(usize) -> usize) -> String {
+        const ATOMS: &[&str] = &["a", "b", "1", " ", "ı", "[ab]", r"\w", r"\d", r"\s", "[^a]", ".", "(?i:B)", "(?i:[a-c])"];
+        const LOOK: &[&str] = &[r"\b", "^", "$", "(?!)", "(?<!a)", r"(?<!\w)", "(?<=a)", "(?=b)", "(?=[ab]b)", "(?!b)", "(?<!a1)"];
+        const REPEAT: &[&str] = &["", "", "", "*", "+", "?", "*?", "+?", "??", "{0,2}", "{1,2}?", "{2}"];
+        let mut out = String::new();
+        for _ in 0..1 + rnd(3) {
+            match rnd(6) {
+                0 => {
+                    out += LOOK[rnd(LOOK.len())];
+                    continue;
+                }
+                1 | 2 if depth > 0 => {
+                    let alts: Vec<String> = (0..1 + rnd(3))
+                        .map(|_| if rnd(8) == 0 { String::new() } else { random_pattern(depth - 1, rnd) }).collect();
+                    out += &format!("{}{})", if rnd(2) == 0 { "(" } else { "(?:" }, alts.join("|"));
+                }
+                _ => out += ATOMS[rnd(ATOMS.len())],
+            }
+            out += REPEAT[rnd(REPEAT.len())];
+        }
+        out
+    }
+
+    #[test]
+    fn prefilters_change_no_result() {
+        let mut x = 0x9E37_79B9_7F4A_7C15u64;
+        let mut rnd = move |k: usize| {
+            x ^= x << 13;
+            x ^= x >> 7;
+            x ^= x << 17;
+            (x >> 11) as usize % k
+        };
+        let letters = ['a', 'b', '1', ' ', 'ı', 'B', 'c', '\n', 'é', '中'];
+        let (mut compared, mut matched) = (0, 0);
+        for _ in 0..20_000 {
+            let p = random_pattern(3, &mut rnd);
+            let flags = [0, I, M][rnd(3)];
+            let (with, without) = match (Regex::new(&p, flags), Regex::build(&p, flags, false)) {
+                (Ok(a), Ok(b)) => (a, b),
+                (a, b) => {
+                    assert_eq!(a.is_err(), b.is_err(), "{p:?}");
+                    continue;
+                }
+            };
+            for _ in 0..8 {
+                let t: Vec<char> = (0..rnd(9)).map(|_| letters[rnd(letters.len())]).collect();
+                let (i, j) = (rnd(t.len() + 1), rnd(t.len() + 1));
+                let (i, j) = if rnd(2) == 0 { (0, t.len()) } else { (i.min(j), i.max(j)) };
+                let all = |r: &Regex| (r.find_iter(&t, i, j), r.match_at(&t, i, j), r.fullmatch(&t, i, j));
+                let (a, b) = (all(&with), all(&without));
+                assert_eq!(a, b, "{p:?} flags {flags} on {t:?} {i}..{j}");
+                compared += 1;
+                matched += !a.0.is_empty() as usize;
+            }
+        }
+        assert!(!take_exhausted());
+        println!("prefilters: {compared} texts compared, {matched} with a match");
+        assert!(compared > 100_000 && matched > 20_000);
     }
 
     #[test]

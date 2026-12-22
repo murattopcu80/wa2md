@@ -113,6 +113,32 @@ fn step_budget_fails_closed() {
     assert_eq!(r["msgs"][0]["parts"][0][1], "Merhaba, numaram [telefon]");
 }
 
+/// The cost of ordinary chat text in regex steps per byte of the request (issue #8): a count, so it does not depend on
+/// the machine. Every line passes the pattern of all names, phones and links, which must not enter each of its
+/// alternatives at each character.
+#[test]
+fn ordinary_text_stays_cheap() {
+    let tr = ["Fatura 1204 hazır, yarın öğleden sonra teslim edilecek", "Naime Hanım numarası 0500 000 11 22, akşam arayın",
+              "tamam abi sorun değil, ben hallederim", "Brin Tamsel Nakliyat ile konuştum, 3 palet var",
+              "https://example.com/liste?id=33 burada", "Ankara - İzmir 24 ton yük, 45.000 TL"];
+    let en = ["Invoice 1204 is ready, delivery tomorrow afternoon", "Please call Brin on 07700 900123 after six",
+              "ok no problem, I will sort it out", "Spoke to Tamsel Logistics Ltd, 3 pallets left",
+              "see https://example.com/list?id=33", "London to Leeds, 24 tonnes, 450 pounds"];
+    for (lang, lines, most) in [("tr", tr, 100), ("en", en, 100)] {
+        // a thread of its own: the largest request is counted per thread
+        let per_byte = std::thread::spawn(move || {
+            assert!(call(json!({"op": "config", "lang": lang, "packs": "auto", "pinned": null, "missing": []}))["error"].is_null());
+            let msgs: Vec<Value> = (0..1200).map(|i| json!({"s": ["Naime Xandor", "Orhan Plimm", "Brin Tamsel"][i % 3],
+                                                            "l": [format!("{} {}", lines[i % 6], i % 97)]})).collect();
+            let q = json!({"op": "mask_chat", "chat": "Deneme", "msgs": msgs, "chat_no": 1, "group": true, "no_media": true});
+            assert!(call(q.clone())["error"].is_null());
+            wa2md_core::pyre::max_request_steps_seen() / q.to_string().len() as u64
+        }).join().unwrap();
+        println!("ordinary text ({lang}): {per_byte} steps per byte");
+        assert!(per_byte <= most, "{lang}: {per_byte} steps per byte, at most {most}");
+    }
+}
+
 /// A segment that makes a pattern rescan (quadratic in its length) and then ends in a match: the next segment starts a
 /// new match attempt with a fresh attempt budget.
 fn rescan_segment(letters: usize, pairs: usize) -> String {
