@@ -390,7 +390,7 @@ PACK = LanguagePack(
         "aşı serum tedavi hastalık grip nezle ağrı sigorta poliçe görev proje plan program mülakat izin nöbet vardiya "
         "mesai mal eşya hediye davetiye davet nikah cenaze mevlit doğum gezi uçuş bilet hesap alacak faiz satış alış "
         "ihale teklif sorun problem mesele olay kaza kavga şikayet dert şans hayal fikir karar öneri tavsiye cümle "
-        "soyad yazı film dizi müzik şarkı oyun internet sayfa hava rüzgar kedi köpek inek keçi hayvan oyuncak "
+        "soyad yazı film dizi müzik şarkı oyun internet sayfa rüzgar kedi köpek inek keçi hayvan oyuncak "
         "öğretmen doktor arkadaş kardeş abla abi amca dayı teyze "
         # short nouns, inflected (a stem of two or three letters is not enough before these endings)
         "evi eve evle evini evine işi işle işini işine suyu suya suyla suyunu odayı odaya odayla odası odasını yolu "

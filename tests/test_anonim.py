@@ -551,7 +551,7 @@ class UnknownNameBeforeTitle(unittest.TestCase):
                     self.assertEqual(self.mask(text), [text])
 
     def test_beyin_is_brain_or_of_the_gentleman(self):
-        for text in ("kafada beyin yok", "kafasında beyin yok", "geçirdiği beyin kanaması", "zorlu beyin ameliyatı bitti",
+        for text in ("kafada beyin yok", "kafasında beyin yok", "geçirdiği beyin kanaması", "riskli beyin ameliyatı bitti",
                      "kafanda beynin yok"):
             with self.subTest(text=text):
                 self.assertEqual(self.mask(text), [text])
@@ -573,6 +573,8 @@ class UnknownNameBeforeTitle(unittest.TestCase):
         self.assertEqual(len(lines), 60)
         wrong = [x for x in lines if self.mask(x) != [x]]
         print(f"issue 40 measurement: {len(wrong)} of 60 ordinary sentences falsely masked", file=sys.stderr)
+        # counted once after the list was extended (44 before); not a target: do not add words because of this file
+        self.assertLessEqual(len(wrong), 6)
 
     def test_measured_names_are_all_masked(self):
         lines = self._measure("olcum-adlar.txt")
