@@ -74,8 +74,10 @@ fn only_suffixes(was: &str, now: &str) -> bool {
         }
         let head: String = a[e.saturating_sub(24)..e].iter().collect();
         let person = head.trim_end_matches('?').trim_end_matches(|c: char| c.is_ascii_digit());
-        head.ends_with(']') || (person.len() < head.len() && ["Kişi ", "Kişi-", "Person ", "Person-", "Sohbet-", "Chat-"]
-            .iter().any(|w| person.ends_with(w)))
+        // `Pers` and `<ph>`: the labels of a custom pack of the corpus
+        head.ends_with(']') || head.ends_with("<ph>")
+            || (person.len() < head.len() && ["Kişi ", "Kişi-", "Person ", "Person-", "Pers ", "Pers-", "Sohbet-", "Chat-"]
+                .iter().any(|w| person.ends_with(w)))
     };
     let (mut i, mut j) = (0, 0);
     loop {
