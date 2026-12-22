@@ -28,7 +28,7 @@ sys.path.insert(0, os.path.dirname(HERE))
 sys.path.insert(0, HERE)
 import wa2md  # noqa: E402
 import wa_web  # noqa: E402
-from test_browser_smoke import CHROME, FAKE, Args, sync_playwright  # noqa: E402
+from test_browser_smoke import CHROME, FAKE, Args, png_size, sync_playwright  # noqa: E402
 
 CSP = "script-src 'self' blob: 'wasm-unsafe-eval'"
 _SCRIPT = re.compile(r"<script>(.*)</script>", re.S)
@@ -89,8 +89,9 @@ class MaskedRound(unittest.TestCase):
     def tearDown(self):
         shutil.rmtree(self.tmp, ignore_errors=True)
 
-    def flow(self, fn, texts=None, burst=None):
-        """Attach as wa_web does, set the fixture's texts and burst, record everything that crosses from the page, run fn(page)."""
+    def flow(self, fn, texts=None, burst=None, rows=None):
+        """Attach as wa_web does, set the fixture's texts, burst and differently drawn rows, record everything that crosses
+        from the page, run fn(page)."""
         with sync_playwright() as pw:
             browser, page, ours = wa_web.attach(pw, self.udd, timeout_ms=30000)
             self.assertFalse(ours)
@@ -104,14 +105,14 @@ class MaskedRound(unittest.TestCase):
             page.evaluate = recording
             page.on("console", lambda m: self.crossed.append(m.text))
             # close the open chat of the fixture too: the collector opens it again and the page renders the new texts
-            real("""([t, b]) => { window.fakeTexts = t; window.fakeBurst = b;
+            real("""([t, b, r]) => { window.fakeTexts = t; window.fakeBurst = b; window.fakeRows = r;
                 document.querySelector('[data-testid=conversation-info-header-chat-title]').textContent = '';
-                document.getElementById('msgs').innerHTML = ''; }""", [texts, burst])
+                document.getElementById('msgs').innerHTML = ''; }""", [texts, burst, rows])
             try:
                 return fn(page)
             finally:
-                real("""() => { window.fakeTexts = window.fakeBurst = window.fakeOnThumb = window.fakeOnLook = window.fakeOnVisit = null;
-                    window.fakeIdPrefix = window.fakeSwitched = null; }""")
+                real("""() => { window.fakeTexts = window.fakeBurst = window.fakeRows = window.fakeOnThumb = window.fakeOnLook = null;
+                    window.fakeOnVisit = window.fakeIdPrefix = window.fakeSwitched = null; }""")
 
     def round(self, page, **kw):
         kw.setdefault("lang", "en")
@@ -292,6 +293,315 @@ class MaskedRound(unittest.TestCase):
         self.assertTrue(os.path.isfile(os.path.join(folder, "attachments.md")))
         _, md_plain, _ = self.write(plain, "p")
         self.assertEqual(md_plain.count(b"_(media not included)_"), 16)
+
+    # ---- albums with more pictures than tiles (issue #44)
+    # a viewer that somebody left open, on a picture of its own
+    OPEN_BEFORE = """async () => { const v = document.createElement('div'); v.setAttribute('data-testid', 'media-viewer-modal'); v.id = 'before';
+        v.innerHTML = '<div data-testid="media-image"><img src="' + await png(250) + '"></div>'; document.body.appendChild(v); }"""
+
+    def album_rounds(self, *rounds, burst=None):
+        """One masked round per (fakeAlbum spec, keywords of tab_round). -> [(payload, {message: (album field, numbers of the
+        saved pictures)}, state of the page)]: the size of a picture tells its number in the chat."""
+        def go(page):
+            out = []
+            for n, (spec, kw) in enumerate(rounds):
+                page.evaluate("""(a) => { window.fakeAlbum = a; window.shown = []; window.viewerOpens = window.badPress = 0; window.topAtOpen = undefined;
+                    document.querySelector('[data-testid=conversation-info-header-chat-title]').textContent = ''; }""", spec)
+                media = os.path.join(self.tmp, "album-%d" % n)
+                if spec.get("before"):
+                    page.evaluate(self.OPEN_BEFORE)
+                try:
+                    p = self.round(page, **dict({"boundary": ALL_NEW, "media_dir": media, "max_messages": len(spec["msgs"])}, **kw))
+                    page.wait_for_timeout(spec.get("openMs", 0))
+                    end = page.evaluate("""() => ({viewers: document.querySelectorAll('[data-testid=media-viewer-modal]').length,
+                        opens: window.viewerOpens, bad: window.badPress, shown: window.shown, back: window.topAtOpen === undefined ||
+                        Math.abs(document.getElementById('msgs').scrollTop - window.topAtOpen) < 2})""")
+                finally:
+                    page.evaluate("() => { window.fakeAlbum = null; document.querySelectorAll('#before').forEach(n => n.remove()); }")
+                got = {}
+                for i, m in enumerate((p.get("chat") or {}).get("msgs", [])):
+                    files = [p["media_files"].get(k) for k in m.get("mf") or [] if k]
+                    if m["mk"]:
+                        got[i] = (m.get("album"), [png_size(os.path.join(media, f)) - 210 for f in files])
+                print("album round", spec, {i: "%d/%s" % (len(v[1]), (v[0] or {}).get("expected", len(v[1]))) for i, v in got.items()}, end)
+                self.assertEqual((end["viewers"], end["bad"], end["back"]), (int(bool(spec.get("stuck"))), 0, True), "viewer closed, nothing else pressed, list in place")
+                out.append((p, got, end))
+            return out
+        out = self.flow(go, burst=burst)
+        self.assert_nothing_raw_crossed()
+        return out
+
+    @staticmethod
+    def full(first, n):
+        return {"expected": n, "fetched": n, "sure": True}, list(range(first, first + n))
+
+    def test_albums_of_5_7_and_16_pictures_are_complete(self):
+        (p, got, end), = self.album_rounds(({"msgs": ["Merhaba", 5, 7, "ara", 16, "son"]}, {}))
+        self.assertEqual(got, {1: self.full(0, 5), 2: self.full(5, 7), 4: self.full(12, 16)})
+        self.assertEqual((p["collect"]["media"], p["collect"]["missing"]), (28, 0))
+        self.assertEqual(p["collect"]["albums"], {"messages": 3, "expected": 28, "fetched": 28, "unsure": 0})
+        self.assertNotIn(" of ", _B64.sub(r"\1", "\n".join(json.dumps(x) for x in self.parts())))
+
+    def test_tiles_that_are_not_loaded_get_their_own_picture(self):
+        # the viewer opens at picture 1 whatever tile is clicked; 6 is the '+3' tile, 9 a single picture
+        blank, no_count = self.album_rounds(({"msgs": [3, 6, 1, 4], "blank": [0, 2, 4, 6, 9, 11]}, {}),
+                                            ({"msgs": [3, "a", 1], "blank": [0, 2, 3], "noCount": 1}, {}))
+        self.assertEqual(blank[1], {0: (None, [0, 1, 2]), 1: self.full(3, 6), 2: (None, [9]), 3: (None, [10, 11, 12, 13])})
+        self.assertEqual(blank[0]["collect"]["missing"], 0)
+        self.assertEqual(no_count[1], {0: (None, [1]), 2: (None, [3])})         # no counter, no evidence: missing
+        self.assertEqual(no_count[0]["collect"]["missing"], 2)
+
+    def test_an_album_with_a_gif_keeps_every_picture_in_its_place(self):
+        # a gif stands after the pictures of the tiles in the message's items (names of saved files hang on that), the viewer
+        # counts in the order of the page: gif 1 is second there and fourth here
+        spec = {"msgs": ["a", 6, 3], "gif": [1, 6], "other": {"1": 1, "6": 1}, "blank": [2, 8]}
+        (p, got, _), = self.album_rounds((spec, {}))
+        self.assertEqual(got, {1: ({"expected": 6, "fetched": 5, "sure": True}, [0, 2, 3, 4, 5]), 2: (None, [7, 8])})
+        six, three = p["chat"]["msgs"][1:]
+        self.assertEqual(six["mk"], ["image"] * 3 + ["gif"] + ["image"] * 2)
+        self.assertEqual([k is None for k in six["mf"]], [False] * 3 + [True] + [False] * 2)
+        self.assertEqual((three["mk"], [k is None for k in three["mf"]]), (["image", "image", "gif"], [False, False, True]))
+        self.assertEqual(p["collect"]["missing"], 2)
+
+    def test_tiles_drawn_anew_while_the_viewer_opens_keep_their_places(self):
+        # the page replaces a tile when its picture loads; several albums, as the order of removed elements is arbitrary
+        blank = [n for first in range(0, 20, 4) for n in range(first + 1, first + 4)] + [21, 22, 23]
+        (p, got, _), = self.album_rounds(({"msgs": [4] * 5 + [6], "blank": blank, "redraw": 1}, {}))
+        want = {i: (None, list(range(4 * i, 4 * i + 4))) for i in range(5)}
+        self.assertEqual(got, {**want, 5: self.full(20, 6)})
+        self.assertEqual(p["collect"]["missing"], 0)
+
+    def test_nothing_is_taken_from_a_viewer_that_was_open_before(self):
+        spec = {"msgs": ["a", 3, 1], "blank": [0, 3], "before": 1}
+        closes, stuck = self.album_rounds((spec, {}), (dict(spec, stuck=1), {}))
+        self.assertEqual(closes[1], {1: (None, [0, 1, 2]), 2: (None, [3])})
+        self.assertEqual(stuck[1], {1: (None, [1, 2]), 2: (None, [])})
+        self.assertEqual(stuck[0]["collect"]["missing"], 2)
+
+    def test_two_places_with_the_same_address_are_not_both_saved(self):
+        (p, got, _), = self.album_rounds(({"msgs": ["a", 8], "same": {"5": 4, "7": 1}}, {}))
+        self.assertEqual(got, {1: ({"expected": 8, "fetched": 6, "sure": True}, [0, 1, 2, 3, 4, 6])})
+        self.assertEqual(p["collect"]["missing"], 2)
+
+    def test_stop_right_after_the_click_leaves_no_viewer_open(self):
+        (p, got, end), = self.album_rounds(({"msgs": ["a", 7], "openMs": 700, "stopOnClick": 1}, {}))
+        self.assertEqual(got, {1: ({"expected": 7, "fetched": 4, "sure": False}, [0, 1, 2, 3])})
+        self.assertEqual(end["opens"], 1)
+
+    def test_an_album_without_msg_container_is_walked_like_the_others(self):
+        # issue #41 meets #44: own albums drawn without msg-container, one with a tile that is not loaded
+        (p, got, _), = self.album_rounds(({"msgs": ["a", 7, 5, 3, "b"], "bare": [1, 3], "blank": [3, 12]}, {}))
+        self.assertEqual(got, {1: self.full(0, 7), 2: self.full(7, 5), 3: (None, [12, 13, 14])})
+        self.assertEqual([m["own"] for m in p["chat"]["msgs"]], [False, True, False, True, False])
+        self.assertEqual([p["collect"][k] for k in ("missing", "emptyRows", "unreadRows")], [0, 0, 0])
+
+    def test_albums_whose_rows_the_list_has_dropped_are_fetched(self):
+        # 45 messages, three albums far apart; rows out of view leave the list, so the end of the scrolling shows only the oldest
+        text = lambda n: ["satir"] * n
+        msgs = text(3) + [6] + text(18) + [7] + text(16) + [5] + text(5)
+        for windowed in (True, "both"):
+            (p, got, end), = self.album_rounds(({"msgs": msgs}, {}), burst={"from": 999, "windowed": windowed})
+            self.assertEqual(got, {3: self.full(0, 6), 22: self.full(6, 7), 39: self.full(13, 5)})
+            self.assertEqual((p["n_new"], p["collect"]["missing"], end["opens"]), (45, 0, 3))
+            shutil.rmtree(os.path.join(self.tmp, "album-0"))
+
+    def test_the_viewer_never_leaves_the_album(self):
+        (_, got, end), (_, other, end2) = self.album_rounds(({"msgs": [1, 7, 6, 1], "opensAt": 4}, {}), ({"msgs": [2, 6, 1, "a"]}, {}))
+        self.assertEqual(got, {0: (None, [0]), 1: self.full(1, 7), 2: self.full(8, 6), 3: (None, [14])})
+        self.assertEqual(end["shown"], [11, 10, 9, 8, 9, 10, 11, 12, 13] + [4, 3, 2, 1, 2, 3, 4, 5, 6, 7])
+        self.assertEqual(other, {0: (None, [0, 1]), 1: self.full(2, 6), 2: (None, [8])})
+        self.assertEqual(end2["shown"], [2, 3, 4, 5, 6, 7])
+
+    def test_a_slow_picture_is_waited_for_and_one_that_never_comes_is_missing(self):
+        (p, got, _), = self.album_rounds(({"msgs": ["a", 8, "b"], "slow": {"4": 2500, "5": 0}, "other": {"6": 1}},
+                                          {"attachments": {"kinds": ["image"]}}))
+        self.assertEqual(got, {1: ({"expected": 8, "fetched": 6, "sure": True}, [0, 1, 2, 3, 4, 7])})
+        m = p["chat"]["msgs"][1]
+        self.assertEqual(m["mr"], [None] * 5 + ["album_rest"] * 2 + [None])
+        self.assertEqual([k is None for k in m["mf"]], [False] * 5 + [True] * 2 + [False])
+        self.assertEqual(p["collect"]["missing"], 2)
+
+    def test_a_viewer_that_ends_early_or_moves_wrongly_leaves_the_rest_missing(self):
+        ends, wrong, jump, xx = self.album_rounds(({"msgs": ["a", 9, 2], "ends": 6}, {}), ({"msgs": [5, 9, 5], "wrong": True}, {}),
+                                                  ({"msgs": ["a", 9, 2], "jump": {"5": 1}}, {}), ({"msgs": ["a", 9, 2], "labels": "xx"}, {}))
+        rest = lambda got, first: ({"expected": 9, "fetched": got, "sure": True}, list(range(first, first + got)))
+        self.assertEqual(ends[1][1], rest(6, 0))
+        self.assertEqual((len(ends[0]["chat"]["msgs"][1]["mk"]), ends[0]["collect"]["missing"]), (9, 3))
+        self.assertEqual(wrong[1][1], rest(4, 5))
+        self.assertEqual(jump[1][1], rest(5, 0))
+        self.assertEqual((xx[1][1], xx[2]["shown"]), (rest(4, 0), [0]))      # an unknown language: nothing is pressed
+
+    def test_the_number_comes_from_the_tile_and_the_counter_has_the_last_word(self):
+        tr, no_number, other, slash = self.album_rounds(({"msgs": ["a", 7], "labels": "tr"}, {}), ({"msgs": ["a", 7], "more": ""}, {}),
+                                                        ({"msgs": ["a", 7, 1], "more": 6}, {}), ({"msgs": ["a", 7, 1], "more": 6, "labels": "tr"}, {}))
+        for r in (tr, no_number, other):
+            self.assertEqual(r[1][1], self.full(0, 7))
+            self.assertEqual((len(r[0]["chat"]["msgs"][1]["mk"]), r[0]["collect"]["missing"]), (7, 0))
+        # '1 / 7' could be a date: with another number on the tile it is not taken
+        self.assertEqual(slash[1][1], ({"expected": 9, "fetched": 4, "sure": False}, [0, 1, 2, 3]))
+
+    def test_albums_without_more_pictures_than_tiles_stay_as_they_were(self):
+        (p, got, end), = self.album_rounds(({"msgs": [4, 2, "a", 1, 3]}, {}))
+        self.assertEqual(got, {0: (None, [0, 1, 2, 3]), 1: (None, [4, 5]), 3: (None, [6]), 4: (None, [7, 8, 9])})
+        self.assertEqual((end["opens"], p["collect"]["missing"]), (0, 0))
+        self.assertFalse(any("album" in m for m in p["chat"]["msgs"]) or "albums" in p["collect"])
+
+    def test_stop_in_the_middle_of_an_album_keeps_what_was_fetched(self):
+        (p, got, end), = self.album_rounds(({"msgs": [6, 16, "b"], "stop": 12}, {}))
+        self.assertEqual(got[1], ({"expected": 16, "fetched": 6, "sure": True}, [6, 7, 8, 9, 10, 11]))
+        self.assertEqual(got[0], ({"expected": 6, "fetched": 4, "sure": False}, [0, 1, 2, 3]))      # newest first
+        self.assertTrue(p["collect"]["run_stopped"])
+
+    def test_an_album_is_opened_only_when_it_is_asked_for_and_can_be_read_again(self):
+        spec = {"msgs": ["a", 7, "b"]}
+        first, no_media, kinds = self.album_rounds((spec, {}), (spec, {"media_dir": None}), (spec, {"attachments": {"kinds": ["document"]}}))
+        bound = {"last5": first[0]["last5"], "last_iso": first[0]["last_iso"]}
+        known, again = self.album_rounds((spec, {"boundary": bound}), (spec, {"boundary": {"last5": [], "last_iso": "2026-11-14T10:00",
+                                                                                           "until_iso": "2026-11-14T10:02"}}))
+        self.assertEqual([r[2]["opens"] for r in (no_media, kinds, known)], [0, 0, 0])
+        self.assertEqual((known[0]["state"], known[0]["collect"]["missing"], first[1][1]), ("none", 0, self.full(0, 7)))
+        k = lambda r, i: r[0]["chat"]["msgs"][i]["k"].split("-", 1)[1]
+        self.assertEqual(k(no_media, 1), k(first, 1))                       # the text pass and the media pass join
+        self.assertEqual(no_media[0]["chat"]["msgs"][1]["album"], {"expected": 7, "fetched": 0, "sure": False})
+        self.assertNotIn("mf", no_media[0]["chat"]["msgs"][1])
+        self.assertEqual((len(again[0]["chat"]["msgs"]), again[1][0]), (1, self.full(0, 7)))
+
+    def test_export_warns_about_pictures_behind_the_last_tile(self):
+        def set_album(spec):
+            with sync_playwright() as pw:
+                wa_web.attach(pw, self.udd, timeout_ms=30000)[1].evaluate("""(a) => { window.fakeAlbum = a;
+                    document.querySelector('[data-testid=conversation-info-header-chat-title]').textContent = ''; }""", spec)
+        set_album({"msgs": ["a", 9, "b"], "ends": 6})
+        try:
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()) as e:
+                rc = wa_web.cmd_export(Args(out=os.path.join(self.tmp, "out"), user_data_dir=self.udd, chats=CHAT, anonim=True,
+                                            no_media=False, max_messages=3))
+        finally:
+            set_album(None)
+        self.assertEqual(rc, 0, e.getvalue())
+        self.assertIn("6 of 9 pictures were saved", e.getvalue())
+
+    # ---- rows drawn without msg-container (issue #41)
+    OWN_ALBUM = {"kind": "album", "bare": True}
+
+    def test_both_album_forms_are_one_message_each_with_all_pictures(self):
+        rows = {30: {"kind": "album"},                                   # the known form: msg-container > media-album, incoming
+                31: self.OWN_ALBUM,                                      # as in the issue: own, role=group, no msg-container
+                32: {"kind": "audio", "bare": True},
+                33: dict(self.OWN_ALBUM, load="button", more=3),        # pictures not loaded yet, '+3' on the fourth cell
+                34: {"kind": "album", "more": 3},
+                35: dict(self.OWN_ALBUM, caption="Ben Naime, numaram 0532 000 00 00", forwarded=True, edited=True),
+                36: {"kind": "photo", "bare": True}}                     # incoming: told by the side it stands on
+        media = os.path.join(self.tmp, "media-albums")
+        p = self.flow(lambda page: self.round(page, boundary=ALL_NEW, media_dir=media), rows=rows)
+        self.assert_nothing_raw_crossed()
+        self.assertNotIn("Teklif", _B64.sub(r"\1", "\n".join(self.crossed)), "a label of a picture crossed the page boundary")
+        self.assertEqual((p["state"], p["n_new"]), ("new", 40))
+        msgs = p["chat"]["msgs"]
+        got = [(msgs[i]["mk"], msgs[i]["own"], msgs[i]["dt"], sum(k in p["media_files"] for k in msgs[i]["mf"]))
+               for i in sorted(rows)]
+        four = ["image"] * 4
+        six = ["image"] * 6         # '+3' (issue #44); this viewer has no counter, so the two without a tile stay missing
+        self.assertEqual(got, [(four, False, "2026-11-14T15:20", 4), (four, True, "2026-11-14T15:30", 4),
+                               (["audio"], False, "2026-11-14T16:00", 0), (six, True, "2026-11-14T16:10", 4),
+                               (six, False, "2026-11-14T16:20", 4), (four, True, "2026-11-14T16:30", 4),
+                               (["image"], False, "2026-11-14T17:00", 1)])
+        self.assertEqual([msgs[i].get("album") for i in (31, 33, 34, 35)],
+                         [None] + [{"expected": 6, "fetched": 4, "sure": False}] * 2 + [None])
+        self.assertEqual(p["collect"]["albums"], {"messages": 2, "expected": 12, "fetched": 8, "unsure": 2})
+        self.assertEqual(p["collect"]["missing"], 5)        # 2 + 2 pictures and the voice message, each once
+        notes = [[k for k, _ in msgs[i]["parts"]].count("note") for i in (31, 35)]
+        self.assertEqual(notes, [0, 1], "forwarded is read as on other rows")
+        self.assertTrue(any(k == "text" and v.endswith("numaram [phone]") for k, v in msgs[35]["parts"]), msgs[35]["parts"])
+        self.assertEqual((p["collect"]["emptyRows"], p["collect"]["unreadRows"]), (0, 0))
+
+    # 36, 37: a kind the collector does not read, without and with msg-container; 39: a picture whose side does not show
+    UNREAD = {36: {"kind": "poll", "bare": True, "separator": True}, 37: {"kind": "poll"},
+              39: {"kind": "photo", "bare": True, "noside": True}}
+
+    def test_a_row_that_is_drawn_but_not_read_is_counted_apart(self):
+        p = self.flow(lambda page: self.round(page, boundary=ALL_NEW, max_messages=35), rows=self.UNREAD)
+        self.assert_nothing_raw_crossed()
+        self.assertNotIn("Gizli", "\n".join(self.crossed))
+        self.assertEqual(p["state"], "new")
+        minutes = [m["dt"][11:] for m in p["chat"]["msgs"]]
+        self.assertEqual((len(minutes), minutes[-2:]), (37, ["16:30", "17:20"]),
+                         "no message for the poll rows, the line or the picture of no side")
+        self.assertEqual((p["collect"]["emptyRows"], p["collect"]["unreadRows"]), (0, 3))
+
+    def test_a_side_once_seen_is_kept_and_a_row_unclear_at_first_is_read_later(self):
+        album = self.OWN_ALBUM
+        rows = {31: {"kind": "loading", "bare": True, "notick": True,     # own by the side its placeholder stands on
+                     "then": dict(album, noside=True)},                   # later the pictures, as wide as the list
+                33: {"kind": "time", "bare": True, "noside": True,        # unclear at first
+                     "then": album},                                      # later the side shows
+                35: {"kind": "time", "bare": True, "notick": True,        # only the time: not a side
+                     "then": dict(album, noside=True)}}
+        media = os.path.join(self.tmp, "media-later")
+        p = self.flow(lambda page: self.round(page, boundary=ALL_NEW, media_dir=media, max_messages=35), rows=rows)
+        msgs = {m["dt"][11:]: m for m in p["chat"]["msgs"][-10:]}
+        got = [(t, msgs[t]["mk"], msgs[t]["own"], sum(k in p["media_files"] for k in msgs[t]["mf"])) for t in ("15:30", "16:10")]
+        self.assertEqual(got, [("15:30", ["image"] * 4, True, 4), ("16:10", ["image"] * 4, True, 4)])
+        self.assertNotIn("16:30", msgs, "a picture row of no side is given to nobody")
+        self.assertEqual((p["collect"]["emptyRows"], p["collect"]["unreadRows"]), (0, 1))
+
+    def test_only_unread_rows_of_the_asked_range_count_and_a_sticker_is_none(self):
+        poll, sticker = {"kind": "poll"}, {"kind": "sticker"}
+        rows = {18: poll,                        # 13.11: before `from` and before the boundary
+                26: poll,                        # 14.11 14:20: before the boundary
+                27: sticker, 36: {"kind": "poll", "bare": True}, 37: dict(sticker, bare=True), 38: sticker}
+
+        def go(page):
+            counts = []
+            for kw in ({"boundary": {"last5": [], "last_iso": "2026-11-14T15:00"}, "max_messages": 30},
+                       {"date_from": "2026-11-14", "max_messages": 30}, {"max_messages": 5},
+                       # as for the messages, date_from does not apply after a boundary
+                       {"boundary": {"last5": [], "last_iso": "2026-11-14T15:00"}, "date_from": "2026-11-15", "max_messages": 30}):
+                page.evaluate("""() => { document.querySelector('[data-testid=conversation-info-header-chat-title]').textContent = '';
+                    document.getElementById('msgs').innerHTML = ''; }""")
+                p = self.round(page, **kw)
+                counts.append((p["state"], p["collect"]["unreadRows"]))
+            return counts
+        self.assertEqual(self.flow(go, rows=rows), [("new", 1), ("new", 2), ("new", 1), ("new", 1)])
+        sent = [x for x in self.parts() if x.get("masked")]
+        self.assertEqual([x["unreadRows"] for x in sent if x.get("final")], [1, 2, 1, 1])
+        self.assertFalse([x for x in sent if "unreadAt" in x], "the places of single rows left the page")
+
+    def test_a_bare_row_that_fills_late_is_read_and_each_lost_row_is_counted_once(self):
+        # with the second look (issue #28): 9 is never drawn; 33 (own) shows its time only and gets its pictures 2 s after its
+        # visit; 35 shows its time only for good
+        time_only = {"kind": "time", "bare": True}
+        p, visits = self.visits({"from": 40, "empty": [9]}, """window.fakeOnVisit = (i, row) => {
+            if (i !== 33 || window.fakeSwitched) return;
+            window.fakeSwitched = true;
+            setTimeout(() => { const el = row.querySelector('[data-late]');
+                el.innerHTML = decodeURIComponent(el.dataset.late); el.removeAttribute('data-late'); }, 2000); };""",
+            unread_seconds=20, max_messages=37,
+            rows={33: dict(time_only, late=self.OWN_ALBUM), 35: dict(time_only, notick=True)})
+        msgs = {m["dt"][11:]: m for m in p["chat"]["msgs"][-10:]}
+        self.assertEqual((msgs["16:10"]["mk"], msgs["16:10"]["own"], sum(k in p["media_files"] for k in msgs["16:10"]["mf"])),
+                         (["image"] * 4, True, 4))
+        self.assertNotIn("16:30", msgs)
+        self.assertEqual((p["state"], p["collect"]["emptyRows"], p["collect"]["unreadRows"]), ("new", 1, 1))
+        self.assertGreaterEqual(visits.get(35, 0), 1, "a row with its time only is visited again")
+
+    def test_export_warns_about_rows_drawn_but_not_read(self):
+        def set_rows(rows):
+            with sync_playwright() as pw:
+                page = wa_web.attach(pw, self.udd, timeout_ms=30000)[1]
+                page.evaluate("""(r) => { window.fakeRows = r;
+                    document.querySelector('[data-testid=conversation-info-header-chat-title]').textContent = '';
+                    document.getElementById('msgs').innerHTML = ''; }""", rows)
+        args = Args(out=os.path.join(self.tmp, "out"), user_data_dir=self.udd, chats=CHAT, anonim=True, no_media=True,
+                    max_messages=35)
+        set_rows(self.UNREAD)
+        try:
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()) as e:
+                rc = wa_web.cmd_export(args)
+        finally:
+            set_rows(None)
+        self.assertEqual(rc, 0, e.getvalue())
+        self.assertIn("3 messages were drawn by WhatsApp Web but could not be read", e.getvalue())
 
     # ---- all attachments (issue #34)
     COUNTERS = "() => [window.downloads, window.menuDeletes, window.mediaTouches, window.viewerOpens, window.browserDownloads]"
@@ -476,7 +786,7 @@ class MaskedRound(unittest.TestCase):
         self.assert_burst_pictures({"last5": [], "last_iso": "2026-11-14T17:20"}, {"from": 39, "slowDl": 5000})
 
     # ---- the second look stays bounded (issue #28)
-    def second_look(self, burst, action=None, boundary=ALL_NEW, seconds=None, unread_seconds=None, max_messages=40):
+    def second_look(self, burst, action=None, boundary=ALL_NEW, seconds=None, unread_seconds=None, max_messages=40, rows=None):
         """A round with media on a burst chat. action: JS that sets window.fakeOnLook(i), called at every click on a
         thumbnail of message i during the second look. seconds: the time for pictures, unread_seconds: the
         time for messages never read. max_messages: fewer than 40 if rows stay empty, or the collector waits a minute for older
@@ -495,7 +805,7 @@ class MaskedRound(unittest.TestCase):
             with mock.patch.object(wa_web, "_RUN_JS", run_js):
                 p = self.round(page, boundary=boundary, media_dir=media, max_messages=max_messages)
             return p, page.evaluate("() => window.fakeLook"), page.evaluate("() => document.getElementById('msgs').scrollTop")
-        return self.flow(go, burst=burst)
+        return self.flow(go, burst=burst, rows=rows)
 
     NEVER = {"from": 34, "lazyMs": 10 ** 9}     # six pictures at the end that never load
 
