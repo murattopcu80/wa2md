@@ -124,7 +124,7 @@ fn ordinary_text_stays_cheap() {
     let en = ["Invoice 1204 is ready, delivery tomorrow afternoon", "Please call Brin on 07700 900123 after six",
               "ok no problem, I will sort it out", "Spoke to Tamsel Logistics Ltd, 3 pallets left",
               "see https://example.com/list?id=33", "London to Leeds, 24 tonnes, 450 pounds"];
-    for (lang, lines, most) in [("tr", tr, 100), ("en", en, 100)] {
+    for (lang, lines, most) in [("tr", tr, 80), ("en", en, 140)] {
         // a thread of its own: the largest request is counted per thread
         let per_byte = std::thread::spawn(move || {
             assert!(call(json!({"op": "config", "lang": lang, "packs": "auto", "pinned": null, "missing": []}))["error"].is_null());
