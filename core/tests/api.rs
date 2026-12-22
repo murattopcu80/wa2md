@@ -113,6 +113,44 @@ fn step_budget_fails_closed() {
     assert_eq!(r["msgs"][0]["parts"][0][1], "Merhaba, numaram [telefon]");
 }
 
+/// A segment that makes a pattern rescan (quadratic in its length) and then ends in a match: the next segment starts a
+/// new match attempt with a fresh attempt budget.
+fn rescan_segment(letters: usize, pairs: usize) -> String {
+    format!("{}{} brin.tamsel@example.com ", "a".repeat(letters), "1 ".repeat(pairs))
+}
+
+/// The budget holds for the whole request, not only for each match attempt (issue #30): a line of several segments,
+/// each within the attempt budget, must fail closed.
+#[test]
+fn request_budget_sums_the_attempts() {
+    const ATTEMPT: u64 = 4_000_000;
+    let round = |k: usize| {
+        let row = json!({"id": "3EB0000000000001", "system": null, "out": false, "stamp": "[10:01, 19.12.2026] Naime Xandor: ", "meta": "10:01",
+                         "author": "Naime Xandor", "text": rescan_segment(2000, 1000).repeat(k), "quote": null, "deleted": false,
+                         "forwarded": false, "media": [], "divider": null});
+        call(json!({"op": "tab_round", "rows": [row], "chat": "Naime Xandor", "today": "2026-12-21", "lang": "tr", "packs": null,
+                    "select": {"from": null, "to": null, "max": null}, "opts": {"regex_steps": ATTEMPT}}))
+    };
+    let failed = json!({"error": "regex step limit exceeded", "reset": true});
+    let one = round(1);
+    assert!(one["error"].is_null(), "one segment stays within the budgets: {one}");
+    assert!(wa2md_core::pyre::max_steps_seen() <= ATTEMPT);
+    assert_eq!(round(10), failed, "ten segments must run out of the request budget");
+    // the account is per request: the next round starts with a full one
+    assert!(round(1)["error"].is_null());
+}
+
+/// The same for the ops of the host (`mask_chat`), whose budget also grows with the length of the request.
+#[test]
+fn host_request_budget_sums_the_attempts() {
+    let mask = |text: String| {
+        assert!(call(json!({"op": "config", "lang": "tr", "packs": ["tr"], "pinned": null, "missing": [], "regex_steps": 51_000_000u64}))["error"].is_null());
+        call(json!({"op": "mask_chat", "chat": "Deneme", "msgs": [{"s": "Naime Xandor", "l": [text]}], "chat_no": 1, "group": false, "no_media": true}))
+    };
+    assert!(mask(rescan_segment(10_000, 5_000))["error"].is_null(), "one segment stays within the budgets");
+    assert_eq!(mask(rescan_segment(10_000, 5_000).repeat(8)), json!({"error": "regex step limit exceeded", "reset": true}));
+}
+
 /// A 200,000-character line through `tab_round` with the round's default budget (`tab::TAB_STEP_LIMIT` per match
 /// attempt): the round answers (masked) or fails closed.
 #[test]
