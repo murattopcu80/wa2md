@@ -64,7 +64,8 @@ fn tab_parity() {
     }
     println!("tab parity: records={n} mismatches={} ({})", run.mismatches,
              states.iter().map(|(k, v)| format!("{k}={v}")).collect::<Vec<_>>().join(", "));
-    println!("pyre max steps: {} (limit {})", wa2md_core::pyre::max_steps_seen(), wa2md_core::pyre::step_limit());
+    println!("pyre max steps: {} (limit {}), max steps of a request: {}", wa2md_core::pyre::max_steps_seen(),
+             wa2md_core::pyre::step_limit(), wa2md_core::pyre::max_request_steps_seen());
     // the replay cannot pass empty: the recorded file has 115 rounds, of every state
     assert!(n >= 115, "tab parity: only {n} records read");
     for (state, least) in [("new", 67), ("none", 31), ("leak", 8), ("leak-raw", 7), ("mismatch", 1)] {

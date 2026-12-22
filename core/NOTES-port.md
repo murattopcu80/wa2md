@@ -50,12 +50,20 @@ over the budget ends as "no match" and raises a flag; while the flag is up every
 thread is dropped (anonymizers and caches could hold results of the cut-short match). Hosts: `wa2md_core.call`
 raises `CoreError` and starts from a fresh instance; in the tab `core.call` throws, the collector reports the fixed
 text `wa2md core: regex step limit exceeded` and emits no chat and no media.
-- The unit is ONE MATCH ATTEMPT, not a request: a request makes many attempts, each with the full budget.
+- Two budgets: one for a MATCH ATTEMPT and one for the whole REQUEST. `find_iter` and `sub` start a new attempt for
+  every match and a request runs many patterns, so the steps of all its attempts are summed as well (plus the
+  characters the start filter of a search skips); an attempt gets at most what is left of the request. Running out of
+  either ends the same way.
 - Host budget: `pyre::DEFAULT_STEP_LIMIT` = 5,000,000,000; `config {regex_steps: n}` sets another one (0: the
   default).
 - Tab budget: `tab_round` runs with a budget of its own, `tab::TAB_STEP_LIMIT` = 1,000,000,000 (about 20 times the
   measured maximum), or `opts.regex_steps` of the request; the host budget is back in force when the round returns.
   It is smaller because the round runs in the owner's live tab.
+- Request budget: `pyre::REQUEST_ATTEMPTS` = 3 attempt budgets, so 3,000,000,000 for a tab round, whatever its length.
+  A host request gets 2,000 steps per byte on top (`api::STEPS_PER_BYTE`): `mask_chat` masks a whole export in one
+  request, and a long export must not fail for its length. Measured on synthetic chats of short lines (3,000 to 10,000
+  messages, up to 1,000 participants): 137 to 346 steps per byte in Turkish and English. Largest request of the
+  recorded data: parity corpus 111,099,641; tab records 1,369,071; web records 18,592.
 - Measured maximum of one attempt (`cargo test --release -- --nocapture`, lines "pyre max steps"): parity corpus
   48,800,000; pyre diff 18,421,910; tab records 61,037; web records 251. The host default is 102 times the largest.
   The 48,800,000 belong to the engine's combined pattern of links, addresses and handles (`_special`; one
@@ -67,8 +75,8 @@ text `wa2md core: regex step limit exceeded` and emits no chat and no media.
   11,878,029 steps). A 200,000-character line built to make a pattern rescan (100,000 letters, then 50,000 times
   "1 ") runs out of the tab budget and fails closed after 11.3 s natively and 17.9 s under wasmtime (the committed
   module, Python binding); with the host budget of 5,000,000,000 the same text takes 56 s natively. Chrome's
-  WebAssembly engine was not timed. The budget bounds one attempt, so a request can take longer than this when
-  several attempts each come close to it.
+  WebAssembly engine was not timed. Several such attempts in one round end at the request budget, after at most about
+  three times as long.
 
 ## Build
 `core/build.sh` builds `wa2md_assets/wa2md_core.wasm` (committed: users install without Rust). Reproducible: toolchain

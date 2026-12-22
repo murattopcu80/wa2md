@@ -140,17 +140,6 @@ fn request_budget_sums_the_attempts() {
     assert!(round(1)["error"].is_null());
 }
 
-/// The same for the ops of the host (`mask_chat`), whose budget also grows with the length of the request.
-#[test]
-fn host_request_budget_sums_the_attempts() {
-    let mask = |text: String| {
-        assert!(call(json!({"op": "config", "lang": "tr", "packs": ["tr"], "pinned": null, "missing": [], "regex_steps": 51_000_000u64}))["error"].is_null());
-        call(json!({"op": "mask_chat", "chat": "Deneme", "msgs": [{"s": "Naime Xandor", "l": [text]}], "chat_no": 1, "group": false, "no_media": true}))
-    };
-    assert!(mask(rescan_segment(10_000, 5_000))["error"].is_null(), "one segment stays within the budgets");
-    assert_eq!(mask(rescan_segment(10_000, 5_000).repeat(8)), json!({"error": "regex step limit exceeded", "reset": true}));
-}
-
 /// A 200,000-character line through `tab_round` with the round's default budget (`tab::TAB_STEP_LIMIT` per match
 /// attempt): the round answers (masked) or fails closed.
 #[test]
@@ -169,8 +158,8 @@ fn long_line_through_tab_round() {
                             "select": {"from": null, "to": null, "max": null}, "opts": {}}));
         let secs = t0.elapsed().as_secs_f64();
         let outcome = r["state"].as_str().or(r["error"].as_str()).unwrap_or("?").to_string();
-        println!("long line ({name}, {} chars): {outcome} in {secs:.2}s, pyre max steps {}", text.chars().count(),
-                 wa2md_core::pyre::max_steps_seen());
+        println!("long line ({name}, {} chars): {outcome} in {secs:.2}s, pyre max steps {}, request {}", text.chars().count(),
+                 wa2md_core::pyre::max_steps_seen(), wa2md_core::pyre::max_request_steps_seen());
         if r["error"].is_null() {
             assert!(["new", "leak"].contains(&outcome.as_str()), "{outcome}");
             if outcome == "new" {

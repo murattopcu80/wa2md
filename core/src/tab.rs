@@ -379,16 +379,17 @@ pub fn op(q: &Value) -> R {
     budgeted(q, false)
 }
 
-/// Step budget of ONE MATCH ATTEMPT inside a tab round (not of the round): `opts.regex_steps`, default
-/// `TAB_STEP_LIMIT`. Smaller than the host default (`pyre::DEFAULT_STEP_LIMIT`) because the round runs in the
+/// Step budget of ONE MATCH ATTEMPT inside a tab round: `opts.regex_steps`, default `TAB_STEP_LIMIT`. Smaller than the host default (`pyre::DEFAULT_STEP_LIMIT`) because the round runs in the
 /// owner's live tab: a text that makes a pattern rescan must fail closed in seconds, not in a minute. About 20 times
-/// the largest attempt of the recorded data (NOTES-port.md, "Regex step budget").
+/// the largest attempt of the recorded data (NOTES-port.md, "Regex step budget"). The round as a whole may take
+/// `pyre::REQUEST_ATTEMPTS` times as much, whatever its length: the tab is frozen while it runs.
 pub const TAB_STEP_LIMIT: u64 = 1_000_000_000;
 
 fn budgeted(q: &Value, raw: bool) -> R {
     let host = crate::pyre::step_limit();
-    crate::pyre::set_step_limit(q["opts"]["regex_steps"].as_u64().filter(|n| *n > 0).unwrap_or(TAB_STEP_LIMIT));
-    let r = api::guarded(|| round(q, raw));
+    let attempt = q["opts"]["regex_steps"].as_u64().filter(|n| *n > 0).unwrap_or(TAB_STEP_LIMIT);
+    crate::pyre::set_step_limit(attempt);
+    let r = api::guarded(attempt.saturating_mul(crate::pyre::REQUEST_ATTEMPTS), || round(q, raw));
     crate::pyre::set_step_limit(host);
     r
 }

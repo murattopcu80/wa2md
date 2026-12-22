@@ -19,17 +19,31 @@ type R = Result<Value, String>;
 /// The error of a request during which a pattern ran out of steps (`pyre` step budget). Fixed text.
 pub const STEP_ERROR: &str = "regex step limit exceeded";
 
-/// Run one request fail-closed against the step budget of the regex engine: when a match attempt ran out of steps
-/// while `f` ran, whatever `f` computed is dropped, the engine of this thread is discarded (its anonymizers and caches
-/// may hold results of the cut-short match) and the request ends with `STEP_ERROR`.
-pub(crate) fn guarded(f: impl FnOnce() -> R) -> R {
+/// Run one request fail-closed against the step budgets of the regex engine: when a match attempt ran out of steps
+/// while `f` ran, or all its attempts together took more than `steps`, whatever `f` computed is dropped, the engine of
+/// this thread is discarded (its anonymizers and caches may hold results of the cut-short match) and the request ends
+/// with `STEP_ERROR`.
+pub(crate) fn guarded(steps: u64, f: impl FnOnce() -> R) -> R {
     crate::pyre::take_exhausted();
+    let outer = crate::pyre::begin_request(steps);
     let r = f();
+    crate::pyre::end_request(outer);
     if crate::pyre::take_exhausted() {
         ENGINE.with(|e| *e.borrow_mut() = None);
         return Err(STEP_ERROR.to_string());
     }
     r
+}
+
+/// Steps per byte of a host request on top of `pyre::REQUEST_ATTEMPTS` attempt budgets: one request masks a whole
+/// chat, and an export may be long without any pattern rescanning. About 6 times the most that ordinary text took
+/// (NOTES-port.md, "Regex step budget").
+const STEPS_PER_BYTE: u64 = 2_000;
+
+/// The step budget of a whole host request of `bytes` bytes.
+fn host_request_steps(bytes: usize) -> u64 {
+    crate::pyre::step_limit().saturating_mul(crate::pyre::REQUEST_ATTEMPTS)
+        .saturating_add((bytes as u64).saturating_mul(STEPS_PER_BYTE))
 }
 
 fn with<F: FnOnce(&mut Engine) -> R>(f: F) -> R {
@@ -404,7 +418,7 @@ pub fn call(json_text: &str) -> String {
         Ok(v) => v,
         Err(e) => return json!({"error": format!("json: {e}")}).to_string(),
     };
-    let r = guarded(|| match q["op"].as_str().unwrap_or("") {
+    let r = guarded(host_request_steps(json_text.len()), || match q["op"].as_str().unwrap_or("") {
         "config" => config(&q),
         "anon_new" => anon_new(&q),
         "select_packs" => select_packs(&q),
@@ -424,5 +438,41 @@ pub fn call(json_text: &str) -> String {
         // `reset`: the engine state is gone (step budget): the host must configure again and its handles are void
         Err(e) if e == STEP_ERROR => json!({"error": e, "reset": true}).to_string(),
         Err(e) => json!({"error": e}).to_string(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::pyre;
+
+    /// The attempts of one request share its budget (issue #30); each request starts with a full one.
+    #[test]
+    fn request_budget_sums_the_attempts() {
+        // quadratic: every start position of the run of digits is scanned to its end, about 500,000 steps per search
+        let (rx, t) = (pyre::Regex::new(r"\d*x", 0).unwrap(), "1".repeat(1000).chars().collect::<Vec<char>>());
+        let searches = |n: usize, steps: u64| guarded(steps, || {
+            for _ in 0..n {
+                assert!(rx.search(&t, 0, t.len()).is_none());
+            }
+            Ok(json!({"r": n}))
+        });
+        pyre::set_step_limit(1_000_000);
+        let budget = host_request_steps(0);
+        assert_eq!(budget, 3_000_000);
+        assert_eq!(host_request_steps(1000), budget + 1000 * STEPS_PER_BYTE);
+        assert!(searches(3, budget).is_ok());
+        assert_eq!(searches(20, budget), Err(STEP_ERROR.to_string()));
+        assert!(searches(3, budget).is_ok());
+        // a longer request has more
+        assert!(searches(20, host_request_steps(10_000)).is_ok());
+        // a request inside a request has an account of its own and gives the outer one back
+        assert_eq!(guarded(budget, || { searches(3, budget)?; searches(3, budget)?; searches(3, budget) }), Ok(json!({"r": 3})));
+        // outside of a request the sum is not limited
+        for _ in 0..20 {
+            rx.search(&t, 0, t.len());
+        }
+        assert!(!pyre::take_exhausted());
+        pyre::set_step_limit(0);
     }
 }
