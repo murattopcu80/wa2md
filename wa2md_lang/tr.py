@@ -300,7 +300,11 @@ PACK = LanguagePack(
         "dışarda ilerde yukarda aşağıda yanım adamcağız paşa birader kuzum canısı tatlım aşkım hayatım güzelim "
         "şekerim efendi yavrum evladım yeğenim kayınvalidem kayınpederim eşi karısı kocası dostlar millet gençler "
         "çocuklar herkese kimseye beyim etme gitme üzülme yapma deme sorma bakma gelme olma verme alma unutma "
-        "bekleme korkma kızma inan boşver neyse koy olmuş haklısınız harbi bilmiyorum ").split(),
+        "bekleme korkma kızma inan boşver neyse koy olmuş haklısınız harbi bilmiyorum "
+        "müsaadenizle söndür uğra soğuk sıcak doğru yanlış elbette kesinlikle üzere sağlık rahmetli merhum merhume "
+        "emekli kat konum fotoğraf resim video link şifre kampanya indirim numara adres mesaj grup sonuç durum konu "
+        "soru cevap haber bilgi belge imza kimlik anahtar araba ekmek süt kahve getir götür gönder bırak tut çek yap "
+        "oku sil kur bul gör dön bin yürü koş ").split(),
     # group 1: a case ending or 'ki', the stem decides ('evde', 'bizimki'); no group: a verb form ('dediğim', 'görelim')
     honorific_name_ending=r"^(?:(.{2,}?)(?:n?[iu]n|[dt][ae]n?|k[iu])|.{2,}(?:[dt][iu]g[iu](?:m|n|miz|niz)?|[ae][ly][iu]m))$",
     title_before=frozenset({"sayin", "sn"}),
