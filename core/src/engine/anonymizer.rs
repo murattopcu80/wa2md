@@ -8,6 +8,7 @@ use super::secrets::Sink;
 use super::system::{pv, Msg, Part};
 use crate::plain::{self, Form, LabelShapes, Plain, Sub};
 use crate::pystr::*;
+use crate::suffix;
 use crate::uni;
 use indexmap::IndexMap;
 use std::collections::{BTreeSet, HashMap, HashSet};
@@ -1238,10 +1239,22 @@ impl Anonymizer {
         }
     }
 
-    /// `Anonymizer.text`. In a chat with characters that hide what a person reads (crate::plain, issue #37) the readers mask
+    /// `Anonymizer.text`: the text masked (`masked`), then in text of the Turkish pack the suffixes after labels made to fit
+    /// the labels (crate::suffix, issue #38). This is the one place: it runs on the final text, after the masks of all
+    /// readers are united.
+    pub fn text(&mut self, s: &str, m: Option<usize>, title: bool, cred: bool, count: bool) -> String {
+        let out = self.masked(s, m, title, cred, count);
+        let turkish = |a: &Active| a.p.code().split('+').any(|x| x == "tr");
+        if !turkish(&self.a) && !self.readers.iter().any(|r| turkish(&r.an.a)) {
+            return out;
+        }
+        suffix::fit(out, &suffix::Shapes::new(&self.a.p.labels, &[]))
+    }
+
+    /// The masks of `Anonymizer.text`. In a chat with characters that hide what a person reads (crate::plain, issue #37) the readers mask
     /// the text too, and every place that the engine or one of them masks is masked; the rest of the text keeps its
     /// characters. The engine itself never sees the plain forms, so nothing it masks depends on them.
-    pub fn text(&mut self, s: &str, m: Option<usize>, title: bool, cred: bool, count: bool) -> String {
+    fn masked(&mut self, s: &str, m: Option<usize>, title: bool, cred: bool, count: bool) -> String {
         let res = self.text_as(s, m, title, cred, count);
         if self.seed.is_none() || PLAIN_OFF.with(|x| x.get()) {
             return res;
@@ -1553,7 +1566,7 @@ impl Anonymizer {
         }
         let (stem, ext) = splitext(real);
         let flat = self.a.k.file_flat.sub_lit(&stem, " ");
-        if self.text(&flat, None, true, false, false) == flat && self.text(&stem, None, true, false, false) == stem {
+        if self.masked(&flat, None, true, false, false) == flat && self.masked(&stem, None, true, false, false) == stem {
             return real.to_string();
         }
         let name = self.a.p.labels.media.replace("{n}", &(self.media.len() + 1).to_string()).replace("{ext}", &ext);
