@@ -1161,23 +1161,24 @@
 
   /** The pictures of one message through the viewer: from picture 1 on with its own "next", never beyond the last. A picture is
    * saved only while the counter shows its place and the total, and only when no other place has the same address (then the
-   * step did not work): a wrong picture in a place would be worse than a missing one. */
-  async function readAlbum(row, tiles, end, save) {
+   * step did not work): a wrong picture in a place would be worse than a missing one. order: the items of the tiles in page
+   * order, srcs: the address per tile, both taken before the viewer opened: the page can draw a tile anew at any time. */
+  async function readAlbum(row, order, srcs, end, save) {
     const a = row.album, expected = a ? albumOf(row).expected : row.media.length;
     let c = null;
     for (const from = Date.now(); !c && Date.now() < from + 3000;) {
       if (stopRequested || Date.now() >= end) return;
       if (!(c = viewerCount(expected))) await sleep(100);
     }
-    if (!c || c.total < tiles.length || (!a && c.total !== expected)) return;
+    if (!c || c.total < order.length || (!a && c.total !== expected)) return;
     const total = c.total;
     if (a) { a.total = total; fitAlbum(row, total); }          // the viewer's number has the last word over the tile's
     for (let at = c.at; at > 1; at--) {
       if (!viewerPress("viewer_prev") || !await viewerStep(at, at - 1, total, null, end, false)) return;
     }
-    const srcs = tiles.map((t) => { const b = blobOf(t); return b && b.src; }), seen = new Set();
+    const seen = new Set();
     // the viewer counts in the order of the page; the items of a message have the gifs after the pictures (file names hang on it)
-    const place = tiles.map((t, i) => i).sort((x, y) => (tiles[x].compareDocumentPosition(tiles[y]) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1));
+    const place = order.slice();
     for (let i = place.length; i < row.media.length; i++) place.push(i);
     let old = null;
     for (let at = 1; at <= total && place.slice(at - 1).some((i) => wanted(row.media[i])); at++) {
@@ -1215,17 +1216,22 @@
       beat({ phase: "albums", albums: ids.length });
       const row = st.rows.get(id), tileCount = row.album ? row.album.tiles : row.media.length;
       let rowEl = await st.goTo(id, roundEnd), tiles = [];
-      for (const end = Date.now() + 4000; rowEl && !stopRequested; await sleep(200)) {   // a row fetched back may still be filling
+      for (const end = Date.now() + 4000; rowEl && !stopRequested;) {   // a row fetched back may still be filling
         const got = parseRow(rowEl, sc);
         tiles = got && got.items.every((x, i) => row.media[i] && x.kind === row.media[i].kind) ? got.items.map((x) => x.el) : [];
         if (tiles.length === tileCount || Date.now() >= end) break;
+        await sleep(200);
         rowEl = st.rowAt(id);
       }
       if (!rowEl || stopRequested || tiles.length !== tileCount) continue;
+      // the page order, read in one go with the tiles, while all of them are in the row (later one can be drawn anew)
+      const drawn = [...rowEl.querySelectorAll("*")], at = tiles.map((t) => drawn.indexOf(t));
+      if (!rowEl.isConnected || at.includes(-1)) continue;
+      const order = tiles.map((_, i) => i).sort((x, y) => at[x] - at[y]), srcs = tiles.map((t) => { const b = blobOf(t); return b && b.src; });
       const y = rowEl.getBoundingClientRect().top, top = sc.scrollTop;
       const end = Math.min(roundEnd, Date.now() + (+opts.albumSec || 90) * 1000);
       try {
-        await inViewer(tiles[tiles.length - 1], Math.max(1500, Math.min(9000, end - Date.now())), () => readAlbum(row, tiles, end,
+        await inViewer(tiles[order[order.length - 1]], Math.max(1500, Math.min(9000, end - Date.now())), () => readAlbum(row, order, srcs, end,
           (i, res) => keepMedia(st, opts, bundler, row.media[i], shortId(id) + "-" + (i + 1), res)));
       } finally {
         const el = st.rowAt(id);
