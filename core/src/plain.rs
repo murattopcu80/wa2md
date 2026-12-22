@@ -237,12 +237,46 @@ pub fn subs(s: &[char], out: &[char], person: &[char]) -> Option<Vec<Sub>> {
     let (mut r, mut pi, mut pj) = (Vec::new(), 0, 0);
     for (i, j) in kept {
         if i > pi || j > pj {
-            r.push(Sub { st: start(&ts, pi, s.len()), en: start(&ts, i, s.len()),
-                         to: out[start(&to, pj, out.len())..start(&to, j, out.len())].to_vec() });
+            r.push([pi, i, pj, j]);
         }
         (pi, pj) = (i + 1, j + 1);
     }
-    Some(r)
+    // Equal scripts differ in which of several equal tokens they keep: in `Naime Xandor geldi` -> `Kişi 1 geldi` the first
+    // or the second space. A hunk that only removes or only adds is moved to a neighbour it can reach, so that one
+    // label stands for the whole name.
+    let (st, ot) = (|i: usize| &s[ts[i].0..ts[i].1], |j: usize| &out[to[j].0..to[j].1]);
+    let mut h = 0;
+    while h < r.len() {
+        let [i0, i1, j0, j1] = r[h];
+        if (i0 == i1) == (j0 == j1) {
+            h += 1;
+            continue;
+        }
+        // the token at `a` equals the one at `b`, on the side that the hunk changes
+        let eq = |a: usize, b: usize| if j0 == j1 { st(i0 + a) == st(i0 + b) } else { ot(j0 + a) == ot(j0 + b) };
+        let back = |a: usize, b: usize| if j0 == j1 { st(i0 - a) == st(i1 - b) } else { ot(j0 - a) == ot(j1 - b) };
+        let len = (i1 - i0) + (j1 - j0);
+        if h > 0 {
+            let gap = i0 - r[h - 1][1];
+            if (1..=gap).all(|k| back(k, k)) {
+                r[h - 1] = [r[h - 1][0], i1 - gap, r[h - 1][2], j1 - gap];
+                r.remove(h);
+                h -= 1;
+                continue;
+            }
+        }
+        if h + 1 < r.len() {
+            let gap = r[h + 1][0] - i1;
+            if (0..gap).all(|k| eq(k, len + k)) {
+                r[h + 1] = [i0 + gap, r[h + 1][1], j0 + gap, r[h + 1][3]];
+                r.remove(h);
+                continue;
+            }
+        }
+        h += 1;
+    }
+    Some(r.into_iter().map(|[i0, i1, j0, j1]| Sub { st: start(&ts, i0, s.len()), en: start(&ts, i1, s.len()),
+        to: out[start(&to, j0, out.len())..start(&to, j1, out.len())].to_vec() }).collect())
 }
 
 /// `s` with all places replaced; places that overlap are one, with the replacement of the longest.
@@ -319,6 +353,12 @@ mod tests {
         assert_eq!(subs(&s, &s).unwrap(), vec![]);
         assert_eq!(st(&unite(&s, subs(&s, &cv("")).unwrap())), "");
         assert_eq!(subs(&cv(""), &cv("")).unwrap(), vec![]);
+        // one label for a name of two words: one place, whichever space the script keeps
+        for (a, b, n) in [("Naime Xandor geldi", "Kişi 1 geldi", 1), ("dün Naime Xandor ile Orhan", "dün Kişi 1 ile Kişi 2", 2),
+                          ("a Naime Xandor Vexlar b", "a Kişi 1 b", 1)] {
+            let d = subs(&cv(a), &cv(b)).unwrap();
+            assert_eq!((d.len(), st(&d[0].to)), (n, "Kişi 1".to_string()), "{a}: {d:?}");
+        }
         // the longer of two places that overlap gives the replacement
         let x = |st: usize, en: usize, to: &str| Sub { st, en, to: cv(to) };
         assert_eq!(st(&unite(&cv("abc def ghi"), vec![x(4, 7, "[2]"), x(0, 7, "[1]"), x(8, 11, "[3]")])), "[1] [3]");

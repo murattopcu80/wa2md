@@ -33,6 +33,11 @@ fn masked(who: &str, texts: &[String]) -> Vec<String> {
         .map(|m| m["parts"].as_array().unwrap().iter().filter_map(|p| p[1].as_str()).collect::<Vec<_>>().join("|")).collect()
 }
 
+/// The text as the message rule of the web path leaves it: direction marks and U+FEFF are not part of a message
+fn kept(s: &str) -> String {
+    s.chars().filter(|c| !matches!(c, '\u{200e}' | '\u{202c}' | '\u{feff}')).collect()
+}
+
 /// A text without what cannot be seen
 fn seen(s: &str) -> String {
     s.chars().filter(|c| !HIDDEN.contains(c)).collect()
@@ -57,8 +62,10 @@ fn a_name_with_a_hidden_character_is_masked() {
 
 #[test]
 fn a_name_split_and_glued_by_hidden_characters_is_masked() {
-    for t in masked("Naime Xandor", &each(|c| format!("selam{c}Xan{c}dor{c}geldi"))) {
-        assert_eq!(seen(&t), "selamKişi 1geldi");
+    let texts: Vec<String> = each(|c| format!("selam{c}Xan{c}dor{c}geldi"));
+    for (t, s) in masked("Naime Xandor", &texts).iter().zip(&texts) {
+        // without a character left between the words it is one word around a name (issue #35)
+        assert_eq!(seen(t), if kept(s) == seen(s) { "[ad]" } else { "selamKişi 1geldi" });
     }
 }
 
@@ -122,7 +129,7 @@ fn what_only_the_check_finds_is_masked() {
     for c in HIDDEN {
         let r = call(req("Naime Xandor", &[format!("bizimxan{c}dorlar geldi")]));
         assert_eq!((&r["state"], &r["leak"], &r["cleared"], &r["hidden"]), (&json!("new"), &json!(0), &json!(1), &json!(0)), "{r}");
-        assert_eq!(r["chat"]["msgs"][2]["parts"][0][1], "[isim] geldi");
+        assert_eq!(r["chat"]["msgs"][2]["parts"][0][1], "[ad] geldi");
     }
 }
 
@@ -133,7 +140,9 @@ fn ordinary_text_and_emoji_sequences_stay_as_they_are() {
                                   "👩🏽\u{200d}🚒 ve 🏴\u{e0067}\u{e0062}\u{e0065}\u{e006e}\u{e0067}\u{e007f}", "\u{0641}\u{064e}\u{0631}\u{200c}\u{0647}", "ka\u{301}pı açık"]
         .iter().map(|s| s.to_string()).collect();
     texts.extend(each(|c| format!("yük{c}ler tes{c}lim edildi")));
-    assert_eq!(masked("Naime Xandor", &texts), texts);
+    for (t, s) in masked("Naime Xandor", &texts).iter().zip(&texts) {
+        assert_eq!(*t, kept(s));
+    }
     // and next to a masked name
     assert_eq!(masked("Naime Xandor", &["yük\u{200b}ler 👨\u{200d}👩\u{200d}👧 Xan\u{200b}dor ❤\u{fe0f}".to_string()]),
                ["yük\u{200b}ler 👨\u{200d}👩\u{200d}👧 Kişi 1 ❤\u{fe0f}"]);
