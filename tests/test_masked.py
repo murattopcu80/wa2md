@@ -165,7 +165,7 @@ class PayloadAndMarkdown(unittest.TestCase):
         p = round_of(rows, "tr", chat="Zorblat Depo", select={})
         self.assertEqual((p["state"], p["leak"], p["cleared"], p["hidden"]), ("new", 0, 2, 0), {k: v for k, v in p.items() if k != "chat"})
         _, md, console = self.write(p, "cleared")
-        self.assertIn("bu [sohbet adı] işi ne oldu, https://www.example.com/urun-p-[no]", md.decode("utf-8"))
+        self.assertIn("bu [başlık] işi ne oldu, https://www.example.com/urun-p-[no]", md.decode("utf-8"))
         self.assertIn("2", [l for l in console.splitlines() if "sızıntı denetimi" in l][0])
         # ... but a hit outside the messages (the title word is the label of every sender) refuses the chat
         p = round_of(fixture_rows(), "tr", chat="Kişi Depo", select={})

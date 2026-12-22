@@ -42,8 +42,14 @@ fn tab_parity() {
             let check = wa2md_core::tab::round_uncleared_for_test(&r["q"]).unwrap_or_else(|e| json!({"error": e}));
             let full = call(r["q"].clone());
             if check["state"] == "leak" {
+                // nothing masked: only allowed when the hit was a word of the title in the output's own fixed strings
+                let shown = full["chat"]["msgs"].as_array().into_iter().flatten().flat_map(|m| {
+                    m["parts"].as_array().into_iter().flatten().filter_map(|p| p[1].as_str()).chain(m["s"].as_str())
+                }).collect::<Vec<_>>().join("\n").to_lowercase();
+                let only_fixed = r["q"]["chat"].as_str().unwrap_or("").to_lowercase().split_whitespace().all(|w| !shown.contains(w));
                 let fine = full["state"] == "leak" && full["chat"].is_null()
-                    || full["state"] == "new" && full["leak"] == 0 && full["cleared"].as_u64().unwrap_or(0) + full["hidden"].as_u64().unwrap_or(0) > 0;
+                    || full["state"] == "new" && full["leak"] == 0 && full["cleared"].as_u64().unwrap_or(0) + full["hidden"].as_u64().unwrap_or(0) > 0
+                    || full["state"] == "new" && full["leak"] == 0 && only_fixed;
                 run.diff(idx, "cleared or still refused", &json!(true), &json!(fine));
                 *states.entry(format!("leak->{}", full["state"].as_str().unwrap_or("?"))).or_insert(0usize) += 1;
             } else {

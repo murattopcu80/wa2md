@@ -236,7 +236,7 @@ class MaskedRound(unittest.TestCase):
     def test_a_word_of_the_chat_name_and_a_long_number_in_a_link_are_masked(self):
         p = self.flow(lambda page: self.round(page, boundary=ALL_NEW), {8: "bugun liman kapali https://www.example.com/p-41234567"})
         self.assertEqual((p["state"], p["leak"], p["cleared"], p["hidden"]), ("new", 0, 2, 0))
-        self.assertEqual(p["chat"]["msgs"][8]["parts"], [["text", "bugun [chat name] kapali https://www.example.com/p-[number]"]])
+        self.assertEqual(p["chat"]["msgs"][8]["parts"], [["text", "bugun [title] kapali https://www.example.com/p-[number]"]])
         self.assert_nothing_raw_crossed()
 
     def test_a_refused_chat_sends_no_media(self):

@@ -58,7 +58,7 @@ LABELS = Labels(
     masks={"phone": "[phone]", "company": "[company]", "path": "[path]", "email": "[email]", "user": "[user]",
            "password": "[password]", "code": "[code]", "iban": "[iban]", "national_id": "[national-id]",
            "plate": "[plate]"},
-    cleared_name="[name]", cleared_group="[chat name]", cleared_number="[number]", cleared_message="[hidden]",
+    cleared_name="[name]", cleared_group="[title]", cleared_number="[number]", cleared_message="[hidden]",
     media="media-{n}{ext}",
     participants="Participants",
     message_count="Message count",
