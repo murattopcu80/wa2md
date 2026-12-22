@@ -89,8 +89,8 @@ class MaskedRound(unittest.TestCase):
     def tearDown(self):
         shutil.rmtree(self.tmp, ignore_errors=True)
 
-    def flow(self, fn, texts=None):
-        """Attach as wa_web does, set the fixture's texts, record everything that crosses from the page, run fn(page)."""
+    def flow(self, fn, texts=None, burst=None):
+        """Attach as wa_web does, set the fixture's texts and burst, record everything that crosses from the page, run fn(page)."""
         with sync_playwright() as pw:
             browser, page, ours = wa_web.attach(pw, self.udd, timeout_ms=30000)
             self.assertFalse(ours)
@@ -104,13 +104,13 @@ class MaskedRound(unittest.TestCase):
             page.evaluate = recording
             page.on("console", lambda m: self.crossed.append(m.text))
             # close the open chat of the fixture too: the collector opens it again and the page renders the new texts
-            real("""(t) => { window.fakeTexts = t;
+            real("""([t, b]) => { window.fakeTexts = t; window.fakeBurst = b;
                 document.querySelector('[data-testid=conversation-info-header-chat-title]').textContent = '';
-                document.getElementById('msgs').innerHTML = ''; }""", texts)
+                document.getElementById('msgs').innerHTML = ''; }""", [texts, burst])
             try:
                 return fn(page)
             finally:
-                real("() => { window.fakeTexts = null; }")
+                real("() => { window.fakeTexts = window.fakeBurst = null; }")
 
     def round(self, page, **kw):
         kw.setdefault("lang", "en")
@@ -319,6 +319,28 @@ class MaskedRound(unittest.TestCase):
         text = "\n".join(self.crossed)
         self.assertNotIn("Deneme", text)
         self.assertNotIn("deneme", text)
+
+    # ---- pictures at the end of a burst that are not loaded yet (issue #28)
+    def assert_burst_pictures(self, boundary, burst):
+        media = os.path.join(self.tmp, "media-burst")
+        p = self.flow(lambda page: self.round(page, boundary=boundary, media_dir=media), burst=burst)
+        n = 40 - burst["from"]
+        self.assertEqual(p["state"], "new")
+        msgs = p["chat"]["msgs"][-n:]
+        self.assertEqual([x["mk"] for x in msgs], [["image"]] * n)
+        saved = [x["mf"][0] in p["media_files"] for x in msgs]
+        self.assertEqual(saved, [True] * n, "pictures of the burst saved, oldest first")
+
+    def test_the_round_saves_pictures_still_loading_at_the_end_of_the_list(self):
+        self.assert_burst_pictures({"last5": [], "last_iso": "2026-11-14T16:10"},
+                                   {"from": 34, "lazyMs": 1500, "windowed": True})
+
+    def test_a_request_for_the_minutes_of_the_burst_saves_its_pictures(self):
+        self.assert_burst_pictures({"last5": [], "last_iso": "2026-11-14T16:10", "until_iso": "2026-11-14T17:31"},
+                                   {"from": 34, "lazyMs": 1500, "windowed": True})
+
+    def test_a_picture_that_arrives_after_the_download_wait_is_saved(self):
+        self.assert_burst_pictures({"last5": [], "last_iso": "2026-11-14T17:20"}, {"from": 39, "slowDl": 5000})
 
     # ---- the export command
     def test_export_command_masks_in_the_tab_by_default(self):

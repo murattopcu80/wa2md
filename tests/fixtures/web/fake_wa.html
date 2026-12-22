@@ -47,7 +47,11 @@ async function rowHtml(m) {
   const tick = m.out ? '<div><span aria-hidden="false" aria-label=" Okundu ">' + svg('wds-ic-read') + '</span></div>' : '';
   const meta = '<div><div data-testid="msg-meta" role="button"><span><span>' + t + '</span></span>' + tick + '</div></div>';
   let body;
-  if (m.dlbtn) {
+  const burst = window.fakeBurst && m.i >= window.fakeBurst.from ? window.fakeBurst : null;
+  if (burst) {
+    const mark = burst.slowDl ? '<div data-testid="media-state-download"><span>136 kB</span></div>' : '';
+    body = '<div role="button" data-testid="image-thumb" data-loading="' + (burst.lazyMs || 0) + '">' + mark + '<div data-testid="media-url-provider"><div><img src="data:image/jpeg;base64,/9j/4AAQ"></div></div></div>';
+  } else if (m.dlbtn) {
     body = '<div role="button" data-testid="image-thumb" data-dl="1"><div data-testid="media-state-download"><span>136 kB</span></div><div data-testid="media-url-provider"><div><img src="data:image/jpeg;base64,/9j/4AAQ"></div></div></div>';
   } else if (m.img || m.pending) {
     const blob = m.img ? '<div><img draggable="true" src="' + await png(80) + '"></div>' : '';
@@ -68,19 +72,47 @@ async function prepend(count) {
   msgsEl.prepend(...wrap.childNodes); loaded += slice.length;
   msgsEl.scrollTop += msgsEl.scrollHeight - old;
 }
+// test hook (tests/test_browser_masked.py, issue #28): window.fakeBurst = {from, lazyMs | slowDl, windowed}: the messages
+// from index `from` on are pictures without caption, the last of the chat, that are not loaded yet (no blob; a click shows
+// no picture). lazyMs: the thumbnail loads that long after it was drawn. slowDl: it has a download button and the picture
+// arrives that long after the click. windowed: rows scrolled out below leave the list and are drawn again on the way back.
+const below = [];   // rows out of the list, the oldest on top of the stack
+setInterval(() => msgsEl.querySelectorAll('[data-loading]:not([data-loading="0"])').forEach(async th => {
+  th.dataset.since = th.dataset.since || Date.now();
+  if (Date.now() - th.dataset.since < +th.dataset.loading) return;
+  th.dataset.loading = '0';
+  await arrive(th);
+}), 50);
+async function arrive(th) {
+  const box = document.createElement('div'); box.innerHTML = '<img draggable="true" src="' + await png(80) + '">';
+  th.querySelector('[data-testid=media-url-provider]').appendChild(box); th.removeAttribute('data-loading');
+}
+msgsEl.addEventListener('scroll', () => {
+  if (!window.fakeBurst || !window.fakeBurst.windowed) return;
+  const edge = msgsEl.getBoundingClientRect().bottom + 60;
+  while (msgsEl.lastElementChild && msgsEl.lastElementChild.getBoundingClientRect().top > edge) {
+    const row = msgsEl.lastElementChild;
+    row.querySelectorAll('[data-since]').forEach(th => delete th.dataset.since);   // an unfinished load starts again
+    below.push(row); row.remove();
+  }
+  while (below.length && msgsEl.lastElementChild.getBoundingClientRect().bottom <= edge) msgsEl.appendChild(below.pop());
+});
 let loading = false;
 msgsEl.addEventListener('scroll', async () => { if (msgsEl.scrollTop < 5 && loaded < all.length && !loading) { loading = true; await new Promise(r => setTimeout(r, 300)); await prepend(10); loading = false; } });
 async function openChat(c) {
   // gercek baslik: emoji <img alt> olarak cizilir (textContent'te yok), ardisik bosluklar tek gorunur
   document.querySelector('[data-testid=conversation-info-header-chat-title]').innerHTML =
     c.replace(/\s+/g, ' ').replace(/\p{Extended_Pictographic}/gu, m => '<img alt="' + m + '" src="data:image/gif;base64,R0lGODlhAQABAAAAACw=">');
-  msgsEl.innerHTML = ''; loaded = 0; await prepend(10); msgsEl.scrollTop = msgsEl.scrollHeight;
+  msgsEl.innerHTML = ''; loaded = 0; below.length = 0; await prepend(10); msgsEl.scrollTop = msgsEl.scrollHeight;
 }
 // indirme dugmesi: tiklaninca eski thumb elemani DOM'dan duser, yerine blob'lu yeni eleman gelir (gercek WhatsApp Web davranisi)
 document.addEventListener('click', async e => {
   const b = e.target.closest && e.target.closest('[data-testid=media-state-download]');
   if (!b) return;
   const th = b.closest('[data-testid=image-thumb]'); const url = await png(120);
+  if (th.hasAttribute('data-loading')) {   // fakeBurst.slowDl: the button gives way to a spinner, the picture comes later
+    b.remove(); setTimeout(() => arrive(th), window.fakeBurst.slowDl); return;
+  }
   await new Promise(r => setTimeout(r, 400));
   const n = document.createElement('div'); n.setAttribute('role', 'button'); n.setAttribute('data-testid', 'image-thumb');
   n.innerHTML = '<div data-testid="media-url-provider"><div><img src="data:image/jpeg;base64,/9j/4AAQ"></div><div><img draggable="true" src="' + url + '"></div></div>';
@@ -89,7 +121,7 @@ document.addEventListener('click', async e => {
 // medya goruntuleyici: yuklenmemis fotografa tiklaninca buyuk (300px) blob gorseli acar; Escape kapatir
 document.addEventListener('click', async e => {
   const th = e.target.closest && e.target.closest('[data-testid=image-thumb]');
-  if (!th || e.target.closest('[data-testid=media-state-download]') || document.querySelector('[data-testid=media-viewer-modal]')) return;
+  if (!th || th.hasAttribute('data-loading') || e.target.closest('[data-testid=media-state-download]') || document.querySelector('[data-testid=media-viewer-modal]')) return;
   const v = document.createElement('div'); v.setAttribute('data-testid', 'media-viewer-modal');
   v.innerHTML = '<div data-testid="media-canvas"><img data-testid="media-image" src="' + await png(300) + '"></div>'; document.body.appendChild(v);
 });
