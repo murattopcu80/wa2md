@@ -491,9 +491,9 @@ class MaskedRound(unittest.TestCase):
         return [p["chat"]["msgs"][i]["mf"][0] in p["media_files"] for i in numbers]
 
     def test_pictures_that_never_load_end_with_the_time_budget(self):
-        p, clicked, _ = self.second_look(self.NEVER, seconds=6)
+        p, clicked, _ = self.second_look(self.NEVER, seconds=3)
         self.assertEqual((p["state"], self.saved(p, *range(34, 40))), ("new", [False] * 6))
-        self.assertEqual(clicked, [39], "one thumbnail, the newest, fills a budget of 6 s: no further viewer after it")
+        self.assertEqual(clicked, [39], "one thumbnail, the newest, fills a budget of 3 s: no further viewer after it")
 
     def test_a_message_never_read_is_not_under_the_time_budget(self):
         # message 20 has no content in the first look and gets it while the second look is at the newest picture, which
