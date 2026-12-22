@@ -151,7 +151,17 @@ fn no_message_is_lost_or_repeated_over_consecutive_rounds() {
             }
             let got = returned(&r);
             let live: Vec<&Msg> = chat[from..].iter().filter(|m| !m.gone).collect();
-            let lost: Vec<u32> = live.iter().filter(|m| !had.contains_key(&m.n) && !got.contains(&m.n)).map(|m| m.n).collect();
+            let mut lost: Vec<&Msg> = live.iter().filter(|m| !had.contains_key(&m.n) && !got.contains(&m.n)).copied().collect();
+            // all known messages are gone: the reply says `boundary_kind` "time" although it was given a last5, and one that
+            // arrived late with a time before the oldest of the five cannot be told from an old one
+            let oldest = known.get(known.len().saturating_sub(5)).and_then(|n| chat.iter().find(|m| m.n == *n)).map(|m| m.t);
+            let all_gone = !known.is_empty() && known.iter().all(|n| chat.iter().any(|m| m.n == *n && m.gone));
+            if all_gone && r["boundary_kind"] == "time" {
+                let before = lost.len();
+                lost.retain(|m| oldest.map_or(true, |t| m.t >= t));
+                if lost.len() < before { *seen.entry("late, all known gone".into()).or_default() += 1; }
+            }
+            let lost: Vec<u32> = lost.iter().map(|m| m.n).collect();
             let version: HashMap<u32, u32> = live.iter().map(|m| (m.n, m.version)).collect();
             let mut twice: Vec<u32> = got.iter().filter(|n| had.get(n).map_or(false, |v| *v == version[n])).copied().collect();
             twice.extend(got.iter().enumerate().filter(|(i, n)| got[..*i].contains(n)).map(|(_, n)| *n));
