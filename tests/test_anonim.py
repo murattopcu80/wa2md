@@ -476,6 +476,52 @@ class SurnameWords(unittest.TestCase):
         self.assertEqual(self.out[11], "Kişi 9'u aradım, Kişi 9 gel")
 
 
+class UnknownNameBeforeTitle(unittest.TestCase):
+    """Issue #40: the word directly before 'hanım' / 'hanim' / 'bey' is a name even when it is in no name list, in lower
+    case too and at the start of a sentence; everyday words and jobs before the title stay (invented lines)."""
+
+    def mask(self, *texts):
+        chat = "".join("14.11.2026 10:%02d - %s: %s\n" % (i, ("Velko Darsun", "Brin Tamsel")[i % 2], t)
+                       for i, t in enumerate(("selam", "merhaba") + texts))
+        msgs, _ = wa2md.parse(chat)   # Kişi 1 = Velko Darsun, Kişi 2 = Brin Tamsel
+        a = wa2md.Anonymizer("Velko Darsun", msgs)
+        return [a.text(" ".join(v for k, v in wa2md.message_parts(m) if k == "text")) for m in msgs[2:]]
+
+    def test_unknown_name_before_the_title_is_masked(self):
+        for text, expected in (
+                ("müdürü var hava hanım", "müdürü var Kişi 3 hanım"),
+                ("hava hanım'a sordum", "Kişi 3 hanım'a sordum"),
+                ("zelvo bey geldi", "Kişi 3 bey geldi"),
+                ("Zelvo bey geldi", "Kişi 3 bey geldi"),
+                ("zelvo beyden haber yok", "Kişi 3 beyden haber yok"),
+                ("evrakı zelvo hanim getirdi", "evrakı Kişi 3 hanim getirdi"),
+                ("zelvo hanımı aradım", "Kişi 3 hanımı aradım"),
+                ("müdürü var Hava hanım", "müdürü var Kişi 3 hanım"),
+                ("tamam. Zelvo Hanım yazdı", "tamam. Kişi 3 Hanım yazdı")):
+            with self.subTest(text=text):
+                self.assertEqual(self.mask(text), [expected])
+
+    def test_everyday_words_before_the_title_stay(self):
+        for text in (
+                "müdür bey geldi", "şoför bey aradı", "yazar hanım geldi", "o bir ev hanımı", "adamın hanımı", "araç beyaz",
+                "iyi günler hanımlar", "hangi bey", "bu hanım", "bir bey", "her hanım", "küçük hanım", "yeni bey",
+                "teşekkürler hanımefendi", "müdürün hanımı aradı", "komşunun hanımı geldi", "evde hanım bekliyor",
+                "dün bey aradı", "Dün hanım aradı", "yarın hanım gelecek", "Bizim hanım evde", "gelen hanım kimdi",
+                "tamam geldi bey", "bakalım hanım", "buyurun hanım", "kiracı bey aramış", "evin sahibi bey yok",
+                "onaylandık abla", "kolay gelsin usta"):
+            with self.subTest(text=text):
+                self.assertEqual(self.mask(text), [text])
+
+    def test_found_only_this_way_it_spreads_capitalised_only(self):
+        self.assertEqual(self.mask("hava hanım geldi", "bugün hava güzel", "Hava yarın gelecek", "hava hanım yok"),
+                         ["Kişi 3 hanım geldi", "bugün hava güzel", "Kişi 3 yarın gelecek", "Kişi 3 hanım yok"])
+        self.assertEqual(self.mask("Hava hanım geldi", "bugün hava güzel"), ["Kişi 3 hanım geldi", "bugün hava güzel"])
+
+    def test_a_later_stronger_form_still_spreads_in_lower_case(self):
+        self.assertEqual(self.mask("zelvo bey geldi", "müdürü var Zelvo bey", "zelvo yok"),
+                         ["Kişi 3 bey geldi", "müdürü var Kişi 3 bey", "Kişi 3 yok"])
+
+
 class Credentials(unittest.TestCase):
     """Parola / gizli anahtar maskeleme (sezgisel). Tum degerler uydurmadir."""
 
