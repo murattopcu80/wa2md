@@ -208,8 +208,10 @@ own Markdown until review round 1; the recorded requests still carry the option)
   without a stamp the row hash alone decides (its date is borrowed and can move). When all five are edited it starts after
   the last of them, when all are gone after `above`. An unknown message above that point is late, so it is new, when it
   stands below `above` (below the oldest of the five when `above` is missing). When both are gone, everything below the
-  last message older than the oldest entry is new (`boundary_kind` `time`: everything not older than it): messages of the
-  same minute can come again, rather twice than never. A late message above all five is not seen.
+  last message older than the oldest entry is new: messages of the same minute can come again, rather twice than never.
+  When all are gone (`boundary_kind` `time` although a `last5` was given) everything not older than the oldest entry is
+  new; a photo without a stamp counts by its borrowed and by its held time. Two late messages are not seen: one above all
+  five, and one with an older time than the five when all known ones are gone.
   A boundary without `rid` (kept by an older version) works as before: an unknown message between the known ones is new,
   unless an entry of the same minute (`iso`) is missing (that one was edited); without `iso` every unknown one is new.
   tests/tab_property.rs follows random chats over several rounds and checks that nothing is lost or repeated.
