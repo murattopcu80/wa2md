@@ -307,6 +307,15 @@ reader that is made by a text that comes after the start does not know names lea
 senders who differ only in an accent, one whose own name holds a hidden character can get the label of the other. The frozen corpus replays its records with such characters without the
 readers (`plain_forms_off_for_test`); tests/hidden.rs covers them and compares both.
 
+### Tracking parameters of links (issue #10, after the port; `engine/tracking.rs`)
+`Anonymizer::text` takes them out of its result as the last step, after the masks of the readers are united and the
+suffixes fitted. The engine sees the text as written, so learned names, label numbers, `pend`, `pre`/`quiet` are those of
+the masking alone, and the result is its text with characters missing: no mask can be lost, whatever a cut joins. The
+places are found in the text as written (one pass) and carried over with `plain::changes`, the edit script that the
+readers use; a parameter with a mask over one of its ends stays. Labels inside a removed place are taken back from the
+statistics (`count_label`); the review words are not. Message hashes, boundaries and `raw` renders read the raw text and
+do not change. Test hook: `tracking::off_for_test` (tests/tracking.rs compares random texts with the masking alone).
+
 ### Order and state (kept as in Python)
 `config(lang, packs)` (= `init_lang`) -> `build_messages`, hashes, cut, `is_group`, `mark_system_lines` on the pack
 state the previous round left (`active_pack()`) -> `select_packs` inside `mask_chat` -> labels of the new state for

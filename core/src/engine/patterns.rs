@@ -121,6 +121,8 @@ pub struct Statics {
     pub number_gap: Rx,
     pub handle: Rx,
     pub url_q: Rx,
+    /// a link without a scheme, at the start of its path (crate::engine::tracking)
+    pub link_bare: Rx,
     pub secret: Rx,
     pub random: Rx,
     pub bearer: Rx,
@@ -170,6 +172,7 @@ impl Statics {
             number_gap: Rx::new(r"[ \t]+[0-9]{1,4}[ \t]+")?,
             handle: Rx::new(r"@(?<![\w.+\-@/]@)(?=[\w.]*(?:\.\w|_))\w[\w.]*\w")?,
             url_q: Rx::new(r"\.[A-Za-z]{2,6}[/?#]")?,
+            link_bare: Rx::new(&format!(r"(?<![\w\-.@])(?:(?i:www)\.[\w\-]+(?:\.[\w\-]+)*|(?:[\w\-]+\.)+(?i:{URL_TLD}))(?::\d+)?(?=/|$)"))?,
             secret: Rx::new(&[
                 r"(?<!\w)gh[pousr]_[A-Za-z0-9]{20,}",
                 r"(?<!\w)github_pat_[A-Za-z0-9_]{20,}",
