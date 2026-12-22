@@ -491,13 +491,25 @@ ROWS = [
     # yayar (main'de Sayın ilk kanittir)
     ("T7E11", None, [f"Helra Keskin {PHONE}", "Helra Keskin bekliyor", "Sn Helra Keskin yük hazır", "bugün helra çıktı"],
      ["{L1} [telefon]", "{L1} bekliyor", "Sn {L1} yük hazır", "bugün {L1} çıktı"]),
-    # ---- #27: sure birimi olan ad (Saniye). Yalniz acik sure kaniti acar: sozcuk + sayi + birim, ardinda sure sozcugu ya da
-    # onunde daha buyuk birim; kuskuda maskelenir
+    # ---- #27: sure birimi olan ad (Saniye). Yalniz acik sure kaniti acar: suresi olan bir sey (logo, video...) + sayi + birim,
+    # ardinda sure sozcugu; dakikali yazimda ('video 2 dakika 5 saniye') satir sonu da yeter. Kuskuda maskelenir
     ("S27", None, ["LOGO 2 SANİYE EKRANDA"], ["LOGO 2 SANİYE EKRANDA"]),
     ("S27", None, ["Logo 2 Saniye ekranda"], ["Logo 2 Saniye ekranda"]),
     ("S27", None, ["video 10 saniye sürüyor"], ["video 10 saniye sürüyor"]),
     ("S27", None, ["VİDEO 2 DAKİKA 5 SANİYE"], ["VİDEO 2 DAKİKA 5 SANİYE"]),
-    ("S27", None, ["video 2 dk 5 saniye oldu"], ["video 2 dk 5 saniye oldu"]),
+    ("S27", None, ["video 2 dk 5 saniye sürüyor"], ["video 2 dk 5 saniye sürüyor"]),
+    # inceleme (1. tur): plaka, arac, oda, gise, saat ve tek satirlik ad listesi; 'sürmek' arac icin de kullanilir
+    ("S27", None, ["34 ABC 123 Saniye sürecek"], ["[plaka] {L1} sürecek"]),
+    ("S27", None, ["Mercedes 1845 Saniye sürüyor"], ["Mercedes 1845 {L1} sürüyor"]),
+    ("S27", None, ["Şoför 2 Saniye sürecek"], ["Şoför 2 {L1} sürecek"]),
+    ("S27", None, ["Toplantı odası 2 Saniye içinde"], ["Toplantı odası 2 {L1} içinde"]),
+    ("S27", None, ["Yemek salonu 2 Saniye içinde bekliyor"], ["Yemek salonu 2 {L1} içinde bekliyor"]),
+    ("S27", None, ["Vezne 2 Saniye ekranda"], ["Vezne 2 {L1} ekranda"]),
+    ("S27", None, ["Saat 3 Saniye ekranda"], ["Saat 3 {L1} ekranda"]),
+    ("S27", None, ["1 Kaplo 10 dk 2 Saniye 15 dk 3 Tavro 5 dk"], ["1 Kaplo 10 dk 2 {L1} 15 dk 3 Tavro 5 dk"]),
+    ("S27", None, ["Kaplo 10 dk 2 Saniye"], ["Kaplo 10 dk 2 {L1}"]),
+    ("S27", None, ["2 dakika 5 saniye"], ["2 dakika 5 {L1}"]),
+    ("S27", None, ["VİDEO 2 DK 5 SANİYE GELDİ"], ["VİDEO 2 DK 5 {L1} GELDİ"]),
     # kisi olabilir: maskeli kalir
     ("S27", None, ["SANİYE EKRANDA"], ["{L1} EKRANDA"]),                         # sayi yok
     ("S27", None, ["LOGO SANİYE EKRANDA"], ["LOGO {L1} EKRANDA"]),
@@ -515,12 +527,14 @@ ROWS = [
     ("S27", None, ["LOGO 2 SANİYE EKRANDA", ("Brin Tamsel", "Saniye hanım aradı")],   # sohbette kisi olarak biliniyor
      ["LOGO 2 {L1} EKRANDA", "{L1} hanım aradı"]),
     ("S27", ("Ali Veli", "Saniye Tavro"), ["LOGO 2 SANİYE EKRANDA"], ["LOGO 2 {P:Saniye Tavro} EKRANDA"]),
-    # ---- #27: 'şahıs' ilanda tur sozcugudur, ticari adin ayirt edici sozcugu degil; ayni zincirdeki ad maskeli kalir
+    # ---- #27: 'şahıs' ilanda tur sozcugudur: tek basina ticari ad kurmaz; zincirde baska ayirt edici sozcuk varsa (yer adi
+    # olan ad dahil) butun zincir eskisi gibi maskelenir
     ("S27", None, ["YÜK ŞAHIS NAKLİYECİ OSB YÜKÜ"], ["YÜK ŞAHIS NAKLİYECİ OSB YÜKÜ"]),
     ("S27", None, ["Yük Şahıs Nakliyeci OSB yükü"], ["Yük Şahıs Nakliyeci OSB yükü"]),
     ("S27", None, ["YÜK KAPLO ŞAHIS NAKLİYECİ"], ["YÜK [firma] NAKLİYECİ"]),
-    ("S27", None, ["ŞAHIS KAPLO NAKLİYECİ"], ["ŞAHIS [firma] NAKLİYECİ"]),
-    ("S27", None, ["ŞAHIS ORHAN NAKLİYECİ"], ["ŞAHIS [firma] NAKLİYECİ"]),
+    ("S27", None, ["ŞAHIS KAPLO NAKLİYECİ"], ["[firma] NAKLİYECİ"]),
+    ("S27", None, ["ŞAHIS ORHAN NAKLİYECİ"], ["[firma] NAKLİYECİ"]),
+    ("S27", None, ["Şahıs Aydın Nakliyat"], ["[firma] Nakliyat"]),
     ("S27", None, ["ŞAHIS LOJİSTİK LTD ŞTİ"], ["[firma] LOJİSTİK LTD ŞTİ"]),     # hukuki bicimle ticari ad
 ]
 

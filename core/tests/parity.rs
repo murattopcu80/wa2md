@@ -14,7 +14,7 @@ fn call(q: Value) -> Value {
 
 /// Word lists that a language pack got after the corpus was recorded: a recorded custom pack has them empty (the rule
 /// is off, as it was at the recording).
-const FIELDS_ADDED_SINCE: [&str; 4] = ["unit_names", "unit_after", "unit_before", "number_labels"];
+const FIELDS_ADDED_SINCE: [&str; 5] = ["unit_names", "unit_subjects", "unit_after", "unit_before", "firm_category"];
 
 struct Run {
     show: usize,

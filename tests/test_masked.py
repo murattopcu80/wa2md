@@ -183,6 +183,17 @@ CANNED = {"state": "new", "n_new": 2, "n_real": 2, "review_count": 3, "stats": {
                "parts": [["omitted", None], ["text", "photos"]]}]}}
 
 
+def with_attachments():
+    """CANNED as a round with all attachments gives it (issue #34): extensions, reasons, a sticker, a masked transcript."""
+    p = json.loads(json.dumps(CANNED))
+    p["media_files"] = {"media-2": "media-2.png", "media-5": "media-5.mp4", "media-6": "media-6.pdf"}
+    m = p["chat"]["msgs"][2]
+    m.update(mk=["image", "image", "video", "document", "audio", "sticker"], mf=["media-2", None, "media-5", "media-6", None, None],
+             mx=["png", None, "mp4", "pdf", "ogg", None], mr=[None, "failed", None, None, "too_large", "off"],
+             parts=[["omitted", None], ["text", "photos"], ["transcript", "offer of [company]\nsecond line", 3]])
+    return p
+
+
 class WriteWithoutEngine(unittest.TestCase):
     """write_masked formats a payload: it must work where no masking engine can be loaded (the live reader's Python
     has Playwright but no wasmtime)."""
@@ -251,6 +262,25 @@ print(json.dumps({"path": path, "console": buf.getvalue()}))
         self.assertIn("| media-2.png | image | copied, check by hand |", manifest)
         self.assertIn("| media-5.mp4 | video | copied, check by hand |", manifest)
         self.assertIn("2 media copied, 1 media missing", got["console"])      # the second image; a document is never read
+
+    def test_all_attachments_show_type_and_neutral_name_at_their_place(self):
+        media = os.path.join(self.tmp, "media-in")
+        os.makedirs(media)
+        for name in with_attachments()["media_files"].values():
+            with open(os.path.join(media, name), "wb") as f:
+                f.write(b"x")
+        got = self.run_blocked(with_attachments(), media)
+        folder = os.path.dirname(got["path"])
+        self.assertEqual(sorted(os.listdir(os.path.join(folder, "media"))), ["media-2.png", "media-5.mp4", "media-6.pdf"])
+        with open(got["path"], encoding="utf-8") as f:
+            md = f.read()
+        self.assertTrue(md.endswith(
+            "**Person 2** 09:00\n![](media/media-2.png)  \n[photo]  \n[video: mp4] [media-5.mp4](media/media-5.mp4)  \n"
+            "[document: pdf] [media-6.pdf](media/media-6.pdf)  \n[audio: ogg]  \n[sticker]  \nphotos  \n"
+            "[text of the document]\n\n> offer of [company]\n> second line\n"), md)
+        with open(os.path.join(folder, "attachments.md"), encoding="utf-8") as f:
+            self.assertIn("| media-6.pdf | PDF | copied, check by hand |", f.read())
+        self.assertIn("3 media copied, 2 media missing", got["console"])      # the sticker was not asked for ("off")
 
     def test_a_payload_without_a_chat_is_refused(self):
         for state in ("none", "leak", "mismatch"):
@@ -325,6 +355,30 @@ class TabRoundWithScriptedPage(unittest.TestCase):
         source = page.calls[0][0]                                                        # the injected collector source
         self.assertIn("__waCollect", source)
         self.assertNotIn(opts["mask"]["core"], source)
+
+    def test_all_attachments_are_asked_for_and_stored_under_neutral_names(self):
+        media = os.path.join(self.tmp, "m")
+        reply = {k: v for k, v in with_attachments().items() if k not in ("lang", "packs", "media_files")}
+        reply["chat"]["msgs"][2]["mx"][0] = "../x"          # not an extension: the media type decides
+        item = lambda key, mime: {"key": key, "mime": mime, "b64": PNG}
+        page = ScriptedPage([part(1, final=True, masked=True, rowCount=3, round=reply),
+                             part(2, media=[item("media-2", "image/png"), item("media-5", "video/mp4"),
+                                            item("media-6", "application/octet-stream")])], DONE)
+        p = wa_web.tab_round(page, "Some Chat", lang="en", media_dir=media, poll_ms=1, core=b"x",
+                             attachments={"max_mb": 25, "kinds": ["document", "audio", "video", "image"], "wait_seconds": 90},
+                             transcripts={"3-202611150900-document": {"0": "text"}})
+        self.assertEqual(p["media_files"], {"media-2": "media-2.png", "media-5": "media-5.mp4", "media-6": "media-6.pdf"})
+        self.assertEqual(sorted(os.listdir(media)), ["media-2.png", "media-5.mp4", "media-6.pdf"])
+        (_, opts), = [c for c in page.calls if c[0] is wa_web._RUN_JS]
+        self.assertEqual(opts["attachments"], {"maxMb": 25, "kinds": ["document", "audio", "video", "image"], "waitSec": 90})
+        self.assertEqual(opts["mask"]["transcripts"], {"3-202611150900-document": {"0": "text"}})
+        # off by default: the page gets no such option
+        page = ScriptedPage([part(1, final=True, masked=True, rowCount=3, round=self.reply())], DONE)
+        wa_web.tab_round(page, "Some Chat", lang="en", poll_ms=1, core=b"x")
+        (_, opts), = [c for c in page.calls if c[0] is wa_web._RUN_JS]
+        self.assertIsNone(opts["attachments"])
+        with self.assertRaises(ValueError):
+            wa_web.tab_round(page, "Some Chat", poll_ms=1, core=b"x", attachments={"max": 3})      # a typing error is not silent
 
     def test_no_media_file_is_stored_without_a_new_final_reply(self):
         media = os.path.join(self.tmp, "m")
