@@ -62,8 +62,11 @@ async function rowHtml(m) {
   }
   const label = '<span aria-label="' + (m.out ? 'Sen' : 'Naime') + ':"></span>';
   const id = (window.fakeIdPrefix || 'AC') + String(m.i).padStart(30, '0');
-  return '<div role="row"><div data-id="' + id + '" data-testid="conv-msg-' + id + '"><div><div class="focusable-list-item"><div data-testid="msg-container">' + tail +
-    '<div>' + label + '<div>' + body + meta + '</div></div></div></div></div></div></div>';
+  const inner = '<div><div class="focusable-list-item"><div data-testid="msg-container">' + tail +
+     '<div>' + label + '<div>' + body + meta + '</div></div></div></div></div>';
+  const late = window.fakeBurst && (window.fakeBurst.empty || []).includes(m.i);
+  return '<div role="row"><div data-id="' + id + '" data-testid="conv-msg-' + id + '"' +
+    (late ? ' data-late="' + encodeURIComponent(inner) + '">' : '>' + inner) + '</div></div>';
 }
 async function prepend(count) {
   const end = all.length - loaded, start = Math.max(0, end - count);
@@ -81,6 +84,7 @@ async function prepend(count) {
 // A burst chat has rows of a real height (without it the unsized tail svg makes every row taller than the list).
 // at: [i, ...] makes single messages such pictures too. window.fakeOnThumb(thumb) sees every click on a thumbnail;
 // window.fakeIdPrefix gives the rows drawn from then on other ids (another chat).
+// empty: [i, ...]: these messages are drawn without content (kept in data-late until a test puts it in).
 const below = [];   // rows out of the list, the oldest on top of the stack
 setInterval(() => msgsEl.querySelectorAll('[data-loading]:not([data-loading="0"])').forEach(async th => {
   th.dataset.since = th.dataset.since || Date.now();

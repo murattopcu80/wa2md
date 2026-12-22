@@ -369,9 +369,25 @@ class MaskedRound(unittest.TestCase):
         return [p["chat"]["msgs"][i]["mf"][0] in p["media_files"] for i in numbers]
 
     def test_pictures_that_never_load_end_with_the_time_budget(self):
-        p, clicked, _ = self.second_look(self.NEVER, seconds=3)
+        p, clicked, _ = self.second_look(self.NEVER, seconds=6)
         self.assertEqual((p["state"], self.saved(p, *range(34, 40))), ("new", [False] * 6))
-        self.assertEqual(clicked, [39], "one thumbnail, the newest, fills a budget of 3 s: no further viewer after it")
+        self.assertEqual(clicked, [39], "one thumbnail, the newest, fills a budget of 6 s: no further viewer after it")
+
+    def test_a_message_never_read_is_not_under_the_time_budget(self):
+        # message 20 has no content in the first look and gets it while the second look is at the newest picture, which
+        # never loads and fills the budget; its row is out of the list by then
+        p, _, _ = self.second_look(dict(self.NEVER, empty=[20], windowed="both"), """() => { window.fakeOnLook = () => {
+            const el = [...msgsEl.children, ...below].map((n) => n.row || n).map((n) => n.querySelector('[data-late]')).find(Boolean);
+            if (el) { el.innerHTML = decodeURIComponent(el.dataset.late); el.removeAttribute('data-late'); } }; }""", seconds=20)
+        self.assertEqual((p["state"], len(p["chat"]["msgs"])), ("new", 40))
+
+    def test_an_arrived_picture_is_saved_before_the_ones_that_never_load(self):
+        # picture 20 arrives after the first look; the six newer ones never do and would fill the budget
+        p, _, _ = self.second_look(dict(self.NEVER, at=[20]), """() => { const timer = setInterval(() => {
+            if ((window.__waStatus || {}).phase !== 'revisit') return;
+            clearInterval(timer);
+            arrive(msgsEl.querySelector('[data-id$="00020"] [data-testid=image-thumb]')); }, 20); }""", seconds=10)
+        self.assertEqual((p["state"], self.saved(p, 20, 39)), ("new", [True, False]))
 
     def test_stop_in_the_second_look_opens_no_further_picture(self):
         # stop at the first picture that never loads, in whatever order the second look comes to it
@@ -385,6 +401,15 @@ class MaskedRound(unittest.TestCase):
             if (window.fakeSwitched) return;
             window.fakeSwitched = true; window.fakeBurst = null; window.fakeIdPrefix = 'XX';
             loading = true; await openChat('Sohbet 05'); msgsEl.scrollTop = 100; loading = false; }; }""")
+        self.assertEqual(p["state"], "new")
+        self.assertEqual((top, clicked), (100, [39]), "the other chat's list was moved")
+
+    def test_another_chat_of_the_same_name_is_not_scrolled(self):
+        p, clicked, top = self.second_look(self.NEVER, """() => { window.fakeOnLook = async () => {
+            if (window.fakeSwitched) return;
+            window.fakeSwitched = true; window.fakeBurst = null; window.fakeIdPrefix = 'XX';
+            const name = document.querySelector('[data-testid=conversation-info-header-chat-title]').textContent;
+            loading = true; await openChat(name); msgsEl.scrollTop = 100; loading = false; }; }""")
         self.assertEqual(p["state"], "new")
         self.assertEqual((top, clicked), (100, [39]), "the other chat's list was moved")
 
