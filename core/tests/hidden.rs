@@ -185,7 +185,7 @@ fn nothing_is_masked_less_than_before_nor_than_in_the_plain_text() {
     };
     let mask = |texts: &[String], plain_off: bool| -> Vec<String> {
         off(plain_off);
-        let msgs: Vec<Value> = texts.iter().enumerate().map(|(i, t)| json!({"s": ["Naime Xandor", "Orhan Plimm"][i % 2], "p": [["text", t]]})).collect();
+        let msgs: Vec<Value> = texts.iter().enumerate().map(|(i, t)| json!({"s": (["Naime Xandor", "Orhan Plimm"][i % 2]), "p": [["text", t]]})).collect();
         let r = call(json!({"op": "mask_chat", "chat": "Deneme Grubu", "msgs": msgs, "chat_no": 1, "code": null, "extra": null, "group": true, "no_media": true}));
         off(false);
         assert!(r["error"].is_null(), "{r}");
