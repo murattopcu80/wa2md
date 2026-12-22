@@ -646,9 +646,9 @@ class MaskedRound(unittest.TestCase):
         def go(page):
             page.evaluate(self.ZERO)
             # the menu of message 4 does not open; the page closes the chat on an Escape with nothing open (issue #46)
-            page.evaluate("() => { window.click0 = HTMLAnchorElement.prototype.click; window.fakeLate = {1: 15000}; window.fakeNoMenu = [4]; window.closed = 0; }")
+            page.evaluate("() => { window.click0 = HTMLAnchorElement.prototype.click; window.fakeLate = {1: 15000}; window.fakeNoMenu = [4]; window.chatClosed = 0; }")
             p = self.round(page, chat="Ekler Grubu", boundary=ALL_NEW, media_dir=media, attachments={"kinds": ["document"], "wait_seconds": 2})
-            self.assertEqual(page.evaluate("() => window.closed"), 0, "the collector closed the chat")
+            self.assertEqual(page.evaluate("() => window.chatClosed"), 0, "the collector closed the chat")
             page.wait_for_function("() => window.downloads === 3", timeout=30000)
             counters = page.evaluate(self.COUNTERS)
             page.evaluate("() => { window.__waHeldFiles.owed = []; }")     # else the page keeps holding files back for 10 minutes
@@ -811,10 +811,10 @@ class MaskedRound(unittest.TestCase):
 
     def test_a_menu_that_opens_late_is_closed_at_the_end(self):
         def go(page):
-            page.evaluate("() => { window.closed = 0; window.fakeNoMenu = [7]; window.fakeMenuMs = 3500; }")
+            page.evaluate("() => { window.chatClosed = 0; window.fakeNoMenu = [7]; window.fakeMenuMs = 3500; }")
             p = self.round(page, chat="Ekler Grubu", boundary=ALL_NEW, media_dir=os.path.join(self.tmp, "m-late"),
                            attachments={"kinds": ["document"], "wait_seconds": 10})
-            return p, page.evaluate("() => [document.querySelectorAll('#ctxmenu').length, window.closed]")
+            return p, page.evaluate("() => [document.querySelectorAll('#ctxmenu').length, window.chatClosed]")
         p, left = self.flow(go)
         self.assertEqual((p["chat"]["msgs"][7]["mr"], left), (["failed"], [0, 0]))
 
@@ -872,9 +872,9 @@ class MaskedRound(unittest.TestCase):
 
     def test_a_viewer_that_closes_slowly_does_not_cost_the_chat(self):
         def go(page):
-            page.evaluate("() => { window.closed = 0; window.fakeCloseMs = 700; }")
+            page.evaluate("() => { window.chatClosed = 0; window.fakeCloseMs = 700; }")
             p = self.round(page, boundary=ALL_NEW, media_dir=os.path.join(self.tmp, "m-slow"))
-            return p, page.evaluate("() => window.closed")
+            return p, page.evaluate("() => window.chatClosed")
         p, closed = self.flow(go, TEXTS)
         self.assertEqual((closed, p["n_new"], p["collect"]["media"], p["collect"]["missing"]), (0, 40, 16, 0))
 

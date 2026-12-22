@@ -226,7 +226,7 @@ msgsEl.addEventListener('scroll', () => {
   }
   if (T.close) { T.done = 1; closeChat(); }
 });
-function closeChat() { msgsEl.remove(); document.querySelector('[data-testid=conversation-info-header-chat-title]').textContent = ''; window.closed = (window.closed || 0) + 1; }
+function closeChat() { msgsEl.remove(); document.querySelector('[data-testid=conversation-info-header-chat-title]').textContent = ''; window.chatClosed = (window.chatClosed || 0) + 1; }
 // As seen on the real page: Escape with neither the viewer nor a menu open closes the chat; also while the viewer is on its way out
 // (test hook window.fakeCloseMs: how long that takes)
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && !document.querySelector('[data-testid=media-viewer-modal]:not([data-closing]), #ctxmenu')) closeChat(); }, true);
