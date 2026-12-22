@@ -89,8 +89,8 @@ class MaskedRound(unittest.TestCase):
     def tearDown(self):
         shutil.rmtree(self.tmp, ignore_errors=True)
 
-    def flow(self, fn, texts=None):
-        """Attach as wa_web does, set the fixture's texts, record everything that crosses from the page, run fn(page)."""
+    def flow(self, fn, texts=None, burst=None):
+        """Attach as wa_web does, set the fixture's texts and burst, record everything that crosses from the page, run fn(page)."""
         with sync_playwright() as pw:
             browser, page, ours = wa_web.attach(pw, self.udd, timeout_ms=30000)
             self.assertFalse(ours)
@@ -104,13 +104,14 @@ class MaskedRound(unittest.TestCase):
             page.evaluate = recording
             page.on("console", lambda m: self.crossed.append(m.text))
             # close the open chat of the fixture too: the collector opens it again and the page renders the new texts
-            real("""(t) => { window.fakeTexts = t;
+            real("""([t, b]) => { window.fakeTexts = t; window.fakeBurst = b;
                 document.querySelector('[data-testid=conversation-info-header-chat-title]').textContent = '';
-                document.getElementById('msgs').innerHTML = ''; }""", texts)
+                document.getElementById('msgs').innerHTML = ''; }""", [texts, burst])
             try:
                 return fn(page)
             finally:
-                real("() => { window.fakeTexts = null; }")
+                real("""() => { window.fakeTexts = window.fakeBurst = window.fakeOnThumb = window.fakeOnLook = window.fakeOnVisit = null;
+                    window.fakeIdPrefix = window.fakeSwitched = null; }""")
 
     def round(self, page, **kw):
         kw.setdefault("lang", "en")
@@ -293,7 +294,7 @@ class MaskedRound(unittest.TestCase):
         self.assertEqual(md_plain.count(b"_(media not included)_"), 16)
 
     # ---- albums with more pictures than tiles (issue #44)
-    def album_rounds(self, *rounds):
+    def album_rounds(self, *rounds, burst=None):
         """One masked round per (fakeAlbum spec, keywords of tab_round). -> [(payload, {message: (album field, numbers of the
         saved pictures)}, state of the page)]: the size of a picture tells its number in the chat."""
         def go(page):
@@ -318,7 +319,7 @@ class MaskedRound(unittest.TestCase):
                 self.assertEqual((end["viewers"], end["bad"], end["back"]), (0, 0, True), "viewer closed, nothing else pressed, list in place")
                 out.append((p, got, end))
             return out
-        out = self.flow(go)
+        out = self.flow(go, burst=burst)
         self.assert_nothing_raw_crossed()
         return out
 
@@ -332,6 +333,16 @@ class MaskedRound(unittest.TestCase):
         self.assertEqual((p["collect"]["media"], p["collect"]["missing"]), (28, 0))
         self.assertEqual(p["collect"]["albums"], {"messages": 3, "expected": 28, "fetched": 28, "unsure": 0})
         self.assertNotIn(" of ", _B64.sub(r"\1", "\n".join(json.dumps(x) for x in self.parts())))
+
+    def test_albums_whose_rows_the_list_has_dropped_are_fetched(self):
+        # 45 messages, three albums far apart; rows out of view leave the list, so the end of the scrolling shows only the oldest
+        text = lambda n: ["satir"] * n
+        msgs = text(3) + [6] + text(18) + [7] + text(16) + [5] + text(5)
+        for windowed in (True, "both"):
+            (p, got, end), = self.album_rounds(({"msgs": msgs}, {}), burst={"from": 999, "windowed": windowed})
+            self.assertEqual(got, {3: self.full(0, 6), 22: self.full(6, 7), 39: self.full(13, 5)})
+            self.assertEqual((p["n_new"], p["collect"]["missing"], end["opens"]), (45, 0, 3))
+            shutil.rmtree(os.path.join(self.tmp, "album-0"))
 
     def test_the_viewer_never_leaves_the_album(self):
         (_, got, end), (_, other, end2) = self.album_rounds(({"msgs": [1, 7, 6, 1], "opensAt": 4}, {}), ({"msgs": [2, 6, 1, "a"]}, {}))
@@ -463,6 +474,26 @@ class MaskedRound(unittest.TestCase):
         self.assertEqual(counters, [3, 0, 0, 0, 0])
         self.assert_nothing_raw_crossed()
 
+    def test_the_second_look_saves_pictures_and_reads_each_attachment_once(self):
+        # message 0 is a picture that arrives after the first look's wait; document 7 has no content until the second look
+        media = os.path.join(self.tmp, "media-in")
+
+        def go(page):
+            page.evaluate(self.ZERO)
+            page.evaluate("""() => { const timer = setInterval(() => {
+                const el = msgsEl.querySelector('[data-late]');
+                if ((window.__waStatus || {}).phase !== 'revisit' || !el) return;
+                clearInterval(timer); el.innerHTML = decodeURIComponent(el.dataset.late); el.removeAttribute('data-late'); }, 20); }""")
+            p = self.round(page, chat="Ekler Grubu", boundary=ALL_NEW, media_dir=media,
+                           attachments={"kinds": ["image", "document"], "wait_seconds": 10})
+            return p, page.evaluate(self.COUNTERS)
+        p, counters = self.flow(go, burst={"at": [0], "slowDl": 5000, "empty": [7]})
+        msgs = p["chat"]["msgs"]
+        self.assertEqual((msgs[0]["mk"], msgs[7]["mk"]), (["image"], ["document"]))
+        self.assertEqual([msgs[i]["mf"][0] in p["media_files"] for i in (0, 1, 7)], [True, True, True])
+        self.assertEqual(counters, [3, 0, 0, 0, 0])       # documents 1, 5 and 7, each once
+        self.assert_nothing_raw_crossed()
+
     def test_only_the_kinds_asked_for_are_read_and_a_transcript_comes_back_masked(self):
         media = os.path.join(self.tmp, "media-in")
 
@@ -548,6 +579,163 @@ class MaskedRound(unittest.TestCase):
         text = "\n".join(self.crossed)
         self.assertNotIn("Deneme", text)
         self.assertNotIn("deneme", text)
+
+    # ---- pictures at the end of a burst that are not loaded yet (issue #28)
+    def assert_burst_pictures(self, boundary, burst):
+        media = os.path.join(self.tmp, "media-burst")
+        p = self.flow(lambda page: self.round(page, boundary=boundary, media_dir=media), burst=burst)
+        n = 40 - burst["from"]
+        self.assertEqual(p["state"], "new")
+        msgs = p["chat"]["msgs"][-n:]
+        self.assertEqual([x["mk"] for x in msgs], [["image"]] * n)
+        saved = [x["mf"][0] in p["media_files"] for x in msgs]
+        self.assertEqual(saved, [True] * n, "pictures of the burst saved, oldest first")
+
+    def test_the_round_saves_pictures_still_loading_at_the_end_of_the_list(self):
+        self.assert_burst_pictures({"last5": [], "last_iso": "2026-11-14T16:10"},
+                                   {"from": 34, "lazyMs": 1500, "windowed": True})
+
+    def test_a_request_for_the_minutes_of_the_burst_saves_its_pictures(self):
+        self.assert_burst_pictures({"last5": [], "last_iso": "2026-11-14T16:10", "until_iso": "2026-11-14T17:31"},
+                                   {"from": 34, "lazyMs": 1500, "windowed": True})
+
+    def test_a_picture_that_arrives_after_the_download_wait_is_saved(self):
+        self.assert_burst_pictures({"last5": [], "last_iso": "2026-11-14T17:20"}, {"from": 39, "slowDl": 5000})
+
+    # ---- the second look stays bounded (issue #28)
+    def second_look(self, burst, action=None, boundary=ALL_NEW, seconds=None, unread_seconds=None, max_messages=40):
+        """A round with media on a burst chat. action: JS that sets window.fakeOnLook(i), called at every click on a
+        thumbnail of message i during the second look. seconds: the time for pictures, unread_seconds: the
+        time for messages never read. max_messages: fewer than 40 if rows stay empty, or the collector waits a minute for older
+        ones at the top. -> (payload, the message numbers clicked in the second look, the scroll position of the message list afterwards)"""
+        media = os.path.join(self.tmp, "media-look")
+
+        def go(page):
+            page.evaluate("""() => { window.fakeLook = []; window.fakeOnThumb = (th) => {
+                if ((window.__waStatus || {}).phase !== 'revisit') return;
+                const i = Number(th.closest('[data-id]').getAttribute('data-id').slice(2));
+                window.fakeLook.push(i); if (window.fakeOnLook) window.fakeOnLook(i); }; }""")
+            if action:
+                page.evaluate(action)
+            limits = "o.lookSec = %d; o.unreadSec = %d; o.emit =" % (seconds or 0, unread_seconds or 0)    # 0: the default
+            run_js = wa_web._RUN_JS.replace("o.emit =", limits)
+            with mock.patch.object(wa_web, "_RUN_JS", run_js):
+                p = self.round(page, boundary=boundary, media_dir=media, max_messages=max_messages)
+            return p, page.evaluate("() => window.fakeLook"), page.evaluate("() => document.getElementById('msgs').scrollTop")
+        return self.flow(go, burst=burst)
+
+    NEVER = {"from": 34, "lazyMs": 10 ** 9}     # six pictures at the end that never load
+
+    def saved(self, p, *numbers):
+        return [p["chat"]["msgs"][i]["mf"][0] in p["media_files"] for i in numbers]
+
+    def test_pictures_that_never_load_end_with_the_time_budget(self):
+        p, clicked, _ = self.second_look(self.NEVER, seconds=3)
+        self.assertEqual((p["state"], self.saved(p, *range(34, 40))), ("new", [False] * 6))
+        self.assertEqual(clicked, [39], "one thumbnail, the newest, fills a budget of 3 s: no further viewer after it")
+
+    def test_a_message_never_read_is_not_under_the_time_budget(self):
+        # message 20 has no content in the first look and gets it while the second look is at the newest picture, which
+        # never loads and fills the budget; its row is out of the list by then
+        p, _, _ = self.second_look(dict(self.NEVER, empty=[20], windowed="both"), """() => { window.fakeOnLook = () => {
+            const el = [...msgsEl.children, ...below].map((n) => n.row || n).map((n) => n.querySelector('[data-late]')).find(Boolean);
+            if (el) { el.innerHTML = decodeURIComponent(el.dataset.late); el.removeAttribute('data-late'); } }; }""", seconds=20)
+        self.assertEqual((p["state"], len(p["chat"]["msgs"])), ("new", 40))
+
+    # counts the visits (scrollIntoView) of each row in the second look: window.fakeVisits = {message number: visits};
+    # window.fakeOnVisit(i, row) sees each of them
+    VISITS = """() => { window.fakeVisits = {};
+        const go = window.fakeScroll = window.fakeScroll || Element.prototype.scrollIntoView;    // the page is shared by the tests
+        Element.prototype.scrollIntoView = function (...a) {
+            const id = (window.__waStatus || {}).phase === 'revisit' && this.querySelector('[data-id]');
+            if (id) { const i = Number(id.getAttribute('data-id').slice(2)); window.fakeVisits[i] = (window.fakeVisits[i] || 0) + 1;
+                if (window.fakeOnVisit) window.fakeOnVisit(i, this); }
+            return go.apply(this, a); }; %s }"""
+
+    def visits(self, burst, more="", **limits):
+        """second_look that also gives {message number: visits}"""
+        seen = {}
+        real = self.round
+
+        def round_(page, **kw):
+            p = real(page, **kw)
+            seen.update(page.evaluate("() => window.fakeVisits"))
+            return p
+        with mock.patch.object(self, "round", round_):
+            p, _, _ = self.second_look(burst, self.VISITS % more, **limits)
+        return p, {int(i): n for i, n in seen.items()}
+
+    def test_rows_that_stay_empty_do_not_use_up_the_time_of_the_pictures(self):
+        # picture 5 arrives as the second look starts; the 25 newer rows without content take about 4 s, twice its time
+        p, _, _ = self.second_look({"from": 40, "at": [5], "lazyMs": 10 ** 9, "empty": list(range(8, 33))}, """() => {
+            const timer = setInterval(() => {
+                if ((window.__waStatus || {}).phase !== 'revisit') return;
+                clearInterval(timer);
+                arrive(msgsEl.querySelector('[data-id$="00005"] [data-testid=image-thumb]')); }, 20); }""", seconds=2, unread_seconds=6, max_messages=15)
+        self.assertEqual((p["state"], p["collect"]["emptyRows"], self.saved(p, 5)), ("new", 25, [True]))
+
+    def test_a_row_that_stays_empty_is_visited_once_and_read_if_it_fills_later(self):
+        # rows 9 and 30 never get content, row 20 gets it 2 s after its visit
+        p, visits = self.visits({"from": 40, "empty": [9, 20, 30]}, """window.fakeOnVisit = (i, row) => {
+            if (i !== 20 || window.fakeFills) return;
+            window.fakeFills = true;
+            setTimeout(() => { const el = row.querySelector('[data-late]');
+                el.innerHTML = decodeURIComponent(el.dataset.late); el.removeAttribute('data-late'); }, 2000); };""", unread_seconds=8, max_messages=37)
+        self.assertEqual([visits.get(i) for i in (9, 20, 30)], [1, 1, 1], "visits of the rows without content")
+        self.assertEqual((p["state"], p["collect"]["emptyRows"]), ("new", 2))
+
+    def test_the_time_for_rows_that_stay_empty_is_limited(self):
+        empty = list(range(8, 33))      # about 4 s for one visit each
+        p, visits = self.visits({"from": 40, "empty": empty}, unread_seconds=1, max_messages=15)
+        self.assertEqual((p["state"], p["collect"]["emptyRows"]), ("new", 25))
+        self.assertLess(sum(visits.get(i, 0) for i in empty), 15, "visits of rows without content in 1 s")
+
+    def test_an_arrived_picture_is_saved_before_the_ones_that_never_load(self):
+        # picture 20 arrives after the first look; the six newer ones never do and would fill the budget
+        p, _, _ = self.second_look(dict(self.NEVER, at=[20]), """() => { const timer = setInterval(() => {
+            if ((window.__waStatus || {}).phase !== 'revisit') return;
+            clearInterval(timer);
+            arrive(msgsEl.querySelector('[data-id$="00020"] [data-testid=image-thumb]')); }, 20); }""", seconds=10)
+        self.assertEqual((p["state"], self.saved(p, 20, 39)), ("new", [True, False]))
+
+    def test_stop_in_the_second_look_opens_no_further_picture(self):
+        # stop at the first picture that never loads, in whatever order the second look comes to it
+        p, clicked, _ = self.second_look(self.NEVER, "() => { window.fakeOnLook = (i) => { if (i >= 34) window.__waCollect.stop(); }; }")
+        self.assertEqual(p["state"], "new")
+        self.assertTrue(p["collect"]["stopped"])
+        self.assertEqual(len([i for i in clicked if i >= 34]), 1, "a picture was opened after Stop: %s" % clicked)
+
+    def test_another_chat_in_the_second_look_is_not_scrolled(self):
+        p, clicked, top = self.second_look(self.NEVER, """() => { window.fakeOnLook = async () => {
+            if (window.fakeSwitched) return;
+            window.fakeSwitched = true; window.fakeBurst = null; window.fakeIdPrefix = 'XX';
+            loading = true; await openChat('Sohbet 05'); msgsEl.scrollTop = 100; loading = false; }; }""")
+        self.assertEqual(p["state"], "new")
+        self.assertEqual((top, clicked), (100, [39]), "the other chat's list was moved")
+
+    def test_another_chat_of_the_same_name_is_not_scrolled(self):
+        p, clicked, top = self.second_look(self.NEVER, """() => { window.fakeOnLook = async () => {
+            if (window.fakeSwitched) return;
+            window.fakeSwitched = true; window.fakeBurst = null; window.fakeIdPrefix = 'XX';
+            const name = document.querySelector('[data-testid=conversation-info-header-chat-title]').textContent;
+            loading = true; await openChat(name); msgsEl.scrollTop = 100; loading = false; }; }""")
+        self.assertEqual(p["state"], "new")
+        self.assertEqual((top, clicked), (100, [39]), "the other chat's list was moved")
+
+    def test_a_message_arriving_in_the_second_look_does_not_hide_the_older_rows(self):
+        # picture 20 arrives, and so does a new message, while the second look is at picture 39: row 20 is out of the
+        # list then (above the visible part), and the last row drawn is one the collector does not know
+        p, _, _ = self.second_look({"from": 39, "at": [20], "lazyMs": 10 ** 9, "windowed": "both"}, """() => {
+            window.fakeOnLook = async (i) => {
+                if (i !== 39 || window.fakeSwitched) return;
+                window.fakeSwitched = true;
+                const row = [...msgsEl.children, ...below].map((n) => n.row || n).find((n) => n.querySelector('[data-id$="00020"]'));
+                await arrive(row.querySelector('[data-testid=image-thumb]'));
+                const box = document.createElement('div');
+                box.innerHTML = await rowHtml({i: 40, day: '14.11.2026', out: false, who: 'Naime', hh: '18', mm: '00'});
+                if (below.length) below.unshift(box.firstChild); else msgsEl.appendChild(box.firstChild);
+            }; }""")
+        self.assertEqual((p["state"], self.saved(p, 20, 39)), ("new", [True, False]))
 
     # ---- the export command
     def test_export_command_masks_in_the_tab_by_default(self):
