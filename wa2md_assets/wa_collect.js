@@ -419,7 +419,7 @@
   async function menuFetch(item) {
     const rowEl = item.el.closest(SEL.row[0]);
     // after a download that never came, a late file could be taken for this one: only a document can be told by its name
-    if (!rowEl || (state.att.late && item.kind !== "document")) return null;
+    if (!rowEl || state.att.late >= 3 || (state.att.late && item.kind !== "document")) return null; // three waits in vain: no more
     const mc = qf(rowEl, "container") || rowEl;
     const wait = async (ms, fn) => { for (const end = Date.now() + ms; Date.now() < end;) { const x = fn(); if (x) return x; await sleep(150); } return null; };
     const btn = await wait(2500, () => { // the arrow exists only while the mouse is over the message
@@ -442,7 +442,7 @@
       const e = /\.([a-z0-9]{1,5})$/i.exec(got.name);
       return r ? Object.assign(r, e ? { ext: e[1].toLowerCase() } : {}) : null;
     }
-    state.att.late = true;
+    state.att.late += 1;
     escape();
     return null;
   }
@@ -1116,7 +1116,7 @@
     maskMode = !!opts.mask;
     // all attachments {maxMb, kinds: [...] | null, waitSec} (issue #34): only in mask mode, where no file name leaves the page
     const a = opts.mask && opts.attachments;
-    state.att = a ? { maxBytes: Math.min(+a.maxMb > 0 ? a.maxMb * 1024 * 1024 : BLOB_MAX, BLOB_MAX), held: 0, waiting: null, late: false,
+    state.att = a ? { maxBytes: Math.min(+a.maxMb > 0 ? a.maxMb * 1024 * 1024 : BLOB_MAX, BLOB_MAX), held: 0, waiting: null, late: 0,
       waitMs: (+a.waitSec > 0 ? +a.waitSec : 60) * 1000, kinds: new Set(a.kinds || ["image", "gif", "video", "audio", "document", "sticker"]) } : null;
     const unhook = state.att && !opts.noMedia ? hookDownloads() : null;
     const rawEmit = opts.emit || downloadEmit;

@@ -535,6 +535,8 @@ ROWS = [
     ("S27", None, ["ŞAHIS KAPLO NAKLİYECİ"], ["[firma] NAKLİYECİ"]),
     ("S27", None, ["ŞAHIS ORHAN NAKLİYECİ"], ["[firma] NAKLİYECİ"]),
     ("S27", None, ["Şahıs Aydın Nakliyat"], ["[firma] Nakliyat"]),
+    ("S27", None, ["Şahıs Sefer Nakliyat"], ["[firma] Nakliyat"]),
+    ("S27", None, ["Şahıs Asya Nakliyat"], ["[firma] Nakliyat"]),
     ("S27", None, ["ŞAHIS LOJİSTİK LTD ŞTİ"], ["[firma] LOJİSTİK LTD ŞTİ"]),     # hukuki bicimle ticari ad
 ]
 

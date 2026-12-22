@@ -286,6 +286,64 @@ class MaskedRound(unittest.TestCase):
         _, md_plain, _ = self.write(plain, "p")
         self.assertEqual(md_plain.count(b"_(media not included)_"), 16)
 
+    # ---- all attachments (issue #34)
+    COUNTERS = "() => [window.downloads, window.menuDeletes, window.mediaTouches, window.viewerOpens, window.browserDownloads]"
+    ZERO = "() => { window.downloads = window.menuDeletes = window.mediaTouches = window.viewerOpens = window.browserDownloads = 0; }"
+
+    def test_all_attachments_come_through_the_download_item(self):
+        media = os.path.join(self.tmp, "media-in")
+
+        def go(page):
+            page.evaluate(self.ZERO)
+            p = self.round(page, chat="Ekler Grubu", boundary=ALL_NEW, media_dir=media, attachments={"max_mb": 1, "wait_seconds": 10})
+            return p, page.evaluate(self.COUNTERS), page.evaluate("() => HTMLAnchorElement.prototype.hasOwnProperty('click')")
+        p, counters, own_click = self.flow(go)
+        self.assert_nothing_raw_crossed()
+        text = _B64.sub(r"\1", "\n".join(self.crossed))
+        for raw in ("Teklif", "teklif", "Liste", "Buyuk", "PTT-0001"):
+            self.assertNotIn(raw, text, "a file name crossed the page boundary")
+        msgs = p["chat"]["msgs"]
+        self.assertEqual([m["mk"] for m in msgs], [[], ["document"], ["audio"], ["video"], ["document"], ["document"], ["sticker"], ["document"]])
+        self.assertEqual([m["mx"] for m in msgs], [[], ["pdf"], ["ogg"], ["mp4"], ["xlsx"], ["zip"], ["png"], ["bin"]])
+        self.assertEqual([m["mr"] for m in msgs], [[], [None], [None], [None], ["not_on_server"], ["too_large"], [None], [None]])
+        self.assertEqual(sorted(os.path.splitext(n)[1] for n in os.listdir(media)), [".bin", ".mp4", ".ogg", ".pdf", ".png"])
+        with open(os.path.join(media, p["media_files"][msgs[1]["mf"][0]]), "rb") as f:
+            self.assertEqual(f.read(), b"uydurma-1")        # the bytes of this message, not of its neighbour
+        # five downloads offered, none by the browser itself; nothing deleted, played or opened
+        self.assertEqual(counters, [5, 0, 0, 0, 0])
+        self.assertTrue(own_click)                          # the page's own click is back in place
+        path, md, _ = self.write(p, "att", media)
+        self.assertIn("[document: pdf] [%s]" % p["media_files"][msgs[1]["mf"][0]], md.decode("utf-8"))
+
+    def test_only_the_kinds_asked_for_are_read_and_a_transcript_comes_back_masked(self):
+        media = os.path.join(self.tmp, "media-in")
+
+        def go(page):
+            page.evaluate(self.ZERO)
+            boundary = dict(ALL_NEW, until_iso="2026-11-14T11:30")
+            first = self.round(page, chat="Ekler Grubu", boundary=boundary, media_dir=media, attachments={"kinds": ["audio"], "wait_seconds": 10})
+            counters = page.evaluate(self.COUNTERS)
+            key = first["chat"]["msgs"][2]["k"]
+            second = self.round(page, chat="Ekler Grubu", boundary=boundary, attachments={}, transcripts={key: {"0": "Deniz Test 0532 000 00 00"}})
+            return first, counters, second
+        first, counters, second = self.flow(go)
+        self.assertEqual(counters, [1, 0, 0, 0, 0])
+        self.assertEqual([m["mr"] for m in first["chat"]["msgs"]], [[], ["off"], [None], ["off"], ["off"], ["off"]])
+        self.assertEqual([m["k"] for m in second["chat"]["msgs"]], [m["k"] for m in first["chat"]["msgs"]])
+        part = second["chat"]["msgs"][2]["parts"][-1]
+        self.assertEqual((part[0], part[2]), ("transcript", 0))
+        self.assertIn("[phone]", part[1])
+        self.assert_nothing_raw_crossed()
+
+    def test_without_the_option_no_attachment_menu_is_opened(self):
+        def go(page):
+            page.evaluate(self.ZERO)
+            p = self.round(page, chat="Ekler Grubu", boundary=ALL_NEW, media_dir=os.path.join(self.tmp, "m0"))
+            return p, page.evaluate(self.COUNTERS)
+        p, counters = self.flow(go)
+        self.assertEqual((counters[0], counters[1]), (0, 0))
+        self.assertFalse(any("mx" in m or "mr" in m for m in p["chat"]["msgs"]))
+
     def test_checkpoints_are_masked_snapshots(self):
         p = self.flow(lambda page: self.round(page, boundary=ALL_NEW, checkpoint_minutes=0.0001), TEXTS)
         self.assertEqual((p["state"], p["n_new"]), ("new", 40))
