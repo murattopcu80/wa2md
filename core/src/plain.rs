@@ -149,7 +149,7 @@ pub struct Sub {
 
 /// words, labels (`[...]`, `<person> 12`) and single other characters: (start, end)
 fn tokens(c: &[char], person: &[char]) -> Vec<(usize, usize)> {
-    let word = |x: char| uni::is_alnum(x) || x == '_' || is_mark(x);
+    let word = |x: char| (uni::is_alnum(x) && !is_hidden(x)) || x == '_' || is_mark(x);
     let (mut out, mut i) = (Vec::new(), 0);
     while i < c.len() {
         let mut j = i + 1;

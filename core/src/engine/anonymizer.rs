@@ -1233,7 +1233,7 @@ impl Anonymizer {
     /// A name that hidden characters both split and glue to other words (`selam|Xan|dor`, `|` a hidden character): the
     /// pieces of such a run are joined two by two and more, and a joined piece that is a name of its own is masked.
     fn glued_parts(&mut self, c: &[char], title: bool, all: &mut Vec<plain::Sub>) {
-        let word = |x: char| uni::is_alnum(x) || plain::is_mark(x);
+        let word = |x: char| (uni::is_alnum(x) && !plain::is_hidden(x)) || plain::is_mark(x);
         let (pend, cur) = (self.pend, self.cur);
         let mut i = 0;
         while i < c.len() {
