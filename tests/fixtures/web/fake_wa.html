@@ -76,7 +76,8 @@ async function prepend(count) {
 // test hook (tests/test_browser_masked.py, issue #28): window.fakeBurst = {from, lazyMs | slowDl, windowed}: the messages
 // from index `from` on are pictures without caption, the last of the chat, that are not loaded yet (no blob; a click shows
 // no picture). lazyMs: the thumbnail loads that long after it was drawn. slowDl: it has a download button and the picture
-// arrives that long after the click. windowed: rows scrolled out below leave the list and are drawn again on the way back.
+// arrives that long after the click. windowed: rows scrolled out below leave the list and are drawn again on the way back;
+// windowed: 'both' also takes out the rows above (a placeholder of the same height stands for each, as `.row`).
 // A burst chat has rows of a real height (without it the unsized tail svg makes every row taller than the list).
 // at: [i, ...] makes single messages such pictures too. window.fakeOnThumb(thumb) sees every click on a thumbnail;
 // window.fakeIdPrefix gives the rows drawn from then on other ids (another chat).
@@ -100,6 +101,14 @@ msgsEl.addEventListener('scroll', () => {
     below.push(row); row.remove();
   }
   while (below.length && msgsEl.lastElementChild.getBoundingClientRect().bottom <= edge) msgsEl.appendChild(below.pop());
+  if (window.fakeBurst.windowed !== 'both') return;
+  const start = msgsEl.getBoundingClientRect().top - 60;
+  [...msgsEl.children].forEach(n => {
+    const box = n.getBoundingClientRect();
+    if (n.row) { if (box.bottom >= start) n.replaceWith(n.row); return; }
+    if (n.getAttribute('role') !== 'row' || box.bottom >= start) return;
+    const gap = document.createElement('div'); gap.style.height = box.height + 'px'; gap.row = n; n.replaceWith(gap);
+  });
 });
 let loading = false;
 msgsEl.addEventListener('scroll', async () => { if (msgsEl.scrollTop < 5 && loaded < all.length && !loading) { loading = true; await new Promise(r => setTimeout(r, 300)); await prepend(10); loading = false; } });

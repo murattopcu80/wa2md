@@ -388,12 +388,13 @@ class MaskedRound(unittest.TestCase):
         self.assertEqual((top, clicked), (100, [39]), "the other chat's list was moved")
 
     def test_a_message_arriving_in_the_second_look_does_not_hide_the_older_rows(self):
-        # picture 20 arrives, and so does a new message, while the second look is at picture 39
-        p, _, _ = self.second_look({"from": 39, "at": [20], "lazyMs": 10 ** 9, "windowed": True}, """() => {
+        # picture 20 arrives, and so does a new message, while the second look is at picture 39: row 20 is out of the
+        # list then (above the visible part), and the last row drawn is one the collector does not know
+        p, _, _ = self.second_look({"from": 39, "at": [20], "lazyMs": 10 ** 9, "windowed": "both"}, """() => {
             window.fakeOnLook = async (i) => {
                 if (i !== 39 || window.fakeSwitched) return;
                 window.fakeSwitched = true;
-                const row = [...msgsEl.children, ...below].find((n) => n.querySelector('[data-id$="00020"]'));
+                const row = [...msgsEl.children, ...below].map((n) => n.row || n).find((n) => n.querySelector('[data-id$="00020"]'));
                 await arrive(row.querySelector('[data-testid=image-thumb]'));
                 const box = document.createElement('div');
                 box.innerHTML = await rowHtml({i: 40, day: '14.11.2026', out: false, who: 'Naime', hh: '18', mm: '00'});
