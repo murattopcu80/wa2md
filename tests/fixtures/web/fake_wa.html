@@ -1,5 +1,6 @@
 <!doctype html><html><head><meta charset="utf-8"><title>(1) WhatsApp</title>
-<style>#pane-side,[data-testid=conversation-panel-messages]{height:300px;overflow:auto;border:1px solid #888}</style></head><body>
+<style>#pane-side,[data-testid=conversation-panel-messages]{height:300px;overflow:auto;border:1px solid #888}
+#msgs.burst svg{width:8px;height:13px}</style></head><body>
 <!-- Sahte WhatsApp Web: yalniz tests/test_browser_smoke.py icin; 14.11.2026'da gozlenen gercek DOM iskeletini taklit eder
      (data-id yalniz karma, tail-in/out, data-pre-plain-text, image-thumb + blob, medya goruntuleyici). Uydurma veri. -->
 <div data-testid="chat-list-search-container"><input role="textbox" id="q"></div>
@@ -76,6 +77,7 @@ async function prepend(count) {
 // from index `from` on are pictures without caption, the last of the chat, that are not loaded yet (no blob; a click shows
 // no picture). lazyMs: the thumbnail loads that long after it was drawn. slowDl: it has a download button and the picture
 // arrives that long after the click. windowed: rows scrolled out below leave the list and are drawn again on the way back.
+// A burst chat has rows of a real height (without it the unsized tail svg makes every row taller than the list).
 const below = [];   // rows out of the list, the oldest on top of the stack
 setInterval(() => msgsEl.querySelectorAll('[data-loading]:not([data-loading="0"])').forEach(async th => {
   th.dataset.since = th.dataset.since || Date.now();
@@ -103,7 +105,7 @@ async function openChat(c) {
   // gercek baslik: emoji <img alt> olarak cizilir (textContent'te yok), ardisik bosluklar tek gorunur
   document.querySelector('[data-testid=conversation-info-header-chat-title]').innerHTML =
     c.replace(/\s+/g, ' ').replace(/\p{Extended_Pictographic}/gu, m => '<img alt="' + m + '" src="data:image/gif;base64,R0lGODlhAQABAAAAACw=">');
-  msgsEl.innerHTML = ''; loaded = 0; below.length = 0; await prepend(10); msgsEl.scrollTop = msgsEl.scrollHeight;
+  msgsEl.innerHTML = ''; loaded = 0; below.length = 0; msgsEl.className = window.fakeBurst ? 'burst' : ''; await prepend(10); msgsEl.scrollTop = msgsEl.scrollHeight;
 }
 // indirme dugmesi: tiklaninca eski thumb elemani DOM'dan duser, yerine blob'lu yeni eleman gelir (gercek WhatsApp Web davranisi)
 document.addEventListener('click', async e => {
