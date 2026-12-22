@@ -159,10 +159,16 @@ class PayloadAndMarkdown(unittest.TestCase):
         self.assertNotIn("chat", again)
 
     def test_a_leak_is_a_state_without_the_chat_and_cannot_be_written(self):
+        # a word of the chat name inside a message is masked and the round goes through (issue #35) ...
         rows = fixture_rows()
-        # a word of the chat name inside a message: the anonymizer masks the chat name in the title and in system lines only
-        rows[1]["text"] = "bu zorblat işi ne oldu"
+        rows[1]["text"] = "bu zorblat işi ne oldu, https://www.example.com/urun-p-41234567"
         p = round_of(rows, "tr", chat="Zorblat Depo", select={})
+        self.assertEqual((p["state"], p["leak"], p["cleared"], p["hidden"]), ("new", 0, 2, 0), {k: v for k, v in p.items() if k != "chat"})
+        _, md, console = self.write(p, "cleared")
+        self.assertIn("bu [sohbet adı] işi ne oldu, https://www.example.com/urun-p-[no]", md.decode("utf-8"))
+        self.assertIn("2", [l for l in console.splitlines() if "sızıntı denetimi" in l][0])
+        # ... but a hit outside the messages (the title word is the label of every sender) refuses the chat
+        p = round_of(fixture_rows(), "tr", chat="Kişi Depo", select={})
         self.assertEqual(p["state"], "leak", p)
         self.assertGreater(p["leak"], 0)
         self.assertNotIn("chat", p)

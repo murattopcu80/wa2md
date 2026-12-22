@@ -37,7 +37,19 @@ fn tab_parity() {
         let got = if raw {
             wa2md_core::tab::round_unmasked_for_test(&r["q"]).unwrap_or_else(|e| json!({"error": e}))
         } else {
-            call(r["q"].clone())
+            // the recorded reader refuses a chat with a hit; since issue #35 the core masks the hit first. The recorded
+            // behaviour is that of the check alone; the full round differs from it only where the check counted something.
+            let check = wa2md_core::tab::round_uncleared_for_test(&r["q"]).unwrap_or_else(|e| json!({"error": e}));
+            let full = call(r["q"].clone());
+            if check["state"] == "leak" {
+                let fine = full["state"] == "leak" && full["chat"].is_null()
+                    || full["state"] == "new" && full["leak"] == 0 && full["cleared"].as_u64().unwrap_or(0) + full["hidden"].as_u64().unwrap_or(0) > 0;
+                run.diff(idx, "cleared or still refused", &json!(true), &json!(fine));
+                *states.entry(format!("leak->{}", full["state"].as_str().unwrap_or("?"))).or_insert(0usize) += 1;
+            } else {
+                run.diff(idx, "full round", &check, &full);
+            }
+            check
         };
         let name = r["name"].as_str().unwrap_or("");
         let exp = &r["r"];

@@ -802,6 +802,8 @@ def write_masked(payload, out_dir, media_dir=None):
                       path=os.path.join(folder, L.manifest_file)))
         print(wa2md.t("media_warn", n=copied))
     print(wa2md.t("masked", counts=wa2md._count_line(payload.get("stats") or {}) or "-"))
+    if payload.get("cleared") or payload.get("hidden"):
+        print(wa2md.t("web_masked_cleared", n=payload.get("cleared") or 0, hidden=payload.get("hidden") or 0))
     n = int(payload.get("review_count") or 0)
     print(wa2md.t("review_count_only", n=n) if n else wa2md.t("review_zero"))
     print("   " + wa2md.t("limit_note"))

@@ -103,3 +103,60 @@ fn chat_no_and_extra_names_reach_the_anonymizer() {
     assert!(!r["chat"]["msgs"].to_string().contains("Qwyrtle"));
     assert_eq!(r["stats"]["extra_name"], 1);
 }
+
+/// Issue #35: what the leak check would count is masked, the round is not refused. A group of five; every line is invented.
+fn group_round(title: &str, texts: &[&str]) -> Value {
+    let who = ["Naime Xandor", "Pelin Sönmez", "Vexlar Zorblat", "Tavro Kaplo", "Qwyrtle Dorn"];
+    let rows: Vec<Value> = who.iter().map(|w| (w, "selam")).chain(texts.iter().map(|t| (&who[0], *t))).enumerate().map(|(i, (w, t))| {
+        json!({"id": format!("3EB0{i:012}"), "system": null, "out": false, "stamp": format!("[10:{i:02}, 20.12.2026] {w}: "), "meta": "10:00",
+               "author": w, "text": t, "quote": null, "deleted": false, "forwarded": false, "media": [], "divider": null})
+    }).collect();
+    json!({"op": "tab_round", "rows": rows, "chat": title, "today": "2026-12-21", "lang": "tr", "packs": null, "opts": {}, "select": {}})
+}
+
+fn text_of(r: &Value, i: usize) -> &str {
+    r["chat"]["msgs"][5 + i]["parts"][0][1].as_str().unwrap_or("")
+}
+
+#[test]
+fn what_the_leak_check_would_count_is_masked() {
+    let cases = [
+        ("https://www.shopier.com/41234567", "https://www.shopier.com/[no]"),
+        ("https://www.example.com/urun-adi-p-41234567 aldım", "https://www.example.com/urun-adi-p-[no] aldım"),
+        ("https://www.example.com/urun-p-1234567890", "https://www.example.com/urun-p-[no]"),
+        ("sipariş no 412345678", "sipariş no [no]"),
+        ("barkod 8691234567890", "barkod [no]"),
+        ("pelinsu geldi", "[ad] geldi"),
+        ("aircraft ve HANDCRAFT", "[sohbet adı] ve [sohbet adı]"),
+        ("https://www.example.com/aircraft-41234567", "https://www.example.com/[sohbet adı]-[no]"),
+        ("yeni craft hazır", "yeni [sohbet adı] hazır"),
+    ];
+    for (text, want) in cases {
+        let r = call(group_round("Lale Craft", &[text]));
+        assert_eq!(r["state"], "new", "{text}: {r}");
+        assert_eq!((text_of(&r, 0), r["leak"].as_u64(), r["hidden"].as_u64()), (want, Some(0), Some(0)), "{text}");
+        assert!(r["cleared"].as_u64() >= Some(1), "{text}: {r}");
+    }
+    // the check itself is unchanged: without the new step each of these rounds is refused
+    for (text, _) in cases {
+        let r = wa2md_core::tab::round_uncleared_for_test(&group_round("Lale Craft", &[text])).unwrap();
+        assert!(r["state"] == "leak" && r["leak"].as_u64() > Some(0), "{text}: {r}");
+    }
+    // a round without a hit is what it was: no new field, short numbers stay
+    let r = call(group_round("Lale Craft", &["41 palet, 2500 kg"]));
+    assert_eq!((r["state"].as_str(), text_of(&r, 0)), (Some("new"), "41 palet, 2500 kg"));
+    assert!(r.get("cleared").is_none() && r.get("hidden").is_none());
+}
+
+/// What cannot be masked in place (a number that only forms with the minute in front of the text: `10:05` + `123 456` is the
+/// raw 05123456) hides that one message, not the chat; a hit outside the messages still refuses the round.
+#[test]
+fn a_message_that_cannot_be_cleared_is_left_out_alone() {
+    let r = call(group_round("Lale Craft", &["123 456 kod", "barkod 05123456", "tamam"]));
+    assert_eq!(r["state"], "new", "{r}");
+    assert_eq!((text_of(&r, 0), text_of(&r, 1), text_of(&r, 2)), ("[gizlendi]", "barkod [parola]", "tamam"));
+    assert_eq!((r["leak"].as_u64(), r["cleared"].as_u64(), r["hidden"].as_u64(), r["n_real"].as_u64()), (Some(0), Some(0), Some(1), Some(8)));
+    let r = call(group_round("Kişi Listesi", &["tamam"]));
+    assert_eq!(r["state"], "leak", "the title word is a label of every sender: {r}");
+    assert!(r["chat"].is_null());
+}

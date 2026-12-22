@@ -84,6 +84,8 @@ impl LeakRx {
 pub struct LeakInput {
     tokens: BTreeSet<String>,
     digits: BTreeSet<String>,
+    /// those of `tokens` that only the chat title gave (they are masked with a label of their own)
+    title: BTreeSet<String>,
 }
 
 /// `sizinti_girdisi(rows, title)`
@@ -102,29 +104,35 @@ pub fn leak_input(w: &web::Web, rows: &[Value], title: Option<&str>) -> Result<L
             }
         }
     }
+    let words = |names: &BTreeSet<String>| {
+        let mut tokens = BTreeSet::new();
+        for n in names {
+            let v = w.visible(n);
+            let n = strip(&v);
+            if n.chars().count() >= 3 {
+                tokens.insert(n.to_string());
+            }
+            for x in rx.split.split_s(n) {
+                if x.chars().count() >= 3 {
+                    tokens.insert(x);
+                }
+            }
+        }
+        tokens
+    };
+    let members = words(&names);
     if let Some(t) = title.filter(|t| !t.is_empty()) {
         names.insert(t.to_string());
     }
-    let mut tokens = BTreeSet::new();
-    for n in &names {
-        let v = w.visible(n);
-        let n = strip(&v);
-        if n.chars().count() >= 3 {
-            tokens.insert(n.to_string());
-        }
-        for x in rx.split.split_s(n) {
-            if x.chars().count() >= 3 {
-                tokens.insert(x);
-            }
-        }
-    }
+    let mut tokens = words(&names);
+    let title = tokens.difference(&members).cloned().collect();
     let all: Vec<String> = rows.iter().map(|r| format!("{}\n{}\n{}", field(r, "text"), field(r, "quote"), field(r, "stamp"))).collect();
     let all = cv(&all.join("\n"));
     for m in rx.email.find_iter(&all).iter().chain(rx.user.find_iter(&all).iter()) {
         tokens.insert(st(&all[m.start()..m.end()]));
     }
     let digits = rx.runs(&all).into_iter().filter(|d| d.chars().count() >= 7).collect();
-    Ok(LeakInput { tokens, digits })
+    Ok(LeakInput { tokens, digits, title })
 }
 
 /// the reader's `norm`
@@ -136,7 +144,10 @@ fn norm(s: &str) -> String {
 /// `sizinti_say`: how many raw names / e-mails / handles / numbers a text shows (a count only). The reader ran it over
 /// the Markdown file; the round runs it over `leak_text` of the payload.
 pub fn leak_count(md: &str, input: &LeakInput) -> Result<u64, String> {
-    let rx = LeakRx::new()?;
+    Ok(leak_count_with(&LeakRx::new()?, md, input))
+}
+
+fn leak_count_with(rx: &LeakRx, md: &str, input: &LeakInput) -> u64 {
     // the reader reads the file in text mode: universal newlines
     let text = md.replace("\r\n", "\n").replace('\r', "\n");
     let nt = norm(&text);
@@ -147,7 +158,7 @@ pub fn leak_count(md: &str, input: &LeakInput) -> Result<u64, String> {
     let hit_dig = input.digits.iter().filter(|d| long.iter().any(|s| s.contains(d.as_str()) || d.contains(s.as_str()))).count();
     let email = rx.email.find_iter(&c).len();
     let phone = seqs.iter().filter(|s| s.chars().count() >= 10).count();
-    Ok((hit_tok + hit_dig + email + phone) as u64)
+    (hit_tok + hit_dig + email + phone) as u64
 }
 
 // ---------------------------------------------------------------- the text the leak check reads
@@ -187,6 +198,135 @@ pub fn leak_text(labels: &Value, chat: &Value) -> String {
         out.extend(m["mf"].as_array().unwrap_or(&empty).iter().filter_map(|k| k.as_str()));
     }
     out.join("\n")
+}
+
+// ---------------------------------------------------------------- masking what the leak check counted (issue #35)
+/// The labels of this step: those of the language pack.
+struct ClearLabels<'a> {
+    name: &'a str,
+    group: &'a str,
+    number: &'a str,
+    email: &'a str,
+    message: &'a str,
+}
+
+/// One text with everything the leak check counts in it replaced: e-mail addresses, digit runs, and the whole word (or
+/// label) around a name, handle or title word. -> (text, number of replacements)
+fn clear_text(rx: &LeakRx, text: &str, input: &LeakInput, l: &ClearLabels) -> (String, u64) {
+    let c = cv(text);
+    let mut spans: Vec<(usize, usize, &str)> = rx.email.find_iter(&c).iter().map(|m| (m.start(), m.end(), l.email)).collect();
+    for m in rx.digits.find_iter(&c) {
+        let d: String = c[m.start()..m.end()].iter().filter(|x| uni::is_decimal(**x)).collect();
+        let n = d.chars().count();
+        if n >= 10 || (n >= 7 && input.digits.iter().any(|x| d.contains(x.as_str()) || x.contains(d.as_str()))) {
+            spans.push((m.start(), m.end(), l.number));
+        }
+    }
+    // `norm` can make several characters of one: `at[i]` = the character of the text that gave character i of its norm
+    let (mut folded, mut at) = (Vec::new(), Vec::new());
+    for (i, x) in c.iter().enumerate() {
+        for y in norm(&x.to_string()).chars() {
+            folded.push(y);
+            at.push(i);
+        }
+    }
+    let word = |x: char| uni::is_alnum(x) || x == '_';
+    for t in &input.tokens {
+        let want: Vec<char> = norm(t).chars().collect();
+        if want.is_empty() || want.len() > folded.len() {
+            continue;
+        }
+        let mut i = 0;
+        while i + want.len() <= folded.len() {
+            if folded[i..i + want.len()] != want[..] {
+                i += 1;
+                continue;
+            }
+            let (mut a, mut b) = (at[i], at[i + want.len() - 1] + 1);
+            while a > 0 && word(c[a - 1]) {
+                a -= 1;
+            }
+            while b < c.len() && word(c[b]) {
+                b += 1;
+            }
+            if a > 0 && b < c.len() && c[a - 1] == '[' && c[b] == ']' {    // inside a label: the label as a whole
+                a -= 1;
+                b += 1;
+            }
+            spans.push((a, b, if input.title.contains(t) { l.group } else { l.name }));
+            i += want.len();
+        }
+    }
+    if spans.is_empty() {
+        return (text.to_string(), 0);
+    }
+    // overlapping finds are one; its label is that of the longest
+    spans.sort_by_key(|s| (s.0, std::cmp::Reverse(s.1)));
+    let mut joined: Vec<(usize, usize, usize, &str)> = Vec::new();
+    for (a, b, label) in spans {
+        match joined.last_mut() {
+            Some(x) if a < x.1 => {
+                x.1 = x.1.max(b);
+                if b - a > x.2 {
+                    (x.2, x.3) = (b - a, label);
+                }
+            }
+            _ => joined.push((a, b, b - a, label)),
+        }
+    }
+    let (mut out, mut pos) = (String::new(), 0);
+    for (a, b, _, label) in &joined {
+        out.extend(&c[pos..*a]);
+        out.push_str(label);
+        pos = *b;
+    }
+    out.extend(&c[pos..]);
+    (out, joined.len() as u64)
+}
+
+/// Mask what `leak_count` counted in the messages of a payload; the text of a message that still has a hit of its own is
+/// left out as a whole. The caller runs the unchanged check again: only a payload without a hit leaves the page.
+/// -> (replacements in the text that stays, messages left out)
+fn clear_leaks(labels: &Value, chat: &mut Value, input: &LeakInput) -> Result<(u64, u64), String> {
+    let get = |k: &str| labels.get(k).and_then(|x| x.as_str());
+    let l = ClearLabels { name: get("cleared_name").unwrap_or("[-]"), group: get("cleared_group").unwrap_or("[-]"),
+                          number: get("cleared_number").unwrap_or("[-]"), message: get("cleared_message").unwrap_or("[-]"),
+                          email: labels["masks"]["email"].as_str().unwrap_or("[-]") };
+    let rx = LeakRx::new()?;
+    let msgs = match chat["msgs"].take() {
+        Value::Array(a) => a,
+        _ => Vec::new(),
+    };
+    let alone = |m: Option<&Value>| -> u64 {   // the hits of the head of the chat, with one message or without
+        let one = json!({"code": chat["code"], "people": chat["people"], "msgs": m.into_iter().collect::<Vec<_>>()});
+        leak_count_with(&rx, &leak_text(labels, &one), input)
+    };
+    let head = alone(None);
+    let (mut cleared, mut hidden, mut out) = (0, 0, Vec::with_capacity(msgs.len()));
+    for mut m in msgs {
+        if alone(Some(&m)) > head {
+            let mut n = 0;
+            for p in m["parts"].as_array_mut().into_iter().flatten() {
+                if let Some(t) = p[1].as_str() {
+                    let (text, k) = clear_text(&rx, t, input, &l);
+                    n += k;
+                    p[1] = json!(text);
+                }
+            }
+            if alone(Some(&m)) > head {
+                hidden += 1;
+                n = 0;
+                if let Some(parts) = m["parts"].as_array_mut() {
+                    parts.retain(|p| p[1].is_null());        // a media placeholder stays
+                    parts.push(json!(["text", l.message]));
+                }
+            }
+            cleared += n;
+        }
+        out.push(m);
+    }
+    chat["msgs"] = Value::Array(out);
+    Ok((cleared, hidden))
 }
 
 // ---------------------------------------------------------------- the round
@@ -269,7 +409,7 @@ fn prepare(q: &Value) -> Result<Prep, String> {
         let mut p = Prep { title: title.clone(), collected: real.len(), kind, last5, last_iso: real.last().map(|m| m.dt.iso()),
                            n_new: new.len(), first_iso: String::new(), new_last_iso: String::new(), group: false, msgs: Vec::new(),
                            senders: Vec::new(), own: Vec::new(), kinds: Vec::new(), keys: Vec::new(),
-                           leak: LeakInput { tokens: BTreeSet::new(), digits: BTreeSet::new() } };
+                           leak: LeakInput { tokens: BTreeSet::new(), digits: BTreeSet::new(), title: BTreeSet::new() } };
         if new.is_empty() {
             return Ok(p);
         }
@@ -319,7 +459,7 @@ fn prepare(q: &Value) -> Result<Prep, String> {
     })
 }
 
-fn round(q: &Value, raw: bool) -> R {
+fn round(q: &Value, raw: bool, clear: bool) -> R {
     let p = prepare(q)?;
     let mut out = json!({"state": "none", "n_new": p.n_new, "boundary_kind": p.kind, "collected": p.collected, "last_iso": p.last_iso});
     if p.n_new == 0 {
@@ -346,7 +486,7 @@ fn round(q: &Value, raw: bool) -> R {
         }
         v
     }).collect();
-    let chat = json!({"code": masked["code"], "people": masked["people"], "msgs": rows});
+    let mut chat = json!({"code": masked["code"], "people": masked["people"], "msgs": rows});
     // `_L` after select_packs: the labels the writer will use
     let (labels, pack) = api::with_engine(|e| Ok((e.active.p.v.get("labels").cloned().unwrap_or(Value::Null), e.active.set_key.clone())))?;
     let o = out.as_object_mut().unwrap();
@@ -362,7 +502,13 @@ fn round(q: &Value, raw: bool) -> R {
         o.insert("state".into(), json!("mismatch"));
         return Ok(out);
     }
-    let leak = leak_count(&leak_text(&labels, &chat), &p.leak)?;
+    let mut leak = leak_count(&leak_text(&labels, &chat), &p.leak)?;
+    if leak > 0 && clear {
+        let (cleared, hidden) = clear_leaks(&labels, &mut chat, &p.leak)?;
+        leak = leak_count(&leak_text(&labels, &chat), &p.leak)?;
+        o.insert("cleared".into(), json!(cleared));
+        o.insert("hidden".into(), json!(hidden));
+    }
     o.insert("state".into(), json!(if leak > 0 { "leak" } else { "new" }));
     o.insert("leak".into(), json!(leak));
     if leak == 0 {
@@ -376,7 +522,7 @@ fn round(q: &Value, raw: bool) -> R {
 /// with `leak > 0` (state "leak") or a message count that differs from `n_new` (state "mismatch") neither is the
 /// masked chat.
 pub fn op(q: &Value) -> R {
-    budgeted(q, false)
+    budgeted(q, false, true)
 }
 
 /// Step budget of ONE MATCH ATTEMPT inside a tab round: `opts.regex_steps`, default `TAB_STEP_LIMIT`. Smaller than the host default (`pyre::DEFAULT_STEP_LIMIT`) because the round runs in the
@@ -385,11 +531,11 @@ pub fn op(q: &Value) -> R {
 /// `pyre::REQUEST_ATTEMPTS` times as much, whatever its length: the tab is frozen while it runs.
 pub const TAB_STEP_LIMIT: u64 = 1_000_000_000;
 
-fn budgeted(q: &Value, raw: bool) -> R {
+fn budgeted(q: &Value, raw: bool, clear: bool) -> R {
     let host = crate::pyre::step_limit();
     let attempt = q["opts"]["regex_steps"].as_u64().filter(|n| *n > 0).unwrap_or(TAB_STEP_LIMIT);
     crate::pyre::set_step_limit(attempt);
-    let r = api::guarded(attempt.saturating_mul(crate::pyre::REQUEST_ATTEMPTS), || round(q, raw));
+    let r = api::guarded(attempt.saturating_mul(crate::pyre::REQUEST_ATTEMPTS), || round(q, raw, clear));
     crate::pyre::set_step_limit(host);
     r
 }
@@ -397,5 +543,11 @@ fn budgeted(q: &Value, raw: bool) -> R {
 /// Test hook (not reachable through `api::call` or the C ABI): the same round with message text left unmasked, the
 /// planted leak that the leak check must catch (tests/tab_parity.rs).
 pub fn round_unmasked_for_test(q: &Value) -> R {
-    budgeted(q, true)
+    budgeted(q, true, false)
+}
+
+/// Test hook (as above): the masked round without the step that masks what the leak check counted, that is the check alone
+/// (the recorded rounds of tests/tab_parity.rs, and the proof that a round needed the step).
+pub fn round_uncleared_for_test(q: &Value) -> R {
+    budgeted(q, false, false)
 }
