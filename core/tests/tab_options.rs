@@ -237,6 +237,124 @@ fn a_late_message_is_new_next_to_an_edited_or_deleted_one() {
     assert_eq!(times(&call(req(json!({"rows": rs, "boundary": {"last5": hashes, "last_iso": known["last_iso"]}})))).len(), 1);
 }
 
+/// `day_rows(20, 1, n)` as the known messages: (rows, the boundary their round gives).
+fn known_day(n: u32) -> (Vec<Value>, Value) {
+    let rows = day_rows(20, 1, n);
+    let r = call(req(json!({"rows": rows, "boundary": {"last5": [], "last_iso": "2026-12-01T00:00"}})));
+    (rows, json!({"last5": r["last5"], "last_iso": r["last_iso"]}))
+}
+
+/// Round 3, finding A: also in the minute of the edited or deleted one, the message above the five included.
+#[test]
+fn a_late_message_in_the_minute_of_an_edited_or_deleted_one_is_new() {
+    let (first, boundary) = known_day(8);       // 10:00 .. 10:07, last5 = 10:03 .. 10:07
+    for change in ["edit", "delete"] {
+        for k in 3..8 {
+            for below in [0, 1] {
+                let mut rs = first.clone();
+                rs.insert(k + below, row(50, 20, k as u32, false, "geç gelen", json!([])));
+                let old = k + 1 - below;
+                if change == "edit" { rs[old]["text"] = json!("düzeltildi"); } else { rs.remove(old); }
+                let r = call(req(json!({"rows": rs, "boundary": boundary})));
+                assert!(r["chat"].to_string().contains("geç gelen"), "{change} {k} {below}: {r}");
+                // the edited newest message comes again, as before; no other known one does
+                let again = (change == "edit" && k == 7) as u64;
+                assert_eq!(r["n_new"].as_u64(), Some(1 + again), "{change} {k} {below}: {r}");
+            }
+        }
+    }
+    // all five are gone: the message above them still marks the place
+    let mut rs = first[..3].to_vec();
+    rs.push(row(50, 20, 2, false, "geç gelen", json!([])));
+    let r = call(req(json!({"rows": rs, "boundary": boundary})));
+    assert_eq!((r["boundary_kind"].as_str(), times(&r)), (Some("hash"), vec!["2026-12-20T10:02".to_string()]), "{r}");
+    // all six are gone: the time of the oldest of the five decides, a message of that minute is new
+    let mut rs = first[..2].to_vec();
+    rs.push(row(50, 20, 3, false, "geç gelen", json!([])));
+    let r = call(req(json!({"rows": rs, "boundary": boundary})));
+    assert_eq!((r["boundary_kind"].as_str(), times(&r)), (Some("time"), vec!["2026-12-20T10:03".to_string()]), "{r}");
+}
+
+/// Round 3, finding B: the oldest of the five is itself a late one with an old minute, and is edited or deleted.
+#[test]
+fn known_messages_do_not_come_again_when_the_oldest_one_was_late() {
+    let mut first = day_rows(20, 1, 20);
+    first.insert(16, row(50, 20, 2, false, "geç gelen", json!([])));
+    let r = call(req(json!({"rows": first, "boundary": {"last5": [], "last_iso": "2026-12-01T00:00"}})));
+    let boundary = json!({"last5": r["last5"], "last_iso": r["last_iso"]});
+    assert_eq!(boundary["last5"][0]["iso"], "2026-12-20T10:02");
+    let mut edited = first.clone();
+    edited[16]["text"] = json!("düzeltildi");
+    let mut deleted = first.clone();
+    deleted.remove(16);
+    for rs in [edited, deleted] {
+        let r = call(req(json!({"rows": rs, "boundary": boundary})));
+        assert_eq!((r["state"].as_str(), r["n_new"].as_u64()), (Some("none"), Some(0)), "{r}");
+    }
+}
+
+/// Round 3, finding C: a photo after midnight above a late text of the day before.
+#[test]
+fn a_photo_after_midnight_above_a_late_text_does_not_refuse_the_round() {
+    let text = |i: u32, day: u32, hm: &str| {
+        let mut r = row(i, day, 0, false, &format!("satır {i}"), json!([]));
+        r["stamp"] = json!(format!("[{hm}, {day}.12.2026] Naime Xandor: "));
+        r["meta"] = json!(hm);
+        r
+    };
+    let known = [text(1, 19, "23:50"), text(2, 19, "23:55")];
+    let first = call(req(json!({"rows": known, "boundary": {"last5": [], "last_iso": "2026-12-01T00:00"}})));
+    let mut night = photo(3, 0, 5);
+    night["divider"] = json!("20.12.2026");
+    let rs = [known[0].clone(), known[1].clone(), night, text(4, 19, "23:58")];
+    for b in [json!({"last5": first["last5"], "last_iso": first["last_iso"]}), json!({"last5": [], "last_iso": "2026-12-19T23:55"})] {
+        let r = call(req(json!({"rows": rs, "boundary": b})));
+        assert_eq!((r["state"].as_str(), r["n_new"].as_u64(), r["n_real"].as_u64()), (Some("new"), Some(2), Some(2)), "{r}");
+        assert_eq!(times(&r), ["2026-12-20T00:05", "2026-12-19T23:58"], "{r}");
+    }
+}
+
+/// Round 3, finding D: only photos and no day heading: no row has a date. Without a message to show there is nothing to refuse.
+#[test]
+fn rows_without_any_date_refuse_the_round() {
+    let rs = [photo(1, 10, 1), photo(2, 10, 2)];
+    for q in [json!({"boundary": {"last5": [], "last_iso": "2026-12-20T10:00"}}), json!({"select": {}})] {
+        let mut q = req(q);
+        q["rows"] = json!(rs);
+        let r = call(q.clone());
+        assert_eq!((r["state"].as_str(), r["reason"].as_str()), (Some("mismatch"), Some("undated")), "{r}");
+        assert!(r["chat"].is_null());
+        let mut notice = photo(1, 10, 1);
+        (notice["system"], notice["media"]) = (json!("Mesajlar uçtan uca şifrelidir"), json!([]));
+        for rows in [json!([]), json!([notice])] {
+            q["rows"] = rows;
+            let r = call(q.clone());
+            assert_eq!((r["state"].as_str(), r.get("reason")), (Some("none"), None), "{r}");
+        }
+    }
+}
+
+/// The hash of the row id is a short digest, and a boundary of an earlier version (without it) gives what it gave.
+#[test]
+fn a_boundary_without_row_hashes_still_works() {
+    let (first, boundary) = known_day(8);
+    let last5 = boundary["last5"].as_array().unwrap();
+    for (i, x) in last5.iter().enumerate() {
+        let hex = |v: &Value| v.as_str().map_or(false, |s| s.len() == 16 && s.bytes().all(|c| c.is_ascii_hexdigit()));
+        assert!(hex(&x["rid"]) && (i == 0) == hex(&x["above"]), "{x}");
+    }
+    let plain: Vec<Value> = last5.iter().map(|x| x["sha256"].clone()).collect();
+    let dated: Vec<Value> = last5.iter().map(|x| json!({"iso": x["iso"], "sha256": x["sha256"]})).collect();
+    let mut late = first.clone();
+    late.insert(6, row(50, 20, 5, false, "geç gelen", json!([])));
+    let mut edited = first.clone();
+    edited[5]["text"] = json!("düzeltildi");
+    for (l5, after_edit) in [(plain, 1), (dated, 0), (last5.clone(), 0)] {
+        let n = |rows: &[Value]| call(req(json!({"rows": rows, "boundary": {"last5": l5, "last_iso": boundary["last_iso"]}})))["n_new"].as_u64();
+        assert_eq!((n(&first), n(&late), n(&edited)), (Some(0), Some(1), Some(after_edit)), "{l5:?}");
+    }
+}
+
 /// Issue #35: what the leak check would count is masked, the round is not refused. A group of five; every line is invented.
 fn group_round(title: &str, texts: &[&str]) -> Value {
     let who = ["Naime Xandor", "Pelin Sönmez", "Vexlar Zorblat", "Tavro Kaplo", "Qwyrtle Dorn"];
