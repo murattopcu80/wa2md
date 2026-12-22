@@ -107,17 +107,20 @@ class MaskedRound(unittest.TestCase):
             # close the open chat of the fixture too: the collector opens it again and the page renders the new texts
             real("""([t, b, r]) => { window.fakeTexts = t; window.fakeBurst = b; window.fakeRows = r;
                 document.querySelector('[data-testid=conversation-info-header-chat-title]').textContent = '';
-                document.getElementById('msgs').innerHTML = ''; }""", [texts, burst, rows])
+                msgsEl.innerHTML = ''; }""", [texts, burst, rows])
             try:
                 return fn(page)
             finally:
                 real("""() => { window.fakeTexts = window.fakeBurst = window.fakeRows = window.fakeOnThumb = window.fakeOnLook = null;
-                    window.fakeOnVisit = window.fakeIdPrefix = window.fakeSwitched = null; }""")
+                    window.fakeOnVisit = window.fakeIdPrefix = window.fakeSwitched = window.fakeTop = window.fakeNoMenu = window.fakeCloseMs = null; }""")
 
     def round(self, page, **kw):
         kw.setdefault("lang", "en")
         kw.setdefault("max_messages", 40)       # the whole fixture chat; stops the scrolling without the wait at the top of a chat
-        return wa_web.tab_round(page, kw.pop("chat", CHAT), poll_ms=200, timeout=300, **kw)
+        # topSec: the wait at the top of a chat, 180 s unless a test sets it (issue #46)
+        run_js = wa_web._RUN_JS.replace("o.emit =", "o.topSec = %d; o.emit =" % kw.pop("top_sec", 20))
+        with mock.patch.object(wa_web, "_RUN_JS", run_js):
+            return wa_web.tab_round(page, kw.pop("chat", CHAT), poll_ms=200, timeout=300, **kw)
 
     def assert_nothing_raw_crossed(self):
         self.assertTrue(self.crossed)
@@ -160,7 +163,8 @@ class MaskedRound(unittest.TestCase):
         p = self.flow(go, TEXTS)
         self.assertEqual((p["state"], p["n_new"], p["boundary_kind"], p["leak"]), ("new", 40, "time", 0))
         self.assertEqual(p["collect"]["rows"], 40)
-        self.assertTrue(p["collect"]["complete"])
+        # max_messages ended the scrolling before the boundary (the year 2000): not complete (issue #46)
+        self.assertEqual((p["collect"]["end"], p["collect"]["oldest"], p["collect"]["complete"]), ("max", "2026-11-13", False))
 
     def test_without_wasm_unsafe_eval_the_round_fails_before_collecting(self):
         """Control of the test above: the policy really governs the module. The same page served WITHOUT
@@ -558,7 +562,7 @@ class MaskedRound(unittest.TestCase):
                        # as for the messages, date_from does not apply after a boundary
                        {"boundary": {"last5": [], "last_iso": "2026-11-14T15:00"}, "date_from": "2026-11-15", "max_messages": 30}):
                 page.evaluate("""() => { document.querySelector('[data-testid=conversation-info-header-chat-title]').textContent = '';
-                    document.getElementById('msgs').innerHTML = ''; }""")
+                    msgsEl.innerHTML = ''; }""")
                 p = self.round(page, **kw)
                 counts.append((p["state"], p["collect"]["unreadRows"]))
             return counts
@@ -591,7 +595,7 @@ class MaskedRound(unittest.TestCase):
                 page = wa_web.attach(pw, self.udd, timeout_ms=30000)[1]
                 page.evaluate("""(r) => { window.fakeRows = r;
                     document.querySelector('[data-testid=conversation-info-header-chat-title]').textContent = '';
-                    document.getElementById('msgs').innerHTML = ''; }""", rows)
+                    msgsEl.innerHTML = ''; }""", rows)
         args = Args(out=os.path.join(self.tmp, "out"), user_data_dir=self.udd, chats=CHAT, anonim=True, no_media=True,
                     max_messages=35)
         set_rows(self.UNREAD)
@@ -640,8 +644,10 @@ class MaskedRound(unittest.TestCase):
 
         def go(page):
             page.evaluate(self.ZERO)
-            page.evaluate("() => { window.click0 = HTMLAnchorElement.prototype.click; window.fakeLate = {1: 15000}; }")
+            # the menu of message 4 does not open; the page closes the chat on an Escape with nothing open (issue #46)
+            page.evaluate("() => { window.click0 = HTMLAnchorElement.prototype.click; window.fakeLate = {1: 15000}; window.fakeNoMenu = [4]; window.closed = 0; }")
             p = self.round(page, chat="Ekler Grubu", boundary=ALL_NEW, media_dir=media, attachments={"kinds": ["document"], "wait_seconds": 2})
+            self.assertEqual(page.evaluate("() => window.closed"), 0, "the collector closed the chat")
             page.wait_for_function("() => window.downloads === 3", timeout=30000)
             counters = page.evaluate(self.COUNTERS)
             page.evaluate("() => { window.__waHeldFiles.owed = []; }")     # else the page keeps holding files back for 10 minutes
@@ -650,7 +656,7 @@ class MaskedRound(unittest.TestCase):
             return p, counters
         p, counters = self.flow(go)
         msgs = p["chat"]["msgs"]
-        self.assertEqual([m["mr"] for m in msgs], [[], ["failed"], ["off"], ["off"], ["not_on_server"], [None], ["off"], [None], ["off"]])
+        self.assertEqual([m["mr"] for m in msgs], [[], ["failed"], ["off"], ["off"], ["failed"], [None], ["off"], [None], ["off"]])
         for i in (5, 7):
             with open(os.path.join(media, p["media_files"][msgs[i]["mf"][0]]), "rb") as f:
                 self.assertTrue(f.read().startswith(b"uydurma-%d" % i))
@@ -748,6 +754,95 @@ class MaskedRound(unittest.TestCase):
             return r
         r = self.flow(go, TEXTS)
         self.assertEqual((r["state"], r["n_new"]), ("new", 40), {k: v for k, v in r.items() if k != "chat"})
+
+    # ---- why the scrolling ended, and whether the asked start was reached (issue #46)
+    # The page's clock runs five times as fast, so the waits keep their real length on it.
+    FAST = """() => { const now = window.realNow = window.realNow || Date.now, later = window.realLater = window.realLater || window.setTimeout, t0 = now();
+        Date.now = () => t0 + (now() - t0) * 5;
+        window.setTimeout = (f, ms, ...a) => later(f, (ms || 0) / 5, ...a); }"""
+
+    def at_top(self, top, top_sec=70, action=None, before=None, **kw):
+        """A round over a page that does `top` (window.fakeTop) at the top -> (payload, the seconds it took on the page)"""
+        def go(page):
+            first = before(page) if before else {}
+            page.evaluate("(t) => { window.fakeTop = t; document.querySelector('[data-testid=conversation-info-header-chat-title]').textContent = ''; }", top)
+            page.evaluate(self.FAST)
+            try:
+                if action:
+                    page.evaluate(action)
+                p = self.round(page, max_messages=0, top_sec=top_sec, **dict(kw, **first))
+                s = page.evaluate("() => window.__waStatus.heartbeat - (window.fakeFrom || window.__waStatus.startedAt)")
+            finally:
+                page.evaluate("() => { Date.now = window.realNow; window.setTimeout = window.realLater; window.fakeFrom = null; }")
+            return p, s / 1000
+        p, seconds = self.flow(go, TEXTS)
+        self.assert_nothing_raw_crossed()
+        return p, seconds
+
+    def assert_end(self, p, state, n_new, end, oldest, complete):
+        c = p["collect"]
+        self.assertEqual((p["state"], p["n_new"], c.get("end"), c.get("oldest"), c.get("gaps"), c["complete"]),
+                         (state, n_new, end, oldest, 0, complete))
+
+    def test_older_rows_that_come_after_75_seconds_are_waited_for(self):
+        p, _ = self.at_top({"at": 10, "ms": 75000}, top_sec=180, date_from="2026-11-14")
+        self.assert_end(p, "new", 20, "from", "2026-11-13", True)
+
+    def test_older_rows_that_need_a_larger_movement_are_loaded(self):
+        p, _ = self.at_top({"at": 10, "move": 250}, date_from="2026-11-14")
+        self.assert_end(p, "new", 20, "from", "2026-11-13", True)
+
+    def test_older_rows_that_never_come_are_not_a_complete_round(self):
+        p, seconds = self.at_top({"at": 10, "never": 1}, top_sec=0, date_from="2026-11-14")
+        self.assert_end(p, "new", 10, "waited", "2026-11-14", False)
+        self.assertTrue(180 <= seconds < 260, seconds)
+
+    def test_a_chat_that_begins_after_the_asked_day_shows_it_by_its_first_line(self):
+        p, _ = self.at_top({"at": 40, "notice": 1}, date_from="2026-11-01")
+        self.assert_end(p, "new", 40, "chat_start", "2026-11-13", True)
+
+    def test_a_chat_without_its_first_line_is_returned_and_not_certain(self):
+        p, _ = self.at_top({"at": 40}, date_from="2026-11-01")
+        self.assert_end(p, "new", 40, "waited", "2026-11-13", False)
+
+    def test_older_messages_only_on_the_phone_are_said_and_not_waited_for_longer(self):
+        p, seconds = self.at_top({"at": 10, "never": 1, "phone": 1}, top_sec=0, date_from="2026-11-14")
+        self.assert_end(p, "new", 10, "phone", "2026-11-14", False)
+        self.assertTrue(p["collect"]["olderOnPhone"])
+        self.assertLess(seconds, 130)
+
+    def test_stop_ends_the_wait_at_the_top_at_once(self):
+        p, seconds = self.at_top({"at": 10, "never": 1}, date_from="2026-11-14", action="""() => { const timer = setInterval(() => {
+            if (loaded !== 10 || msgsEl.scrollTop > 5 || (window.__waStatus || {}).phase !== 'collect') return;
+            clearInterval(timer); setTimeout(() => { window.fakeFrom = Date.now(); window.__waCollect.stop(); }, 7000); }, 20); }""")
+        self.assert_end(p, "new", 10, "stopped", "2026-11-14", False)
+        self.assertLess(seconds, 8, "from Stop to the end of the round")
+
+    def test_a_round_that_found_its_boundary_waits_no_longer_than_before(self):
+        def before(page):
+            r = self.round(page, boundary=ALL_NEW)
+            return {"boundary": {"last5": r["last5"], "last_iso": r["last_iso"]}}
+        p, seconds = self.at_top({"at": 40}, top_sec=0, before=before)
+        self.assert_end(p, "none", 0, "boundary", "2026-11-13", True)
+        self.assertLess(seconds, 130)
+
+    def test_a_boundary_that_was_not_reached_is_not_complete(self):
+        p, _ = self.at_top({"at": 10, "never": 1}, boundary={"last5": [], "last_iso": "2026-11-14T13:10"})
+        self.assert_end(p, "new", 10, "waited", "2026-11-14", False)
+
+    def test_a_chat_that_goes_away_is_refused_like_a_gap(self):
+        p, seconds = self.at_top({"at": 10, "close": 1}, boundary={"last5": [], "last_iso": "2026-11-14T13:10"})
+        self.assertEqual((p["state"], p.get("reason"), p["collect"].get("end"), p["collect"]["complete"]), ("mismatch", "gap", "lost", False))
+        self.assertNotIn("chat", p)
+        self.assertLess(seconds, 60)
+
+    def test_a_viewer_that_closes_slowly_does_not_cost_the_chat(self):
+        def go(page):
+            page.evaluate("() => { window.closed = 0; window.fakeCloseMs = 700; }")
+            p = self.round(page, boundary=ALL_NEW, media_dir=os.path.join(self.tmp, "m-slow"))
+            return p, page.evaluate("() => window.closed")
+        p, closed = self.flow(go, TEXTS)
+        self.assertEqual((closed, p["n_new"], p["collect"]["media"], p["collect"]["missing"]), (0, 40, 16, 0))
 
     def test_errors_and_status_carry_no_name(self):
         def go(page):

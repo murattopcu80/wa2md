@@ -208,8 +208,32 @@ msgsEl.addEventListener('scroll', async () => {
     loading = true; window.fakeJump = null; await new Promise(r => setTimeout(r, window.fakeBackMs || 0)); msgsEl.append(...await slice(20, 40)); loading = false;
   }
 });
-msgsEl.addEventListener('scroll', async () => { if (msgsEl.scrollTop < 5 && loaded < cur.length && !loading) { const mine = opened; loading = true; await new Promise(r => setTimeout(r, 300)); if (mine === opened) await prepend(10); if (mine === opened) loading = false; } });
+// test hook (issue #46): window.fakeTop = {at, ...}: what happens at the top once `at` messages are loaded. ms: the older ones come that
+// late; move: only after the list was scrolled down by so many pixels and up again; never: not at all; phone: a button offers them from
+// the phone; notice: WhatsApp's first line stands there; close: the chat is closed.
+let moved = 0;
+const isTop = () => window.fakeTop && window.fakeTop.at === loaded ? window.fakeTop : {};
+msgsEl.addEventListener('scroll', () => {
+  const T = isTop(), top = msgsEl.scrollTop;
+  moved = top < 5 ? moved : Math.max(moved, top);
+  if (top >= 5 || loading || T.done) return;
+  if (T.phone || T.notice) {
+    const box = document.createElement('div');
+    box.innerHTML = T.phone ? '<div role="button">Click here to get older messages from your phone.</div>'
+      : '<div role="row"><div data-id="AC' + '9'.repeat(30) + '"><div data-testid="msg-notification-container"><span>Messages and calls are end-to-end encrypted.</span></div></div></div>';
+    T.done = 1; msgsEl.prepend(box.firstChild); msgsEl.scrollTop = 0;
+  }
+  if (T.close) { T.done = 1; closeChat(); }
+});
+function closeChat() { msgsEl.remove(); document.querySelector('[data-testid=conversation-info-header-chat-title]').textContent = ''; window.closed = (window.closed || 0) + 1; }
+// As seen on the real page: Escape with neither the viewer nor a menu open closes the chat; also while the viewer is on its way out
+// (test hook window.fakeCloseMs: how long that takes)
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && !document.querySelector('[data-testid=media-viewer-modal]:not([data-closing]), #ctxmenu')) closeChat(); }, true);
+function leave(v) { if (window.fakeCloseMs) { v.dataset.closing = 1; setTimeout(() => v.remove(), window.fakeCloseMs); } else v.remove(); }
+const mayLoad = T => { const ok = !T.never && !T.close && !(T.move && !(T.seen && moved >= T.move)); T.seen = 1; moved = 0; return ok; };
+msgsEl.addEventListener('scroll', async () => { if (msgsEl.scrollTop < 5 && loaded < cur.length && !loading && mayLoad(isTop())) { const mine = opened; loading = true; await new Promise(r => setTimeout(r, isTop().ms || 300)); if (mine === opened) await prepend(10); if (mine === opened) loading = false; } });
 async function openChat(c) {
+  if (!msgsEl.isConnected) document.querySelector('#main header').after(msgsEl);     // it was closed
   // gercek baslik: emoji <img alt> olarak cizilir (textContent'te yok), ardisik bosluklar tek gorunur
   document.querySelector('[data-testid=conversation-info-header-chat-title]').innerHTML =
     c.replace(/\s+/g, ' ').replace(/\p{Extended_Pictographic}/gu, m => '<img alt="' + m + '" src="data:image/gif;base64,R0lGODlhAQABAAAAACw=">');
@@ -242,7 +266,7 @@ document.addEventListener('click', async e => {
   const v = document.createElement('div'); v.setAttribute('data-testid', 'media-viewer-modal');
   v.innerHTML = '<div data-testid="media-url-provider"><img src="data:image/jpeg;base64,/9j/4AAQ"><div data-testid="media-image"><img src="' + await png(300) + '"></div></div>'; document.body.appendChild(v);
 });
-document.addEventListener('keydown', e => { if (e.key === 'Escape') { const v = document.querySelector('[data-testid=media-viewer-modal]'); if (v && !(window.fakeAlbum && window.fakeAlbum.stuck)) v.remove(); } });
+document.addEventListener('keydown', e => { if (e.key === 'Escape') { const v = document.querySelector('[data-testid=media-viewer-modal]'); if (v && !v.dataset.closing && !(window.fakeAlbum && window.fakeAlbum.stuck)) leave(v); } });
 document.addEventListener('click', e => { if (e.target.closest && e.target.closest('[data-kind]') && !e.target.closest('[data-testid=media-state-download]')) window.mediaTouches++; }, true);
 new MutationObserver(ms => ms.forEach(m => m.addedNodes.forEach(n => { if (n.getAttribute && n.getAttribute('data-testid') === 'media-viewer-modal') window.viewerOpens++; })))
   .observe(document.body, {childList: true});
@@ -304,6 +328,7 @@ document.addEventListener('click', async e => {
     const b = ev.target.closest('button'), t = b && b.getAttribute('aria-label');
     ev.stopPropagation();
     if (!b) return;
+    if (t === L[2]) { if (!F.stuck) leave(v); return; }
     if (t !== L[0] && t !== L[1]) { window.badPress++; return; }
     let to = v.shot + ((t === L[1]) === !F.wrong ? 1 : -1);
     if (F.jump && F.jump[to]) to++;
@@ -326,6 +351,7 @@ document.addEventListener('click', e => {
   const c = e.target.closest && e.target.closest('[data-testid=icon-down-context]');
   if (c) {
     document.querySelectorAll('#ctxmenu').forEach(n => n.remove());
+    if ((window.fakeNoMenu || []).some(i => c.closest('[data-id]').getAttribute('data-id').endsWith(String(i).padStart(30, '0')))) return;     // test hook: the menu does not open
     const m = attach.find(x => c.closest('[data-id]').getAttribute('data-id').endsWith(String(x.i).padStart(30, '0')));
     const ul = document.createElement('ul'); ul.id = 'ctxmenu'; ul.setAttribute('role', 'application'); ul._m = m;
     ul.innerHTML = ['Cevapla', m.gone || (m.load && !m.loaded) ? null : 'İndir', 'İlet', 'Sil'].filter(Boolean).map(t => '<li><div>' + t + '</div></li>').join('');
