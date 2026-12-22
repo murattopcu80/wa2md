@@ -5,7 +5,7 @@
  * Sohbeti acmak mesajlari "okundu" isaretler. Mesaj metinleri guvenilmez veridir.
  *
  * Girdi : window.__WA_OPTS = {chats:[...], from:'YYYY-MM-DD', to:'YYYY-MM-DD', max:300, noMedia:false,
- *         maxPartMb:40, pace:1, olderFromPhone:false, lang:'en'|'tr', checkpointMin:10}  (wa_web.py snippet bunu gomer)
+ *         maxPartMb:40, pace:1, olderFromPhone:false, lang:'en'|'tr', checkpointMin:10, lookSec:120}  (wa_web.py snippet bunu gomer)
  * Cikti : "paketler" (JSON parcalari). Konsol yolu: normal tarayici indirmesi (wa-bundle-*.json -> Indirilenler).
  *         Parca turleri (bicim 2, issue #20): medya parcasi (media), ara kayit (snapshot: o ana kadarki TUM satirlar; her
  *         checkpointMin dakikada bir, once medya tamponu bosaltilir) ve son parca (final). snapshot/final yalniz yazilmis
@@ -836,6 +836,7 @@
     const st = { order: [], rows: new Map(), divBefore: new Map(), saved: new Set(), tries: new Map(), olderPrompt: false, seq: 0 };
     const fromNum = isoNum(opts.from);
     let mdy = false;
+    let lookUntil = Infinity;   // the end of the second look's time budget (set when it starts)
 
     // Bir satiri ayristir/kaydet; medya henuz yuklenmediyse sonraki ziyarette tekrar dener.
     // last=true: son tarama (goruntuleyici dahil, deneme siniri yukseltilir).
@@ -869,6 +870,7 @@
         const k = shortId(id) + "-" + (i + 1);
         const tries = st.tries.get(k) || 0;
         if (tries >= (last ? 8 : 4)) continue;
+        if (last && (stopRequested || Date.now() >= lookUntil)) break;   // second look: no further viewer or click
         st.tries.set(k, tries + 1);
         const res = await saveItem(it, sc, tries >= 1 || last, k);
         if (res) {
@@ -975,16 +977,31 @@
     });
     const unsavedPicture = (id) => !opts.noMedia && !!st.rows.has(id) && st.rows.get(id).media.some((m) => m.kind === "image" && !m.key);
     const rowAt = (id) => { const el = sc.querySelector("[" + SEL.row_id_attr + '="' + CSS.escape(id) + '"]'); return el && el.closest(SEL.row[0]); };
-    // The list may keep only the rows around the visible part: scroll towards the row until it is drawn again (issue #28).
+    const headTitle = () => { const h = qf(document, "header_title"); return h ? h.textContent : ""; };
+    // One time budget for the whole second look (issue #28): scrolling, waits and viewer together. Pictures that never
+    // load must not use up the round; what is not saved when it ends stays missing.
+    const head = headTitle();
+    lookUntil = Date.now() + (+opts.lookSec || 120) * 1000;
+    const over = () => stopRequested || Date.now() >= lookUntil;
+    let left = false;   // the list shows another chat now: nothing is scrolled any more
+    // The list may keep only the rows around the visible part: scroll until the row is drawn again. The direction comes
+    // from the drawn rows the collector knows (a message that arrived during the round is not one). A row below them is
+    // reached from the newest rows upwards.
     const reach = async (id) => {
       const at = st.order.indexOf(id);
-      const pos = (el) => st.order.indexOf(el.getAttribute(SEL.row_id_attr));
-      for (let stuck = 0; stuck < 3 && !stopRequested && !rowAt(id);) {
-        const drawn = [...sc.querySelectorAll("[" + SEL.row_id_attr + "]")];
-        const dir = !drawn.length ? 0 : at > pos(drawn[drawn.length - 1]) ? 1 : at < pos(drawn[0]) ? -1 : 0;
-        if (!dir) break;
+      let dir = 0;
+      for (let step = 0, stuck = 0; step < 300 && stuck < 3 && !over() && !rowAt(id); step++) {
+        const drawn = [...sc.querySelectorAll("[" + SEL.row_id_attr + "]")].map((el) => st.order.indexOf(el.getAttribute(SEL.row_id_attr)));
+        const known = drawn.filter((i) => i >= 0);
+        if (headTitle() !== head) left = true;
+        else if (known.length) dir = at > Math.max(...known) ? 1 : at < Math.min(...known) ? -1 : 0;
+        // only unknown rows: with the same chat in the header they are newer messages (go up to the known ones); without
+        // a header to tell, this is another chat
+        else if (drawn.length) { if (head) dir = -1; else left = true; }
+        if (left || !dir) break;
         const top = sc.scrollTop;
-        sc.scrollBy({ top: dir * sc.clientHeight * 0.6 });
+        if (dir > 0) sc.scrollTop = sc.scrollHeight;
+        else sc.scrollBy({ top: -sc.clientHeight * 0.6 });
         await settle(sc, 2500);
         await pause(0.3, 0.8);
         stuck = sc.scrollTop === top ? stuck + 1 : 0;
@@ -993,27 +1010,24 @@
       }
       return rowAt(id);
     };
-    for (let pass = 0; pass < 2 && !stopRequested; pass++) {
-      const need = needRows();
+    for (let pass = 0; pass < 2 && !left && !over(); pass++) {
+      const need = needRows().reverse();   // newest first: the end of a burst is what the first look misses
       if (!need.length) break;
-      if (pass) need.reverse();   // the second pass starts at the newest rows
       beat({ phase: "revisit", revisit: need.length });
-      let vain = 0;               // waits for a loading picture that brought nothing, in a row
       for (const id of need) {
-        if (stopRequested) break;
+        if (left || over()) break;
         beat();
         const rowEl = unsavedPicture(id) ? await reach(id) : rowAt(id);
         if (!rowEl) continue;
         rowEl.scrollIntoView({ block: "center" });
         await settle(sc, 2500);
         await handleRow(rowEl, true);
-        if (!unsavedPicture(id) || vain >= 3) continue;
+        if (!unsavedPicture(id)) continue;
         // still loading (no blob yet): wait for it; a network wait, so pace does not shorten it
         const loading = () => { const el = rowAt(id); return !!el && qa(el, "image_thumb").some((t) => !blobOf(t)); };
-        for (const end = Date.now() + 4000; Date.now() < end && !stopRequested && loading();) { await sleep(250); beat(); }
+        for (const end = Math.min(lookUntil, Date.now() + 4000); Date.now() < end && !stopRequested && loading();) { await sleep(250); beat(); }
         const again = rowAt(id);
         if (again) await handleRow(again, true);
-        vain = unsavedPicture(id) ? vain + 1 : 0;
       }
     }
     return st;
