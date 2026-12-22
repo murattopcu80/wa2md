@@ -150,6 +150,17 @@ after a change to `wa2md_lang/` run `python core/tools/export_data.py`, after an
 - `cfg.missing` of the corpus must be the engine's own state (`_LISTS["missing"]`): tests replace
   `wa2md.missing_name_lists` to simulate a missing dictionary while the lists stay loaded.
 
+## Suffixes after a label (issue #38)
+`suffix::fit` rewrites the Turkish suffix after a label to the form of the label. There is one call for masked text, at
+the end of `Anonymizer::text` (after the masks of the engine and the readers are united; `masked` is the step before,
+which `media_name` compares with), and one for the labels that the tab round's clearing step puts in. It reads the text
+in its composed plain form (`crate::plain`) and replaces only the suffix. Grammar and generator are the same templates:
+a template matches what any stem can give, `realize` writes what the label gives, so the output depends on the chain of
+morphemes and the label alone. A new label shape goes into `Shapes`, a new suffix into the move tables, each with a
+line in tests/suffix.rs. The recorded corpus is older than the rule and replays with `suffix::off_for_test`;
+`tests/parity.rs` replays it with the rule on as well and allows a difference in suffixes after labels only (no
+recorded tab round has such a suffix).
+
 ## `// py set order` spots (Python iterates a set; here: code point order, then stable by length)
 - `patterns.rs` `sorted_len_desc`: `_alt`, sector keys, `_WEB_KEYS` (also the replace order in `_web_distinct`).
 - `anonymizer.rs`: `sfx_names`, `names` / `cats` / `caps` in `_compile` (order of trie siblings of equal depth and of
