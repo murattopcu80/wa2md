@@ -8,7 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
-- WhatsApp Web collector: a message the page draws without its message container (reported: an own album) was counted as a never-drawn row and lost with its pictures; it is now read as one message with all pictures it draws. A row that is drawn but cannot be read (a kind wa2md does not read, such as a sticker without `attachments`, or a side that does not show) is counted apart from `emptyRows`, as `unreadRows`, and `export`, `import` and `tab_round` (`collect.unreadRows`) report it ([#41](../../issues/41)).
+- WhatsApp Web collector: a message the page draws without its message container (reported: an own album) was counted as a never-drawn row and lost with its pictures; it is now read as one message with all pictures it draws. A row that is drawn but cannot be read (a kind wa2md does not read, or a side that does not show; a recognised sticker is none) is counted apart from `emptyRows`, as `unreadRows`, within the asked range and boundary, and `export`, `import` and `tab_round` (`collect.unreadRows`) report it ([#41](../../issues/41)).
 
 ### Added
 

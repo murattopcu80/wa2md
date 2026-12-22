@@ -415,8 +415,15 @@ def import_bundles(inputs, out_dir, date_from=None, date_to=None, max_messages=N
             msgs = messages_from_rows(final["rows"], title, today, files, staging, bool(o.get("noMedia")) or no_media)
             group = wa2md.is_group(msgs, title)
             msgs = select_messages(msgs, d_from, d_to, maxm)
+            rows, unread = final["rows"], 0
+            if any(r.get("unread") for r in rows):
+                at = [w for r, w in zip(rows, core_web("resolve_when", rows, _iso(today))) if r.get("unread")]
+                unread = unread_in_range(at, [m["dt"].strftime("%Y-%m-%dT%H:%M") for m in msgs if m["sender"]],
+                                         d_from, d_to, maxm)
+            counts = {"emptyRows": final.get("emptyRows"), "unreadRows": unread}
             if not msgs:
                 print(f"{wa2md.t('warn')} [{ref if red else title}]: " + wa2md.t("empty_range_web"), file=sys.stderr)
+                _warn_rows(counts)
                 failed += 1
                 continue
             export = wa2md.Export("web", "", b"", wa2md.scan_files(staging))
@@ -426,7 +433,7 @@ def import_bundles(inputs, out_dir, date_from=None, date_to=None, max_messages=N
             skipped = sum(1 for m in msgs for k, v in m["parts"] if k == "note" and failed_note.search(v))
             if skipped:
                 print(wa2md.t("web_skipped_media", n=skipped))
-            _warn_rows(final, gaps=final.get("gaps") or 0)
+            _warn_rows(counts, gaps=final.get("gaps") or 0)
             if final.get("olderOnPhone"):
                 print(wa2md.t("web_older_on_phone"))
             if not complete:
@@ -452,6 +459,27 @@ def import_bundles(inputs, out_dir, date_from=None, date_to=None, max_messages=N
     release_keys(inputs, touched)
     print(wa2md.t("web_done", done=done, failed=failed))
     return done, failed
+
+
+def unread_in_range(at, kept, date_from=None, date_to=None, max_messages=None, boundary=None):
+    """How many of the unread rows (drawn but not read, issue #41) stand in what was asked for. at: the core's
+    [day, [hour, minute]] of these rows (resolve_when: a row without a date of its own takes its neighbours'); kept: the
+    minutes ('YYYY-MM-DDTHH:MM') of the messages that were selected; boundary: tab_round's, which takes no --max-messages.
+    A row whose place is unclear counts: no day, or no time on the day of a limit, or the minute of the boundary."""
+    low, high = _iso_day(date_from), _iso_day(date_to)
+    floor = min(kept) if max_messages and not boundary and kept and len(kept) >= max_messages else None
+    after, until = (boundary or {}).get("last_iso"), (boundary or {}).get("until_iso")
+    n = 0
+    for day, hm in at:
+        if day is None:
+            n += 1
+            continue
+        minute = f"{day}T{hm[0]:02d}:{hm[1]:02d}" if hm else None
+        older = any(limit and (minute < limit if minute else day < limit[:10]) for limit in (floor, after))
+        late = until and (minute >= until if minute else day > until[:10])
+        if not (older or late or (low and day < low) or (high and day > high)):
+            n += 1
+    return n
 
 
 def _warn_rows(counts, ref=None, gaps=0):
@@ -666,9 +694,9 @@ def _iso_day(d):
     return d.isoformat() if hasattr(d, "isoformat") else (d or None)
 
 
-def _masked_payload(part, files, media_dir, lang, packs, complete):
+def _masked_payload(part, files, media_dir, lang, packs, complete, asked):
     """A masked row part -> the payload: the core's reply plus `lang`, `packs` (the option, None = auto), `collect`
-    (counts and flags of the collection) and `media_files` {media key: file name in media_dir} of the files that the
+    (counts and flags of the collection; `asked`: the range of the round, for `unreadRows`) and `media_files` {media key: file name in media_dir} of the files that the
     returned messages reference (the page sends no others; a file no returned message references is removed)."""
     p = dict(part.get("round") or {})
     used = {k for m in (p.get("chat") or {}).get("msgs", []) for k in (m.get("mf") or []) if k}
@@ -680,8 +708,9 @@ def _masked_payload(part, files, media_dir, lang, packs, complete):
                 pass
     p["lang"], p["packs"] = lang, packs
     p["media_files"] = {k: files[k] for k in sorted(used) if k in files}
+    kept = [m["dt"] for m in (p.get("chat") or {}).get("msgs", []) if m.get("s")]
     p["collect"] = {"rows": part.get("rowCount") or 0, "emptyRows": part.get("emptyRows") or 0,
-                    "unreadRows": part.get("unreadRows") or 0, "part": part.get("part"),
+                    "unreadRows": unread_in_range(part.get("unreadAt") or [], kept, **asked), "part": part.get("part"),
                     "olderOnPhone": bool(part.get("olderOnPhone")), "stopped": bool(part.get("stopped")), "complete": complete}
     return p
 
@@ -752,9 +781,10 @@ def tab_round(page, chat, boundary=None, lang="tr", packs=None, media_dir=None, 
             f.write(base64.b64decode(item.get("b64", "")))
         files[key] = name
     deadline = time.monotonic() + timeout
+    asked = {"date_from": date_from, "date_to": date_to, "max_messages": int(max_messages or 0), "boundary": boundary}
 
     def partial():
-        return _masked_payload(snap, files, media_dir, lang, packs, False) if snap else None
+        return _masked_payload(snap, files, media_dir, lang, packs, False, asked) if snap else None
 
     while True:
         page.wait_for_timeout(poll_ms)
@@ -792,7 +822,7 @@ def tab_round(page, chat, boundary=None, lang="tr", packs=None, media_dir=None, 
     res = (status.get("results") or [{}])[0]
     if status.get("state") != "done" or res.get("error") or final is None:
         raise TabRoundError("collect", str(status.get("error") or res.get("error") or ""), partial())
-    payload = _masked_payload(final, files, media_dir, lang, packs, True)
+    payload = _masked_payload(final, files, media_dir, lang, packs, True, asked)
     payload["collect"].update(media=res.get("media", 0), missing=res.get("missing", 0), run_stopped=bool(status.get("stopped")))
     return payload
 
@@ -880,6 +910,7 @@ def _export_masked(page, name, args, ref_no, chat_no):
         stopped = bool(col.get("stopped") or col.get("run_stopped"))
         if p.get("state") == "none":
             print(f"{wa2md.t('warn')} [{ref}]: " + wa2md.t("empty_range_web"), file=sys.stderr)
+            _warn_rows(col, ref)
             return 0, stopped
         if p.get("state") == "leak":
             print(f"{wa2md.t('err')} [{ref}]: " + wa2md.t("web_masked_leak", n=p.get("leak")), file=sys.stderr)
