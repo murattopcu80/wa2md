@@ -835,7 +835,8 @@ impl Anonymizer {
                 titled = true;
             }
             let near_known = |z: &Anonymizer, sc: &Sc| [prv, nxt].iter().flatten()
-                .any(|x| z.by_key.contains_key(&a.key(apos_head(&sc.toks[*x].w))));
+                .map(|x| a.key(apos_head(&sc.toks[*x].w)))
+                .any(|k| z.by_key.contains_key(&k) && !z.title_only.contains(&k));
             if !al.contains(&k) && !cap && a.lists.c.contains(&k) && (!a.lcc || a.lists.lw.contains(&k)) {
                 self.emit(&mut sc, s, s + blen, &k, &base, "review", "dictionary");
             } else if !al.contains(&k) {

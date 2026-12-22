@@ -518,6 +518,10 @@ class UnknownNameBeforeTitle(unittest.TestCase):
                          ["Kişi 3 hanım geldi", "bugün hava güzel", "Kişi 3 yarın gelecek", "Kişi 3 hanım yok"])
         self.assertEqual(self.mask("Hava hanım geldi", "bugün hava güzel"), ["Kişi 3 hanım geldi", "bugün hava güzel"])
 
+    def test_it_is_no_context_for_the_word_next_to_it(self):
+        self.assertEqual(self.mask("zelvo bey aradı", "Zelvo güzel olmuş", "güzel bir gün"),
+                         ["Kişi 3 bey aradı", "Kişi 3 güzel olmuş", "güzel bir gün"])
+
     def test_a_later_stronger_form_still_spreads_in_lower_case(self):
         self.assertEqual(self.mask("zelvo bey geldi", "müdürü var Zelvo bey", "zelvo yok"),
                          ["Kişi 3 bey geldi", "müdürü var Kişi 3 bey", "Kişi 3 yok"])

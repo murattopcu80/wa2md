@@ -74,6 +74,8 @@ pub struct Anonymizer {
     quiet: HashSet<String>,
     pub pkeys: HashSet<String>,
     pub capk: HashSet<String>,
+    /// keys that only the title after them shows (issue #40): no evidence for the word next to them
+    pub title_only: HashSet<String>,
     pub capparts: HashMap<String, String>,
     pub contact_keys: HashSet<String>,
     adctx: HashMap<CtxKey, bool>,
@@ -293,7 +295,7 @@ impl Anonymizer {
             single: HashSet::new(), media: IndexMap::new(), stats: IndexMap::new(), review: IndexMap::new(),
             counting: false, cur: None, pend: 0, secrets: BTreeSet::new(), cand: HashMap::new(), own: HashMap::new(),
             cand_code: HashSet::new(), route_keys: HashSet::new(), mstart: HashSet::new(), compiled: false,
-            lazy: HashSet::new(), quiet: HashSet::new(), pkeys: HashSet::new(), capk: HashSet::new(),
+            lazy: HashSet::new(), quiet: HashSet::new(), pkeys: HashSet::new(), capk: HashSet::new(), title_only: HashSet::new(),
             capparts: HashMap::new(), contact_keys: HashSet::new(), adctx: HashMap::new(), sigs: HashMap::new(),
             actx: (CtxKey::None, Src::Text(String::new())), ad_used: false, sigok: false, pre: HashMap::new(),
             pre_keys: HashSet::new(), quiet_m: HashSet::new(), partof: HashMap::new(), prev_line: None,
@@ -681,6 +683,9 @@ impl Anonymizer {
             if cap {
                 self.capk.insert(k.clone());
             }
+            if weak {
+                self.title_only.insert(k.clone());
+            }
             if by_contact {
                 self.contact_keys.insert(k.clone());
             }
@@ -758,6 +763,7 @@ impl Anonymizer {
         }
         self.lset(Lmap::Found, disp, &lab);
         self.capk.remove(k);
+        self.title_only.remove(k);
         if !by_contact {
             self.contact_keys.remove(k);
         }
