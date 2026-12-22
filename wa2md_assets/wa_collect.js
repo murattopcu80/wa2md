@@ -335,11 +335,13 @@
   // Indirme dugmesine tiklayinca blob gelmeyen medya (sunucudan silinmis / telefon gerekli): bir daha denenmez
   // (yoksa her deneme ~15 sn kaybettirir ve eski bir sohbette saatler surer).
   const dead = new Set();
-  async function saveItem(item, scroller, allowViewer, key) {
+  // readyOnly: a picture only if it is there already (nothing is clicked, opened or waited for)
+  async function saveItem(item, scroller, allowViewer, key, readyOnly) {
     if (item.kind === "image") {
       const b = blobOf(item.el);
       if (b) return fetchBlob(b.src);
-      if (key && dead.has(key)) return null;   // not clicked again; a picture that arrives late is still read above
+      // a dead one is not clicked again; a picture that arrives late is still read above
+      if (readyOnly || (key && dead.has(key))) return null;
       const dl = qf(item.el, "download_btn");
       if (dl) {
         // Tiklayinca WhatsApp kucuk resim ogesini yeniden olusturur (eski oge DOM'dan duser): satiri kimlikle, ogeyi sirayla yeniden bul.
@@ -840,7 +842,8 @@
 
     // Bir satiri ayristir/kaydet; medya henuz yuklenmediyse sonraki ziyarette tekrar dener.
     // last=true: son tarama (goruntuleyici dahil, deneme siniri yukseltilir).
-    const handleRow = async (rowEl, last) => {
+    // readyOnly=true: only what is there already (no viewer); such a look does not count as a try.
+    const handleRow = async (rowEl, last, readyOnly) => {
       const idEl = rowEl.querySelector("[" + SEL.row_id_attr + "]");
       if (!idEl) return;
       const id = idEl.getAttribute(SEL.row_id_attr);
@@ -870,9 +873,10 @@
         const k = shortId(id) + "-" + (i + 1);
         const tries = st.tries.get(k) || 0;
         if (tries >= (last ? 8 : 4)) continue;
-        if (last && (stopRequested || Date.now() >= lookUntil)) break;   // second look: no further viewer or click
-        st.tries.set(k, tries + 1);
-        const res = await saveItem(it, sc, tries >= 1 || last, k);
+        if (last && stopRequested) break;   // second look: no further viewer or click
+        const quick = readyOnly || (last && m.kind === "image" && Date.now() >= lookUntil);
+        if (!quick) st.tries.set(k, tries + 1);
+        const res = await saveItem(it, sc, !quick && (tries >= 1 || last), k, quick);
         if (res) {
           // mask mode: the key that leaves the page is media-<n> (the order of saving); k (built from the row id) stays here
           const outKey = opts.mask ? "media-" + (st.seq += 1) : k;
@@ -978,51 +982,66 @@
     const unsavedPicture = (id) => !opts.noMedia && !!st.rows.has(id) && st.rows.get(id).media.some((m) => m.kind === "image" && !m.key);
     const rowAt = (id) => { const el = sc.querySelector("[" + SEL.row_id_attr + '="' + CSS.escape(id) + '"]'); return el && el.closest(SEL.row[0]); };
     const headTitle = () => { const h = qf(document, "header_title"); return h ? h.textContent : ""; };
-    // One time budget for the whole second look (issue #28): scrolling, waits and viewer together. Pictures that never
-    // load must not use up the round; what is not saved when it ends stays missing.
+    // One time budget for the second look at media (issue #28): scrolling, waits and viewer together. Pictures that never
+    // load must not use up the round; what is not saved when it ends stays missing. A message whose text was never read is
+    // not under the budget: it is scrolled to as well, and those scroll steps have a cap of their own.
     const head = headTitle();
-    lookUntil = Date.now() + (+opts.lookSec || 120) * 1000;
-    const over = () => stopRequested || Date.now() >= lookUntil;
+    const budget = (+opts.lookSec || 120) * 1000, start = Date.now();
+    lookUntil = start + budget;
     let left = false;   // the list shows another chat now: nothing is scrolled any more
+    let unreadSteps = 600;   // scroll steps for messages never read, all of them together
+    const drawnIds = () => [...sc.querySelectorAll("[" + SEL.row_id_attr + "]")].map((el) => el.getAttribute(SEL.row_id_attr));
+    let seen = new Set(drawnIds());   // the rows of the last look that was at this chat
     // The list may keep only the rows around the visible part: scroll until the row is drawn again. The direction comes
     // from the drawn rows the collector knows (a message that arrived during the round is not one). A row below them is
     // reached from the newest rows upwards.
-    const reach = async (id) => {
+    const reach = async (id, until) => {
       const at = st.order.indexOf(id);
-      let dir = 0;
-      for (let step = 0, stuck = 0; step < 300 && stuck < 3 && !over() && !rowAt(id); step++) {
-        const drawn = [...sc.querySelectorAll("[" + SEL.row_id_attr + "]")].map((el) => st.order.indexOf(el.getAttribute(SEL.row_id_attr)));
-        const known = drawn.filter((i) => i >= 0);
+      const unread = !st.rows.has(id);
+      const spent = () => (unread ? unreadSteps <= 0 : Date.now() >= until);
+      let dir = 0, jumped = false;
+      for (let step = 0, stuck = 0; step < 300 && stuck < 3 && !stopRequested && !spent() && !rowAt(id); step++) {
+        const drawn = drawnIds();
+        const known = drawn.map((x) => st.order.indexOf(x)).filter((i) => i >= 0);
         if (headTitle() !== head) left = true;
         else if (known.length) dir = at > Math.max(...known) ? 1 : at < Math.min(...known) ? -1 : 0;
-        // only unknown rows: with the same chat in the header they are newer messages (go up to the known ones); without
-        // a header to tell, this is another chat
-        else if (drawn.length) { if (head) dir = -1; else left = true; }
+        // only unknown rows: newer messages of this chat (go up to the known ones) if the list was just sent to its end or
+        // still draws a row of the last look; else it is another chat (same name, or the header has not changed yet)
+        else if (drawn.length) { if (head && (jumped || drawn.some((x) => seen.has(x)))) dir = -1; else left = true; }
         if (left || !dir) break;
+        if (drawn.length) seen = new Set(drawn);
         const top = sc.scrollTop;
-        if (dir > 0) sc.scrollTop = sc.scrollHeight;
+        jumped = dir > 0;
+        if (jumped) sc.scrollTop = sc.scrollHeight;
         else sc.scrollBy({ top: -sc.clientHeight * 0.6 });
         await settle(sc, 2500);
         await pause(0.3, 0.8);
         stuck = sc.scrollTop === top ? stuck + 1 : 0;
         if (stuck) await sleep(200);
+        if (unread) unreadSteps -= 1;
         beat();
       }
       return rowAt(id);
     };
-    for (let pass = 0; pass < 2 && !left && !over(); pass++) {
+    // Pass 0 takes the pictures that have arrived already (no viewer, no wait), in at most half of the budget, so a few
+    // newest pictures that never load cannot keep older ones out; passes 1 and 2 give the rest the viewer and the wait.
+    for (let pass = 0; pass < 3 && !left && !stopRequested; pass++) {
+      const quick = pass === 0;
+      const until = quick ? start + budget / 2 : lookUntil;
       const need = needRows().reverse();   // newest first: the end of a burst is what the first look misses
       if (!need.length) break;
+      if (!quick) need.sort((x, y) => st.rows.has(x) - st.rows.has(y));   // unread messages first
       beat({ phase: "revisit", revisit: need.length });
       for (const id of need) {
-        if (left || over()) break;
+        if (left || stopRequested) break;
+        if (st.rows.has(id) && (Date.now() >= until || (quick && !unsavedPicture(id)))) continue;
         beat();
-        const rowEl = unsavedPicture(id) ? await reach(id) : rowAt(id);
+        const rowEl = unsavedPicture(id) || !st.rows.has(id) ? await reach(id, until) : rowAt(id);
         if (!rowEl) continue;
         rowEl.scrollIntoView({ block: "center" });
         await settle(sc, 2500);
-        await handleRow(rowEl, true);
-        if (!unsavedPicture(id)) continue;
+        await handleRow(rowEl, true, quick);
+        if (quick || !unsavedPicture(id)) continue;
         // still loading (no blob yet): wait for it; a network wait, so pace does not shorten it
         const loading = () => { const el = rowAt(id); return !!el && qa(el, "image_thumb").some((t) => !blobOf(t)); };
         for (const end = Math.min(lookUntil, Date.now() + 4000); Date.now() < end && !stopRequested && loading();) { await sleep(250); beat(); }
