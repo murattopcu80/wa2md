@@ -73,15 +73,17 @@ async function prepend(count) {
 }
 let loading = false;
 // test hook (issue #36): window.fakeJump = 'back' | 'stuck': the first load of older messages jumps over ten of them and drops the
-// known ones from the page (as a virtual list can); 'back': scrolling down again shows the messages in between, 'stuck': never
-let jumped = true;      // armed when a chat is open and scrolled down
+// known ones from the page (as a virtual list can); 'back': scrolling down again (three times in a row; the rows are very tall, their
+// end is far away) shows the messages in between, 'stuck': never
+let jumped = true, downs = 0, lastTop = 0;      // jumped = false: armed, a chat is open and scrolled down
 window.jumps = 0;
 async function slice(from, to) { const wrap = document.createElement('div'); let html = ''; for (const m of all.slice(from, to)) html += await rowHtml(m); wrap.innerHTML = html; return [...wrap.childNodes]; }
 msgsEl.addEventListener('scroll', async () => {
+  const top = msgsEl.scrollTop; downs = top > lastTop ? downs + 1 : 0; lastTop = top;
   if (!window.fakeJump || loading) return;
-  if (!jumped && msgsEl.scrollTop < 5 && loaded === 10) {
-    loading = true; jumped = true; window.jumps++; msgsEl.replaceChildren(...await slice(10, 20)); loaded = 30; msgsEl.scrollTop = 60; loading = false;
-  } else if (jumped && loaded === 30 && window.fakeJump === 'back' && msgsEl.scrollTop + msgsEl.clientHeight > msgsEl.scrollHeight - 5) {
+  if (!jumped && top < 5 && loaded === 10) {
+    loading = true; jumped = true; window.jumps++; msgsEl.replaceChildren(...await slice(10, 20)); loaded = 30; msgsEl.scrollTop = 60; downs = 0; loading = false;
+  } else if (jumped && loaded >= 30 && window.fakeJump === 'back' && downs >= 3) {
     loading = true; window.fakeJump = null; msgsEl.append(...await slice(20, 40)); loading = false;
   }
 });
