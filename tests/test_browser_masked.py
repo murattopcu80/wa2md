@@ -336,6 +336,39 @@ class MaskedRound(unittest.TestCase):
                          "no message for the poll rows, the line or the picture of no side")
         self.assertEqual((p["collect"]["emptyRows"], p["collect"]["unreadRows"]), (0, 3))
 
+    def test_a_side_once_seen_is_kept_and_a_row_unclear_at_first_is_read_later(self):
+        album = self.OWN_ALBUM
+        rows = {31: {"kind": "loading", "bare": True, "notick": True,     # own by the side it stands on; no content yet
+                     "then": dict(album, noside=True)},                   # later the pictures, as wide as the list
+                33: {"kind": "time", "bare": True, "noside": True,        # unclear at first
+                     "then": album},                                      # later the side shows
+                35: {"kind": "time", "bare": True, "notick": True,        # only the time: not a side
+                     "then": dict(album, noside=True)}}
+        media = os.path.join(self.tmp, "media-later")
+        p = self.flow(lambda page: self.round(page, boundary=ALL_NEW, media_dir=media, max_messages=35), rows=rows)
+        msgs = {m["dt"][11:]: m for m in p["chat"]["msgs"][-10:]}
+        got = [(t, msgs[t]["mk"], msgs[t]["own"], sum(k in p["media_files"] for k in msgs[t]["mf"])) for t in ("15:30", "16:10")]
+        self.assertEqual(got, [("15:30", ["image"] * 4, True, 4), ("16:10", ["image"] * 4, True, 4)])
+        self.assertNotIn("16:30", msgs, "a picture row of no side is given to nobody")
+        self.assertEqual((p["collect"]["emptyRows"], p["collect"]["unreadRows"]), (0, 1))
+
+    def test_only_unread_rows_of_the_asked_range_count_and_a_sticker_is_none(self):
+        poll, sticker = {"kind": "poll"}, {"kind": "sticker"}
+        rows = {18: poll,                        # 13.11: before `from` and before the boundary
+                26: poll,                        # 14.11 14:20: before the boundary
+                27: sticker, 36: {"kind": "poll", "bare": True}, 37: dict(sticker, bare=True), 38: sticker}
+
+        def go(page):
+            counts = []
+            for kw in ({"boundary": {"last5": [], "last_iso": "2026-11-14T15:00"}, "max_messages": 30},
+                       {"date_from": "2026-11-14", "max_messages": 30}, {"max_messages": 5}):
+                page.evaluate("""() => { document.querySelector('[data-testid=conversation-info-header-chat-title]').textContent = '';
+                    document.getElementById('msgs').innerHTML = ''; }""")
+                p = self.round(page, **kw)
+                counts.append((p["state"], p["collect"]["unreadRows"]))
+            return counts
+        self.assertEqual(self.flow(go, rows=rows), [("new", 1), ("new", 2), ("new", 1)])
+
     def test_export_warns_about_rows_drawn_but_not_read(self):
         def set_rows(rows):
             with sync_playwright() as pw:

@@ -56,6 +56,8 @@ const svg = t => '<svg viewBox="0 0 8 13"><title>' + t + '</title></svg>';
 // author, no data-pre-plain-text); own / other is then told by the tick and by the side the group stands on. noside: no tick,
 // full width. load: 'button': the pictures are not loaded (download button). more: n: '+n' on the fourth cell (pictures the
 // page does not draw). caption, forwarded, edited: as named. separator: an 'unread messages' line stands above the message.
+// kind 'sticker'; kind 'loading': only a spinner; kind 'time': only the msg-meta. notick: no tick. then: a second spec: the
+// row is drawn like this once the collector has seen it and scrolls up.
 async function cell(m, spec, meta, k) {
   const inner = spec.load === 'button'
     ? '<div data-testid="media-state-download"><span>136 kB</span></div><div data-testid="media-url-provider"><div><img src="data:image/jpeg;base64,/9j/4AAQ"></div></div>'
@@ -63,9 +65,14 @@ async function cell(m, spec, meta, k) {
   const more = k === 3 && spec.more ? '<div><span>+' + spec.more + '</span></div>' : '';
   return '<div data-testid="media-album-grid-cell"><div role="button" data-testid="image-thumb" aria-label="Naime Teklif ' + k + '.jpg">' + inner + more + '</div>' + meta + '</div>';
 }
-async function otherRow(m, spec, id, tail, label, meta) {
+async function otherInner(m, spec, tail, label, full, tick) {
+  let meta = spec.noside || spec.notick ? full.replace(tick, '') : full;
+  if (spec.edited) meta = meta.replace('<span><span>', '<span><span>Düzenlendi</span><span>');
   let body = '';
-  if (spec.kind === 'audio') body = '<div data-kind="audio"><span role="button" data-icon="audio-play"></span></div>';
+  if (spec.kind === 'audio') body = '<div data-kind="audio"><span role="button" data-icon="audio-play"><svg width="24" height="24"></svg></span></div>';
+  else if (spec.kind === 'sticker') body = '<div><img draggable="true" src="' + await png(64) + '"></div>';
+  else if (spec.kind === 'loading') body = '<div><svg width="24" height="24"></svg></div>';
+  else if (spec.kind === 'time') body = '';
   else if (spec.kind === 'poll') body = '<div data-testid="poll-bubble" aria-label="Gizli anket Naime:"><span>Gizli anket sorusu</span></div>';
   else {
     for (let k = 0; k < (spec.kind === 'album' ? 4 : 1); k++) body += await cell(m, spec, spec.kind === 'album' ? meta : '', k);
@@ -75,11 +82,15 @@ async function otherRow(m, spec, id, tail, label, meta) {
   if (spec.caption) body += '<div><span class="selectable-text" data-testid="image-caption selectable-text"><span>' + spec.caption + '</span></span></div>';
   if (spec.forwarded) body = '<div data-testid="forwarded-header"><span>Yönlendirildi</span></div>' + body;
   const side = spec.noside ? '' : (m.out ? 'margin-left:auto;' : 'margin-right:auto;') + 'width:240px';
-  const inner = spec.bare
+  return spec.bare
     ? '<div role="group" style="' + side + '">' + body + '</div><div data-testid="addon-bubble-container"></div>'
     : '<div><div class="focusable-list-item"><div data-testid="msg-container">' + tail + '<div>' + label + '<div>' + body + '</div></div></div></div></div>';
+}
+async function otherRow(m, spec, id, tail, label, meta, tick) {
+  const inner = await otherInner(m, spec, tail, label, meta, tick);
+  const then = spec.then ? ' data-then="' + encodeURIComponent(await otherInner(m, spec.then, tail, label, meta, tick)) + '"' : '';
   const line = spec.separator ? '<div role="row"><div><span>3 okunmamış mesaj</span></div></div>' : '';
-  return line + '<div role="row"><div data-id="' + id + '" data-testid="conv-msg-' + id + '">' + inner + '</div></div>';
+  return line + '<div role="row"><div data-id="' + id + '" data-testid="conv-msg-' + id + '"' + then + '>' + inner + '</div></div>';
 }
 async function rowHtml(m) {
   const t = m.hh + ':' + m.mm;
@@ -106,11 +117,7 @@ async function rowHtml(m) {
   const label = '<span aria-label="' + (m.out ? 'Sen' : 'Naime') + ':"></span>';
   const id = 'AC' + String(m.i).padStart(30, '0');
   const spec = cur === all && window.fakeRows && window.fakeRows[m.i];
-  if (spec) {
-    let own = spec.noside ? meta.replace(tick, '') : meta;
-    if (spec.edited) own = own.replace('<span><span>', '<span><span>Düzenlendi</span><span>');
-    return otherRow(m, spec, id, tail, label, own);
-  }
+  if (spec) return otherRow(m, spec, id, tail, label, meta, tick);
   return '<div role="row"><div data-id="' + id + '" data-testid="conv-msg-' + id + '"><div><div class="focusable-list-item"><div data-testid="msg-container">' + tail +
     '<div>' + label + '<div>' + body + meta + '</div></div></div></div></div></div></div>';
 }
@@ -131,6 +138,11 @@ async function prepend(count) {
   msgsEl.scrollTop += msgsEl.scrollHeight - old;
 }
 let loading = false;
+// fakeRows[i].then (issue #41): a scroll away from the end draws the row anew
+msgsEl.addEventListener('scroll', () => {
+  if (msgsEl.scrollHeight - msgsEl.clientHeight - msgsEl.scrollTop < 20) return;
+  msgsEl.querySelectorAll('[data-then]').forEach(el => { el.innerHTML = decodeURIComponent(el.dataset.then); el.removeAttribute('data-then'); });
+});
 // test hook (issue #36): window.fakeJump = 'back' | 'stuck': the first load of older messages jumps over ten of them and drops the
 // known ones from the page (as a virtual list can); 'back': scrolling down again (three times in a row; the rows are very tall, their
 // end is far away) shows the messages in between, 'stuck': never

@@ -371,12 +371,28 @@ class Bundles(unittest.TestCase):
         self.assertIn("Eksik paket parçası: 1", err)
 
     def test_rows_drawn_but_not_read_are_reported_apart_from_rows_never_drawn(self):
-        rows = [synth(1, stamp="[14:05, 14.11.2026] A: ", text="x")]
-        p = self.part(1, final=True, rows=rows, version=2, mediaParts=[], emptyRows=0, unreadRows=2)
+        rows = [synth(1, stamp="[14:05, 14.11.2026] A: ", text="x"), synth(2, meta="14:06", unread=True),
+                synth(3, meta="14:07", unread=True)]
+        p = self.part(1, final=True, rows=rows, version=2, mediaParts=[], emptyRows=0)
         res, out, err = self.run_import(p)
         self.assertEqual(res, (1, 0), err)
         self.assertIn(wa2md.t("web_rows_unread", n=2), err)
         self.assertNotIn(wa2md.t("web_rows_missing", n=0, gaps=0), err)
+
+    def test_only_unread_rows_of_the_asked_range_are_reported(self):
+        # row 2 has no date of its own: the neighbour above places it on the 13th
+        rows = [synth(1, stamp="[09:00, 13.11.2026] A: ", text="a"), synth(2, meta="10:00", unread=True),
+                synth(3, stamp="[11:00, 14.11.2026] A: ", text="b"), synth(4, meta="11:05", unread=True),
+                synth(5, stamp="[12:00, 14.11.2026] A: ", text="c")]
+        for asked, n in (({}, 2), ({"date_from": dt.date(2026, 11, 14)}, 1), ({"date_to": dt.date(2026, 11, 13)}, 1),
+                         ({"max_messages": 1}, 0), ({"max_messages": 2}, 1), ({"date_from": dt.date(2026, 11, 15)}, 0)):
+            p = self.part(1, final=True, rows=rows, version=2, mediaParts=[], emptyRows=0)
+            res, out, err = self.run_import(p, **asked)
+            if n:
+                self.assertIn(wa2md.t("web_rows_unread", n=n), err, asked)
+            else:
+                self.assertNotIn("çıktıda YOK", err, asked)
+            shutil.rmtree(self.out, ignore_errors=True)
 
     def test_stopped_collection_is_noted(self):
         p = self.part(1, final=True, rows=[synth(1, stamp="[14:05, 14.11.2026] A: ", text="x")], version=2, mediaParts=[],
@@ -887,6 +903,28 @@ class CollectorDom(unittest.TestCase):
         self.page.set_content('<body><div id="list" style="width:600px;height:200px;overflow:auto"></div></body>')
         self.page.evaluate(wa_web.read_collector())
         self.assertEqual([row(""), row("width:200px;margin-left:auto"), row("width:200px;margin-right:auto")], [None, True, False])
+
+    def test_the_side_of_bare_text_is_that_of_all_that_shows_not_of_its_time(self):
+        # no msg-container, no tail, no tick: in a list of 900 px a bubble of 500 px has its time right of the middle, also
+        # when it is someone else's message
+        self.page.set_content('<body><div id="list" style="width:900px;height:400px;overflow:auto;font:14px monospace"></div></body>')
+        self.page.evaluate(wa_web.read_collector())
+        row = lambda style, text: self.page.evaluate("""([style, text]) => {
+            const list = document.querySelector('#list');
+            list.innerHTML = '<div role="row"><div data-id="AC41"><div role="group" style="' + style + '">' +
+                (text ? '<div><span class="selectable-text">' + text + '</span></div>' : '') +
+                '<div data-testid="msg-meta" style="width:45px;margin-left:auto">14:30</div></div>' +
+                '<div data-testid="addon-bubble-container"></div></div></div>';
+            return __waCollect.parseRow(list.querySelector('[role=row]'), list).row.out; }""", [style, text])  # noqa: E731
+        wide, short = "kelime " * 40, "tamam"
+        left, right = "margin-left:63px;", "margin-left:337px;"
+        got = {"wide other": row(left + "width:500px", wide), "wide own": row(right + "width:500px", wide),
+               "short other": row(left + "width:120px", short), "short own": row("margin-left:717px;width:120px", short),
+               "as wide as the list": row("", wide), "in the middle": row("margin:0 auto;width:500px", wide),
+               "only the time": row(left + "width:500px", ""), "far from both edges": row(right + "width:200px", short)}
+        self.assertEqual(got, {"wide other": False, "wide own": True, "short other": False, "short own": True,
+                               "as wide as the list": None, "in the middle": None, "only the time": None,
+                               "far from both edges": None})
 
     def test_a_row_without_msg_meta_and_container_is_no_message(self):
         self.page.set_content('<body><div role="row"><div data-id="AC41"><span>3 okunmamış mesaj</span></div></div></body>')
