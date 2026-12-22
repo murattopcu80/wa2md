@@ -263,14 +263,18 @@ fn a_late_message_in_the_minute_of_an_edited_or_deleted_one_is_new() {
             }
         }
     }
-    // all five are gone: the message above them still marks the place
+    // ... and among those above the five
+    let mut rs = first.clone();
+    rs.insert(1, row(50, 20, 0, false, "geç gelen", json!([])));
+    let r = call(req(json!({"rows": rs, "boundary": boundary})));
+    assert_eq!((r["boundary_kind"].as_str(), times(&r)), (Some("hash"), vec!["2026-12-20T10:00".to_string()]), "{r}");
+    // all five are gone: the messages above them still mark the place
     let mut rs = first[..3].to_vec();
     rs.push(row(50, 20, 2, false, "geç gelen", json!([])));
     let r = call(req(json!({"rows": rs, "boundary": boundary})));
     assert_eq!((r["boundary_kind"].as_str(), times(&r)), (Some("hash"), vec!["2026-12-20T10:02".to_string()]), "{r}");
-    // all six are gone: the time of the oldest of the five decides, a message of that minute is new
-    let mut rs = first[..2].to_vec();
-    rs.push(row(50, 20, 3, false, "geç gelen", json!([])));
+    // all known ones are gone: the time of the oldest of the five decides, a message of that minute is new
+    let rs = [row(60, 20, 2, false, "daha eski", json!([])), row(50, 20, 3, false, "geç gelen", json!([]))];
     let r = call(req(json!({"rows": rs, "boundary": boundary})));
     assert_eq!((r["boundary_kind"].as_str(), times(&r)), (Some("time"), vec!["2026-12-20T10:03".to_string()]), "{r}");
 }
@@ -341,7 +345,8 @@ fn a_boundary_without_row_hashes_still_works() {
     let last5 = boundary["last5"].as_array().unwrap();
     for (i, x) in last5.iter().enumerate() {
         let hex = |v: &Value| v.as_str().map_or(false, |s| s.len() == 16 && s.bytes().all(|c| c.is_ascii_hexdigit()));
-        assert!(hex(&x["rid"]) && (i == 0) == hex(&x["above"]), "{x}");
+        let above: Vec<&Value> = x["above"].as_array().into_iter().flatten().collect();
+        assert!(hex(&x["rid"]) && above.len() == if i == 0 { 3 } else { 0 } && above.iter().all(|a| hex(a)), "{x}");
     }
     let plain: Vec<Value> = last5.iter().map(|x| x["sha256"].clone()).collect();
     let dated: Vec<Value> = last5.iter().map(|x| json!({"iso": x["iso"], "sha256": x["sha256"]})).collect();

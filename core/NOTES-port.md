@@ -203,15 +203,16 @@ own Markdown until review round 1; the recorded requests still carry the option)
   `shrunk` is set by the collector (`complete` in wa_collect.js): a later pass has a smaller `n_dated` (new messages with
   a stamp of their own; in the reply only when the request has `gaps`).
 - Known and late messages. `sha256` of a `last5` entry changes when the message is edited; `rid` does not: the first 16 hex
-  digits of a SHA-256 over a fixed prefix and the row id. The first entry also has `above`, the `rid` of the message above
-  the five. The round starts after the last known message that is unchanged, so an edit of the newest one still comes again;
+  digits of a SHA-256 over a fixed prefix and the row id. The first entry also has `above`: the `rid` of up to ten messages
+  above the five, the oldest first. The round starts after the last known message that is unchanged, so an edit of the newest one still comes again;
   without a stamp the row hash alone decides (its date is borrowed and can move). When all five are edited it starts after
-  the last of them, when all are gone after `above`. An unknown message above that point is late, so it is new, when it
-  stands below `above` (below the oldest of the five when `above` is missing). When both are gone, everything below the
-  last message older than the oldest entry is new: messages of the same minute can come again, rather twice than never.
-  When all are gone (`boundary_kind` `time` although a `last5` was given) everything not older than the oldest entry is
-  new; a photo without a stamp counts by its borrowed and by its held time. Two late messages are not seen: one above all
-  five, and one with an older time than the five when all known ones are gone.
+  the last of them, when all are gone after the last one of `above`. An unknown message above that point is late, so it is
+  new, when it stands below the oldest one of `above` and `last5` that is still there. When all of `above` (or there was
+  none) and the oldest of the five are gone, everything below the last message older than the gone entries is new:
+  messages of the same minute can come again, rather twice than never. When all are gone (`boundary_kind` `time` although
+  a `last5` was given) everything not older than the five is new; a photo without a stamp counts by its borrowed and by its
+  held time. Not seen: a late message above the oldest known one that is still there and, when all known ones are gone, a
+  late one with an older time than the five or a photo whose day no heading shows.
   A boundary without `rid` (kept by an older version) works as before: an unknown message between the known ones is new,
   unless an entry of the same minute (`iso`) is missing (that one was edited); without `iso` every unknown one is new.
   tests/tab_property.rs follows random chats over several rounds and checks that nothing is lost or repeated.

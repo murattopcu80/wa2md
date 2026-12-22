@@ -25,12 +25,14 @@ fn only_known_fields(got: &Value) -> bool {
 /// The reply without what the core adds to it on purpose since issue #36, after a check of its form: the row hashes `rid` (and
 /// `above` of the first entry) in `last5`.
 fn without_additions(mut got: Value) -> Value {
-    let hex = |v: Option<Value>| v.as_ref().and_then(|v| v.as_str()).map_or(false, |s| s.len() == 16 && s.bytes().all(|c| c.is_ascii_hexdigit()));
+    let hex = |v: &Value| v.as_str().map_or(false, |s| s.len() == 16 && s.bytes().all(|c| c.is_ascii_hexdigit()));
     let all = got["collected"].as_u64().unwrap_or(0) as usize;
     for (i, x) in got["last5"].as_array_mut().into_iter().flatten().enumerate() {
         let o = x.as_object_mut().expect("last5 entry");
-        assert!(hex(o.remove("rid")), "rid of entry {i}");
-        assert_eq!(hex(o.remove("above")), i == 0 && all > 5, "above of entry {i}");
+        assert!(o.remove("rid").map_or(false, |v| hex(&v)), "rid of entry {i}");
+        let above = o.remove("above").map(|v| v.as_array().expect("above").clone());
+        assert_eq!(above.as_ref().map(|a| a.len()), if i == 0 && all > 5 { Some((all - 5).min(10)) } else { None }, "above of entry {i}");
+        assert!(above.iter().flatten().all(hex), "above of entry {i}");
     }
     got
 }

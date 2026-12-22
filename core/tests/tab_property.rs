@@ -1,9 +1,10 @@
 //! Issue #36, a randomised check of consecutive tab rounds. Each chat is followed over several rounds, `last5` / `last_iso` of
 //! a reply are handed to the next one, and between two rounds messages arrive (also late ones), are edited and are deleted.
 //! Fixed seed (env PROPERTY_SEED=<n> for another walk), invented rows only. What must hold:
-//! - no message is lost: after a round that is not refused, every message below the oldest of the five has been returned (the
-//!   one exception: all known messages are gone and the message arrived late, with an older time than theirs);
-//! - no message comes twice, but an edited one may, and known ones when the oldest of the five and the one above it are gone;
+//! - no message is lost: after a round that is not refused, every message below the oldest known one has been returned (the one
+//!   exception: all known messages are gone and the message arrived late, with an older time than the five, or is a photo without a
+//!   day heading);
+//! - no message comes twice, but an edited one may, and known ones when the oldest of the five and those above it are gone;
 //! - a refused round has a `reason`, and it is refused only when the rows are out of order or without any date.
 
 use serde_json::{json, Value};
@@ -96,7 +97,7 @@ fn no_message_is_lost_or_repeated_over_consecutive_rounds() {
         let mut boundary = json!({"last5": [], "last_iso": "2026-12-01T00:00"});
         // number of a message -> version in which it was returned (or was there before the first round)
         let mut had: HashMap<u32, u32> = HashMap::new();
-        // the places of the last six messages of the last accepted round, the oldest first
+        // the last fifteen messages of the last accepted round (the five and the ten above them), the oldest first
         let mut known: Vec<u32> = Vec::new();
         for turn in 0..5 {
             let mut new = |t: i64, rng: &mut Rng| {
@@ -120,17 +121,19 @@ fn no_message_is_lost_or_repeated_over_consecutive_rounds() {
                 let mut m = new(newest - rng.below(if very_late { 150 } else { 50 }) as i64, &mut rng);
                 if rng.below(2) == 0 {
                     chat.push(m);                       // shown where it arrived
-                } else {                                // shown at its time; above the five known ones nothing is seen
-                    let top = known.get(known.len().saturating_sub(5)).and_then(|n| chat.iter().position(|x| x.n == *n)).map_or(0, |i| i + 1);
+                } else {                                // shown at its time; above the known ones nothing is seen
+                    let place = |n: &u32| chat.iter().position(|x| x.n == *n && !x.gone);
+                    let top = known.iter().find_map(place).or(chat.iter().position(|x| known.first() == Some(&x.n))).map_or(0, |i| i + 1);
                     let at = chat.iter().rposition(|x| x.t <= m.t).map_or(0, |i| i + 1).max(top);
                     if at > 0 { m.t = m.t.max(chat[at - 1].t); }
                     chat.insert(at, m);
                 }
             }
-            // how far the page was scrolled up: at least to the known ones
-            let top = known.first().and_then(|n| chat.iter().position(|x| x.n == *n)).unwrap_or(if turn == 0 { chat.len() / 2 } else { 0 });
+            // how far the page was scrolled up: at least to the five and to the oldest known one that is still there
+            let five = known.len().saturating_sub(5);
+            let top = known.get(five).and_then(|n| chat.iter().position(|x| x.n == *n)).unwrap_or(if turn == 0 { chat.len() / 2 } else { 0 });
+            let top = chat.iter().position(|x| !x.gone && known.contains(&x.n)).map_or(top, |i| i.min(top));
             let from = rng.below(top + 1);
-            if turn == 0 { for m in &chat[..from] { had.insert(m.n, 0); } }
             let page = rows(&chat[from..], heading);
             let r = round(&page, &boundary);
             let state = r["state"].as_str().unwrap_or("error").to_string();
@@ -154,11 +157,14 @@ fn no_message_is_lost_or_repeated_over_consecutive_rounds() {
             let live: Vec<&Msg> = chat[from..].iter().filter(|m| !m.gone).collect();
             let mut lost: Vec<&Msg> = live.iter().filter(|m| !had.contains_key(&m.n) && !got.contains(&m.n)).copied().collect();
             // all known messages are gone: the reply says `boundary_kind` "time" although it was given a last5, and one that
-            // arrived late with a time before the oldest of the five cannot be told from an old one
-            let oldest = known.get(known.len().saturating_sub(5)).and_then(|n| chat.iter().find(|m| m.n == *n)).map(|m| m.t);
+            // arrived late with a time before the oldest of the five, or a photo without a day heading, cannot be told from an
+            // old one
+            let oldest = known[five..].iter().filter_map(|n| chat.iter().find(|m| m.n == *n)).map(|m| m.t).min();
             let all_gone = !known.is_empty() && known.iter().all(|n| chat.iter().any(|m| m.n == *n && m.gone));
             if all_gone && r["boundary_kind"] == "time" {
-                let (rest, late): (Vec<&Msg>, Vec<&Msg>) = lost.into_iter().partition(|m| oldest.map_or(true, |t| m.t >= t));
+                let (rest, late): (Vec<&Msg>, Vec<&Msg>) = lost.into_iter().partition(|m| {
+                    oldest.map_or(true, |t| m.t >= t) && !(m.photo && heading != Heading::All)
+                });
                 if !late.is_empty() { *seen.entry("late, all known gone".into()).or_default() += 1; }
                 for m in late { had.insert(m.n, m.version); }       // counted once, not in every later round
                 lost = rest;
@@ -167,16 +173,16 @@ fn no_message_is_lost_or_repeated_over_consecutive_rounds() {
             let version: HashMap<u32, u32> = live.iter().map(|m| (m.n, m.version)).collect();
             let mut twice: Vec<u32> = got.iter().filter(|n| had.get(n).map_or(false, |v| *v == version[n])).copied().collect();
             twice.extend(got.iter().enumerate().filter(|(i, n)| got[..*i].contains(n)).map(|(_, n)| *n));
-            // with the two oldest of the six gone nothing tells what stood above them: rather twice than never
-            let gone = |i: usize| known.get(i).map_or(false, |n| chat.iter().any(|m| m.n == *n && m.gone));
-            let blind = gone(0) && (known.len() < 6 || gone(1));
+            // with those above the five and the oldest of the five gone nothing tells what stood above: rather twice than never
+            let blind = !known.is_empty() && known[..=five].iter().all(|n| chat.iter().any(|m| m.n == *n && m.gone));
             if !lost.is_empty() { note("lost", &lost); }
             if !twice.is_empty() {
                 if blind { *seen.entry("repeat, oldest known gone".into()).or_default() += 1; } else { note("twice", &twice); }
             }
             for n in &got { had.insert(*n, version[n]); }
+            for m in &chat[..from] { had.entry(m.n).or_insert(m.version); }     // not on the page: not this round's messages
             if state == "new" { boundary = json!({"last5": r["last5"], "last_iso": r["last_iso"]}); }
-            if state == "new" || turn == 0 { known = live[live.len().saturating_sub(6)..].iter().map(|m| m.n).collect(); }
+            if state == "new" || turn == 0 { known = live[live.len().saturating_sub(15)..].iter().map(|m| m.n).collect(); }
         }
     }
     println!("tab property: {seen:?}");

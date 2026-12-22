@@ -371,6 +371,9 @@ fn clear_leaks(labels: &Value, chat: &mut Value, input: &LeakInput) -> Result<(u
 }
 
 // ---------------------------------------------------------------- the round
+/// How many messages above the five the first `last5` entry names (`above`: their row hashes, the oldest first).
+const ABOVE: usize = 10;
+
 /// An entry of `boundary.last5`: a hash, `{iso, sha256}`, or with the row hash `rid` (the first one also with `above`)
 struct Known<'a> {
     iso: Option<&'a str>,
@@ -487,10 +490,13 @@ fn prepare(q: &Value) -> Result<Prep, String> {
         }).collect();
         // a boundary of an earlier version has no row hashes: then an edited message cannot be told from a new one
         let by_row = !known.is_empty() && known.iter().all(|k| k.rid.is_some());
-        let above = if by_row { b["last5"][0]["above"].as_str() } else { None };
+        let above: Vec<&str> = b["last5"][0]["above"].as_array().filter(|_| by_row).into_iter().flatten().filter_map(|x| x.as_str()).collect();
         let same = |i: usize| known.iter().any(|k| k.sha == hashes[i]);
         let row_of = |i: usize| by_row && known.iter().any(|k| k.rid == Some(rids[i].as_str()));
+        let above_of = |i: usize| above.contains(&rids[i].as_str());
         let at = |rid: Option<&str>| rid.and_then(|r| rids.iter().position(|x| x == r));
+        // the oldest time of the five from the first one on, as long as they are gone
+        let oldest_gone = || known.iter().take_while(|k| at(k.rid).is_none()).filter_map(|k| parse_iso(k.iso?)).min();
         // `select {from, to, max}`: no boundary, the selection of `wa_web import --from --to --max-messages` (an export)
         let select = q["select"].as_object();
         let day = |v: Option<&Value>, what: &'static str| -> Result<Option<Date>, String> {
@@ -501,19 +507,20 @@ fn prepare(q: &Value) -> Result<Prep, String> {
         };
         let mut order = order_times(&all, &stamped);
         // the round starts after the last known message that is unchanged (one without a stamp has only a borrowed date and
-        // no text to edit, its row is enough); when all are changed after the last of them, when all are gone after the one
-        // that stood above them
+        // no text to edit, its row is enough); when all are changed after the last of them, when all are gone after the last
+        // one of those above them
         let last_known = if select.is_some() { None } else {
             (0..real.len()).rev().find(|i| same(*i) || row_of(*i) && !stamped.contains(real[*i].id.as_str()))
-                .or_else(|| (0..real.len()).rev().find(|i| row_of(*i))).or_else(|| at(above))
+                .or_else(|| (0..real.len()).rev().find(|i| row_of(*i)))
+                .or_else(|| (0..real.len()).rev().find(|i| above_of(*i)))
         };
-        let mut gone: Option<(Dt, i64)> = None;      // the time of the oldest of the five when all known messages are gone
+        let mut gone: Option<(Dt, i64)> = None;      // the oldest time of the five when all known messages are gone
         let (cut, kind) = match last_known {
             _ if select.is_some() => (0, "select"),
             Some(i) => (i + 1, "hash"),
             None => {
                 let lim = parse_iso(b["last_iso"].as_str().unwrap_or("")).ok_or("boundary.last_iso missing (YYYY-MM-DDTHH:MM)")?;
-                gone = known.first().filter(|_| by_row).and_then(|k| parse_iso(k.iso?)).filter(|o| *o <= lim);
+                gone = if by_row { oldest_gone().filter(|o| *o <= lim) } else { None };
                 (if gone.is_some() { real.len() } else {
                     all.iter().zip(&order).filter(|(m, t)| m.who().is_some() && (**t, 0) <= lim).count()
                 }, "time")
@@ -522,25 +529,26 @@ fn prepare(q: &Value) -> Result<Prep, String> {
         let k = real.len().saturating_sub(5);
         let mut last5: Vec<Value> = (k..real.len()).map(|i| json!({"iso": real[i].dt.iso(), "sha256": hashes[i], "rid": rids[i]})).collect();
         if k > 0 {
-            last5[0]["above"] = json!(rids[k - 1]);      // the row above the five: its place is known when the oldest one is gone
+            last5[0]["above"] = json!(rids[k.saturating_sub(ABOVE)..k]);
         }
         // `boundary.until_iso`: the new messages end before this minute (a window of the past; the reader's request hook)
         let until = match &b["until_iso"] {
             Value::Null => None,
             v => Some(parse_iso(v.as_str().unwrap_or("")).ok_or("boundary.until_iso malformed (YYYY-MM-DDTHH:MM)")?),
         };
-        // The five (and the row above them) stood next to each other, so an unknown message between them is a late one: new.
+        // The five and those above them stood next to each other, so an unknown message between them is a late one: new.
         let mut late: HashSet<String> = HashSet::new();
         if kind == "hash" && by_row {
-            // the place of the oldest one that is still there; with the two oldest gone, below the last message that is
-            // older than the oldest of the five (rather twice than never)
-            let top = at(above).or_else(|| at(known[0].rid)).or_else(|| {
+            // the place of the oldest one that is still there; when those above the five and the oldest of the five are gone,
+            // below the last message that is older than the gone ones of the five (rather twice than never)
+            let top = above.iter().find_map(|r| at(Some(*r))).or_else(|| at(known[0].rid)).or_else(|| {
+                let o = oldest_gone();
                 (0..cut).take_while(|i| !row_of(*i)).filter(|i| stamped.contains(real[*i].id.as_str()))
-                    .filter(|i| known[0].iso.map_or(false, |o| real[*i].dt.iso().as_str() < o)).last()
+                    .filter(|i| o.map_or(false, |o| (real[*i].dt, 0) < o)).last()
             });
-            late = (top.map_or(0, |i| i + 1)..cut).filter(|i| !same(*i) && !row_of(*i)).map(|i| real[i].id.clone()).collect();
+            late = (top.map_or(0, |i| i + 1)..cut).filter(|i| !same(*i) && !row_of(*i) && !above_of(*i)).map(|i| real[i].id.clone()).collect();
         } else if let Some(o) = gone {
-            // what is not older than the oldest of the five is new; the borrowed time of a photo counts in both its readings
+            // what is not older than the five is new; the borrowed time of a photo counts in both its readings
             late = all.iter().zip(&order).filter(|(m, t)| m.who().is_some() && ((**t, 0) >= o || (m.dt, 0) >= o)).map(|(m, _)| m.id.clone()).collect();
         } else if kind == "hash" {
             // without row hashes it may also be a known one that was edited: that has the minute of an entry that is missing
