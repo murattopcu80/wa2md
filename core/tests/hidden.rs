@@ -163,12 +163,47 @@ fn no_word_comes_back_and_no_reading_is_missed() {
     assert!(!out[0].contains("zve"), "{}", out[0]);
 }
 
+fn chat(msgs: &[(&str, &str)]) -> Vec<String> {
+    let msgs: Vec<Value> = msgs.iter().map(|(s, t)| json!({"s": s, "p": [["text", t]]})).collect();
+    let r = call(json!({"op": "mask_chat", "chat": "Deneme Grubu", "msgs": msgs, "chat_no": 1, "code": null, "extra": null, "group": true, "no_media": true}));
+    assert!(r["error"].is_null(), "{r}");
+    r["msgs"].as_array().unwrap().iter().map(|m| m["parts"][0][1].as_str().unwrap().to_string()).collect()
+}
+
+/// Findings of the second review: a person of the text never gets a participant's label, a participant only their own
+#[test]
+fn a_label_stays_with_its_person() {
+    let z = "\u{200b}";
+    call(json!({"op": "config", "lang": "tr", "packs": ["tr"], "pinned": null, "missing": []}));
+    let r = chat(&[("Naime Xandor", &format!("Or{z}han Yıl{z}maz Ay{z}şe Yıl{z}maz geldi")), ("Orhan Plimm", &format!("Or{z}han Yıl{z}maz borcunu ödemedi"))]);
+    let (a, b) = (r[0].trim_end_matches(" geldi"), r[1].trim_end_matches(" borcunu ödemedi"));
+    assert!(a.starts_with(b) && b.starts_with("Kişi "), "{r:?}");
+    assert!(!r.concat().contains("Kişi 1") && !r.concat().contains("Kişi 2"), "{r:?}");
+    for (first, second) in [("René Vexlar", "Rene Vexlar"), ("Rene Vexlar", "René Vexlar")] {
+        for (name, label) in [(first, "Kişi 1"), (second, "Kişi 2")] {
+            let text = format!("{} geldi", name.replace("lar", &format!("{z}lar")));
+            assert_eq!(chat(&[(first, "selam"), (second, "selam"), ("Naime Xandor", &text)])[2], format!("{label} geldi"));
+        }
+    }
+}
+
+/// Second review: hidden characters change the language packs that are selected; the plain form selects its own
+#[test]
+fn the_plain_form_selects_its_own_packs() {
+    let z = "\u{200b}";
+    call(json!({"op": "config", "lang": "tr", "packs": null, "pinned": null, "missing": []}));
+    let r = chat(&[("Naime Xandor", "0500 000 00 00 kod 482913 Dorin Zelvo Xandor"), ("Orhan Plimm", &format!("05{z}00 00{z}0 00 00 Xand{z}or"))]);
+    assert!(!r[0].contains("482913"), "{r:?}");
+    let r = chat(&[("Naime Xandor", &format!("Vexlar kod 482913 A{z}nkara'd{z}an"))]);
+    assert!(!r[0].contains("482913"), "{r:?}");
+}
+
 /// Invented chats with hidden characters, marks, keycaps, brackets and phones: (1) every word that the engine masks without the
 /// plain forms (the behaviour before) is masked, (2) so is every word that it masks in the text as a person reads it.
 #[test]
 fn nothing_is_masked_less_than_before_nor_than_in_the_plain_text() {
     use wa2md_core::engine::anonymizer::plain_forms_off_for_test as off;
-    let words = ["Xandor", "Naime", "orhan", "Plimm", "Mehmet", "Yılmaz", "Ayşe", "Vexlar", "Kestel", "Nakliyat", "Ltd", "Yetkili:", "Sayın",
+    let words = ["Xandor", "Naime", "orhan", "Plimm", "Mehmet", "Yılmaz", "Ayşe", "Vexlar", "Kestel", "Nakliyat", "Ltd", "Yetkili:", "Sayın", "kod", "482913", "the", "invoice",
                  "geldi", "ve", "aradı,", "yük", "[", "]", "0500 000 00 00", "vex@ornek.com", "1\u{fe0f}\u{20e3}", "👨\u{200d}👩", "Bey", "\n", "-"];
     let mut seed = 11u32;
     let mut next = move |n: usize| -> usize {
@@ -191,8 +226,9 @@ fn nothing_is_masked_less_than_before_nor_than_in_the_plain_text() {
         assert!(r["error"].is_null(), "{r}");
         r["msgs"].as_array().unwrap().iter().map(|m| m["parts"][0][1].as_str().unwrap().to_string()).collect()
     };
-    call(json!({"op": "config", "lang": "tr", "packs": ["tr"], "pinned": null, "missing": []}));
-    for chat in 0..150 {
+    for chat in 0..200 {
+        // one pack, and the automatic selection
+        call(json!({"op": "config", "lang": "tr", "packs": if chat % 2 == 0 { json!(["tr"]) } else { Value::Null }, "pinned": null, "missing": []}));
         let plain: Vec<String> = (0..1 + next(6)).map(|_| (0..1 + next(9)).map(|_| words[next(words.len())]).collect::<Vec<_>>().join(" ")).collect();
         let hidden: Vec<String> = plain.iter().map(|t| {
             let c: Vec<char> = t.chars().collect();

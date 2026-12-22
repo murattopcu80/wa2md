@@ -231,7 +231,8 @@ rounds are compared with it, and the full round may differ from it only where th
 ### Plain form (issue #37; deliberate difference from the Python engine)
 `plain.rs`: characters that show nothing, combining marks and NFKC look-alikes inside or next to a word are left out or
 resolved for the comparison only. A chat in which a text, a sender or the title has such characters gets a second engine
-(`Reader`) that is built from the whole chat in its plain form, that is the chat as a person reads it. `Anonymizer::text`
+(`Reader`) that is built from the whole chat in its plain form, that is the chat as a person reads it, with the language
+packs that this form selects. `Anonymizer::text`
 masks with the engine itself (exactly the behaviour before, it never sees a plain form) and with the readers, reads the
 replaced places off each result (`plain::subs`, Myers' diff over words and labels; a replacement keeps labels and
 punctuation only, never a word) and unites them in the original text. So what the engine masked before stays masked, what
@@ -242,7 +243,8 @@ letters of a word with a mark of its own without marks). A chat without such cha
 The leak check takes the higher count of the forms, and `clear_leaks` masks the finds of all of them. Message hashes and
 `visible` are unchanged (boundaries stay valid).
 Limits: letters of another script that only look alike (Cyrillic `а`) are not resolved; ZWNJ and ZWJ between letters of a
-script that spells with them (Arabic, Indic) stay. The frozen corpus replays its records with such characters without the
+script that spells with them (Arabic, Indic) stay; a run of more than 12 pieces is compared as a whole only (the leak
+check of the tab round still sees a participant's name in it). A single keycap emoji is no plain form. The frozen corpus replays its records with such characters without the
 readers (`plain_forms_off_for_test`); tests/hidden.rs covers them and compares both.
 
 ### Order and state (kept as in Python)

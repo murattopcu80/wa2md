@@ -99,12 +99,27 @@ pub fn plain(s: &[char], form: Form) -> Option<Plain> {
             None => r.push((*c, i)),
         }
     }
+    // a keycap emoji on its own (`1` + VS16 + U+20E3) is no word; a number written with keycaps is
+    let keycap = |i: usize| -> bool {
+        let part = |x: char| matches!(x, '\u{fe0f}' | '\u{20e3}');
+        let (mut a, mut b) = (i, i + 1);
+        while a > 0 && part(r[a].0) {
+            a -= 1;
+        }
+        while b < r.len() && part(r[b].0) {
+            b += 1;
+        }
+        let alone = |x: Option<&(char, usize)>| x.map_or(true, |x| !uni::is_alnum(x.0) && !is_mark(x.0) && !is_hidden(x.0));
+        matches!(r[a].0, '0'..='9' | '#' | '*') && r[a + 1..b].iter().any(|x| x.0 == '\u{20e3}')
+            && alone(a.checked_sub(1).and_then(|k| r.get(k))) && alone(r.get(b))
+    };
     let wordy = |x: Option<char>| x.map_or(false, |x| uni::is_alnum(x) || is_mark(x));
     let texty = |x: Option<char>| x.map_or(true, |x| x.is_ascii() || uni::is_alnum(x) || is_mark(x) || uni::is_space(x));
     let mut p = Plain { c: Vec::with_capacity(r.len()), at: Vec::with_capacity(r.len()) };
     let mut left: Option<char> = None;      // the last character that is not hidden
     let mut word = 0;                       // where the word that is being written starts in p.c
     let mut marked = false;                 // it holds a mark as a character of its own
+    let mut spelled_out = false;            // a word with letters holds one: `Bare` can differ from `Composed`
     let mut i = 0;
     while i <= r.len() {
         if i == r.len() || !(uni::is_alnum(r[i].0) || is_mark(r[i].0) || is_hidden(r[i].0)) {
@@ -120,6 +135,13 @@ pub fn plain(s: &[char], form: Form) -> Option<Plain> {
             }
         }
         let (c, at) = r[i];
+        if matches!(c, '\u{fe0f}' | '\u{20e3}') && keycap(i) {
+            left = Some(c);
+            p.c.push(c);
+            p.at.push(at);
+            i += 1;
+            continue;
+        }
         if is_hidden(c) {
             let mut j = i;
             while j < r.len() && is_hidden(r[j].0) {
@@ -143,6 +165,7 @@ pub fn plain(s: &[char], form: Form) -> Option<Plain> {
         if is_mark(c) {
             if let Some(b) = p.c.last().copied().filter(|b| takes_no_mark(*b)) {
                 marked = true;
+                spelled_out |= uni::is_alpha(b);
                 // it joins its letter, or goes
                 let mut n = [b, c].into_iter().nfc();
                 if let (Some(x), None) = (n.next(), n.next()) {
@@ -154,7 +177,7 @@ pub fn plain(s: &[char], form: Form) -> Option<Plain> {
         p.c.push(c);
         p.at.push(at);
     }
-    if p.c == s { None } else { Some(p) }
+    if p.c == s || (form == Form::Bare && !spelled_out) { None } else { Some(p) }
 }
 
 /// `plain` of a string, as a string
@@ -424,10 +447,13 @@ mod tests {
         assert_eq!(form("𝐗𝐚𝐧𝐝𝐨𝐫 Ｘａｎｄｏｒ ⓧⓐⓝⓓⓞⓡ １２", Form::Composed).as_deref(), Some("Xandor Xandor xandor 12"));
         // ordinary text and emoji sequences are their own plain form
         for s in ["Işık, İğdır… 5 m² “tamam” – 1½ №5 ™", "👨\u{200d}👩\u{200d}👧 geldi", "tamam ❤\u{fe0f} geldi", "🏴\u{e0067}\u{e0062}\u{e007f}",
-                  "\u{0641}\u{064e}\u{0631}", "naïve café"] {
+                  "\u{0641}\u{064e}\u{0631}", "naïve café", "1\u{fe0f}\u{20e3} Xandor, 2\u{fe0f}\u{20e3}", "#\u{20e3}"] {
             assert_eq!(form(s, Form::Composed), None, "{s}");
             assert_eq!(form(s, Form::Bare), None, "{s}");
         }
+        // a number written with keycaps
+        assert_eq!(form("0\u{fe0f}\u{20e3}5\u{fe0f}\u{20e3}", Form::Composed).as_deref(), Some("05"));
+        assert_eq!(form("0\u{fe0f}\u{20e3}5\u{fe0f}\u{20e3}", Form::Bare), None);
         // what stands next to a hidden character is judged as it is read
         assert_eq!(form("ⓧ\u{200b}ⓐ\u{200b}ⓝⓓⓞⓡ vex＠\u{200b}orn．com", Form::Composed).as_deref(), Some("xandor vex@orn.com"));
         // a mark of another script on a Latin letter; a joiner that the script spells with stays, a zero-width space goes

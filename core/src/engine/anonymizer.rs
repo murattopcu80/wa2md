@@ -95,12 +95,20 @@ pub struct Anonymizer {
     /// the chat as given, for `readers` that are made later; None in a reader itself
     seed: Option<Seed>,
     readers: Vec<Reader>,
+    /// the labels made for people that only a reader knows, by the key of the name
+    reader_labels: HashMap<String, String>,
 }
 
 struct Seed {
     msgs: Vec<Msg>,
     extra: Vec<String>,
+    group: Option<bool>,
+    /// what `Engine::anon_new` selected for the plain forms of the chat
+    packs: Vec<ReaderPacks>,
 }
+
+/// The language packs of a plain form and its dominant language
+pub type ReaderPacks = (Form, Rc<Active>, Option<String>);
 
 /// The chat in one of its plain forms (crate::plain, issue #37): a second engine that sees the text as a person reads it
 struct Reader {
@@ -125,7 +133,7 @@ fn read(s: &str, form: Form) -> String {
     plain::plain_str(s, form).unwrap_or_else(|| s.to_string())
 }
 
-fn read_msg(m: &Msg, form: Form) -> Msg {
+pub fn read_msg(m: &Msg, form: Form) -> Msg {
     Msg { sender: m.sender.as_ref().map(|s| join_ws(&read(s, form))),
           parts: m.parts.as_ref().map(|ps| ps.iter().map(|p| (p.0.clone(), p.1.as_ref().map(|v| read(v, form)))).collect()),
           lines: m.lines.as_ref().map(|ls| ls.iter().map(|l| read(l, form)).collect()), system: m.system }
@@ -133,6 +141,16 @@ fn read_msg(m: &Msg, form: Form) -> Msg {
 
 fn msg_strings(m: &Msg) -> impl Iterator<Item = &str> {
     m.sender.as_deref().into_iter().chain(m.parts.iter().flatten().filter_map(pv)).chain(m.lines.iter().flatten().map(|l| l.as_str()))
+}
+
+/// The plain forms that a chat has
+pub fn plain_forms(msgs: &[Msg], chat: &str, extra: &[String]) -> Vec<Form> {
+    if PLAIN_OFF.with(|x| x.get()) {
+        return Vec::new();
+    }
+    plain::FORMS.iter().copied().filter(|f| {
+        msgs.iter().flat_map(msg_strings).chain([chat]).chain(extra.iter().map(|x| x.as_str())).any(|s| plain::plain_str(s, *f).is_some())
+    }).collect()
 }
 
 /// Runs of more pieces than this are compared as a whole only (`glued`)
@@ -209,16 +227,12 @@ impl Anonymizer {
         }
     }
 
-    /// The engine of a chat: `as_is` plus a reader per plain form that a text, a sender or the title has
-    pub fn new(a: Rc<Active>, dom: Option<String>, args: AnonArgs) -> Result<Anonymizer, String> {
-        let mut seed = Seed { msgs: Vec::new(), extra: args.extra.clone() };
-        let forms: Vec<Form> = plain::FORMS.iter().copied().filter(|f| {
-            !PLAIN_OFF.with(|x| x.get()) && args.msgs.iter().flat_map(msg_strings).chain([args.chat]).chain(args.extra.iter().map(|x| x.as_str()))
-                .any(|s| plain::plain_str(s, *f).is_some())
-        }).collect();
-        // a text that comes later without its message (a file name, a quote) can have a plain form too
-        seed.msgs = args.msgs.to_vec();
+    /// The engine of a chat: `as_is` plus a reader per plain form that a text, a sender or the title has (`readers`: its packs)
+    pub fn new(a: Rc<Active>, dom: Option<String>, args: AnonArgs, readers: Vec<ReaderPacks>) -> Result<Anonymizer, String> {
+        // kept because a text that comes later without its message (a file name, a quote) can have a plain form too
+        let seed = Seed { msgs: args.msgs.to_vec(), extra: args.extra.clone(), group: args.group, packs: readers };
         let mut z = Anonymizer::as_is(a, dom, args)?;
+        let forms: Vec<Form> = seed.packs.iter().map(|x| x.0).collect();
         z.seed = Some(seed);
         for f in forms {
             z.add_reader(f)?;
@@ -242,15 +256,18 @@ impl Anonymizer {
             }
         }
         let chat = read(&self.chat, form);
-        let mut an = Anonymizer::as_is(self.a.clone(), self.dom.clone(), AnonArgs { chat: &chat, msgs: &msgs, chat_no: String::new(),
-            code: Some(self.code.clone()), extra, group: Some(self.group) })?;
+        let (a, dom) = seed.packs.iter().find(|x| x.0 == form).map_or((self.a.clone(), self.dom.clone()), |x| (x.1.clone(), x.2.clone()));
+        let mut an = Anonymizer::as_is(a, dom, AnonArgs { chat: &chat, msgs: &msgs, chat_no: String::new(),
+            code: Some(self.code.clone()), extra, group: seed.group })?;
         for (id, ps) in &self.extra_msgs {
             an.register_msg(*id, &read_msg(&Msg { sender: None, parts: Some(ps.to_vec()), lines: None, system: false }, form));
         }
         let mut labels = HashMap::new();
-        for (real, lab) in &names {
-            for name in [join_ws(&read(real, form)), plain::bare_name(real), real.clone()] {
-                if let Some(l) = an.labels.get(&name) {
+        // a name that reads the same in both comes before one that only its plain form gives, and that before the bare one
+        let ways: [fn(&str, Form) -> String; 3] = [|s, _| s.to_string(), |s, f| join_ws(&read(s, f)), |s, _| join_ws(&plain::bare_name(s))];
+        for way in ways {
+            for (real, lab) in &names {
+                if let Some(l) = an.labels.get(&way(real, form)) {
                     labels.entry(l.clone()).or_insert_with(|| lab.clone());
                 }
             }
@@ -280,7 +297,7 @@ impl Anonymizer {
             actx: (CtxKey::None, Src::Text(String::new())), ad_used: false, sigok: false, pre: HashMap::new(),
             pre_keys: HashSet::new(), quiet_m: HashSet::new(), partof: HashMap::new(), prev_line: None,
             cat_keys: HashMap::new(), rx_t: never.clone(), rx: never, caprx: None, url_rx: Rx::new(&a.never)?,
-            mparts: Vec::new(), extra_msgs: HashMap::new(), seed: None, readers: Vec::new(),
+            mparts: Vec::new(), extra_msgs: HashMap::new(), seed: None, readers: Vec::new(), reader_labels: HashMap::new(),
         };
         let mparts: Vec<Rc<Vec<Part>>> = msgs.iter()
             .map(|m| Rc::new(if m.has_body() { a.message_parts(m) } else { Vec::new() })).collect();
@@ -1251,9 +1268,8 @@ impl Anonymizer {
             let mut found: Vec<Sub> = plain::subs(&p.c, &out, &shapes);
             found.extend(r.an.glued(&c, &p, title, &found, &shapes));
             for x in found {
-                let what = join_ws_c(&p.c[x.st..x.en]);
                 let (a, b) = plain::origin(&c, &p, x.st, x.en);
-                let to = self.own_labels(&mut r.labels, &x.to, &what, own.iter().find(|o| (o.st, o.en) == (a, b)), &shapes);
+                let to = self.own_labels(r, &x.to, &shapes);
                 if count && a < b && !all.iter().any(|o| o.st < b && a < o.en) {
                     self.count_label(&to, &shapes);
                 }
@@ -1269,9 +1285,8 @@ impl Anonymizer {
                       marks: self.a.p.labels.masks.values().filter(|x| !x.is_empty()).map(|x| cv(x)).collect() }
     }
 
-    /// The replacement of a reader with the person labels of this engine. A person that only the reader knows gets the label
-    /// this engine gave the same place or the same name, else a new one.
-    fn own_labels(&mut self, map: &mut HashMap<String, String>, to: &[char], what: &str, own: Option<&Sub>, shapes: &LabelShapes) -> Vec<char> {
+    /// The replacement of a reader with the person labels of this engine.
+    fn own_labels(&mut self, r: &mut Reader, to: &[char], shapes: &LabelShapes) -> Vec<char> {
         let person = cv(&self.a.person_word);
         let mut out = Vec::with_capacity(to.len());
         for (i, j, label) in plain::tokens(to, shapes) {
@@ -1282,23 +1297,33 @@ impl Anonymizer {
                 continue;
             }
             let theirs = format!("{}{}{}", self.a.p.labels.person_word, self.a.p.labels.person_sep, st(&t[n + 1..]));
-            if !map.contains_key(&theirs) {
-                let k = self.a.key(what);
-                let same = own.map(|o| st(&o.to)).filter(|l| self.label_counts.contains_key(l));
-                let lab = match same.or_else(|| self.by_key.get(&k).or_else(|| self.ctx_labels.get(&k)).cloned()) {
-                    Some(l) => l,
-                    None => {
-                        let l = self.new_label("dictionary");
-                        self.label_counts.insert(l.clone(), 1);
-                        l
-                    }
-                };
-                map.insert(theirs.clone(), lab);
+            if !r.labels.contains_key(&theirs) {
+                let lab = self.reader_person(&r.an, &theirs);
+                r.labels.insert(theirs.clone(), lab);
             }
-            let lab = &map[&theirs];
+            let lab = &r.labels[&theirs];
             out.extend(if t[n] == '-' { lab.replace(' ', "-") } else { lab.clone() }.chars());
         }
         out
+    }
+
+    /// The label of a person whom a reader found in the text: the one this engine gave the same name (never a
+    /// participant's: those are known from the start), else a new one.
+    fn reader_person(&mut self, an: &Anonymizer, theirs: &str) -> String {
+        let mut keys: Vec<&String> = an.by_key.iter().chain(&an.ctx_labels).filter(|(_, l)| l.as_str() == theirs).map(|(k, _)| k).collect();
+        keys.sort_by_key(|k| (std::cmp::Reverse(clen(k)), k.as_str()));
+        let known = keys.iter().take(1).find_map(|k| {
+            self.reader_labels.get(*k).or_else(|| self.by_key.get(*k)).or_else(|| self.ctx_labels.get(*k)).filter(|l| !self.participant(Some(l.as_str()))).cloned()
+        });
+        let lab = known.unwrap_or_else(|| {
+            let l = self.new_label("dictionary");
+            self.label_counts.insert(l.clone(), 1);
+            l
+        });
+        for k in keys {
+            self.reader_labels.entry(k.clone()).or_insert_with(|| lab.clone());
+        }
+        lab
     }
 
     /// Count a place that only a reader masked
