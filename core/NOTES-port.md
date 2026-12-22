@@ -228,6 +228,19 @@ labels) is `leak` as before. The reply of such a round has `cleared` (replacemen
 round without a hit has neither field and is unchanged. `tab::round_uncleared_for_test` is the check alone: the recorded
 rounds are compared with it, and the full round may differ from it only where the check counted something.
 
+### Plain form (issue #37; deliberate difference from the Python engine)
+`plain.rs`: characters that show nothing, combining marks and NFKC look-alikes inside or next to a word are left out or
+resolved for the comparison only. `Anonymizer::text` masks the text as it is (the recorded pass) and in its plain forms
+(`Composed`: letter + mark is the composed letter; `Bare`: the letter alone), reads the replaced places of each pass off
+its result (`plain::subs`, Myers' diff over words and labels) and unites them in the original, so nothing the first pass
+masks can become readable and everything else keeps its characters. The first scan learns from the plain forms too, a
+sender name is also known by its plain form, and `glued_parts` joins the pieces of a run that hidden characters split and
+glue at once. A text without such characters takes the old path. The leak check takes the higher count of the forms,
+and `clear_leaks` masks the finds of all of them. Message hashes and `visible` are unchanged (boundaries stay valid).
+Limits: letters of another script that only look alike (Cyrillic `а`) are not resolved; the password rules that look at
+the neighbouring messages read the text as it is. The frozen corpus replays its records with such characters without the
+plain forms (`plain_forms_off_for_test`); tests/hidden.rs covers them.
+
 ### Order and state (kept as in Python)
 `config(lang, packs)` (= `init_lang`) -> `build_messages`, hashes, cut, `is_group`, `mark_system_lines` on the pack
 state the previous round left (`active_pack()`) -> `select_packs` inside `mask_chat` -> labels of the new state for
