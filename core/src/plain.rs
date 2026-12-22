@@ -180,6 +180,29 @@ pub fn plain(s: &[char], form: Form) -> Option<Plain> {
     if p.c == s || (form == Form::Bare && !spelled_out) { None } else { Some(p) }
 }
 
+/// A text as the reader of `form` gets it: `Bare` is `Composed` in a text without marks. None when it is the text itself.
+pub fn reading(s: &[char], form: Form) -> Option<Plain> {
+    plain(s, form).or_else(|| plain(s, Form::Composed))
+}
+
+/// Places with only blanks and punctuation between them, as one place: between two labels a comparison cannot tell which
+/// of the replaced words belongs to which (`Xandor Orhan Yılmaz ORHAN` -> `Kişi 3 Kişi 2`). `all` is in the order of the text.
+pub fn neighbours(s: &[char], all: Vec<Sub>) -> Vec<Sub> {
+    let mut out: Vec<Sub> = Vec::with_capacity(all.len());
+    for x in all {
+        match out.last_mut() {
+            Some(y) if y.st < y.en && x.st < x.en && !y.to.is_empty() && !x.to.is_empty() && y.en <= x.st
+                && s[y.en..x.st].iter().all(|c| *c != '\n' && *c != '\r' && (is_hidden(*c) || !(uni::is_alnum(*c) || is_mark(*c)))) => {
+                y.to.extend_from_slice(&s[y.en..x.st]);
+                y.to.extend(x.to);
+                y.en = x.en;
+            }
+            _ => out.push(x),
+        }
+    }
+    out
+}
+
 /// `plain` of a string, as a string
 pub fn plain_str(s: &str, form: Form) -> Option<String> {
     if s.is_ascii() {

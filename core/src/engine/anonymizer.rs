@@ -130,7 +130,7 @@ pub fn plain_forms_off_for_test(off: bool) {
 
 /// A name or text as `form` reads it (the text itself when it has no such form)
 fn read(s: &str, form: Form) -> String {
-    plain::plain_str(s, form).unwrap_or_else(|| s.to_string())
+    plain::reading(&cv(s), form).map_or_else(|| s.to_string(), |p| st(&p.c))
 }
 
 pub fn read_msg(m: &Msg, form: Form) -> Msg {
@@ -1260,24 +1260,28 @@ impl Anonymizer {
         let shapes = self.label_shapes();
         let c = cv(s);
         let own = plain::subs(&c, &cv(&res), &shapes);
-        let mut all = own.clone();
+        let mut all = plain::neighbours(&c, own);
+        let own = all.len();
         let mut readers = std::mem::take(&mut self.readers);
         for r in &mut readers {
-            let p = plain::plain(&c, r.form).unwrap_or_else(|| Plain { c: c.clone(), at: (0..c.len()).collect() });
+            let p = plain::reading(&c, r.form).unwrap_or_else(|| Plain { c: c.clone(), at: (0..c.len()).collect() });
             let out = cv(&r.an.text_as(&st(&p.c), m, title, cred, false));
             let mut found: Vec<Sub> = plain::subs(&p.c, &out, &shapes);
             found.extend(r.an.glued(&c, &p, title, &found, &shapes));
+            found.sort_by_key(|x| (x.st, x.en));
+            let mut mine = Vec::with_capacity(found.len());
             for x in found {
                 let (a, b) = plain::origin(&c, &p, x.st, x.en);
                 let to = self.own_labels(r, &x.to, &shapes);
                 if count && a < b && !all.iter().any(|o| o.st < b && a < o.en) {
                     self.count_label(&to, &shapes);
                 }
-                all.push(Sub { st: a, en: b, to });
+                mine.push(Sub { st: a, en: b, to });
             }
+            all.extend(plain::neighbours(&c, mine));
         }
         self.readers = readers;
-        if all.len() == own.len() { res } else { st(&plain::unite(&c, all)) }
+        if all.len() == own { res } else { st(&plain::unite(&c, all)) }
     }
 
     fn label_shapes(&self) -> LabelShapes {

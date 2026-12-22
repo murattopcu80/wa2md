@@ -187,6 +187,29 @@ fn a_label_stays_with_its_person() {
     }
 }
 
+/// Two names next to each other: each keeps its own label, also where the engine itself knows only a part of the first
+#[test]
+fn neighbours_keep_their_labels() {
+    let z = "\u{200b}";
+    call(json!({"op": "config", "lang": "tr", "packs": ["tr"], "pinned": null, "missing": []}));
+    for t in ["Xandor O|rhan Yıl|maz ORHAN bey", "] Naime N|aime Orhan ORHAN", "Xandor Y|ılmaz Zelvo, PLIMM geldi"] {
+        let plain = chat(&[("Naime Xandor", "selam"), ("Orhan Plimm", "selam"), ("Naime Xandor", &t.replace('|', ""))]);
+        assert!(plain[2].contains("Kişi 3") && plain[2].contains("Kişi 2"), "{plain:?}");
+        assert_eq!(chat(&[("Naime Xandor", "selam"), ("Orhan Plimm", "selam"), ("Naime Xandor", &t.replace('|', z))]), plain);
+    }
+}
+
+/// The reader of the bare form also reads the messages without a mark of their own plainly
+#[test]
+fn the_bare_form_has_no_hidden_characters() {
+    call(json!({"op": "config", "lang": "tr", "packs": null, "pinned": null, "missing": []}));
+    let third = |x: &str| format!("abi ve Kony{x}a bey Konya yük Orhan Plimm");
+    let plain = chat(&[("Naime Xandor", "selam"), ("Orhan Plimm", "selam"), ("Orhan Plimm", "Konya Konya"), ("Orhan Plimm", &third(""))]);
+    assert_eq!(plain[2], "Kişi 3 Kişi 3");
+    let r = chat(&[("Naime Xandor", "selam"), ("Orhan Plimm", "selam"), ("Orhan Plimm", "Kony\u{301}a Konya"), ("Orhan Plimm", &third("\u{34f}"))]);
+    assert_eq!(r[2], plain[2]);
+}
+
 /// Second review: hidden characters change the language packs that are selected; the plain form selects its own
 #[test]
 fn the_plain_form_selects_its_own_packs() {

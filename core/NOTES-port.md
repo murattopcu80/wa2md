@@ -244,7 +244,9 @@ The leak check takes the higher count of the forms, and `clear_leaks` masks the 
 `visible` are unchanged (boundaries stay valid).
 Limits: letters of another script that only look alike (Cyrillic `а`) are not resolved; ZWNJ and ZWJ between letters of a
 script that spells with them (Arabic, Indic) stay; a run of more than 12 pieces is compared as a whole only (the leak
-check of the tab round still sees a participant's name in it). A single keycap emoji is no plain form. The frozen corpus replays its records with such characters without the
+check of the tab round still sees a participant's name in it). A single keycap emoji is no plain form.
+A word with a decoration mark that also composes with its letter (an acute on the `i` of `şifre`) is read as `şífre` and as
+`sifre`, not as `şifre`: a keyword of the password rule is then not seen, as before. The frozen corpus replays its records with such characters without the
 readers (`plain_forms_off_for_test`); tests/hidden.rs covers them and compares both.
 
 ### Order and state (kept as in Python)
