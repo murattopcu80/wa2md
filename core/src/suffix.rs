@@ -3,6 +3,11 @@
 //! text masked with the Turkish pack every suffix after a label is rewritten to the form that fits the label as it is
 //! read aloud: after a number its last word, after a mask its own word. A string that is no suffix stays as it is.
 //!
+//! What counts as a suffix (a word must not be changed): letters right after an apostrophe that stands right after a
+//! label, with no blank and no hidden character before them, that are a chain of the grammar and no word of `WORDS`.
+//! Without an apostrophe only after a label that stood for a name and was written inside a token (`Kişi-1in`, also
+//! `Kişi 1-de`), and only case, plural, possessive, `-ki` and diminutive.
+//!
 //! One grammar in both directions: a suffix is a chain of the templates below. A template matches every form that any
 //! stem can give it, and `realize` writes the form that the label gives it. Template letters: `A` a/e, `I` ı/i/u/ü,
 //! `D` d/t, `C` c/ç, `K` k/ğ, `Y`, `N` the buffer y, n after a vowel, `J` the buffer vowel after a consonant.
@@ -22,7 +27,7 @@ pub fn off_for_test(off: bool) {
 }
 
 const VOWELS: &str = "aeıioöuüâîû";
-const APOSTROPHES: &str = "'\u{2019}\u{2bc}\u{2018}\u{b4}\u{2032}";
+const APOSTROPHES: &str = "'\u{2019}\u{2bc}\u{2018}\u{b4}\u{2032}`\u{201b}";
 /// What can stand between a label and the apostrophe: quotes, brackets and the marks of bold, italic and struck text
 const CLOSERS: &str = "*_~\"\u{201d}\u{bb})]`";
 const MAX_CLOSERS: usize = 3;
@@ -117,8 +122,8 @@ fn mask_word(word: &str) -> &str {
 pub struct Shapes {
     /// what stands before the number of a person or chat label, and after it
     numbered: Vec<(Vec<char>, Vec<char>)>,
-    /// labels that are one fixed text, with their sound
-    fixed: Vec<(Vec<char>, Sound)>,
+    /// labels that are one fixed text, with their sound and whether they stand for a name
+    fixed: Vec<(Vec<char>, Sound, bool)>,
 }
 
 impl Shapes {
@@ -130,27 +135,27 @@ impl Shapes {
         if let Some((a, b)) = l.chat.split_once("{n}") {
             numbered.push((cv(a), cv(b)));
         }
-        let fixed = l.masks.values().map(|x| x.as_str()).chain(more.iter().copied()).filter(|x| !x.is_empty())
-            .map(|x| (cv(x), Sound::of(mask_word(x.trim_matches(|c| c == '[' || c == ']'))))).collect::<Vec<_>>();
+        let mut fixed: Vec<_> = l.masks.values().map(|x| x.as_str()).chain(more.iter().copied()).filter(|x| !x.is_empty())
+            .map(|x| (cv(x), Sound::of(mask_word(x.trim_matches(|c| c == '[' || c == ']'))), false)).collect();
         // an unknown person: `?` has no reading of its own, it takes the forms of `bir`
-        let unknown = [format!("{}{}{}", l.person_word, l.person_sep, l.unknown_mark), format!("{}-{}", l.person_word, l.unknown_mark)];
-        let mut fixed = fixed;
-        fixed.extend(unknown.iter().map(|x| (cv(x), Sound::of("bir"))));
+        for unknown in [format!("{}{}{}", l.person_word, l.person_sep, l.unknown_mark), format!("{}-{}", l.person_word, l.unknown_mark)] {
+            fixed.push((cv(&unknown), Sound::of("bir"), true));
+        }
         Shapes { numbered, fixed }
     }
 
-    /// The label that starts at `i`: (its end, its sound)
-    fn label(&self, c: &[char], i: usize) -> Option<(usize, Sound)> {
+    /// The label that starts at `i`: (its end, its sound, it stands for a name)
+    fn label(&self, c: &[char], i: usize) -> Option<(usize, Sound, bool)> {
         for (before, after) in &self.numbered {
             if c[i..].starts_with(before) {
                 let a = i + before.len();
                 let b = a + c[a..].iter().take_while(|x| x.is_ascii_digit()).count();
                 if b > a && c[b..].starts_with(after) {
-                    return Some((b + after.len(), Sound::of(number_word(&c[a..b]))));
+                    return Some((b + after.len(), Sound::of(number_word(&c[a..b])), true));
                 }
             }
         }
-        self.fixed.iter().find(|(t, _)| c[i..].starts_with(t)).map(|(t, s)| (i + t.len(), *s))
+        self.fixed.iter().find(|(t, ..)| c[i..].starts_with(t)).map(|(t, s, name)| (i + t.len(), *s, *name))
     }
 }
 
@@ -169,15 +174,21 @@ enum At {
     Case,
     CaseKi,
     Ki,
-    Copula,
+    /// after the question particle written onto a case
+    Question,
+    /// after `-di` or `-se`, after `-miş`, after `-dir`
+    Past,
+    Told,
+    Definite,
     End,
 }
 
 /// (what is matched, what is written, where the chain is then)
 type Move = (&'static str, &'static str, At);
 
-const DERIVATION: &[Move] = &[("CI", "CI", At::Der), ("CIK", "CIK", At::Der), ("lI", "lI", At::Der), ("lIK", "lIK", At::Der),
-                              ("sIz", "sIz", At::Der), ("gil", "gil", At::Der)];
+const DIMINUTIVE: &[Move] = &[("CIm", "CIm", At::Possessive), ("CIK", "CIK", At::Der)];
+const DERIVATION: &[Move] = &[("CI", "CI", At::Der), ("lI", "lI", At::Der), ("lIK", "lIK", At::Der), ("sIz", "sIz", At::Der),
+                              ("CAKIz", "CAKIz", At::Der), ("gil", "gil", At::Der)];
 const PLURAL: &[Move] = &[("lAr", "lAr", At::Plural)];
 /// `'yim` (I am) is written as the possessive of the first person, so that both kinds of stem read the same
 const POSSESSIVE: &[Move] = &[("Jm", "Jm", At::Possessive), ("YIm", "Jm", At::Possessive), ("JmIz", "JmIz", At::Possessive),
@@ -197,60 +208,86 @@ const KI: &[Move] = &[("ki", "ki", At::Ki)];
 const AFTER_KI: &[Move] = &[
     ("lAr", "lAr", At::Plural), ("nA", "nA", At::Case), ("nI", "nI", At::Case), ("nIn", "nIn", At::CaseKi), ("ndA", "ndA", At::CaseKi),
     ("ndAn", "ndAn", At::Case), ("nCA", "nCA", At::Case), ("YlA", "YlA", At::Case), ("YA", "nA", At::Case), ("YI", "nI", At::Case),
-    ("DA", "ndA", At::CaseKi), ("DAn", "ndAn", At::Case),
+    ("DA", "ndA", At::CaseKi), ("DAn", "ndAn", At::Case), ("sI", "sI", At::Third), ("m", "m", At::Possessive),
 ];
-const COPULA: &[Move] = &[("YDI", "YDI", At::Copula), ("YmIŞ", "YmIş", At::Copula), ("YsA", "YsA", At::Copula),
-                          ("Yken", "Yken", At::Copula), ("DIr", "DIr", At::Copula), ("sIn", "sIn", At::Copula),
-                          ("sInIz", "sInIz", At::Copula), ("YIz", "YIz", At::Copula)];
-const AFTER_COPULA: &[Move] = &[("m", "m", At::End), ("n", "n", At::End), ("k", "k", At::End), ("nIz", "nIz", At::End),
-                                ("lAr", "lAr", At::End), ("DIr", "DIr", At::End), ("sIn", "sIn", At::End),
-                                ("sInIz", "sInIz", At::End), ("YIm", "YIm", At::End), ("YIz", "YIz", At::End)];
+const COPULA: &[Move] = &[("YDI", "YDI", At::Past), ("YmIŞ", "YmIş", At::Told), ("YsA", "YsA", At::Past),
+                          ("Yken", "Yken", At::End), ("DIr", "DIr", At::Definite), ("YIm", "YIm", At::End), ("sIn", "sIn", At::End),
+                          ("sInIz", "sInIz", At::End), ("YIz", "YIz", At::End)];
+const QUESTION: &[Move] = &[("mI", "mI", At::Question)];
+const AFTER_PAST: &[Move] = &[("m", "m", At::End), ("n", "n", At::End), ("k", "k", At::End), ("nIz", "nIz", At::End),
+                              ("lAr", "lAr", At::End), ("YsA", "YsA", At::Past)];
+const AFTER_TOLD: &[Move] = &[("YIm", "YIm", At::End), ("sIn", "sIn", At::End), ("YIz", "YIz", At::End),
+                              ("sInIz", "sInIz", At::End), ("lAr", "lAr", At::End), ("DIr", "DIr", At::Definite),
+                              ("YDI", "YDI", At::Past), ("YsA", "YsA", At::Past)];
+const AFTER_DEFINITE: &[Move] = &[("lAr", "lAr", At::End)];
 
-/// What can follow, the preferred reading first
-fn moves(at: At) -> &'static [&'static [Move]] {
-    match at {
-        At::Stem | At::Der => &[DERIVATION, PLURAL, POSSESSIVE, CASES, THIRD, COPULA],
-        At::Plural => &[POSSESSIVE, CASES, THIRD, COPULA],
-        At::Possessive => &[CASES, COPULA],
-        At::Third => &[AFTER_THIRD],
-        At::Case => &[COPULA],
-        At::CaseKi => &[KI, COPULA],
-        At::Ki => &[AFTER_KI, COPULA],
-        At::Copula => &[AFTER_COPULA],
-        At::End => &[],
+/// What can follow, the preferred reading first. `glued` (no apostrophe): only what a name takes inside a token.
+fn moves(at: At, glued: bool) -> &'static [&'static [Move]] {
+    match (at, glued) {
+        (At::Stem | At::Der, false) => &[DIMINUTIVE, DERIVATION, PLURAL, POSSESSIVE, CASES, THIRD, COPULA],
+        (At::Stem | At::Der, true) => &[DIMINUTIVE, PLURAL, POSSESSIVE, CASES, THIRD],
+        (At::Plural, false) => &[POSSESSIVE, CASES, THIRD, COPULA],
+        (At::Plural, true) => &[POSSESSIVE, CASES, THIRD],
+        (At::Possessive, false) => &[CASES, COPULA],
+        (At::Possessive, true) => &[CASES],
+        (At::Third, _) => &[AFTER_THIRD],
+        (At::Case, false) => &[COPULA, QUESTION],
+        (At::CaseKi, false) => &[KI, COPULA, QUESTION],
+        (At::CaseKi, true) => &[KI],
+        (At::Ki, false) => &[AFTER_KI, COPULA, QUESTION],
+        (At::Ki, true) => &[AFTER_KI],
+        (At::Question, false) => &[COPULA],
+        (At::Past, false) => &[AFTER_PAST],
+        (At::Told, false) => &[AFTER_TOLD],
+        (At::Definite, false) => &[AFTER_DEFINITE],
+        _ => &[],
     }
 }
 
-/// The places of `s` where a match of the template `t` from `i` can end
+/// Common words that the grammar reads as a chain that next to no name takes (`din`: you were; `ne`: to your). A word of
+/// this list stays as it is. Words that are also an ordinary suffix of a name (`de`, `den`, `in`, `ya`) are not on it.
+const WORDS: &[&str] = &[
+    "aydın", "ayduk", "aysan", "aytun", "cami", "cici", "cide", "cin", "cindi", "cuda", "cuma", "çami", "deniz", "dik", "diler", "din",
+    "dün", "esin", "ince", "lice", "müdür", "nadir", "ne", "neyse", "sak", "sam", "san", "sen", "sina", "sizin", "takım", "tim",
+    "tin", "tüm", "tün", "yasin", "yüz", "ünaydın",
+];
+
+/// The places of `s` where a match of the template `t` from `i` can end. A buffer letter stands exactly where the letter
+/// before it asks for one (`'deydi`, never `'dedi`); right after the apostrophe the stem is unknown and it may be there.
 fn ends(t: &[char], s: &[char], i: usize, out: &mut Vec<usize>) {
     let Some((first, rest)) = t.split_first() else {
         out.push(i);
         return;
     };
-    let (set, optional) = match first {
-        'A' => ("ae", false),
-        'I' => ("ıiuü", false),
-        'D' => ("dt", false),
-        'C' => ("cç", false),
-        'K' => ("kğg", false),
-        'Ş' => ("şs", false),
-        'Y' => ("y", true),
-        'N' => ("n", true),
-        'J' => ("ıiuü", true),
-        _ => ("", false),
+    let after_vowel = i.checked_sub(1).map(|k| VOWELS.contains(s[k]));
+    let (set, needed) = match first {
+        'A' => ("ae", Some(true)),
+        'I' => ("ıiuü", Some(true)),
+        'D' => ("dt", Some(true)),
+        'C' => ("cç", Some(true)),
+        'K' => ("kğg", Some(true)),
+        'Ş' => ("şs", Some(true)),
+        'Y' => ("y", after_vowel),
+        'N' => ("n", after_vowel),
+        'J' => ("ıiuü", after_vowel.map(|v| !v)),
+        // `ki` and `gil` in capitals typed with a plain `I`
+        'i' => ("iı", Some(true)),
+        _ => ("", Some(true)),
     };
     let fits = |c: char| if set.is_empty() { c == *first } else { set.contains(c) };
-    if s.get(i).map_or(false, |c| fits(*c)) {
+    // a soft `ğ` only before a vowel (`'ciğim`, never `'çığ`)
+    let soft = |k: usize| *first == 'K' && s[k] != 'k' && !s.get(k + 1).map_or(false, |c| VOWELS.contains(*c));
+    if needed != Some(false) && s.get(i).map_or(false, |c| fits(*c)) && !soft(i) {
         ends(rest, s, i + 1, out);
     }
-    if optional {
+    if needed != Some(true) {
         ends(rest, s, i, out);
     }
 }
 
 /// The templates to write for the whole of `s` (lower case), or None when it is no suffix. `dead`: per place the states
 /// from which the rest was already found to be no suffix, so that no text makes this search long.
-fn parse(s: &[char], i: usize, at: At, dead: &mut [u16; MAX_SUFFIX + 1], out: &mut Vec<&'static str>) -> bool {
+fn parse(s: &[char], i: usize, at: At, glued: bool, dead: &mut [u16; MAX_SUFFIX + 1], out: &mut Vec<&'static str>) -> bool {
     if i == s.len() {
         return !matches!(at, At::Stem | At::Third);
     }
@@ -258,13 +295,13 @@ fn parse(s: &[char], i: usize, at: At, dead: &mut [u16; MAX_SUFFIX + 1], out: &m
         return false;
     }
     let mut to = Vec::new();
-    for (input, output, next) in moves(at).iter().flat_map(|x| x.iter()) {
+    for (input, output, next) in moves(at, glued).iter().flat_map(|x| x.iter()) {
         to.clear();
         ends(&input.chars().collect::<Vec<_>>(), s, i, &mut to);
         for j in to.clone() {
             if j > i {
                 out.push(output);
-                if parse(s, j, *next, dead, out) {
+                if parse(s, j, *next, glued, dead, out) {
                     return true;
                 }
                 out.pop();
@@ -322,40 +359,51 @@ fn upper(c: char) -> char {
 }
 
 /// The suffix `typed` as it stands after a label with `sound`, in the case of the typed letters; None when it is no suffix
-/// (also a word in mixed case, as a glued `Aradı`)
-fn refit(typed: &[char], sound: Sound) -> Option<Vec<char>> {
+/// (also a word of `WORDS`, or one in mixed case as a glued `Aradı`)
+fn refit(typed: &[char], sound: Sound, glued: bool) -> Option<Vec<char>> {
     let low: Vec<char> = typed.iter().map(|c| lower(*c)).collect();
     let capitals = typed.iter().zip(&low).all(|(a, b)| a != b);
-    if typed.is_empty() || typed.len() > MAX_SUFFIX || !(capitals || low == typed) {
+    if typed.is_empty() || typed.len() > MAX_SUFFIX || !(capitals || low == typed)
+        || WORDS.iter().any(|w| w.chars().eq(low.iter().copied())) {
         return None;
     }
     let mut chain = Vec::new();
-    if !parse(&low, 0, At::Stem, &mut [0; MAX_SUFFIX + 1], &mut chain) {
+    if !parse(&low, 0, At::Stem, glued, &mut [0; MAX_SUFFIX + 1], &mut chain) {
         return None;
+    }
+    // `'yımı` reads as the possessive (`'ımı`): the accusative with a question, as written, would not come out the same
+    for i in 1..chain.len() {
+        if chain[i - 1] == "YI" && chain[i] == "mI" {
+            (chain[i - 1], chain[i]) = ("Jm", "YI");
+        }
     }
     let out = realize(&chain, sound);
     Some(if capitals { out.into_iter().map(upper).collect() } else { out })
 }
 
-/// The suffix of the label that ends at `i`: (its place, what stands there instead)
-fn suffix_at(c: &[char], i: usize, sound: Sound) -> Option<(usize, usize, Vec<char>)> {
+/// The suffix of the label that ends at `i` (`name`: it stands for a name; `inside`: it is written as inside a token):
+/// (its place, what stands there instead)
+fn suffix_at(c: &[char], i: usize, sound: Sound, name: bool, inside: bool) -> Option<(usize, usize, Vec<char>)> {
     let apostrophe = |k: usize| c.get(k).map_or(false, |x| APOSTROPHES.contains(*x));
     let letter = |x: char| uni::is_alpha(x) && !APOSTROPHES.contains(x);
-    let mut a = i + c[i..].iter().take(MAX_CLOSERS).take_while(|x| CLOSERS.contains(**x)).count();
-    let blank = c.get(a) == Some(&' ') && apostrophe(a + 1);
-    a += blank as usize;
-    if apostrophe(a) {
-        a += 1;
+    // a backtick before a letter is an apostrophe, not the end of a code span
+    let closer = |k: &usize| CLOSERS.contains(c[*k]) && !(c[*k] == '`' && c.get(k + 1).map_or(false, |x| letter(*x)));
+    let closers = (i..c.len()).take(MAX_CLOSERS).take_while(closer).count();
+    let (a, glued) = if apostrophe(i + closers) {
+        (i + closers + 1, false)
+    } else if name && c.get(i) == Some(&'-') {
+        (i + 1, true)
+    } else if name && inside {
+        (i, true)
     } else {
-        a = i;                                  // a suffix glued to the label without an apostrophe
-    }
-    let b = a + c[a..].iter().take(MAX_SUFFIX + 1).take_while(|x| letter(**x)).count();
+        return None;
+    };
+    let b = a + c[a.min(c.len())..].iter().take(MAX_SUFFIX + 1).take_while(|x| letter(**x)).count();
     let goes_on = c.get(b).map_or(false, |x| uni::is_alnum(*x) || plain::is_mark(*x));
-    // `'Kişi 1 'de'` is a quoted word
-    if b == a || goes_on || (blank && apostrophe(b)) {
+    if b == a || goes_on {
         return None;
     }
-    refit(&c[a..b], sound).map(|to| (a, b, to))
+    refit(&c[a..b], sound, glued).map(|to| (a, b, to))
 }
 
 /// `text` with every suffix after a label rewritten; all other characters are kept. Running it again changes nothing.
@@ -368,12 +416,15 @@ pub fn fit(text: String, shapes: &Shapes) -> String {
     let p = plain::plain(&s, Form::Composed).unwrap_or_else(|| Plain { c: s.clone(), at: (0..s.len()).collect() });
     let (mut out, mut kept, mut i) = (Vec::new(), 0, 0);
     while i < p.c.len() {
-        let Some((end, sound)) = shapes.label(&p.c, i) else {
+        let Some((end, sound, name)) = shapes.label(&p.c, i) else {
             i += 1;
             continue;
         };
+        let inside = p.c[i..end].contains(&'-');
         i = end;
-        if let Some((a, b, to)) = suffix_at(&p.c, end, sound) {
+        // the apostrophe stands right after the label, the letters right after it: no hidden character or mark between
+        let tight = |a: usize| (end..=a).all(|k| p.at.get(k).map_or(false, |x| *x == p.at[k - 1] + 1));
+        if let Some((a, b, to)) = suffix_at(&p.c, end, sound, name, inside).filter(|(a, ..)| tight(*a)) {
             let (from, until) = plain::origin(&s, &p, a, b);
             if s[from..until] != to[..] {
                 out.extend_from_slice(&s[kept..from]);
@@ -398,12 +449,13 @@ mod tests {
     /// nothing about the name (and a second run changes nothing: the result is the chain on one more stem)
     #[test]
     fn every_stem_gives_every_chain_the_same_form() {
-        let heads: [&[&str]; 13] = [&[], &["lAr"], &["Jm"], &["lAr", "Jm"], &["JmIz"], &["JnIz"], &["CIK", "Jm"], &["CI"], &["lI"],
-                                    &["sIz"], &["lIK"], &["CI", "lIK"], &["gil"]];
-        let tails: [&[&str]; 24] = [&[], &["YA"], &["YI"], &["NIn"], &["DA"], &["DAn"], &["YlA"], &["CA"], &["DA", "ki"],
+        let heads: [&[&str]; 15] = [&[], &["lAr"], &["Jm"], &["lAr", "Jm"], &["JmIz"], &["JnIz"], &["CIK", "Jm"], &["CI"], &["lI"],
+                                    &["sIz"], &["lIK"], &["CI", "lIK"], &["gil"], &["CIm"], &["CAKIz"]];
+        let tails: [&[&str]; 29] = [&[], &["YA"], &["YI"], &["NIn"], &["DA"], &["DAn"], &["YlA"], &["CA"], &["DA", "ki"],
                                     &["NIn", "ki"], &["DA", "ki", "lAr", "DAn"], &["NIn", "ki", "nA"], &["YDI"], &["YmIş"], &["YsA"],
                                     &["Yken"], &["DIr"], &["sIn"], &["sInIz"], &["YIz"], &["YDI", "m"], &["YmIş", "lAr"],
-                                    &["DA", "YDI"], &["YlA", "DIr"]];
+                                    &["DA", "YDI"], &["YlA", "DIr"], &["DA", "YIm"], &["DAn", "YIm"], &["DA", "mI"], &["DAn", "YIz"],
+                                    &["DA", "ki", "mI"]];
         let mut stems = Vec::new();
         for vowel in "aeıioöuü".chars() {
             for (open, hard) in [(true, false), (false, false), (false, true)] {
@@ -420,9 +472,12 @@ mod tests {
                 }
                 for stem in &stems {
                     let typed = realize(&chain, *stem);
+                    if WORDS.iter().any(|w| w.chars().eq(typed.iter().copied())) {
+                        continue;
+                    }
                     for label in &labels {
                         let want = realize(&chain, *label);
-                        let got = refit(&typed, *label);
+                        let got = refit(&typed, *label, false);
                         if got.as_ref() != Some(&want) {
                             wrong.push(format!("{chain:?} typed {:?}: {:?}, expected {:?}", typed.iter().collect::<String>(),
                                                got.map(|x| x.into_iter().collect::<String>()), want.iter().collect::<String>()));
@@ -434,6 +489,31 @@ mod tests {
         wrong.sort();
         wrong.dedup();
         assert!(wrong.is_empty(), "{}:\n{}", wrong.len(), wrong.iter().take(40).cloned().collect::<Vec<_>>().join("\n"));
+    }
+
+    /// Whatever is typed after a label: a second run over the result changes nothing
+    #[test]
+    fn a_second_run_changes_nothing() {
+        let letters: Vec<char> = "aeıiudtnylmskrcz".chars().collect();
+        let labels: Vec<Sound> = ["bir", "altı", "üç"].iter().map(|w| Sound::of(w)).collect();
+        let mut words = vec![Vec::new()];
+        for _ in 0..4 {
+            words = words.iter().flat_map(|w| letters.iter().map(move |c| {
+                let mut x = w.clone();
+                x.push(*c);
+                x
+            })).collect();
+            for typed in &words {
+                for label in &labels {
+                    for glued in [false, true] {
+                        if let Some(once) = refit(typed, *label, glued) {
+                            let twice = refit(&once, *label, glued).unwrap_or_else(|| once.clone());
+                            assert!(twice == once, "{typed:?}: {once:?} then {twice:?}");
+                        }
+                    }
+                }
+            }
+        }
     }
 
     #[test]
