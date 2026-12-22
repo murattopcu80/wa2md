@@ -370,6 +370,14 @@ class Bundles(unittest.TestCase):
         self.assertEqual(res, (0, 1))
         self.assertIn("Eksik paket parçası: 1", err)
 
+    def test_rows_drawn_but_not_read_are_reported_apart_from_rows_never_drawn(self):
+        rows = [synth(1, stamp="[14:05, 14.11.2026] A: ", text="x")]
+        p = self.part(1, final=True, rows=rows, version=2, mediaParts=[], emptyRows=0, unreadRows=2)
+        res, out, err = self.run_import(p)
+        self.assertEqual(res, (1, 0), err)
+        self.assertIn(wa2md.t("web_rows_unread", n=2), err)
+        self.assertNotIn(wa2md.t("web_rows_missing", n=0, gaps=0), err)
+
     def test_stopped_collection_is_noted(self):
         p = self.part(1, final=True, rows=[synth(1, stamp="[14:05, 14.11.2026] A: ", text="x")], version=2, mediaParts=[],
                       stopped=True)
@@ -862,6 +870,27 @@ class CollectorDom(unittest.TestCase):
 
     def test_virtualized_shell_row_has_no_content(self):
         self.assertIsNone(self.parse("shell"))
+
+    def test_own_album_without_msg_container_is_one_row_with_all_pictures(self):
+        p = self.parse("album_own_no_container")   # the structure of issue #41
+        self.assertEqual([m["kind"] for m in p["row"]["media"]], ["image"] * 4)
+        self.assertEqual((p["row"]["out"], p["row"]["meta"], p["row"]["author"], p["row"]["stamp"], p["row"]["text"]),
+                         (True, "14:30", None, None, ""))
+
+    def test_the_side_is_not_guessed_when_a_bare_row_does_not_show_it(self):
+        # no tail, no tick, as wide as the list: neither own nor other
+        row = lambda style: self.page.evaluate("""(style) => {
+            document.body.innerHTML = '<div role="row"><div data-id="AC41"><div role="group" style="' + style + '">' +
+                '<div role="button" data-testid="image-thumb" style="height:20px"></div><div data-testid="msg-meta">14:30</div></div></div></div>';
+            return __waCollect.parseRow(document.querySelector('[role=row]'), document.body).row.out; }""", style)  # noqa: E731
+        self.page.set_content("<body></body>")
+        self.page.evaluate(wa_web.read_collector())
+        self.assertEqual([row(""), row("width:200px;margin-left:auto"), row("width:200px;margin-right:auto")], [None, True, False])
+
+    def test_a_row_without_msg_meta_and_container_is_no_message(self):
+        self.page.set_content('<body><div role="row"><div data-id="AC41"><span>3 okunmamış mesaj</span></div></div></body>')
+        self.page.evaluate(wa_web.read_collector())
+        self.assertIsNone(self.page.evaluate("() => __waCollect.parseRow(document.querySelector('[role=row]'), document.body)"))
 
     def test_unverified_structures_deleted_and_system(self):  # secici tahmini: gercek ornek gorulmedi
         self.assertTrue(self.parse("deleted_unverified")["row"]["deleted"])

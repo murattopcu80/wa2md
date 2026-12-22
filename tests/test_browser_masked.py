@@ -89,8 +89,9 @@ class MaskedRound(unittest.TestCase):
     def tearDown(self):
         shutil.rmtree(self.tmp, ignore_errors=True)
 
-    def flow(self, fn, texts=None):
-        """Attach as wa_web does, set the fixture's texts, record everything that crosses from the page, run fn(page)."""
+    def flow(self, fn, texts=None, rows=None):
+        """Attach as wa_web does, set the fixture's texts and differently drawn rows, record everything that crosses from
+        the page, run fn(page)."""
         with sync_playwright() as pw:
             browser, page, ours = wa_web.attach(pw, self.udd, timeout_ms=30000)
             self.assertFalse(ours)
@@ -104,13 +105,13 @@ class MaskedRound(unittest.TestCase):
             page.evaluate = recording
             page.on("console", lambda m: self.crossed.append(m.text))
             # close the open chat of the fixture too: the collector opens it again and the page renders the new texts
-            real("""(t) => { window.fakeTexts = t;
+            real("""([t, r]) => { window.fakeTexts = t; window.fakeRows = r;
                 document.querySelector('[data-testid=conversation-info-header-chat-title]').textContent = '';
-                document.getElementById('msgs').innerHTML = ''; }""", texts)
+                document.getElementById('msgs').innerHTML = ''; }""", [texts, rows])
             try:
                 return fn(page)
             finally:
-                real("() => { window.fakeTexts = null; }")
+                real("() => { window.fakeTexts = window.fakeRows = null; }")
 
     def round(self, page, **kw):
         kw.setdefault("lang", "en")
@@ -291,6 +292,66 @@ class MaskedRound(unittest.TestCase):
         self.assertTrue(os.path.isfile(os.path.join(folder, "attachments.md")))
         _, md_plain, _ = self.write(plain, "p")
         self.assertEqual(md_plain.count(b"_(media not included)_"), 16)
+
+    # ---- rows drawn without msg-container (issue #41)
+    OWN_ALBUM = {"kind": "album", "bare": True}
+
+    def test_both_album_forms_are_one_message_each_with_all_pictures(self):
+        rows = {30: {"kind": "album"},                                   # the known form: msg-container > media-album, incoming
+                31: self.OWN_ALBUM,                                      # as in the issue: own, role=group, no msg-container
+                32: {"kind": "audio", "bare": True},
+                33: dict(self.OWN_ALBUM, load="button", more=3),        # pictures not loaded yet, '+3' on the fourth cell
+                34: {"kind": "album", "more": 3},
+                35: dict(self.OWN_ALBUM, caption="Ben Naime, numaram 0532 000 00 00", forwarded=True, edited=True),
+                36: {"kind": "photo", "bare": True}}                     # incoming: told by the side it stands on
+        media = os.path.join(self.tmp, "media-albums")
+        p = self.flow(lambda page: self.round(page, boundary=ALL_NEW, media_dir=media), rows=rows)
+        self.assert_nothing_raw_crossed()
+        self.assertNotIn("Teklif", _B64.sub(r"\1", "\n".join(self.crossed)), "a label of a picture crossed the page boundary")
+        self.assertEqual((p["state"], p["n_new"]), ("new", 40))
+        msgs = p["chat"]["msgs"]
+        got = [(msgs[i]["mk"], msgs[i]["own"], msgs[i]["dt"], sum(k in p["media_files"] for k in msgs[i]["mf"]))
+               for i in sorted(rows)]
+        four = ["image"] * 4
+        self.assertEqual(got, [(four, False, "2026-11-14T15:20", 4), (four, True, "2026-11-14T15:30", 4),
+                               (["audio"], False, "2026-11-14T16:00", 0), (four, True, "2026-11-14T16:10", 4),
+                               (four, False, "2026-11-14T16:20", 4), (four, True, "2026-11-14T16:30", 4),
+                               (["image"], False, "2026-11-14T17:00", 1)])
+        notes = [[k for k, _ in msgs[i]["parts"]].count("note") for i in (31, 35)]
+        self.assertEqual(notes, [0, 1], "forwarded is read as on other rows")
+        self.assertIn(["text", "Ben [name], numaram [phone]"], msgs[35]["parts"])
+        self.assertEqual((p["collect"]["emptyRows"], p["collect"]["unreadRows"]), (0, 0))
+
+    # 36, 37: a kind the collector does not read, without and with msg-container; 39: a picture whose side does not show
+    UNREAD = {36: {"kind": "poll", "bare": True, "separator": True}, 37: {"kind": "poll"},
+              39: {"kind": "photo", "bare": True, "noside": True}}
+
+    def test_a_row_that_is_drawn_but_not_read_is_counted_apart(self):
+        p = self.flow(lambda page: self.round(page, boundary=ALL_NEW, max_messages=35), rows=self.UNREAD)
+        self.assert_nothing_raw_crossed()
+        self.assertNotIn("Gizli", "\n".join(self.crossed))
+        self.assertEqual(p["state"], "new")
+        minutes = [m["dt"][11:] for m in p["chat"]["msgs"]]
+        self.assertEqual(minutes[-2:], ["16:50", "17:20"], "no message for the poll rows, the line or the picture of no side")
+        self.assertEqual((p["collect"]["emptyRows"], p["collect"]["unreadRows"]), (0, 3))
+
+    def test_export_warns_about_rows_drawn_but_not_read(self):
+        def set_rows(rows):
+            with sync_playwright() as pw:
+                page = wa_web.attach(pw, self.udd, timeout_ms=30000)[1]
+                page.evaluate("""(r) => { window.fakeRows = r;
+                    document.querySelector('[data-testid=conversation-info-header-chat-title]').textContent = '';
+                    document.getElementById('msgs').innerHTML = ''; }""", rows)
+        args = Args(out=os.path.join(self.tmp, "out"), user_data_dir=self.udd, chats=CHAT, anonim=True, no_media=True,
+                    max_messages=35)
+        set_rows(self.UNREAD)
+        try:
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()) as e:
+                rc = wa_web.cmd_export(args)
+        finally:
+            set_rows(None)
+        self.assertEqual(rc, 0, e.getvalue())
+        self.assertIn("3 messages were drawn by WhatsApp Web but could not be read", e.getvalue())
 
     # ---- all attachments (issue #34)
     COUNTERS = "() => [window.downloads, window.menuDeletes, window.mediaTouches, window.viewerOpens, window.browserDownloads]"

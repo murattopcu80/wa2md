@@ -1,5 +1,6 @@
 <!doctype html><html><head><meta charset="utf-8"><title>(1) WhatsApp</title>
-<style>#pane-side,[data-testid=conversation-panel-messages]{height:300px;overflow:auto;border:1px solid #888}</style></head><body>
+<style>#pane-side,[data-testid=conversation-panel-messages]{height:300px;overflow:auto;border:1px solid #888}
+[role=group] svg,[data-testid=media-album] svg{width:8px;height:13px}</style></head><body>
 <!-- Sahte WhatsApp Web: yalniz tests/test_browser_smoke.py icin; 14.11.2026'da gozlenen gercek DOM iskeletini taklit eder
      (data-id yalniz karma, tail-in/out, data-pre-plain-text, image-thumb + blob, medya goruntuleyici). Uydurma veri. -->
 <div data-testid="chat-list-search-container"><input role="textbox" id="q"></div>
@@ -49,6 +50,37 @@ let loaded = 0;
 // test hook (tests/test_browser_masked.py): window.fakeTexts = {message index: text} replaces the text of a message
 const msgText = i => (window.fakeTexts && window.fakeTexts[i] != null ? window.fakeTexts[i] : 'Mesaj ' + i);
 const svg = t => '<svg viewBox="0 0 8 13"><title>' + t + '</title></svg>';
+// test hook (issue #41): window.fakeRows = {message index: {kind, bare, ...}} draws single messages differently. kind: 'album'
+// (four cells, every cell with a msg-meta of its own), 'photo', 'audio', 'poll' (a kind the collector does not read).
+// bare: without msg-container, as WhatsApp Web can draw an own album: row > div[role=group] + addon-bubble-container (no
+// author, no data-pre-plain-text); own / other is then told by the tick and by the side the group stands on. noside: no tick,
+// full width. load: 'button': the pictures are not loaded (download button). more: n: '+n' on the fourth cell (pictures the
+// page does not draw). caption, forwarded, edited: as named. separator: an 'unread messages' line stands above the message.
+async function cell(m, spec, meta, k) {
+  const inner = spec.load === 'button'
+    ? '<div data-testid="media-state-download"><span>136 kB</span></div><div data-testid="media-url-provider"><div><img src="data:image/jpeg;base64,/9j/4AAQ"></div></div>'
+    : '<div data-testid="media-url-provider"><div><img src="data:image/jpeg;base64,/9j/4AAQ"></div><div><img draggable="true" src="' + await png(80) + '"></div></div>';
+  const more = k === 3 && spec.more ? '<div><span>+' + spec.more + '</span></div>' : '';
+  return '<div data-testid="media-album-grid-cell"><div role="button" data-testid="image-thumb" aria-label="Naime Teklif ' + k + '.jpg">' + inner + more + '</div>' + meta + '</div>';
+}
+async function otherRow(m, spec, id, tail, label, meta) {
+  let body = '';
+  if (spec.kind === 'audio') body = '<div data-kind="audio"><span role="button" data-icon="audio-play"></span></div>';
+  else if (spec.kind === 'poll') body = '<div data-testid="poll-bubble" aria-label="Gizli anket Naime:"><span>Gizli anket sorusu</span></div>';
+  else {
+    for (let k = 0; k < (spec.kind === 'album' ? 4 : 1); k++) body += await cell(m, spec, spec.kind === 'album' ? meta : '', k);
+    if (spec.kind === 'album') body = (spec.bare ? body + '<div role="button"></div>' : '<div data-testid="media-album">' + body + '</div>');
+  }
+  if (spec.kind !== 'album') body += meta;
+  if (spec.caption) body += '<div><span class="selectable-text" data-testid="image-caption selectable-text"><span>' + spec.caption + '</span></span></div>';
+  if (spec.forwarded) body = '<div data-testid="forwarded-header"><span>Yönlendirildi</span></div>' + body;
+  const side = spec.noside ? '' : (m.out ? 'margin-left:auto;' : 'margin-right:auto;') + 'width:240px';
+  const inner = spec.bare
+    ? '<div role="group" style="' + side + '">' + body + '</div><div data-testid="addon-bubble-container"></div>'
+    : '<div><div class="focusable-list-item"><div data-testid="msg-container">' + tail + '<div>' + label + '<div>' + body + '</div></div></div></div></div>';
+  const line = spec.separator ? '<div role="row"><div><span>3 okunmamış mesaj</span></div></div>' : '';
+  return line + '<div role="row"><div data-id="' + id + '" data-testid="conv-msg-' + id + '">' + inner + '</div></div>';
+}
 async function rowHtml(m) {
   const t = m.hh + ':' + m.mm;
   const tail = '<span data-testid="tail-' + (m.out ? 'out' : 'in') + '" data-icon="tail-' + (m.out ? 'out' : 'in') + '">' + svg('tail') + '</span>';
@@ -73,6 +105,12 @@ async function rowHtml(m) {
   }
   const label = '<span aria-label="' + (m.out ? 'Sen' : 'Naime') + ':"></span>';
   const id = 'AC' + String(m.i).padStart(30, '0');
+  const spec = cur === all && window.fakeRows && window.fakeRows[m.i];
+  if (spec) {
+    let own = spec.noside ? meta.replace(tick, '') : meta;
+    if (spec.edited) own = own.replace('<span><span>', '<span><span>Düzenlendi</span><span>');
+    return otherRow(m, spec, id, tail, label, own);
+  }
   return '<div role="row"><div data-id="' + id + '" data-testid="conv-msg-' + id + '"><div><div class="focusable-list-item"><div data-testid="msg-container">' + tail +
     '<div>' + label + '<div>' + body + meta + '</div></div></div></div></div></div></div>';
 }
