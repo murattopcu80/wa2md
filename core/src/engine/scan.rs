@@ -321,6 +321,10 @@ impl Anonymizer {
             {
                 el.remove(0);
             }
+            // 'YÜK ŞAHIS NAKLİYECİ': the kind of carrier alone is no trade name
+            if !legal && el.iter().all(|e| e.2 == 't' || (e.2 == 'd' && a.firm_category.contains(&a.key_c(&line[e.0..e.1])))) {
+                continue;
+            }
             if el.iter().any(|e| e.2 == 'd') || (fam && el.iter().any(|e| e.2 != 'l')) {
                 let s = el[0].0;
                 let mut e = m.start();
@@ -628,23 +632,26 @@ impl Anonymizer {
         j
     }
 
-    /// Is the unit name at token `j` a duration ('LOGO 2 SANİYE EKRANDA'), not a person? Only with evidence: a word, a
-    /// number and the bare unit, followed by a duration word or preceded by a larger unit. In doubt it is a name: after a
-    /// word that numbers things ('DAİRE 2 SANİYE ...'), with a number at the start of the line (a numbered list of names)
-    /// and next to a known person.
+    /// Is the unit name at token `j` a duration ('LOGO 2 SANİYE EKRANDA'), not a person? Only after a thing that lasts (an
+    /// allow list), a number and the bare unit, and before a duration word; with minutes in between ('VİDEO 2 DAKİKA 5
+    /// SANİYE') the end of the line will do. Everything else is a name: a number also stands before a person ('34 ABC 123
+    /// Saniye sürecek', 'Toplantı odası 2 Saniye içinde', a numbered list).
     fn duration(&self, sc: &Sc, j: usize, nxt: Option<usize>) -> bool {
         let a = &self.a;
-        if j == 0 || !a.unit_names.contains(&sc.keys[j]) || sc.bases[j] != sc.toks[j].w {
+        let numbered = |i: usize| i > 0 && sc.bases[i] == sc.toks[i].w
+            && a.k.number_gap.fullmatch_in(sc.line, sc.toks[i - 1].en, sc.toks[i].st).is_some();
+        if !a.unit_names.contains(&sc.keys[j]) || !numbered(j) {
             return false;
         }
-        let before = &sc.keys[j - 1];
-        if a.k.number_gap.fullmatch_in(sc.line, sc.toks[j - 1].en, sc.toks[j].st).is_none() || a.number_labels.contains(before)
-            || self.by_key.contains_key(before) || nxt.map_or(false, |x| self.by_key.contains_key(&sc.keys[x]))
-        {
+        let minutes = a.unit_before.contains(&sc.keys[j - 1]) && numbered(j - 1);
+        let subject = &sc.keys[if minutes { j - 2 } else { j - 1 }];
+        if !a.unit_subjects.contains(subject) || self.by_key.contains_key(subject) {
             return false;
         }
-        nxt.map_or(false, |x| a.unit_after.contains(&sc.keys[x]))
-            || (a.unit_before.contains(before) && nxt.map_or(true, |x| !first_upper(&sc.bases[x])))
+        match nxt {
+            Some(x) => a.unit_after.contains(&sc.keys[x]) && !self.by_key.contains_key(&sc.keys[x]),
+            None => minutes && blank(&sc.line[sc.toks[j].en..]),
+        }
     }
 
     /// `_scan` -> decisions of one line

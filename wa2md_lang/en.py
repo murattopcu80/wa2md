@@ -173,6 +173,7 @@ PACK = LanguagePack(
     legal_special_chars="",
     kin="sons son brothers bros daughters and &".split(),
     kin_join=("and", "&"),
+    firm_category=(),
     firm_func=(
         "the a an of for to in on at by with from all every any some our your my his her their this that these those "
         "one two three four five six seven eight nine ten hundred thousand first second new old other same own "
@@ -224,9 +225,9 @@ PACK = LanguagePack(
     ordinary_suffix=r"(?:ing|ings|ed|ly|ness|ment|ments|tion|tions|able|ible|ful|less|est|ies)$",
     lower_case_context=False,
     unit_names=(),
+    unit_subjects=(),
     unit_after=(),
     unit_before=(),
-    number_labels=(),
     contraction_suffixes=frozenset({"t"}),   # don't, can't, won't, ain't, shan't (never a name + suffix)
     # ---- listings and routes
     listing_places=("usa us uk america britain england scotland wales ireland canada australia europe asia africa "

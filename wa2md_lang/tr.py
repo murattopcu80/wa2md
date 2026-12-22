@@ -222,7 +222,9 @@ PACK = LanguagePack(
         "şehirler arası şehir içi ulusal yerel bölgesel global kaliteli güvenilir profesyonel ekonomik fiyatlı garantili "
         "asansörlü ambalajlı paketli ekspres express özel kurumsal bireysel ticari ağır hafif proje soğuk zincir kombine "
         "karayolu denizyolu havayolu demiryolu büro piyano oto otomobil makine hayvan canlı kötü büyük küçük ürün tedarik "
-        "zinciri satın alma tersine iç dış askeri sağlık dijital entegre festival kermes mahalle şahıs").split(),
+        "zinciri satın alma tersine iç dış askeri sağlık dijital entegre festival kermes mahalle").split(),
+    # #27: 'YÜK ŞAHIS NAKLİYECİ': ilanda yuk sahibinin turu; zincirde baska ayirt edici sozcuk yoksa ticari ad degildir
+    firm_category=("şahıs",),
     # ilke 4c: yalin hitap firma adi olabilir ('ABLA NAKLİYAT'); cogul/iyelik/hal ekli hitap hitap obegidir ('Değerli Abilerim
     # Nakliye', 'Hocam Nakliyat'), firma adi degil
     hon_base="bey beyefendi hanım hanımefendi abi abla hoca başkan kardeş amca teyze usta ağabey abey reis "
@@ -302,17 +304,14 @@ PACK = LanguagePack(
         r"|l[ae]r[iu]?(?:m|n|miz|niz|n[iu]n)?(?:l[ae]|[ae]|d[ae]|d[ae]n)?|[iu]ml[ae]|[iu]n[iu]z(?:l[ae])?|[iu]m[iu]z"
         r"|[aeiou]s[iu]|[dt][ae]ki|[iu]nc[ae]|[ae]r[ae]k)$",
     lower_case_context=True,
-    # #27: 'Saniye' hem ad hem sure birimi. Yalniz 'sozcuk + sayi + saniye' ve acik sure kaniti (ardinda sure sozcugu ya da
-    # onunde dakika) varken okunur kalir; kisinin ozne olabilecegi 'geldi', 'sonra', 'bekle' bilerek YOK. Numara veren
-    # sozcukten sonra ('Daire 2 Saniye içinde') ve satir basindaki sayida (numarali ad listesi) ad sayilir, maskelenir.
+    # #27: 'Saniye' hem ad hem sure birimi. Okunur kalmasi icin once suresi olan bir sey (izin listesi: logo, video...), sayi ve
+    # saniye, ardindan sure sozcugu gerekir. Baska her sozcukten sonra ('34 ABC 123 Saniye sürecek', 'Toplantı odası 2 Saniye
+    # içinde') ve satir basindaki sayida (numarali ad listesi) ad sayilir, maskelenir.
     unit_names=("saniye",),
+    unit_subjects="logo video reklam animasyon jenerik fragman klip intro outro".split(),
     unit_after=("ekranda ekranlarda içinde boyunca sürer sürüyor sürsün sürecek sürdü sürmeli aralıkla aralıklarla arayla "
                 "gecikme gecikmeli gecikmeyle").split(),
     unit_before="dakika dk".split(),
-    number_labels=("no nu nr numara daire kat blok kapı bina sokak sok cadde cad site ev oda salon masa sıra koltuk yatak "
-                   "sınıf şube ders bölüm grup ekip takım vardiya kişi yolcu müşteri hasta öğrenci aday üye araç tır kamyon "
-                   "otobüs servis minibüs dorse sefer hat rampa peron perde sahne poz kamera kasa gişe depo raf paket koli "
-                   "parça kayıt sicil madde adım").split(),
     contraction_suffixes=frozenset(),
     # ilan sozlugu: il adlarinin gayriresmi bicimleri, yuk merkezi semtleri, ulke/bolge, arac/dorse, birim, sik ilan sozcukleri.
     # Bunlar kisi ya da firma adi sayilmaz. Il ve ilce adlarinin TEK kaynagi yer listesidir (adlar/tr-yerler.txt, places());
