@@ -12,6 +12,10 @@ fn call(q: Value) -> Value {
     serde_json::from_str(&wa2md_core::api::call(&q.to_string())).expect("reply is JSON")
 }
 
+/// Word lists that a language pack got after the corpus was recorded: a recorded custom pack has them empty (the rule
+/// is off, as it was at the recording).
+const FIELDS_ADDED_SINCE: [&str; 5] = ["unit_names", "unit_subjects", "unit_after", "unit_before", "firm_category"];
+
 struct Run {
     show: usize,
     mismatches: usize,
@@ -55,7 +59,12 @@ fn parity() {
         let r: Value = serde_json::from_str(&line.expect("line")).expect("record");
         let t = r["t"].as_str().unwrap_or("");
         if t == "pack" {
-            packs.insert(r["key"].as_str().unwrap().to_string(), r["pack"].clone());
+            let mut pack = r["pack"].clone();
+            for f in FIELDS_ADDED_SINCE {
+                assert!(pack[f].is_null(), "recorded pack with a field added later: {f}");
+                pack[f] = json!([]);
+            }
+            packs.insert(r["key"].as_str().unwrap().to_string(), pack);
             continue;
         }
         if only_t.as_deref().map_or(false, |x| x != t) {
@@ -142,7 +151,8 @@ fn parity() {
     }
     println!("parity: anon={anon} calls={calls} unit={unit} skipped={skipped} mismatches={} ({:.1}s)", run.mismatches,
              t0.elapsed().as_secs_f64());
-    println!("pyre max steps: {} (limit {})", wa2md_core::pyre::max_steps_seen(), wa2md_core::pyre::step_limit());
+    println!("pyre max steps: {} (limit {}), max steps of a request: {}", wa2md_core::pyre::max_steps_seen(),
+             wa2md_core::pyre::step_limit(), wa2md_core::pyre::max_request_steps_seen());
     // the replay cannot pass empty: the frozen corpus has 1573 anonymizers, 45186 calls and 32541 unit oracles, and no
     // record may be skipped
     assert_eq!(skipped, 0, "parity: {skipped} records skipped");

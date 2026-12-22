@@ -1059,8 +1059,8 @@ class Anonymizer:
 
     def __del__(self):
         try:
-            if self._id is not None and self._generation == wa2md_core.GENERATION[0]:
-                wa2md_core.call("anon_free", id=self._id)
+            if self._id is not None:
+                wa2md_core.release(self._id, self._generation)
         except Exception:  # noqa: BLE001 - interpreter shutdown, core already gone
             pass
 

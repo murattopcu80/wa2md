@@ -113,6 +113,32 @@ fn step_budget_fails_closed() {
     assert_eq!(r["msgs"][0]["parts"][0][1], "Merhaba, numaram [telefon]");
 }
 
+/// A segment that makes a pattern rescan (quadratic in its length) and then ends in a match: the next segment starts a
+/// new match attempt with a fresh attempt budget.
+fn rescan_segment(letters: usize, pairs: usize) -> String {
+    format!("{}{} brin.tamsel@example.com ", "a".repeat(letters), "1 ".repeat(pairs))
+}
+
+/// The budget holds for the whole request, not only for each match attempt (issue #30): a line of several segments,
+/// each within the attempt budget, must fail closed.
+#[test]
+fn request_budget_sums_the_attempts() {
+    const ATTEMPT: u64 = 4_000_000;
+    let round = |k: usize| {
+        let row = json!({"id": "3EB0000000000001", "system": null, "out": false, "stamp": "[10:01, 19.12.2026] Naime Xandor: ", "meta": "10:01",
+                         "author": "Naime Xandor", "text": rescan_segment(2000, 1000).repeat(k), "quote": null, "deleted": false,
+                         "forwarded": false, "media": [], "divider": null});
+        call(json!({"op": "tab_round", "rows": [row], "chat": "Naime Xandor", "today": "2026-12-21", "lang": "tr", "packs": null,
+                    "select": {"from": null, "to": null, "max": null}, "opts": {"regex_steps": ATTEMPT}}))
+    };
+    let failed = json!({"error": "regex step limit exceeded", "reset": true});
+    let one = round(1);
+    assert!(one["error"].is_null(), "one segment stays within the budgets: {one}");
+    assert_eq!(round(10), failed, "ten segments must run out of the request budget");
+    // the account is per request: the next round starts with a full one
+    assert!(round(1)["error"].is_null());
+}
+
 /// A 200,000-character line through `tab_round` with the round's default budget (`tab::TAB_STEP_LIMIT` per match
 /// attempt): the round answers (masked) or fails closed.
 #[test]
@@ -131,8 +157,8 @@ fn long_line_through_tab_round() {
                             "select": {"from": null, "to": null, "max": null}, "opts": {}}));
         let secs = t0.elapsed().as_secs_f64();
         let outcome = r["state"].as_str().or(r["error"].as_str()).unwrap_or("?").to_string();
-        println!("long line ({name}, {} chars): {outcome} in {secs:.2}s, pyre max steps {}", text.chars().count(),
-                 wa2md_core::pyre::max_steps_seen());
+        println!("long line ({name}, {} chars): {outcome} in {secs:.2}s, pyre max steps {}, request {}", text.chars().count(),
+                 wa2md_core::pyre::max_steps_seen(), wa2md_core::pyre::max_request_steps_seen());
         if r["error"].is_null() {
             assert!(["new", "leak"].contains(&outcome.as_str()), "{outcome}");
             if outcome == "new" {

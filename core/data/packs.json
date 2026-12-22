@@ -191,6 +191,7 @@
 "work",
 "landline"
 ],
+"firm_category": [],
 "firm_func": [
 "the",
 "a",
@@ -884,6 +885,10 @@
 "our",
 "your"
 ],
+"unit_after": [],
+"unit_before": [],
+"unit_names": [],
+"unit_subjects": [],
 "units": "USD|GBP|EUR|CAD|AUD|KG|LBS?|OZ|TONS?|TONNES?|FT|KM|MI|MILES?|MPH|HRS?|MINS?|PCS",
 "web_affixes": [
 "",
@@ -1211,6 +1216,9 @@
 "santral",
 "dahili",
 "ofis"
+],
+"firm_category": [
+"şahıs"
 ],
 "firm_func": [
 "her",
@@ -2375,6 +2383,42 @@
 "kurul",
 "heyet"
 ],
+"unit_after": [
+"ekranda",
+"ekranlarda",
+"içinde",
+"boyunca",
+"sürer",
+"sürüyor",
+"sürsün",
+"sürecek",
+"sürdü",
+"sürmeli",
+"aralıkla",
+"aralıklarla",
+"arayla",
+"gecikme",
+"gecikmeli",
+"gecikmeyle"
+],
+"unit_before": [
+"dakika",
+"dk"
+],
+"unit_names": [
+"saniye"
+],
+"unit_subjects": [
+"logo",
+"video",
+"reklam",
+"animasyon",
+"jenerik",
+"fragman",
+"klip",
+"intro",
+"outro"
+],
 "units": "TL|TRY|KDV|KG|TON|ADET|LT|GR|CM|MM|USD|EUR|M2|M3|KM|SA|DK|SN|MT|GUN|GÜN|SAAT",
 "web_affixes": [
 "",
@@ -2667,6 +2711,7 @@
 "work",
 "landline"
 ],
+"firm_category": [],
 "firm_func": [
 "the",
 "a",
@@ -3386,6 +3431,10 @@
 "our",
 "your"
 ],
+"unit_after": [],
+"unit_before": [],
+"unit_names": [],
+"unit_subjects": [],
 "units": "USD|GBP|EUR|CAD|AUD|KG|LBS?|OZ|TONS?|TONNES?|FT|KM|MI|MILES?|MPH|HRS?|MINS?|PCS",
 "web_affixes": [
 "",
@@ -3672,6 +3721,7 @@
 "work",
 "landline"
 ],
+"firm_category": [],
 "firm_func": [
 "the",
 "a",
@@ -4391,6 +4441,10 @@
 "our",
 "your"
 ],
+"unit_after": [],
+"unit_before": [],
+"unit_names": [],
+"unit_subjects": [],
 "units": "USD|GBP|EUR|CAD|AUD|KG|LBS?|OZ|TONS?|TONNES?|FT|KM|MI|MILES?|MPH|HRS?|MINS?|PCS",
 "web_affixes": [
 "",
@@ -4849,6 +4903,9 @@
 "home",
 "work",
 "landline"
+],
+"firm_category": [
+"şahıs"
 ],
 "firm_func": [
 "her",
@@ -6485,6 +6542,42 @@
 "my",
 "our",
 "your"
+],
+"unit_after": [
+"ekranda",
+"ekranlarda",
+"içinde",
+"boyunca",
+"sürer",
+"sürüyor",
+"sürsün",
+"sürecek",
+"sürdü",
+"sürmeli",
+"aralıkla",
+"aralıklarla",
+"arayla",
+"gecikme",
+"gecikmeli",
+"gecikmeyle"
+],
+"unit_before": [
+"dakika",
+"dk"
+],
+"unit_names": [
+"saniye"
+],
+"unit_subjects": [
+"logo",
+"video",
+"reklam",
+"animasyon",
+"jenerik",
+"fragman",
+"klip",
+"intro",
+"outro"
 ],
 "units": "(?:TL|TRY|KDV|KG|TON|ADET|LT|GR|CM|MM|USD|EUR|M2|M3|KM|SA|DK|SN|MT|GUN|GÜN|SAAT|GBP|CAD|AUD|LBS?|OZ|TONS?|TONNES?|FT|MI|MILES?|MPH|HRS?|MINS?|PCS)",
 "web_affixes": [
@@ -6966,6 +7059,9 @@
 "work",
 "landline"
 ],
+"firm_category": [
+"şahıs"
+],
 "firm_func": [
 "her",
 "türlü",
@@ -8602,6 +8698,42 @@
 "our",
 "your"
 ],
+"unit_after": [
+"ekranda",
+"ekranlarda",
+"içinde",
+"boyunca",
+"sürer",
+"sürüyor",
+"sürsün",
+"sürecek",
+"sürdü",
+"sürmeli",
+"aralıkla",
+"aralıklarla",
+"arayla",
+"gecikme",
+"gecikmeli",
+"gecikmeyle"
+],
+"unit_before": [
+"dakika",
+"dk"
+],
+"unit_names": [
+"saniye"
+],
+"unit_subjects": [
+"logo",
+"video",
+"reklam",
+"animasyon",
+"jenerik",
+"fragman",
+"klip",
+"intro",
+"outro"
+],
 "units": "(?:TL|TRY|KDV|KG|TON|ADET|LT|GR|CM|MM|USD|EUR|M2|M3|KM|SA|DK|SN|MT|GUN|GÜN|SAAT|GBP|CAD|AUD|LBS?|OZ|TONS?|TONNES?|FT|MI|MILES?|MPH|HRS?|MINS?|PCS)",
 "web_affixes": [
 "",
@@ -8959,6 +9091,9 @@
 "santral",
 "dahili",
 "ofis"
+],
+"firm_category": [
+"şahıs"
 ],
 "firm_func": [
 "her",
@@ -10123,6 +10258,42 @@
 "kurul",
 "heyet"
 ],
+"unit_after": [
+"ekranda",
+"ekranlarda",
+"içinde",
+"boyunca",
+"sürer",
+"sürüyor",
+"sürsün",
+"sürecek",
+"sürdü",
+"sürmeli",
+"aralıkla",
+"aralıklarla",
+"arayla",
+"gecikme",
+"gecikmeli",
+"gecikmeyle"
+],
+"unit_before": [
+"dakika",
+"dk"
+],
+"unit_names": [
+"saniye"
+],
+"unit_subjects": [
+"logo",
+"video",
+"reklam",
+"animasyon",
+"jenerik",
+"fragman",
+"klip",
+"intro",
+"outro"
+],
 "units": "TL|TRY|KDV|KG|TON|ADET|LT|GR|CM|MM|USD|EUR|M2|M3|KM|SA|DK|SN|MT|GUN|GÜN|SAAT",
 "web_affixes": [
 "",
@@ -10463,6 +10634,9 @@
 "santral",
 "dahili",
 "ofis"
+],
+"firm_category": [
+"şahıs"
 ],
 "firm_func": [
 "her",
@@ -11626,6 +11800,42 @@
 "amirim",
 "kurul",
 "heyet"
+],
+"unit_after": [
+"ekranda",
+"ekranlarda",
+"içinde",
+"boyunca",
+"sürer",
+"sürüyor",
+"sürsün",
+"sürecek",
+"sürdü",
+"sürmeli",
+"aralıkla",
+"aralıklarla",
+"arayla",
+"gecikme",
+"gecikmeli",
+"gecikmeyle"
+],
+"unit_before": [
+"dakika",
+"dk"
+],
+"unit_names": [
+"saniye"
+],
+"unit_subjects": [
+"logo",
+"video",
+"reklam",
+"animasyon",
+"jenerik",
+"fragman",
+"klip",
+"intro",
+"outro"
 ],
 "units": "TL|TRY|KDV|KG|TON|ADET|LT|GR|CM|MM|USD|EUR|M2|M3|KM|SA|DK|SN|MT|GUN|GÜN|SAAT",
 "web_affixes": [

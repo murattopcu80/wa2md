@@ -45,8 +45,9 @@ declaration. Fields are grouped as follows (the field comments say whether a val
 | letters | `fold_i`, `fold_pairs` | `_key` (case- and accent-insensitive keys), `_name_regex` (per-letter classes) |
 | export locale | `ampm`, `pm`, `attach_android`, `attach_ios`, `omitted`, `strip_name`, `system_patterns`, `group_only_patterns`, `system_notice`, `event_words`, `web_*` | parser, system-line and group detection, WhatsApp Web path |
 | inflection | `name_suffixes` (ordered optional groups; empty for languages without suffixes) | names with an apostrophe-less suffix |
-| trade names and domains | `sector_*`, `legal_*`, `kin`, `firm_func`, `firm_stop`, `hon_base`, `web_tld`, `web_*` | `[firma]` rules and business domains |
+| trade names and domains | `sector_*`, `legal_*`, `kin`, `firm_func`, `firm_stop`, `firm_category`, `hon_base`, `web_tld`, `web_*` | `[firma]` rules and business domains |
 | names in context | `honorific_after`, `title_before`, `title_stop`, `contact_words`, `filler_words`, `ordinary_words`, `ordinary_suffix`, `institution_*`, `surname_suffix`, ... | evidence rules (honorific, title, contact field, ordinary-word test, landmarks) |
+| names that are units | `unit_names`, `unit_subjects`, `unit_after`, `unit_before` | a given name that is also a time unit (Turkish `Saniye`) stays readable only as a duration: after a thing that lasts and a number, before a duration word (`LOGO 2 SANİYE EKRANDA`), or at the end of the line when a larger unit stands between (`video 2 dakika 5 saniye`). After any other word a number does not open it (`Toplantı odası 2 Saniye içinde`): it is masked as a name. Empty lists: no such rule |
 | listings and routes | `listing_places`, `listing_words`, `route_*`, `place_region_kind` | listing vocabulary, route exception |
 | secrets | `secret_keywords*`, `otp_*`, `pin_word`, `units`, `secret_stop`, `code_context` | `[parola]`, `[kod]` |
 | phones and identifiers | `phone_glued_words`, `phone_national(b)`, `phone_extension`, `iban`, `national_id`, `plate` | `[telefon]`, `[iban]`, `[tckn]`, `[plaka]` |

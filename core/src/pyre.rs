@@ -18,6 +18,10 @@
 //! caller that owns the request (`api::call`) reads the flag and turns the whole request into an error: a result
 //! computed with a cut-short match never leaves the core (fail closed).
 //!
+//! Request budget: `find_iter`/`sub`/`split` start a new attempt for every match and a request runs many patterns, so
+//! the attempts of a request are also summed (`begin_request`/`end_request`). An attempt may take what is left of the
+//! request budget, at most `step_limit()`; running out of either ends the same way.
+//!
 //! Unsupported constructs (back-references, conditionals, atomic groups,
 //! possessive quantifiers, `\N{...}`, VERBOSE/ASCII/LOCALE flags) give `Err`.
 
@@ -30,10 +34,44 @@ use std::rc::Rc;
 /// (`cargo test --release -- --nocapture` prints "pyre max steps" per test; the numbers are in NOTES-port.md).
 pub const DEFAULT_STEP_LIMIT: u64 = 5_000_000_000;
 
+/// The step budget of a request in attempt budgets: all attempts of one request together may take this many times the
+/// budget of one attempt (`api::call` adds an allowance for the length of a host request).
+pub const REQUEST_ATTEMPTS: u64 = 3;
+
 thread_local! {
     static STEP_LIMIT: Cell<u64> = const { Cell::new(DEFAULT_STEP_LIMIT) };
     static EXHAUSTED: Cell<bool> = const { Cell::new(false) };
     static MAX_STEPS: Cell<u64> = const { Cell::new(0) };
+    static REQUEST: Cell<Request> = const { Cell::new(Request { limit: u64::MAX, used: 0 }) };
+    static MAX_REQUEST: Cell<u64> = const { Cell::new(0) };
+}
+
+/// The step account of one request: the sum over all its match attempts and the budget that sum must stay in.
+#[derive(Clone, Copy)]
+pub struct Request {
+    limit: u64,
+    used: u64,
+}
+
+/// Open the account of a request that may take `limit` steps in all; returns the account it replaces, for
+/// `end_request`. Outside of a request the sum is not limited.
+pub fn begin_request(limit: u64) -> Request {
+    REQUEST.with(|r| r.replace(Request { limit, used: 0 }))
+}
+
+/// Close the account of a request and put back the one `begin_request` returned.
+pub fn end_request(outer: Request) {
+    let used = REQUEST.with(|r| r.replace(outer)).used;
+    MAX_REQUEST.with(|x| x.set(x.get().max(used)));
+}
+
+fn request_left() -> u64 {
+    REQUEST.with(|r| r.get().limit.saturating_sub(r.get().used))
+}
+
+/// The largest number of steps one request of this thread took so far, all its attempts together.
+pub fn max_request_steps_seen() -> u64 {
+    MAX_REQUEST.with(|m| m.get())
 }
 
 /// Set the step budget of a match attempt for this thread (0: the default).
@@ -1441,6 +1479,8 @@ struct Machine<'a> {
     s: &'a mut Scratch,
     steps: Cell<u64>,
     limit: u64,
+    /// characters the start filter of a search passed over: booked on the request, not on the attempt
+    skipped: u64,
     dead: bool,
 }
 
@@ -2343,7 +2383,8 @@ impl Regex {
             must_advance: false,
             s,
             steps: Cell::new(0),
-            limit: step_limit(),
+            limit: step_limit().min(request_left()),
+            skipped: 0,
             dead: false,
         }
     }
@@ -2351,6 +2392,11 @@ impl Regex {
     /// Book the steps of a finished attempt; true when it ran out of steps (its result must not be used).
     fn finish(m: &Machine) -> bool {
         MAX_STEPS.with(|x| x.set(x.get().max(m.steps.get().min(m.limit))));
+        REQUEST.with(|r| {
+            let mut a = r.get();
+            a.used = a.used.saturating_add(m.steps.get()).saturating_add(m.skipped);
+            r.set(a);
+        });
         if m.dead {
             EXHAUSTED.with(|e| e.set(true));
         }
@@ -2433,9 +2479,11 @@ impl Regex {
         while p <= last {
             if let Some(f) = &prog.filter {
                 // skip positions whose character cannot start a match
+                let from = p;
                 while p < end && !f.ok(t[p] as u32, &prog.sets) {
                     p += 1;
                 }
+                m.skipped += (p - from) as u64;
                 if p >= end || p > last {
                     Self::finish(&m);
                     return None;

@@ -321,6 +321,10 @@ impl Anonymizer {
             {
                 el.remove(0);
             }
+            // 'YÜK ŞAHIS NAKLİYECİ': the kind of carrier alone is no trade name
+            if !legal && el.iter().all(|e| a.firm_category.contains(&a.key_c(&line[e.0..e.1]))) {
+                continue;
+            }
             if el.iter().any(|e| e.2 == 'd') || (fam && el.iter().any(|e| e.2 != 'l')) {
                 let s = el[0].0;
                 let mut e = m.start();
@@ -628,6 +632,28 @@ impl Anonymizer {
         j
     }
 
+    /// Is the unit name at token `j` a duration ('LOGO 2 SANİYE EKRANDA'), not a person? Only after a thing that lasts (an
+    /// allow list), a number and the bare unit, and before a duration word; with minutes in between ('VİDEO 2 DAKİKA 5
+    /// SANİYE') the end of the line will do. Everything else is a name: a number also stands before a person ('34 ABC 123
+    /// Saniye sürecek', 'Toplantı odası 2 Saniye içinde', a numbered list).
+    fn duration(&self, sc: &Sc, j: usize, nxt: Option<usize>) -> bool {
+        let a = &self.a;
+        let numbered = |i: usize| i > 0 && sc.bases[i] == sc.toks[i].w
+            && a.k.number_gap.fullmatch_in(sc.line, sc.toks[i - 1].en, sc.toks[i].st).is_some();
+        if !a.unit_names.contains(&sc.keys[j]) || !numbered(j) {
+            return false;
+        }
+        let minutes = a.unit_before.contains(&sc.keys[j - 1]) && numbered(j - 1);
+        let subject = &sc.keys[if minutes { j - 2 } else { j - 1 }];
+        if !a.unit_subjects.contains(subject) || self.by_key.contains_key(subject) {
+            return false;
+        }
+        match nxt {
+            Some(x) => a.unit_after.contains(&sc.keys[x]) && !self.by_key.contains_key(&sc.keys[x]),
+            None => minutes && blank(&sc.line[sc.toks[j].en..]),
+        }
+    }
+
     /// `_scan` -> decisions of one line
     pub fn scan(&mut self, line: &[char]) -> Vec<Dec> {
         let a = self.a.clone();
@@ -785,6 +811,9 @@ impl Anonymizer {
             if !g.contains(&k) || a.takvim.contains(&k)
                 || (w != base && a.contraction.contains(&a.key(&w.chars().skip(blen + 1).collect::<String>())))
             {
+                continue;
+            }
+            if self.duration(&sc, i - 1, nxt) {
                 continue;
             }
             let prv: Option<usize> = if i >= 2 && blank(&line[sc.toks[i - 2].en.min(s)..s]) { Some(i - 2) } else { None };

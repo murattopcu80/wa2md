@@ -125,6 +125,8 @@ class LanguagePack:
     kin_join: Sequence[str]         # the conjunctions among kin (not a family word)
     firm_func: Sequence[str]        # function words: never the distinctive part of a trade name
     firm_stop: Sequence[str]        # generic qualifiers: not distinctive (with firm_func)
+    firm_category: Sequence[str]    # words for the kind of carrier or owner ("şahıs"): no trade name on their own; with any
+    #                                 other distinctive word in the chain the whole chain is masked
     hon_base: Sequence[str]         # bare honorifics that may be a trade name ("ABLA NAKLİYAT")
     hon_singular: str               # regex, key form: honorific + singular possessive ("Dayım")
     address_adjectives: Sequence[str]   # address adjectives ("Sayın", "Değerli")
@@ -157,6 +159,11 @@ class LanguagePack:
     lower_case_context: bool        # lower case can be a name: a lower-case name that is also an ordinary word is masked
     #                                 next to a known name, and lower-case words join a capitalized trade name before
     #                                 its legal form (off: lower case is the ordinary word)
+    unit_names: Sequence[str]       # given names that are also a time unit ("Saniye"): readable only as a duration, that is
+    unit_subjects: Sequence[str]    #   after a thing that lasts ("logo", "video") and a number, and
+    unit_after: Sequence[str]       #   before a duration word ("ekranda", "sürer") or, with a larger unit between, the end
+    #                                 of the line; everything else is masked as a name
+    unit_before: Sequence[str]      # larger units that may stand between ("video 2 dakika 5 saniye")
     contraction_suffixes: frozenset  # endings after an apostrophe that make the word a contraction, not a name with
     #                                 a suffix ('t: "don't", "ain't"; empty for Turkish)
     #                                 (Turkish chats often write names in lower case; in English lower case is the word)
