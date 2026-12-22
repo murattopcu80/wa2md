@@ -491,6 +491,37 @@ ROWS = [
     # yayar (main'de Sayın ilk kanittir)
     ("T7E11", None, [f"Helra Keskin {PHONE}", "Helra Keskin bekliyor", "Sn Helra Keskin yük hazır", "bugün helra çıktı"],
      ["{L1} [telefon]", "{L1} bekliyor", "Sn {L1} yük hazır", "bugün {L1} çıktı"]),
+    # ---- #27: sure birimi olan ad (Saniye). Yalniz acik sure kaniti acar: sozcuk + sayi + birim, ardinda sure sozcugu ya da
+    # onunde daha buyuk birim; kuskuda maskelenir
+    ("S27", None, ["LOGO 2 SANİYE EKRANDA"], ["LOGO 2 SANİYE EKRANDA"]),
+    ("S27", None, ["Logo 2 Saniye ekranda"], ["Logo 2 Saniye ekranda"]),
+    ("S27", None, ["video 10 saniye sürüyor"], ["video 10 saniye sürüyor"]),
+    ("S27", None, ["VİDEO 2 DAKİKA 5 SANİYE"], ["VİDEO 2 DAKİKA 5 SANİYE"]),
+    ("S27", None, ["video 2 dk 5 saniye oldu"], ["video 2 dk 5 saniye oldu"]),
+    # kisi olabilir: maskeli kalir
+    ("S27", None, ["SANİYE EKRANDA"], ["{L1} EKRANDA"]),                         # sayi yok
+    ("S27", None, ["LOGO SANİYE EKRANDA"], ["LOGO {L1} EKRANDA"]),
+    ("S27", None, ["1 SANİYE"], ["1 {L1}"]),                                     # numarali ad listesi
+    ("S27", None, ["1 SANİYE EKRANDA\n2 ORHAN SAHADA"], ["1 {L1} EKRANDA", "2 {L2} SAHADA"]),
+    ("S27", None, ["LOGO 2 SANİYE"], ["LOGO 2 {L1}"]),
+    ("S27", None, ["LOGO 2 SANİYE GELDİ"], ["LOGO 2 {L1} GELDİ"]),
+    ("S27", None, ["LOGO 2 SANİYE ZELVO"], ["LOGO 2 {L1} ZELVO"]),
+    ("S27", None, ["LOGO 2 SANİYE HANIM EKRANDA"], ["LOGO 2 {L1} HANIM EKRANDA"]),
+    ("S27", None, ["LOGO 2 SANİYE'DE EKRANDA"], ["LOGO 2 {L1}'DE EKRANDA"]),
+    ("S27", None, ["DAİRE 2 SANİYE İÇİNDE"], ["DAİRE 2 {L1} İÇİNDE"]),           # numara, sure degil
+    ("S27", None, ["Kamera 2 Saniye ekranda"], ["Kamera 2 {L1} ekranda"]),
+    ("S27", None, ["2 DAKİKA 5 SANİYE ZELVO"], ["2 DAKİKA 5 {L1} ZELVO"]),
+    ("S27", None, ["SAAT 2 SANİYE GELDİ"], ["SAAT 2 {L1} GELDİ"]),
+    ("S27", None, ["LOGO 2 SANİYE EKRANDA", ("Brin Tamsel", "Saniye hanım aradı")],   # sohbette kisi olarak biliniyor
+     ["LOGO 2 {L1} EKRANDA", "{L1} hanım aradı"]),
+    ("S27", ("Ali Veli", "Saniye Tavro"), ["LOGO 2 SANİYE EKRANDA"], ["LOGO 2 {P:Saniye Tavro} EKRANDA"]),
+    # ---- #27: 'şahıs' ilanda tur sozcugudur, ticari adin ayirt edici sozcugu degil; ayni zincirdeki ad maskeli kalir
+    ("S27", None, ["YÜK ŞAHIS NAKLİYECİ OSB YÜKÜ"], ["YÜK ŞAHIS NAKLİYECİ OSB YÜKÜ"]),
+    ("S27", None, ["Yük Şahıs Nakliyeci OSB yükü"], ["Yük Şahıs Nakliyeci OSB yükü"]),
+    ("S27", None, ["YÜK KAPLO ŞAHIS NAKLİYECİ"], ["YÜK [firma] NAKLİYECİ"]),
+    ("S27", None, ["ŞAHIS KAPLO NAKLİYECİ"], ["ŞAHIS [firma] NAKLİYECİ"]),
+    ("S27", None, ["ŞAHIS ORHAN NAKLİYECİ"], ["ŞAHIS [firma] NAKLİYECİ"]),
+    ("S27", None, ["ŞAHIS LOJİSTİK LTD ŞTİ"], ["[firma] LOJİSTİK LTD ŞTİ"]),     # hukuki bicimle ticari ad
 ]
 
 
