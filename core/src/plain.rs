@@ -185,8 +185,9 @@ pub fn reading(s: &[char], form: Form) -> Option<Plain> {
     plain(s, form).or_else(|| plain(s, Form::Composed))
 }
 
-/// Places with only blanks and punctuation between them (more than hidden characters), as one place: between two labels a comparison cannot tell which
-/// of the replaced words belongs to which (`Xandor Orhan Yılmaz ORHAN` -> `Kişi 3 Kişi 2`). `all` is in the order of the text.
+/// Places with only blanks and punctuation between them (more than hidden characters), as one place: between two labels a
+/// comparison cannot tell which of the replaced words belongs to which (`Xandor Orhan Yılmaz ORHAN` -> `Kişi 3 Kişi 2`).
+/// `all` is in the order of the text.
 pub fn neighbours(s: &[char], all: Vec<Sub>) -> Vec<Sub> {
     let mut out: Vec<Sub> = Vec::with_capacity(all.len());
     for x in all {
@@ -420,13 +421,15 @@ pub fn subs(s: &[char], out: &[char], shapes: &LabelShapes) -> Vec<Sub> {
 /// `s` with all places replaced; places that overlap are one, with the replacement of the longest.
 pub fn unite(s: &[char], mut all: Vec<Sub>) -> Vec<char> {
     all.sort_by_key(|x| (x.st, std::cmp::Reverse(x.en)));
+    let numbers = |t: &[char]| t.split(|c| !uni::is_decimal(*c)).filter(|x| !x.is_empty()).count();
     let mut one: Vec<(Sub, usize)> = Vec::new();
     for x in all {
         let n = x.en - x.st;
         match one.last_mut() {
             Some((y, len)) if x.st < y.en || (x.st == y.st && x.en == y.en) => {
                 y.en = y.en.max(x.en);
-                if (n > *len && !x.to.is_empty()) || y.to.is_empty() {
+                // the longer one names it; of two over the same place the one that sees fewer people (`Mehmet Yılmaz` as one)
+                if (n > *len && !x.to.is_empty()) || y.to.is_empty() || (n == *len && !x.to.is_empty() && numbers(&x.to) < numbers(&y.to)) {
                     (y.to, *len) = (x.to, n);
                 }
             }
