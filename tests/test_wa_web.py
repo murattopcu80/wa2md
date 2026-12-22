@@ -4,6 +4,8 @@ DOM ayristirma testleri ayni wa_collect.js'i gercek (basliksiz) Chrome'da calist
 gercek WhatsApp Web DOM'unda gozlenen yapiyi UYDURMA metinlerle taklit eder (tests/fixtures/web).
 Chrome/playwright yoksa tarayici testleri atlanir; saf Python testleri her zaman kosar."""
 import base64
+import argparse
+import itertools
 import datetime as dt
 import io
 import json
@@ -12,6 +14,7 @@ import shutil
 import sys
 import tempfile
 import unittest
+from unittest import mock
 from contextlib import redirect_stderr, redirect_stdout
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -321,6 +324,41 @@ class Bundles(unittest.TestCase):
         self.assertEqual(res, (0, 1))
         self.assertIn("Son paket", err)
 
+    def test_pictures_behind_the_last_tile_are_warned_about(self):
+        """Issue #44: an album says how many pictures it has; those not fetched are missing files and a warning."""
+        img = lambda key: {"kind": "image", "key": key, "mime": "image/jpeg", "label": ""}
+        row = lambda n, minute, got, want, sure: synth(n, stamp=f"[14:{minute}, 14.11.2026] Naime: ", media=[img(f"k{n}-{i}" if i < got else None) for i in range(want)],
+                                                       album={"expected": want if n != 3 else None, "fetched": got, "sure": sure})
+        rows = [row(1, 10, 4, 9, False), row(2, 11, 5, 5, True), row(3, 12, 4, 5, False)]
+        media = [self.img(m["key"]) for r in rows for m in r["media"] if m["key"]]
+        for lang, said in (("en", "13 of 19 pictures were saved"), ("tr", "13/19")):
+            with mock.patch.dict(os.environ, {"WA2MD_LANG": lang}):
+                res, _, err = self.run_import(self.part(1, True, rows, media))
+            self.assertEqual(res, (1, 0))
+            self.assertIn(said, err)
+        self.assertEqual(self.run_import(self.part(1, True, rows[1:2], media))[2], "")       # a complete album: no warning
+        self.assertEqual(self.run_import(self.part(1, True, rows, media), no_media=True)[2], "")     # none asked for
+
+    def test_the_three_warnings_about_missing_things_appear_independently(self):
+        """Rows never drawn, rows drawn but not read (issue #41), pictures of an album (issue #44): each has its own line."""
+        img = {"kind": "image", "key": None, "mime": None, "label": "", "skip": "album_rest"}
+        text = synth(1, stamp="[14:05, 14.11.2026] A: ", text="x")
+        album = synth(2, stamp="[14:06, 14.11.2026] A: ", media=[img] * 6, album={"expected": 6, "fetched": 0, "sure": True})
+        for never, unread, pictures in itertools.product((0, 2), (0, 1), (0, 1)):
+            rows = [text] + [album] * pictures + [synth(3, meta="14:07", unread=True)] * unread
+            err = self.run_import(self.part(1, True, rows, emptyRows=never))[2]
+            want = [wa2md.t("web_rows_missing", n=2, gaps=0)] * bool(never) + [wa2md.t("web_rows_unread", n=1)] * unread + \
+                [wa2md.t("web_albums", messages=1, got=0, want=6)] * pictures
+            self.assertEqual([l.split(": ", 1)[1] for l in err.splitlines()], want)
+            # the same three from the counts of a masked round
+            payload = {"state": "new", "collect": {"emptyRows": never, "unreadRows": unread,
+                                                   "albums": {"messages": 1, "expected": 6, "fetched": 0, "unsure": 0} if pictures else None}}
+            args = argparse.Namespace(out=self.out, no_media=False, date_from=None, date_to=None, max_messages=None)
+            with mock.patch.object(wa_web, "tab_round", return_value=payload), mock.patch.object(wa_web, "write_masked"), \
+                    redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()) as e:
+                self.assertEqual(wa_web._export_masked(None, "Some Chat", args, 1, 1), (1, False))
+            self.assertEqual([l.split(": ", 1)[1] for l in e.getvalue().splitlines()], want)
+
     def test_unsafe_media_key_ignored(self):
         evil = self.img("../evil")
         p = self.part(1, final=True, media=[evil], rows=[synth(1, stamp="[14:05, 14.11.2026] A: ", text="x")])
@@ -369,6 +407,30 @@ class Bundles(unittest.TestCase):
         res, out, err = self.run_import(self.tmp)
         self.assertEqual(res, (0, 1))
         self.assertIn("Eksik paket parçası: 1", err)
+
+    def test_rows_drawn_but_not_read_are_reported_apart_from_rows_never_drawn(self):
+        rows = [synth(1, stamp="[14:05, 14.11.2026] A: ", text="x"), synth(2, meta="14:06", unread=True),
+                synth(3, meta="14:07", unread=True)]
+        p = self.part(1, final=True, rows=rows, version=2, mediaParts=[], emptyRows=0)
+        res, out, err = self.run_import(p)
+        self.assertEqual(res, (1, 0), err)
+        self.assertIn(wa2md.t("web_rows_unread", n=2), err)
+        self.assertNotIn(wa2md.t("web_rows_missing", n=0, gaps=0), err)
+
+    def test_only_unread_rows_of_the_asked_range_are_reported(self):
+        # row 2 has no date of its own: the neighbour above places it on the 13th
+        rows = [synth(1, stamp="[09:00, 13.11.2026] A: ", text="a"), synth(2, meta="10:00", unread=True),
+                synth(3, stamp="[11:00, 14.11.2026] A: ", text="b"), synth(4, meta="11:05", unread=True),
+                synth(5, stamp="[12:00, 14.11.2026] A: ", text="c")]
+        for asked, n in (({}, 2), ({"date_from": dt.date(2026, 11, 14)}, 1), ({"date_to": dt.date(2026, 11, 13)}, 1),
+                         ({"max_messages": 1}, 0), ({"max_messages": 2}, 1), ({"date_from": dt.date(2026, 11, 15)}, 0)):
+            p = self.part(1, final=True, rows=rows, version=2, mediaParts=[], emptyRows=0)
+            res, out, err = self.run_import(p, **asked)
+            if n:
+                self.assertIn(wa2md.t("web_rows_unread", n=n), err, asked)
+            else:
+                self.assertNotIn("çıktıda YOK", err, asked)
+            shutil.rmtree(self.out, ignore_errors=True)
 
     def test_stopped_collection_is_noted(self):
         p = self.part(1, final=True, rows=[synth(1, stamp="[14:05, 14.11.2026] A: ", text="x")], version=2, mediaParts=[],
@@ -862,6 +924,68 @@ class CollectorDom(unittest.TestCase):
 
     def test_virtualized_shell_row_has_no_content(self):
         self.assertIsNone(self.parse("shell"))
+
+    def test_own_album_without_msg_container_is_one_row_with_all_pictures(self):
+        p = self.parse("album_own_no_container")   # the structure of issue #41
+        self.assertEqual([m["kind"] for m in p["row"]["media"]], ["image"] * 4)
+        self.assertEqual((p["row"]["out"], p["row"]["meta"], p["row"]["author"], p["row"]["stamp"], p["row"]["text"]),
+                         (True, "14:30", None, None, ""))
+
+    def test_the_side_is_not_guessed_when_a_bare_row_does_not_show_it(self):
+        # no tail, no tick, as wide as the list: neither own nor other
+        row = lambda style: self.page.evaluate("""(style) => {
+            const list = document.querySelector('#list');
+            list.innerHTML = '<div role="row"><div data-id="AC41"><div role="group" style="' + style + '">' +
+                '<div role="button" data-testid="image-thumb" style="height:20px"></div><div data-testid="msg-meta">14:30</div></div></div></div>';
+            return __waCollect.parseRow(list.querySelector('[role=row]'), list).row.out; }""", style)  # noqa: E731
+        self.page.set_content('<body><div id="list" style="width:600px;height:200px;overflow:auto"></div></body>')
+        self.page.evaluate(wa_web.read_collector())
+        self.assertEqual([row(""), row("width:200px;margin-left:auto"), row("width:200px;margin-right:auto")], [None, True, False])
+
+    def test_the_side_of_bare_text_is_that_of_all_that_shows_not_of_its_time(self):
+        # no msg-container, no tail, no tick: in a list of 900 px a bubble of 500 px has its time right of the middle, also
+        # when it is someone else's message
+        self.page.set_content('<body><div id="list" style="width:900px;height:400px;overflow:auto;font:14px monospace"></div></body>')
+        self.page.evaluate(wa_web.read_collector())
+        row = lambda style, text: self.page.evaluate("""([style, text]) => {
+            const list = document.querySelector('#list');
+            list.innerHTML = '<div role="row"><div data-id="AC41"><div role="group" style="' + style + '">' +
+                (text ? '<div><span class="selectable-text">' + text + '</span></div>' : '') +
+                '<div data-testid="msg-meta" style="width:45px;margin-left:auto">14:30</div></div>' +
+                '<div data-testid="addon-bubble-container"></div></div></div>';
+            return __waCollect.parseRow(list.querySelector('[role=row]'), list).row.out; }""", [style, text])  # noqa: E731
+        wide, short = "kelime " * 40, "tamam"
+        left, right = "margin-left:63px;", "margin-left:337px;"
+        got = {"wide other": row(left + "width:500px", wide), "wide own": row(right + "width:500px", wide),
+               "short other": row(left + "width:120px", short), "short own": row("margin-left:717px;width:120px", short),
+               "as wide as the list": row("", wide), "in the middle": row("margin:0 auto;width:500px", wide),
+               "only the time": row(left + "width:500px", ""), "far from both edges": row(right + "width:200px", short)}
+        self.assertEqual(got, {"wide other": False, "wide own": True, "short other": False, "short own": True,
+                               "as wide as the list": None, "in the middle": None, "only the time": None,
+                               "far from both edges": None})
+
+    def test_unread_rows_are_counted_in_the_page_for_what_the_round_returns(self):
+        # countUnread with a stand-in core: the first row was read, the others were not and stand where the core says
+        got = self.page.evaluate("""() => {
+            const at = [["2026-11-14", [13, 0]], ["2026-11-14", [14, 0]], ["2026-11-14", [15, 0]], ["2026-11-13", null],
+                        [null, null], ["2026-11-14", null], ["2026-11-14", [18, 0]]];
+            const core = { call: () => ({ r: [["2026-11-14", [1, 0]]].concat(at) }) };
+            const rows = [{}].concat(at.map(() => ({ unread: true })));
+            const reply = (...t) => ({ chat: { msgs: t.map((dt) => ({ s: "Person 1", dt })) } });
+            const count = (boundary, opts, r) => __waCollect.countUnread(core, rows, "2026-11-16", r || reply(), boundary, opts || {});
+            const after = { last_iso: "2026-11-14T14:00" };
+            return [count(after), count(Object.assign({ until_iso: "2026-11-14T17:00" }, after)),
+                    count(after, { from: "2026-11-15", to: "2026-11-15", max: 1 }),      // with a boundary they do not apply
+                    count(null, { from: "2026-11-14" }), count(null, { to: "2026-11-13" }),
+                    count(null, { max: 1 }, reply("2026-11-14T15:00")), count(null, { max: 2 }, reply("2026-11-14T15:00"))];
+        }""")
+        # the minute of the boundary, no day and no time of day are unclear places: counted
+        self.assertEqual(got, [5, 4, 5, 6, 2, 4, 7])
+
+    def test_a_row_without_msg_meta_and_container_is_no_message(self):
+        self.page.set_content('<body><div role="row"><div data-id="AC41"><span>3 okunmamış mesaj</span></div></div></body>')
+        self.page.evaluate(wa_web.read_collector())
+        self.assertIsNone(self.page.evaluate("() => __waCollect.parseRow(document.querySelector('[role=row]'), document.body)"))
 
     def test_unverified_structures_deleted_and_system(self):  # secici tahmini: gercek ornek gorulmedi
         self.assertTrue(self.parse("deleted_unverified")["row"]["deleted"])

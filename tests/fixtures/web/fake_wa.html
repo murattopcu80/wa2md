@@ -1,6 +1,6 @@
 <!doctype html><html><head><meta charset="utf-8"><title>(1) WhatsApp</title>
 <style>#pane-side,[data-testid=conversation-panel-messages]{height:300px;overflow:auto;border:1px solid #888}
-#msgs.burst svg{width:8px;height:13px}</style></head><body>
+[role=group] svg,[data-testid=media-album] svg,#msgs.burst svg{width:8px;height:13px}</style></head><body>
 <!-- Sahte WhatsApp Web: yalniz tests/test_browser_smoke.py icin; 14.11.2026'da gozlenen gercek DOM iskeletini taklit eder
      (data-id yalniz karma, tail-in/out, data-pre-plain-text, image-thumb + blob, medya goruntuleyici). Uydurma veri. -->
 <div data-testid="chat-list-search-container"><input role="textbox" id="q"></div>
@@ -50,6 +50,50 @@ let loaded = 0;
 // test hook (tests/test_browser_masked.py): window.fakeTexts = {message index: text} replaces the text of a message
 const msgText = i => (window.fakeTexts && window.fakeTexts[i] != null ? window.fakeTexts[i] : 'Mesaj ' + i);
 const svg = t => '<svg viewBox="0 0 8 13"><title>' + t + '</title></svg>';
+// test hook (issue #41): window.fakeRows = {message index: {kind, bare, ...}} draws single messages differently. kind: 'album'
+// (four cells, every cell with a msg-meta of its own), 'photo', 'audio', 'poll' (a kind the collector does not read).
+// bare: without msg-container, as WhatsApp Web can draw an own album: row > div[role=group] + addon-bubble-container (no
+// author, no data-pre-plain-text); own / other is then told by the tick and by the side the group stands on. noside: no tick,
+// full width. load: 'button': the pictures are not loaded (download button). more: n: '+n' on the fourth cell (pictures the
+// page does not draw). caption, forwarded, edited: as named. separator: an 'unread messages' line stands above the message.
+// kind 'sticker'; kind 'loading': only a placeholder; kind 'time': only the msg-meta. notick: no tick. then: a second spec: the
+// row is drawn like this once the collector has seen it and scrolls up. late: a second spec, kept in data-late until a test
+// puts it in (as `empty` below does).
+async function cell(m, spec, meta, k) {
+  const inner = spec.load === 'button'
+    ? '<div data-testid="media-state-download"><span>136 kB</span></div><div data-testid="media-url-provider"><div><img src="data:image/jpeg;base64,/9j/4AAQ"></div></div>'
+    : '<div data-testid="media-url-provider"><div><img src="data:image/jpeg;base64,/9j/4AAQ"></div><div><img draggable="true" src="' + await png(80) + '"></div></div>';
+  const more = k === 3 && spec.more ? '<div data-testid="media-album-overflow-count-container"><span>+' + spec.more + '</span></div>' : '';
+  return '<div data-testid="media-album-grid-cell"><div role="button" data-testid="image-thumb" aria-label="Naime Teklif ' + k + '.jpg">' + inner + more + '</div>' + meta + '</div>';
+}
+async function otherInner(m, spec, tail, label, full, tick) {
+  let meta = spec.noside || spec.notick ? full.replace(tick, '') : full;
+  if (spec.edited) meta = meta.replace('<span><span>', '<span><span>Düzenlendi</span><span>');
+  let body = '';
+  if (spec.kind === 'audio') body = '<div data-kind="audio"><span role="button" data-icon="audio-play"><svg width="24" height="24"></svg></span></div>';
+  else if (spec.kind === 'sticker') body = '<div><img draggable="true" src="' + await png(64) + '"></div>';
+  else if (spec.kind === 'loading') body = '<div><canvas width="240" height="24"></canvas></div>';   // a placeholder as wide as the bubble
+  else if (spec.kind === 'time') body = '';
+  else if (spec.kind === 'poll') body = '<div data-testid="poll-bubble" aria-label="Gizli anket Naime:"><span>Gizli anket sorusu</span></div>';
+  else {
+    for (let k = 0; k < (spec.kind === 'album' ? 4 : 1); k++) body += await cell(m, spec, spec.kind === 'album' ? meta : '', k);
+    if (spec.kind === 'album') body = (spec.bare ? body + '<div role="button"></div>' : '<div data-testid="media-album">' + body + '</div>');
+  }
+  if (spec.kind !== 'album') body += meta;
+  if (spec.caption) body += '<div><span class="selectable-text" data-testid="image-caption selectable-text"><span>' + spec.caption + '</span></span></div>';
+  if (spec.forwarded) body = '<div data-testid="forwarded-header"><span>Yönlendirildi</span></div>' + body;
+  const side = spec.noside ? '' : (m.out ? 'margin-left:auto;' : 'margin-right:auto;') + 'width:240px';
+  return spec.bare
+    ? '<div role="group" style="' + side + '">' + body + '</div><div data-testid="addon-bubble-container"></div>'
+    : '<div><div class="focusable-list-item"><div data-testid="msg-container">' + tail + '<div>' + label + '<div>' + body + '</div></div></div></div></div>';
+}
+async function otherRow(m, spec, id, tail, label, meta, tick) {
+  const inner = await otherInner(m, spec, tail, label, meta, tick);
+  let then = '';
+  for (const k of ['then', 'late']) if (spec[k]) then += ' data-' + k + '="' + encodeURIComponent(await otherInner(m, spec[k], tail, label, meta, tick)) + '"';
+  const line = spec.separator ? '<div role="row"><div><span>3 okunmamış mesaj</span></div></div>' : '';
+  return line + '<div role="row"><div data-id="' + id + '" data-testid="conv-msg-' + id + '"' + then + '>' + inner + '</div></div>';
+}
 async function rowHtml(m) {
   const t = m.hh + ':' + m.mm;
   const tail = '<span data-testid="tail-' + (m.out ? 'out' : 'in') + '" data-icon="tail-' + (m.out ? 'out' : 'in') + '">' + svg('tail') + '</span>';
@@ -62,6 +106,8 @@ async function rowHtml(m) {
     body = '<div role="button" data-testid="image-thumb" data-loading="' + (burst.lazyMs || 0) + '">' + mark + '<div data-testid="media-url-provider"><div><img src="data:image/jpeg;base64,/9j/4AAQ"></div></div></div>';
   } else if (m.kind === 'doc') {
     body = '<div role="button" data-testid="document-thumb" title="“' + m.file + '” dosyasını indir"><span data-icon="document-icon"></span><img src="' + await png(120) + '"></div>';   // onizleme resmi dosya degildir
+  } else if (m.kind === 'album') {
+    body = await albumBody(m);
   } else if (m.kind === 'vthumb') {
     body = '<div role="button" data-testid="image-thumb" data-kind="video">' + (m.load && !m.loaded ? '<div data-testid="media-state-download"><span>991 kB</span></div>' : '') + '<div data-testid="media-url-provider"><div><img src="data:image/jpeg;base64,/9j/4AAQ"></div></div><span data-icon="media-play"></span></div>';
   } else if (m.kind === 'audio') {
@@ -74,10 +120,13 @@ async function rowHtml(m) {
     const blob = m.img ? '<div><img draggable="true" src="' + await png(80) + '"></div>' : '';
     body = '<div role="button" data-testid="image-thumb" data-pending="' + (m.pending ? 1 : 0) + '"><div data-testid="media-url-provider"><div><img src="data:image/jpeg;base64,/9j/4AAQ"></div>' + blob + '</div></div>';
   } else {
-    body = '<div class="copyable-text" data-pre-plain-text="[' + t + ', ' + m.day + '] ' + m.who + ': "><div><span class="selectable-text copyable-text" data-testid="selectable-text"><span>' + msgText(m.i) + '</span></span></div></div>';
+    body = '<div class="copyable-text" data-pre-plain-text="[' + t + ', ' + m.day + '] ' + m.who + ': "><div><span class="selectable-text copyable-text" data-testid="selectable-text"><span>' + (m.text || msgText(m.i)) + '</span></span></div></div>';
   }
   const label = '<span aria-label="' + (m.out ? 'Sen' : 'Naime') + ':"></span>';
   const id = (window.fakeIdPrefix || 'AC') + String(m.i).padStart(30, '0');
+  const spec = cur === all && window.fakeRows && window.fakeRows[m.i];
+  if (spec) return otherRow(m, spec, id, tail, label, meta, tick);
+  if (m.bare) return '<div role="row"><div data-id="' + id + '"><div role="group" style="margin-left:auto;width:240px">' + body + meta + '</div><div data-testid="addon-bubble-container"></div></div></div>';
   const inner = '<div><div class="focusable-list-item"><div data-testid="msg-container">' + tail +
      '<div>' + label + '<div>' + body + meta + '</div></div></div></div></div>';
   const late = window.fakeBurst && (window.fakeBurst.empty || []).includes(m.i);
@@ -139,6 +188,11 @@ msgsEl.addEventListener('scroll', () => {
   });
 });
 let loading = false;
+// fakeRows[i].then (issue #41): a scroll away from the end draws the row anew
+msgsEl.addEventListener('scroll', () => {
+  if (msgsEl.scrollHeight - msgsEl.clientHeight - msgsEl.scrollTop < 20) return;
+  msgsEl.querySelectorAll('[data-then]').forEach(el => { el.innerHTML = decodeURIComponent(el.dataset.then); el.removeAttribute('data-then'); });
+});
 // test hook (issue #36): window.fakeJump = 'back' | 'stuck': the first load of older messages jumps over ten of them and drops the
 // known ones from the page (as a virtual list can); 'back': scrolling down again (three times in a row; the rows are very tall, their
 // end is far away) shows the messages in between, 'stuck': never; window.fakeBackMs: how long the page takes to load them (issue #43)
@@ -159,7 +213,7 @@ async function openChat(c) {
   // gercek baslik: emoji <img alt> olarak cizilir (textContent'te yok), ardisik bosluklar tek gorunur
   document.querySelector('[data-testid=conversation-info-header-chat-title]').innerHTML =
     c.replace(/\s+/g, ' ').replace(/\p{Extended_Pictographic}/gu, m => '<img alt="' + m + '" src="data:image/gif;base64,R0lGODlhAQABAAAAACw=">');
-  cur = c === 'Ekler Grubu' ? attach : all;
+  cur = window.fakeAlbum ? albumChat() : c === 'Ekler Grubu' ? attach : all;
   // emptying the list is a scroll event at the top: nothing older is loaded before the chat is open
   const mine = ++opened; loading = true; msgsEl.innerHTML = ''; loaded = 0; jumped = true; below.length = 0; msgsEl.className = window.fakeBurst ? 'burst' : ''; await prepend(10);
   if (mine !== opened) return;
@@ -186,12 +240,81 @@ document.addEventListener('click', async e => {
   if (th && window.fakeOnThumb) window.fakeOnThumb(th);
   if (!th || th.hasAttribute('data-loading') || e.target.closest('[data-testid=media-state-download]') || document.querySelector('[data-testid=media-viewer-modal]')) return;
   const v = document.createElement('div'); v.setAttribute('data-testid', 'media-viewer-modal');
-  v.innerHTML = '<div data-testid="media-canvas"><img data-testid="media-image" src="' + await png(300) + '"></div>'; document.body.appendChild(v);
+  v.innerHTML = '<div data-testid="media-url-provider"><img src="data:image/jpeg;base64,/9j/4AAQ"><div data-testid="media-image"><img src="' + await png(300) + '"></div></div>'; document.body.appendChild(v);
 });
-document.addEventListener('keydown', e => { if (e.key === 'Escape') { const v = document.querySelector('[data-testid=media-viewer-modal]'); if (v) v.remove(); } });
+document.addEventListener('keydown', e => { if (e.key === 'Escape') { const v = document.querySelector('[data-testid=media-viewer-modal]'); if (v && !(window.fakeAlbum && window.fakeAlbum.stuck)) v.remove(); } });
 document.addEventListener('click', e => { if (e.target.closest && e.target.closest('[data-kind]') && !e.target.closest('[data-testid=media-state-download]')) window.mediaTouches++; }, true);
 new MutationObserver(ms => ms.forEach(m => m.addedNodes.forEach(n => { if (n.getAttribute && n.getAttribute('data-testid') === 'media-viewer-modal') window.viewerOpens++; })))
   .observe(document.body, {childList: true});
+// test hook (issue #44): window.fakeAlbum = {msgs: [...], ...}: the chat consists of these messages: a string is a text, a number an
+// album (or a single picture) of so many pictures. Four tiles at most; with more the fourth one carries '+N' in
+// media-album-overflow-count-container, N = pictures - 3 (more: another number, '' = none). As seen on the real page: a click on any
+// tile opens the viewer at picture 1; it shows '1 of 6' in an album and no counter elsewhere; its buttons have only an aria-label;
+// next and previous go on into the neighbour messages; tile and viewer have the same address. Every picture has bytes of its own
+// (its size: 210 + its number in the chat). slow: {picture number: ms} (0: never); ends: number of the picture at which the viewer
+// closes itself; other: {number: 1}: a video; wrong: next goes back; jump: {number: 1}: this one is stepped over; opensAt: place
+// at which it opens; total: another total in the counter; labels: 'tr' | 'xx' (a language the collector does not know);
+// stop: number of the picture at which Stop is pressed; blank: [numbers]: tiles that are not loaded and have no download button;
+// bare: [message numbers]: own albums without msg-container (issue #41); gif: [numbers]: tiles that are gifs (not loaded; give them in `other` too); redraw: the tiles that are not loaded are drawn anew (other elements) when the viewer opens; noCount: no counter at all; same: {a: b}: picture a shows the address of b; openMs: the viewer opens that long after the click;
+// stopOnClick: Stop is pressed right after that click; stuck: the viewer does not close. window.badPress counts every other button of the viewer.
+let shots = [];
+const shotUrl = {};
+const shot = async n => shotUrl[n] || (shotUrl[n] = await png(210 + n));
+function albumChat() {
+  shots = [];
+  return window.fakeAlbum.msgs.map((x, i) => {
+    const m = {i, day: '14.11.2026', bare: (window.fakeAlbum.bare || []).includes(i), out: (window.fakeAlbum.bare || []).includes(i), who: 'Naime', hh: '10', mm: String(i).padStart(2, '0')};
+    if (typeof x === 'string') return Object.assign(m, {text: x});
+    m.shots = Array.from({length: x}, () => shots.push(m) - 1);
+    return Object.assign(m, {kind: 'album'});
+  });
+}
+async function albumBody(m) {
+  const n = m.shots.length; let out = '';
+  for (let k = 0; k < Math.min(n, 4); k++) {
+    const more = k === 3 && n > 4 ? '<div data-testid="media-album-overflow-count-container"><span>' + (window.fakeAlbum.more === '' ? '' : '+' + (window.fakeAlbum.more || n - 3)) + '</span></div>' : '';
+    out += '<div><div role="button" data-testid="image-thumb' + ((window.fakeAlbum.gif || []).includes(m.shots[k]) ? '-gif' : '') + '" data-shot="' + m.shots[k] + '"><div data-testid="media-url-provider"><div><img src="data:image/jpeg;base64,/9j/4AAQ"></div>' + ((window.fakeAlbum.blank || []).concat(window.fakeAlbum.gif || []).includes(m.shots[k]) ? '' : '<div><img draggable="true" src="' + await shot(m.shots[k]) + '"></div>') + '</div>' + more + '</div></div>';
+  }
+  return n > 1 ? '<div data-testid="media-album">' + out + '</div>' : out;
+}
+window.shown = []; window.badPress = 0;      // shown: the pictures the viewer showed, by number
+const LABELS = {en: ['Previous', 'Next', 'Close'], tr: ['Önceki', 'Sonraki', 'Kapat'], xx: ['Edellinen', 'Seuraava', 'Sulje']};
+async function showShot(v, n) {
+  const F = window.fakeAlbum, m = shots[n], small = '<img src="data:image/jpeg;base64,/9j/4AAQ">'; v.shot = n; window.shown.push(n);
+  if (n === F.stop) document.querySelector('#wa-collect-panel button[data-wa=stop]').click();
+  if (n === F.ends) { v.remove(); return; }
+  const box = v.querySelector('[data-testid=media-url-provider]'), ms = (F.slow || {})[n], of = m.shots.length;
+  v.querySelector('[data-count]').textContent = of < 2 || F.noCount ? '' : (n - m.shots[0] + 1) + (F.labels === 'tr' ? ' / ' : ' of ') + (F.total || of);
+  v.querySelector('[data-testid=media-caption]').innerHTML = '<span>2 of 5</span>';
+  box.innerHTML = small + (F.other && F.other[n] ? '<video></video>' : '');
+  if (ms === 0 || (F.other && F.other[n])) return;
+  await new Promise(r => setTimeout(r, ms || 30));
+  const url = await shot(F.same && n in F.same ? F.same[n] : n);
+  if (v.shot === n && v.isConnected) box.innerHTML = small + '<div data-testid="media-image"><img src="' + url + '"></div>';
+}
+document.addEventListener('click', async e => {
+  const th = e.target.closest && e.target.closest('[data-shot]');
+  if (!th || document.querySelector('[data-testid=media-viewer-modal]')) return;
+  e.stopImmediatePropagation();
+  const F = window.fakeAlbum, L = LABELS[F.labels || 'en'], m = shots[+th.dataset.shot];
+  const v = document.createElement('div'); v.setAttribute('data-testid', 'media-viewer-modal');
+  v.innerHTML = '<span>Naime</span><span>12/21</span><span data-count="1"></span>' + ['Zoom in', 'Reply', 'Star', 'React', 'Forward', 'Menu', L[2], L[0], L[1]]
+    .map(t => '<button aria-label="' + t + '"></button>').join('') + '<div data-testid="media-zoomable"><div data-testid="media-url-provider"></div></div><div data-testid="media-caption"></div>';
+  v.addEventListener('click', ev => {
+    const b = ev.target.closest('button'), t = b && b.getAttribute('aria-label');
+    ev.stopPropagation();
+    if (!b) return;
+    if (t !== L[0] && t !== L[1]) { window.badPress++; return; }
+    let to = v.shot + ((t === L[1]) === !F.wrong ? 1 : -1);
+    if (F.jump && F.jump[to]) to++;
+    if (shots[to]) showShot(v, to);
+  });
+  window.topAtOpen = msgsEl.scrollTop; if (!window.fakeBurst) msgsEl.scrollTop = 0;     // the list moves behind the viewer
+  if (F.stopOnClick) document.querySelector('#wa-collect-panel button[data-wa=stop]').click();
+  if (F.openMs) await new Promise(r => setTimeout(r, F.openMs));
+  if (F.redraw) msgsEl.querySelectorAll('[data-shot]').forEach(n => { if (F.blank.includes(+n.dataset.shot)) n.replaceWith(n.cloneNode(true)); });
+  document.body.appendChild(v); showShot(v, m.shots[(F.opensAt || 1) - 1]);
+}, true);
 // menu oku: yalniz fare ustundeyken
 document.addEventListener('mouseover', e => {
   const mc = cur === attach && e.target.closest && e.target.closest('[data-testid=msg-container]');

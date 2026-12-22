@@ -415,8 +415,15 @@ def import_bundles(inputs, out_dir, date_from=None, date_to=None, max_messages=N
             msgs = messages_from_rows(final["rows"], title, today, files, staging, bool(o.get("noMedia")) or no_media)
             group = wa2md.is_group(msgs, title)
             msgs = select_messages(msgs, d_from, d_to, maxm)
+            rows, unread = final["rows"], 0
+            if any(r.get("unread") for r in rows):
+                at = [w for r, w in zip(rows, core_web("resolve_when", rows, _iso(today))) if r.get("unread")]
+                unread = unread_in_range(at, [m["dt"].strftime("%Y-%m-%dT%H:%M") for m in msgs if m["sender"]],
+                                         d_from, d_to, maxm)
+            counts = {"emptyRows": final.get("emptyRows"), "unreadRows": unread}
             if not msgs:
                 print(f"{wa2md.t('warn')} [{ref if red else title}]: " + wa2md.t("empty_range_web"), file=sys.stderr)
+                _warn_rows(counts)
                 failed += 1
                 continue
             export = wa2md.Export("web", "", b"", wa2md.scan_files(staging))
@@ -426,8 +433,10 @@ def import_bundles(inputs, out_dir, date_from=None, date_to=None, max_messages=N
             skipped = sum(1 for m in msgs for k, v in m["parts"] if k == "note" and failed_note.search(v))
             if skipped:
                 print(wa2md.t("web_skipped_media", n=skipped))
-            if final.get("emptyRows") or final.get("gaps"):
-                print(f"{wa2md.t('warn')}: " + wa2md.t("web_rows_missing", n=final.get("emptyRows") or 0, gaps=final.get("gaps") or 0), file=sys.stderr)
+            _warn_rows(counts, gaps=final.get("gaps") or 0)
+            if not (o.get("noMedia") or no_media):
+                kept = {m["id"] for m in msgs}
+                _warn_albums(album_counts(r for r in final["rows"] if r.get("id") in kept))
             if final.get("olderOnPhone"):
                 print(wa2md.t("web_older_on_phone"))
             if not complete:
@@ -453,6 +462,52 @@ def import_bundles(inputs, out_dir, date_from=None, date_to=None, max_messages=N
     release_keys(inputs, touched)
     print(wa2md.t("web_done", done=done, failed=failed))
     return done, failed
+
+
+def album_counts(msgs):
+    """The albums with more pictures than tiles ("+N" on the last one, issue #44) of rows or masked messages, summed up ->
+    {messages, expected, fetched, unsure} | None. unsure: albums whose number the viewer did not confirm; an unknown number counts as one more
+    than was fetched."""
+    a = [m["album"] for m in msgs if m.get("album")]
+    return {"messages": len(a), "expected": sum(x["fetched"] + 1 if x["expected"] is None else x["expected"] for x in a),
+            "fetched": sum(x["fetched"] for x in a), "unsure": sum(not x["sure"] for x in a)} if a else None
+
+
+def _warn_albums(n, ref=None):
+    if n and (n["fetched"] < n["expected"] or n["unsure"]):
+        text = wa2md.t("web_albums", messages=n["messages"], got=n["fetched"], want=n["expected"])
+        if n["unsure"]:
+            text += " " + wa2md.t("web_albums_unsure", unsure=n["unsure"])
+        print(f"{wa2md.t('warn')}{' [%s]' % ref if ref else ''}: {text}", file=sys.stderr)
+
+
+def unread_in_range(at, kept, date_from=None, date_to=None, max_messages=None):
+    """`import`: how many of the unread rows (drawn but not read, issue #41) stand in what was asked for. at: the core's
+    [day, [hour, minute]] of these rows (resolve_when: a row without a date of its own takes its neighbours'); kept: the
+    minutes ('YYYY-MM-DDTHH:MM') of the messages that were selected. A row whose place is unclear counts: no day, or no
+    time on the day of the oldest selected one, or its minute. (A round in the tab counts in the page: countUnread.)"""
+    low, high = _iso_day(date_from), _iso_day(date_to)
+    floor = min(kept) if max_messages and kept and len(kept) >= max_messages else None
+    n = 0
+    for day, hm in at:
+        if day is None:
+            n += 1
+            continue
+        minute = f"{day}T{hm[0]:02d}:{hm[1]:02d}" if hm else None
+        older = floor and (minute < floor if minute else day < floor[:10])
+        if not (older or (low and day < low) or (high and day > high)):
+            n += 1
+    return n
+
+
+def _warn_rows(counts, ref=None, gaps=0):
+    """The warnings about messages that are not in the output. counts: a row part or a payload's `collect`: emptyRows (rows
+    never drawn), unreadRows (drawn but not read, issue #41)."""
+    where = f"{wa2md.t('warn')} [{ref}]: " if ref else f"{wa2md.t('warn')}: "
+    if counts.get("emptyRows") or gaps:
+        print(where + wa2md.t("web_rows_missing", n=counts.get("emptyRows") or 0, gaps=gaps), file=sys.stderr)
+    if counts.get("unreadRows"):
+        print(where + wa2md.t("web_rows_unread", n=counts["unreadRows"]), file=sys.stderr)
 
 
 def _delete_bundles(paths):
@@ -671,8 +726,12 @@ def _masked_payload(part, files, media_dir, lang, packs, complete):
                 pass
     p["lang"], p["packs"] = lang, packs
     p["media_files"] = {k: files[k] for k in sorted(used) if k in files}
-    p["collect"] = {"rows": part.get("rowCount") or 0, "emptyRows": part.get("emptyRows") or 0, "part": part.get("part"),
+    p["collect"] = {"rows": part.get("rowCount") or 0, "emptyRows": part.get("emptyRows") or 0,
+                    "unreadRows": part.get("unreadRows") or 0, "part": part.get("part"),
                     "olderOnPhone": bool(part.get("olderOnPhone")), "stopped": bool(part.get("stopped")), "complete": complete}
+    albums = album_counts((p.get("chat") or {}).get("msgs", []))
+    if albums:
+        p["collect"]["albums"] = albums
     return p
 
 
@@ -696,7 +755,9 @@ def tab_round(page, chat, boundary=None, lang="tr", packs=None, media_dir=None, 
     attachments (issue #34; None: photos and the media the viewer shows, as before): {} or {max_mb, kinds, wait_seconds}:
     documents, voice messages, audio and video are read too, through WhatsApp's own Download item (nothing is played or
     opened). Every message with media then has `mx` (extension per item, from a fixed list) and `mr` (why an item was not
-    saved: too_large | not_on_server | failed | off, else None). The file name never leaves the page.
+    saved: too_large | not_on_server | failed | off | album_rest, else None). The file name never leaves the page.
+    An album with more pictures than tiles ("+N", issue #44): its message has `album` {expected, fetched, sure}, `collect` has
+    the sums as `albums`; the pictures without a tile are fetched through the viewer when media is read.
     transcripts {k: {"<item number from 0>": text}}: text the caller took from attachments of an earlier round; `k` as in
     that round's messages. Give the same boundary with `until_iso`, and `attachments` again, so that `k` is the same. The
     text is masked and leak-checked with its message and comes back as a part of kind `transcript`; an unknown `k` is an error.
@@ -870,6 +931,7 @@ def _export_masked(page, name, args, ref_no, chat_no):
         stopped = bool(col.get("stopped") or col.get("run_stopped"))
         if p.get("state") == "none":
             print(f"{wa2md.t('warn')} [{ref}]: " + wa2md.t("empty_range_web"), file=sys.stderr)
+            _warn_rows(col, ref)
             return 0, stopped
         if p.get("state") == "leak":
             print(f"{wa2md.t('err')} [{ref}]: " + wa2md.t("web_masked_leak", n=p.get("leak")), file=sys.stderr)
@@ -880,8 +942,9 @@ def _export_masked(page, name, args, ref_no, chat_no):
             print(f"{wa2md.t('err')} [{ref}]: " + why, file=sys.stderr)
             return 0, stopped
         write_masked(p, args.out, media_dir)
-        if col.get("emptyRows"):
-            print(f"{wa2md.t('warn')} [{ref}]: " + wa2md.t("web_rows_missing", n=col["emptyRows"], gaps=0), file=sys.stderr)
+        _warn_rows(col, ref)
+        if media_dir:
+            _warn_albums(col.get("albums"), ref)
         if col.get("olderOnPhone"):
             print(wa2md.t("web_older_on_phone"))
         if salvaged:
