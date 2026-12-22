@@ -209,7 +209,7 @@ own Markdown until review round 1; the recorded requests still carry the option)
   the last of them, when all are gone after `above`. An unknown message above that point is late, so it is new, when it
   stands below `above` (below the oldest of the five when `above` is missing). When both are gone, everything below the
   last message older than the oldest entry is new (`boundary_kind` `time`: everything not older than it): messages of the
-  same minute can come again, rather twice than never. A late message above all six is not seen.
+  same minute can come again, rather twice than never. A late message above all five is not seen.
   A boundary without `rid` (kept by an older version) works as before: an unknown message between the known ones is new,
   unless an entry of the same minute (`iso`) is missing (that one was edited); without `iso` every unknown one is new.
   tests/tab_property.rs follows random chats over several rounds and checks that nothing is lost or repeated.

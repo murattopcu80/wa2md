@@ -119,8 +119,8 @@ fn no_message_is_lost_or_repeated_over_consecutive_rounds() {
                 let mut m = new(newest - rng.below(if very_late { 150 } else { 50 }) as i64, &mut rng);
                 if rng.below(2) == 0 {
                     chat.push(m);                       // shown where it arrived
-                } else {                                // shown at its time; above the six known ones nothing is seen
-                    let top = known.first().and_then(|n| chat.iter().position(|x| x.n == *n)).map_or(0, |i| i + 1);
+                } else {                                // shown at its time; above the five known ones nothing is seen
+                    let top = known.get(known.len().saturating_sub(5)).and_then(|n| chat.iter().position(|x| x.n == *n)).map_or(0, |i| i + 1);
                     let at = chat.iter().rposition(|x| x.t <= m.t).map_or(0, |i| i + 1).max(top);
                     if at > 0 { m.t = m.t.max(chat[at - 1].t); }
                     chat.insert(at, m);
@@ -162,7 +162,7 @@ fn no_message_is_lost_or_repeated_over_consecutive_rounds() {
             if !twice.is_empty() {
                 if blind { *seen.entry("repeat, oldest known gone".into()).or_default() += 1; } else { note("twice", &twice); }
             }
-            for m in &live { had.insert(m.n, m.version); }
+            for n in &got { had.insert(*n, version[n]); }
             if state == "new" { boundary = json!({"last5": r["last5"], "last_iso": r["last_iso"]}); }
             if state == "new" || turn == 0 { known = live[live.len().saturating_sub(6)..].iter().map(|m| m.n).collect(); }
         }
