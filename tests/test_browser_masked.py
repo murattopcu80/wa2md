@@ -370,7 +370,8 @@ class MaskedRound(unittest.TestCase):
 
     def test_tiles_drawn_anew_while_the_viewer_opens_keep_their_places(self):
         # the page replaces a tile when its picture loads; several albums, as the order of removed elements is arbitrary
-        blank = [n for first in range(0, 20, 4) for n in range(first + 1, first + 4)] + [21, 22, 23]
+        # (tile 2 stays: without a loaded tile after the first nothing proves the way)
+        blank = [n for first in range(0, 20, 4) for n in (first, first + 2, first + 3)] + [21, 22]
         (p, got, _), = self.album_rounds(({"msgs": [4] * 5 + [6], "blank": blank, "redraw": 1}, {}))
         want = {i: (None, list(range(4 * i, 4 * i + 4))) for i in range(5)}
         self.assertEqual(got, {**want, 5: self.full(20, 6)})
@@ -412,8 +413,10 @@ class MaskedRound(unittest.TestCase):
 
     def test_the_viewer_never_leaves_the_album(self):
         (_, got, end), (_, other, end2) = self.album_rounds(({"msgs": [1, 7, 6, 1], "opensAt": 4, "countOut": 1}, {}), ({"msgs": [2, 6, 1, "a"]}, {}))
-        self.assertEqual(got, {0: (None, [0]), 1: self.full(1, 7), 2: self.full(8, 6), 3: (None, [14])})
-        self.assertEqual(end["shown"], [11, 10, 9, 8, 9, 10, 11, 12, 13] + [4, 3, 2, 1, 2, 3, 4, 5, 6, 7])
+        # a viewer that does not open at picture 1 is left at once
+        tiles = lambda first, n: ({"expected": n, "fetched": 4, "sure": False}, list(range(first, first + 4)))
+        self.assertEqual(got, {0: (None, [0]), 1: tiles(1, 7), 2: tiles(8, 6), 3: (None, [14])})
+        self.assertEqual(end["shown"], [11, 4])
         self.assertEqual(other, {0: (None, [0, 1]), 1: self.full(2, 6), 2: (None, [8])})
         self.assertEqual(end2["shown"], [2, 3, 4, 5, 6, 7])
 
@@ -426,13 +429,39 @@ class MaskedRound(unittest.TestCase):
         self.assertEqual([k is None for k in m["mf"]], [False] * 5 + [True] * 2 + [False])
         self.assertEqual(p["collect"]["missing"], 2)
 
+    def test_an_album_whose_counter_runs_the_other_way_is_complete(self):
+        # seen on the real page: in some albums "Previous" leads from 1 to 2, and "Next" at picture 1 leaves the album
+        mixed, same, last = self.album_rounds(({"msgs": [1, 9, 6, 7, 1], "rev": [1, 3]}, {}), ({"msgs": [6, 6, 6], "rev": [0, 1]}, {}),
+                                              ({"msgs": ["a", 6, 3], "rev": [1, 2], "blank": [0, 1, 3, 7]}, {}))
+        self.assertEqual(mixed[1], {0: (None, [0]), 1: self.full(1, 9), 2: self.full(10, 6), 3: self.full(16, 7), 4: (None, [23])})
+        self.assertEqual(mixed[2]["shown"][:9], [16, 23, 16, 17, 18, 19, 20, 21, 22])
+        self.assertEqual(same[1], {i: self.full(6 * i, 6) for i in range(3)})     # the neighbour shows '1 of 6' or '6 of 6'
+        self.assertEqual(last[1], {1: self.full(0, 6), 2: (None, [6, 7, 8])})      # no message after it: Next does nothing
+        self.assertEqual([r[0]["collect"]["missing"] for r in (mixed, same, last)], [0, 0, 0])
+
+    def test_picture_2_is_taken_only_when_the_walk_is_proven(self):
+        # with a tile 2 that is not loaded: the neighbour's caption says '2 of 9'; in albums of two the neighbour's counter says '2 of 2'
+        typed, two = self.album_rounds(({"msgs": [9, 1], "rev": [0], "blank": [1], "typed": {"9": "2 of 9"}}, {}),
+                                       ({"msgs": [2, 2, "a", 2], "rev": [0, 1], "blank": [1, 4]}, {}))
+        self.assertEqual(typed[1], {0: ({"expected": 9, "fetched": 3, "sure": True}, [0, 2, 3]), 1: (None, [9])})
+        self.assertEqual(two[1], {0: (None, [0]), 1: (None, [2, 3]), 3: (None, [4, 5])})
+        self.assertEqual(two[0]["collect"]["missing"], 1)
+        # the single picture after the album says '2 of 3', the album behind it shows '3 of 3'
+        for blank, left in (([1, 2], [0]), ([2], [0, 1])):
+            (p, got, _), = self.album_rounds(({"msgs": [3, 1, 3], "rev": [0, 2], "blank": blank, "typed": {"3": "2 of 3"}}, {}))
+            self.assertEqual(got, {0: (None, left), 1: (None, [3]), 2: (None, [4, 5, 6])})
+            shutil.rmtree(os.path.join(self.tmp, "album-0"))
+
+    def test_nothing_is_pressed_after_stop_while_a_picture_is_read(self):
+        (p, got, end), = self.album_rounds(({"msgs": ["a", 9, "b"], "stopOnFetch": 4}, {}))
+        self.assertEqual((end["shown"], got[1][1][:4]), ([0, 1, 2, 3, 4], [0, 1, 2, 3]))
+        self.assertTrue(p["collect"]["run_stopped"])
+
     def test_a_viewer_that_ends_early_or_moves_wrongly_leaves_the_rest_missing(self):
-        ends, wrong, jump, xx = self.album_rounds(({"msgs": ["a", 9, 2], "ends": 6}, {}), ({"msgs": [5, 9, 5], "wrong": True}, {}),
-                                                  ({"msgs": ["a", 9, 2], "jump": {"5": 1}}, {}), ({"msgs": ["a", 9, 2], "labels": "xx"}, {}))
+        ends, jump, xx = self.album_rounds(({"msgs": ["a", 9, 2], "ends": 6}, {}), ({"msgs": ["a", 9, 2], "jump": {"5": 1}}, {}), ({"msgs": ["a", 9, 2], "labels": "xx"}, {}))
         rest = lambda got, first: ({"expected": 9, "fetched": got, "sure": True}, list(range(first, first + got)))
         self.assertEqual(ends[1][1], rest(6, 0))
         self.assertEqual((len(ends[0]["chat"]["msgs"][1]["mk"]), ends[0]["collect"]["missing"]), (9, 3))
-        self.assertEqual(wrong[1][1], rest(4, 5))
         self.assertEqual(jump[1][1], rest(5, 0))
         self.assertEqual((xx[1][1], xx[2]["shown"]), (rest(4, 0), [0]))      # an unknown language: nothing is pressed
 

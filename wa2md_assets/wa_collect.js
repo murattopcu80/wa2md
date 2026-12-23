@@ -384,7 +384,7 @@
     }
   }
   /** The one picture (gif, video) of a message that is not loaded: the viewer loads it. Only for a message with a single one: of
-   * an album the viewer shows picture 1, whatever tile was clicked (readAlbum). */
+   * an album the viewer may show another picture than that of the tile (readAlbum). */
   async function viewerFetch(thumbEl, kind) {
     return inViewer(thumbEl, Math.max(400, 9000 * state.pace), async () => {
       for (const end = Date.now() + Math.max(1500, 9000 * state.pace); Date.now() < end && !stopRequested; await sleep(200)) {
@@ -1172,7 +1172,7 @@
     return {};
   }
 
-  /** The pictures of one message through the viewer: from picture 1 on with its own "next", never beyond the last. A picture is
+  /** The pictures of one message through the viewer: from picture 1 on with its own buttons, never beyond the last. A picture is
    * saved only while the counter shows its place and the total, and only when no other place has the same address (then the
    * step did not work): a wrong picture in a place would be worse than a missing one. order: the items of the tiles in page
    * order, srcs: the address per tile, both taken before the viewer opened: the page can draw a tile anew at any time. */
@@ -1184,31 +1184,49 @@
       if (!(c = viewerCount(expected || 0))) await sleep(100);   // 0: a tile without a number vouches for no counter in the caption
     }
     if (!c || c.total < order.length || (!a && c.total !== expected)) return;
-    // the viewer opens at picture 1 [V]: another place in the caption can be a person's text, and the way back would leave the album
-    if (c.caption && c.at !== 1) return;
+    if (c.at !== 1) return;      // the tile that was clicked opens picture 1 (readAlbums): another place is not this album, or a person's text
     const total = c.total;
     if (a) { a.total = total; fitAlbum(row, total); }          // the viewer's number has the last word over the tile's
-    for (let at = c.at; at > 1; at--) {
-      if (!viewerPress("viewer_prev") || !await viewerStep(at, at - 1, total, null, end, false)) return;
-    }
     const seen = new Set();
     // the viewer counts in the order of the page; the items of a message have the gifs after the pictures (file names hang on it)
     const place = order.slice();
     for (let i = place.length; i < row.media.length; i++) place.push(i);
-    let old = null;
-    for (let at = 1; at <= total && place.slice(at - 1).some((i) => wanted(row.media[i])); at++) {
+    let old = null, proven = false;
+    const held = [];
+    // In some albums the counter runs up with "next", in others with "previous", and the other button leaves the album at
+    // picture 1 [V]. So the first step tries one, comes back to picture 1 when that was wrong, and takes the other.
+    const way = ["viewer_next", "viewer_prev"];
+    const step = async (at) => {
+      const press = () => !stopRequested && Date.now() < end && viewerPress(way[0]);
+      const go = () => (press() ? viewerStep(at - 1, at, total, old, end, true) : null);
+      const p = await go();
+      if (p || at !== 2 || stopRequested || Date.now() >= end) return p;
+      way.reverse();
+      const v = qf(document, "viewer"), now = viewerCount(total), img = v && qf(v, "viewer_img");
+      if (!now || now.at !== 1 || now.total !== total || (old && (!img || img.src !== old))) {
+        const back = press() && await viewerStep(0, 1, total, null, end, true);
+        if (!back || (old && back.src !== old)) return null;
+      }
+      return go();
+    };
+    // The counter alone does not prove the way: the neighbour message can say the same ("2 of 2", or a caption a person typed).
+    // A loaded tile after the first does, when its place shows its address. Until then the pictures are held; without one only
+    // picture 1, where the viewer opened, is taken.
+    const last = place.slice(1).some((i) => srcs[i]) ? total : 1;
+    for (let at = 1; at <= last && (held.length || place.slice(at - 1).some((i) => wanted(row.media[i]))); at++) {
       const i = place[at - 1], m = row.media[i];
-      if (at > 1 && !viewerPress("viewer_next")) return;
-      const p = await viewerStep(at - 1, at, total, old, end, true);
+      const p = at > 1 ? await step(at) : await viewerStep(0, 1, total, null, end, true);
       if (!p) return;
       if (!p.src) continue;
-      if (srcs[i] && srcs[i] !== p.src && srcs.includes(p.src)) return;   // the picture of another tile: not the order of the album
+      if (srcs[i] && srcs[i] !== p.src) return;      // not the picture of the tile: not this album, or not its order
+      if (at > 1 && srcs[i]) proven = true;
+      while (proven && held.length) await save(...held.shift());
       const twice = seen.has(p.src) || srcs.some((s, j) => s === p.src && j !== i);
       seen.add(old = p.src);
       if (twice || !wanted(m)) continue;
       const res = await fetchBlob(p.src), now = viewerCount(total), img = qf(document, "viewer") && qf(qf(document, "viewer"), "viewer_img");
       if (!now || now.at !== at || now.total !== total || !img || img.src !== p.src) return;
-      await save(i, res);
+      if (at === 1 || proven) await save(i, res); else held.push([i, res]);
     }
   }
 
@@ -1246,7 +1264,8 @@
       const y = rowEl.getBoundingClientRect().top, top = sc.scrollTop;
       const end = Math.min(roundEnd, Date.now() + (+opts.albumSec || 90) * 1000);
       try {
-        await inViewer(tiles[order[order.length - 1]], Math.max(1500, Math.min(9000, end - Date.now())), () => readAlbum(row, order, srcs, end,
+        // the '+N' tile opens picture 1 [V: both kinds of album]; without one the first tile
+        await inViewer(tiles[order[row.album ? order.length - 1 : 0]], Math.max(1500, Math.min(9000, end - Date.now())), () => readAlbum(row, order, srcs, end,
           (i, res) => keepMedia(st, opts, bundler, row.media[i], shortId(id) + "-" + (i + 1), res)));
       } finally {
         const el = st.rowAt(id);
