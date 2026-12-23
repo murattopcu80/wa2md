@@ -411,7 +411,7 @@ class MaskedRound(unittest.TestCase):
             shutil.rmtree(os.path.join(self.tmp, "album-0"))
 
     def test_the_viewer_never_leaves_the_album(self):
-        (_, got, end), (_, other, end2) = self.album_rounds(({"msgs": [1, 7, 6, 1], "opensAt": 4}, {}), ({"msgs": [2, 6, 1, "a"]}, {}))
+        (_, got, end), (_, other, end2) = self.album_rounds(({"msgs": [1, 7, 6, 1], "opensAt": 4, "countOut": 1}, {}), ({"msgs": [2, 6, 1, "a"]}, {}))
         self.assertEqual(got, {0: (None, [0]), 1: self.full(1, 7), 2: self.full(8, 6), 3: (None, [14])})
         self.assertEqual(end["shown"], [11, 10, 9, 8, 9, 10, 11, 12, 13] + [4, 3, 2, 1, 2, 3, 4, 5, 6, 7])
         self.assertEqual(other, {0: (None, [0, 1]), 1: self.full(2, 6), 2: (None, [8])})
@@ -453,8 +453,15 @@ class MaskedRound(unittest.TestCase):
         self.assertEqual(other[1][1], ({"expected": 9, "fetched": 4, "sure": False}, [0, 1, 2, 3]))
         self.assertEqual(typed[1], {1: ({"expected": 6, "fetched": 4, "sure": True}, [0, 1, 2, 3]),      # picture 5 says '2 of 6'
                                     2: ({"expected": 7, "fetched": 4, "sure": False}, [6, 7, 8, 9]),
-                                    3: ({"expected": 6, "fetched": 4, "sure": True}, [13, 14, 15, 16])})
+                                    3: ({"expected": 6, "fetched": 4, "sure": False}, [13, 14, 15, 16])})
         self.assertEqual(single[1], {1: (None, []), 2: (None, [1])})      # it could be another message's album: missing
+
+    def test_captions_that_read_like_a_counter_do_not_lead_into_the_message_before(self):
+        # the first tile is not loaded, its caption says '2 of 2' and that of the single picture before it '1 of 2'
+        for a, b in (("1 of 2", "2 of 2"), ("1/2", "2/2")):
+            (p, got, end), = self.album_rounds(({"msgs": ["a", 1, 2], "blank": [1], "typed": {"0": a, "1": b}}, {}))
+            self.assertEqual((got, end["shown"], p["collect"]["missing"]), ({1: (None, [0]), 2: (None, [2])}, [1], 1))
+            shutil.rmtree(os.path.join(self.tmp, "album-0"))
 
     def test_a_counter_with_an_element_of_its_own_comes_before_the_caption(self):
         (p, got, _), = self.album_rounds(({"msgs": ["a", 5, 6], "blank": [2], "countOut": 1}, {}))
