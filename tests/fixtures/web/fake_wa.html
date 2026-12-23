@@ -49,6 +49,21 @@ let cur = all;
 let loaded = 0;
 // test hook (tests/test_browser_masked.py): window.fakeTexts = {message index: text} replaces the text of a message
 const msgText = i => (window.fakeTexts && window.fakeTexts[i] != null ? window.fakeTexts[i] : 'Mesaj ' + i);
+// test hook (issue #53): window.fakeLong = {message index: {cuts: [n, ...], ms, stuck, bare}}: a long message is drawn up to the
+// first cut, with an ellipsis and a 'read more' button; each click opens it up to the next cut, ms later, the last one all of it.
+// stuck: nothing happens after the last cut. bare: from the last cut on there is no button, the text stays cut.
+const longBody = (i, k) => {
+  const s = window.fakeLong[i], t = msgText(i), all = k >= s.cuts.length;
+  return '<span class="selectable-text copyable-text" data-testid="selectable-text"><span>' + (all ? t : t.slice(0, s.cuts[k]) + '…') + '</span></span>' +
+    (all || (s.bare && k === s.cuts.length - 1) ? '' : '<div role="button" data-testid="caption-read-more-button" data-long="' + i + ',' + k + '">Devamını oku</div>');
+};
+document.addEventListener('click', e => {
+  const b = e.target.closest && e.target.closest('[data-long]');
+  if (!b || b.dataset.used) return;
+  const [i, k] = b.dataset.long.split(',').map(Number), s = window.fakeLong[i];
+  if (s.stuck && k === s.cuts.length - 1) return;
+  b.dataset.used = 1; setTimeout(() => { b.parentElement.innerHTML = longBody(i, k + 1); }, s.ms || 0);
+});
 const svg = t => '<svg viewBox="0 0 8 13"><title>' + t + '</title></svg>';
 // test hook (issue #41): window.fakeRows = {message index: {kind, bare, ...}} draws single messages differently. kind: 'album'
 // (four cells, every cell with a msg-meta of its own), 'photo', 'audio', 'poll' (a kind the collector does not read).
@@ -124,7 +139,8 @@ async function rowHtml(m) {
     const blob = m.img ? '<div><img draggable="true" src="' + await png(80) + '"></div>' : '';
     body = '<div role="button" data-testid="image-thumb" data-pending="' + (m.pending ? 1 : 0) + '"><div data-testid="media-url-provider"><div><img src="data:image/jpeg;base64,/9j/4AAQ"></div>' + blob + '</div></div>';
   } else {
-    body = '<div class="copyable-text" data-pre-plain-text="[' + t + ', ' + day + '] ' + m.who + ': "><div><span class="selectable-text copyable-text" data-testid="selectable-text"><span>' + (m.text || msgText(m.i)) + '</span></span></div></div>';
+    body = '<div class="copyable-text" data-pre-plain-text="[' + t + ', ' + day + '] ' + m.who + ': "><div>' + (cur === all && window.fakeLong && window.fakeLong[m.i] ? longBody(m.i, 0) :
+      '<span class="selectable-text copyable-text" data-testid="selectable-text"><span>' + (m.text || msgText(m.i)) + '</span></span>') + '</div></div>';
   }
   const label = '<span aria-label="' + (m.out ? 'Sen' : 'Naime') + ':"></span>';
   const id = (window.fakeIdPrefix || 'AC') + String(m.i).padStart(30, '0');

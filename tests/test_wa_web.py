@@ -366,19 +366,20 @@ class Bundles(unittest.TestCase):
         self.assertEqual(self.run_import(self.part(1, True, rows[1:2], media))[2], "")       # a complete album: no warning
         self.assertEqual(self.run_import(self.part(1, True, rows, media), no_media=True)[2], "")     # none asked for
 
-    def test_the_three_warnings_about_missing_things_appear_independently(self):
-        """Rows never drawn, rows drawn but not read (issue #41), pictures of an album (issue #44): each has its own line."""
+    def test_the_warnings_about_missing_things_appear_independently(self):
+        """Rows never drawn, rows drawn but not read (issue #41), messages cut short (issue #53), pictures of an album (issue #44): each has its own line."""
         img = {"kind": "image", "key": None, "mime": None, "label": "", "skip": "album_rest"}
         text = synth(1, stamp="[14:05, 14.11.2026] A: ", text="x")
         album = synth(2, stamp="[14:06, 14.11.2026] A: ", media=[img] * 6, album={"expected": 6, "fetched": 0, "sure": True})
-        for never, unread, pictures in itertools.product((0, 2), (0, 1), (0, 1)):
-            rows = [text] + [album] * pictures + [synth(3, meta="14:07", unread=True)] * unread
+        for never, unread, cut, pictures in itertools.product((0, 2), (0, 1), (0, 1), (0, 1)):
+            rows = [dict(text, cut=True) if cut else text] + [album] * pictures + [synth(3, meta="14:07", unread=True)] * unread
             err = self.run_import(self.part(1, True, rows, emptyRows=never))[2]
             want = [wa2md.t("web_rows_missing", n=2, gaps=0)] * bool(never) + [wa2md.t("web_rows_unread", n=1)] * unread + \
+                [wa2md.t("web_rows_cut", n=1)] * cut + \
                 [wa2md.t("web_albums", messages=1, got=0, want=6)] * pictures
             self.assertEqual([l.split(": ", 1)[1] for l in err.splitlines()], want)
-            # the same three from the counts of a masked round
-            payload = {"state": "new", "collect": {"emptyRows": never, "unreadRows": unread,
+            # the same from the counts of a masked round
+            payload = {"state": "new", "collect": {"emptyRows": never, "unreadRows": unread, "cutRows": cut,
                                                    "albums": {"messages": 1, "expected": 6, "fetched": 0, "unsure": 0} if pictures else None}}
             args = argparse.Namespace(out=self.out, no_media=False, date_from=None, date_to=None, max_messages=None)
             with mock.patch.object(wa_web, "tab_round", return_value=payload), mock.patch.object(wa_web, "write_masked"), \
@@ -992,14 +993,14 @@ class CollectorDom(unittest.TestCase):
                                "far from both edges": None})
 
     def test_unread_rows_are_counted_in_the_page_for_what_the_round_returns(self):
-        # countUnread with a stand-in core: the first row was read, the others were not and stand where the core says
+        # countMarked with a stand-in core: the first row was read, the others were not and stand where the core says
         got = self.page.evaluate("""() => {
             const at = [["2026-11-14", [13, 0]], ["2026-11-14", [14, 0]], ["2026-11-14", [15, 0]], ["2026-11-13", null],
                         [null, null], ["2026-11-14", null], ["2026-11-14", [18, 0]]];
             const core = { call: () => ({ r: [["2026-11-14", [1, 0]]].concat(at) }) };
             const rows = [{}].concat(at.map(() => ({ unread: true })));
             const reply = (...t) => ({ chat: { msgs: t.map((dt) => ({ s: "Person 1", dt })) } });
-            const count = (boundary, opts, r) => __waCollect.countUnread(core, rows, "2026-11-16", r || reply(), boundary, opts || {});
+            const count = (boundary, opts, r) => __waCollect.countMarked("unread", core, rows, "2026-11-16", r || reply(), boundary, opts || {});
             const after = { last_iso: "2026-11-14T14:00" };
             return [count(after), count(Object.assign({ until_iso: "2026-11-14T17:00" }, after)),
                     count(after, { from: "2026-11-15", to: "2026-11-15", max: 1 }),      // with a boundary they do not apply
