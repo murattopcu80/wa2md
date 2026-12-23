@@ -441,7 +441,8 @@ impl Look<'_> {
             }
         }
         // '101 A', but not the flat of '5 D 3', the block of '5 A blok' or a sentence that goes on ('Flat 3 I live')
-        if self.is(j, Kind::Word) && !self.joined(j) && self.same_line(i, j) && self.len(j) == 1 && self.capital(j) && !self.letter_number(j)
+        if self.is(j, Kind::Word) && !self.joined(j) && self.same_line(i, j) && self.len(j) == 1 && !self.letter_number(j)
+            && (self.capital(j) || !self.same_line(j, j + 1))
             && !(self.same_line(j, j + 1) && (self.sign(j + 1, |c| matches!(c, ':' | '.')) || self.joined(j + 1) && !self.is(j + 1, Kind::Sign)
                  || self.is(j + 1, Kind::Word) && (!self.capital(j + 1) || self.type_at(j + 1).is_some()))) {
             j += 1;

@@ -603,7 +603,7 @@ PACK = LanguagePack(
     address_endings=("a e ya ye na ne ı yı yi nı ni da de ta te nda nde dan den tan ten ndan nden ın in nın nin la le yla yle "
                      "daki deki taki teki ndaki ndeki dayım deyim tayım teyim dayız deyiz tayız teyiz").split(),
     address_numbers=(
-        "door before no numara numarası nu nr num", "door letter n", "door after nolu numaralı numara no_lu", "door with kapı bina dış iç ev",
+        "door before no numara numarası nu nr num kapı", "door letter n", "door after nolu numaralı numara no_lu", "door with kapı bina dış iç ev",
         "floor before kat kt", "floor letter k", "floor nth kat", "floor named zemin bodrum bahçe giriş çatı asma teras",
         "flat before daire dai dair", "flat letter d", "box whole posta_kutusu p_k"),
     # no names, whatever follows
