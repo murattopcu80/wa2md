@@ -1191,38 +1191,42 @@
     // the viewer counts in the order of the page; the items of a message have the gifs after the pictures (file names hang on it)
     const place = order.slice();
     for (let i = place.length; i < row.media.length; i++) place.push(i);
-    let old = null, held = null;
+    let old = null, proven = false;
+    const held = [];
     // In some albums the counter runs up with "next", in others with "previous", and the other button leaves the album at
     // picture 1 [V]. So the first step tries one, comes back to picture 1 when that was wrong, and takes the other.
     const way = ["viewer_next", "viewer_prev"];
     const step = async (at) => {
-      const go = () => (viewerPress(way[0]) ? viewerStep(at - 1, at, total, old, end, true) : null);
+      const press = () => !stopRequested && Date.now() < end && viewerPress(way[0]);
+      const go = () => (press() ? viewerStep(at - 1, at, total, old, end, true) : null);
       const p = await go();
       if (p || at !== 2 || stopRequested || Date.now() >= end) return p;
       way.reverse();
       const v = qf(document, "viewer"), now = viewerCount(total), img = v && qf(v, "viewer_img");
       if (!now || now.at !== 1 || now.total !== total || (old && (!img || img.src !== old))) {
-        const back = viewerPress(way[0]) && await viewerStep(0, 1, total, null, end, true);
+        const back = press() && await viewerStep(0, 1, total, null, end, true);
         if (!back || (old && back.src !== old)) return null;
       }
       return go();
     };
-    // Of two pictures only the first is taken: "2 of 2" may as well be the neighbour message, where the wrong button leads.
-    for (let at = 1; at <= (total === 2 ? 1 : total) && (held || place.slice(at - 1).some((i) => wanted(row.media[i]))); at++) {
+    // The counter alone does not prove the way: the neighbour message can say the same ("2 of 2", or a caption a person typed).
+    // A loaded tile after the first does, when its place shows its address. Until then the pictures are held; without one only
+    // picture 1, where the viewer opened, is taken.
+    const last = place.slice(1).some((i) => srcs[i]) ? total : 1;
+    for (let at = 1; at <= last && (held.length || place.slice(at - 1).some((i) => wanted(row.media[i]))); at++) {
       const i = place[at - 1], m = row.media[i];
       const p = at > 1 ? await step(at) : await viewerStep(0, 1, total, null, end, true);
       if (!p) return;
-      if (held) { await save(held.i, held.res); held = null; }
       if (!p.src) continue;
-      if (srcs[i] && srcs[i] !== p.src && srcs.includes(p.src)) return;   // the picture of another tile: not the order of the album
+      if (srcs[i] && srcs[i] !== p.src) return;      // not the picture of the tile: not this album, or not its order
+      if (at > 1 && srcs[i]) proven = true;
+      while (proven && held.length) await save(...held.shift());
       const twice = seen.has(p.src) || srcs.some((s, j) => s === p.src && j !== i);
       seen.add(old = p.src);
       if (twice || !wanted(m)) continue;
       const res = await fetchBlob(p.src), now = viewerCount(total), img = qf(document, "viewer") && qf(qf(document, "viewer"), "viewer_img");
       if (!now || now.at !== at || now.total !== total || !img || img.src !== p.src) return;
-      // picture 2 is no proof yet (a caption typed in the neighbour message can say so), unless its tile has the same address
-      if (at === 2 && srcs[i] !== p.src) held = { i, res };
-      else await save(i, res);
+      if (at === 1 || proven) await save(i, res); else held.push([i, res]);
     }
   }
 
