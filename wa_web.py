@@ -721,7 +721,8 @@ _RUN_JS = """(o) => { const out = window.__waOut = []; window.__waRunDone = fals
 _POLL_JS = "() => ({done: !!window.__waRunDone, parts: (window.__waOut || []).splice(0, 4)})"
 _STATUS_JS = """() => { const s = window.__waStatus || {}; return {state: s.state || null, error: s.error || null,
   stopped: !!s.stopped, results: (s.results || []).map(x => ({error: x.error || null, rows: x.rows || 0,
-  media: x.media || 0, missing: x.missing || 0, emptyRows: x.emptyRows || 0, round: x.round || null}))}; }"""
+  media: x.media || 0, missing: x.missing || 0, emptyRows: x.emptyRows || 0, round: x.round || null,
+  failed: x.failed || null}))}; }"""
 
 
 def _iso_day(d):
