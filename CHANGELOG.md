@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- `tab_round` with `attachments`: files that did not arrive ended the attempts for all kinds of attachments, now only for their own kind; and with `until_iso` files of newer messages, which the round does not return, are no longer fetched.
 - WhatsApp Web collector: on the Turkish page the pictures of an album behind the `+N` tile were missing, because the viewer's button is called `İleri` there. The entry **İndir** of the message menu is found by its word alone, without the name of its icon.
 - WhatsApp Web collector: in some albums the viewer's counter runs up with **Previous** instead of **Next**, and only the four pictures of the tiles were saved. The collector now finds the direction for each album.
 - WhatsApp Web collector: the pictures of an album behind the `+N` tile were still missing on the real page, because the viewer writes its counter (`1 of 6`) into the caption element, which was left out. It is now read there too, but only with the total the tile says, as a person's caption can look the same.

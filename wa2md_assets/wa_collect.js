@@ -421,7 +421,7 @@
     const rid = idEl ? idEl.getAttribute(SEL.row_id_attr) : null;
     const sel = rowEl && ["image_thumb", "gif_thumb", "video"].find((s) => qa(rowEl, s).includes(item.el));
     const idx = sel ? qa(rowEl, sel).indexOf(item.el) : -1;
-    if (lateOf(item.kind) >= 3) return null;                           // three waits in vain for this kind: no more
+    if (lateOf(item.kind) >= 3) { item.why = "given_up"; return null; }   // three waits in vain for this kind: no more
     click(button);
     for (const end = Date.now() + state.att.waitMs; Date.now() < end;) {
       await sleep(250);
@@ -431,6 +431,7 @@
       if (el && !qf(el, "download_btn")) return Object.assign({}, item, { el });
     }
     state.att.late[item.kind] = lateOf(item.kind) + 1;
+    item.why = "never_came";
     return null;
   }
   // readyOnly: a picture only if it is there already (nothing is clicked, opened or waited for). Attachments of other
@@ -444,7 +445,7 @@
       if (el) return fetchBlob(el.src);
       if (key && dead.has(key)) return null;
       // a video that is not on this computer yet: its download button first (as for a photo), then the file as above
-      const button = item.kind !== "document" && qf(item.el, "download_btn");
+      const asked = item, button = item.kind !== "document" && qf(item.el, "download_btn");
       if (button) {
         item = await loadThumb(item, button);
         const v = item && [item.el, ...item.el.querySelectorAll("*")].find((n) => n.tagName !== "IMG" && String(n.src || "").startsWith("blob:"));
@@ -452,7 +453,7 @@
       }
       let res = item && alone ? await menuFetch(item) : null;
       for (let i = 0; button && res && res.skip === "not_on_server" && i < 3; i++) { await sleep(2000); res = await menuFetch(item); }  // still loading
-      if (key && !res && item && item.why) state.att.why.set(key, item.why);
+      if (key && !res && (item || asked).why) state.att.why.set(key, (item || asked).why);
       if (key && (!res || res.skip)) dead.add(key);
       return res;
     }
@@ -1288,8 +1289,8 @@
   }
 
   /** ask.startShown(st) (a round with a boundary): the rows collected so far reach back to it. ask.counted(st) (a boundary with
-   * until_iso): how many of the messages stand before that minute; ask.after(st, row, all): the row stands
-   * at it or later, by its own date or (all) by those of all rows, as the second look and the counts go. */
+   * until_iso): how many of the messages stand before that minute; ask.after(st, id, first): this row
+   * stands at it or later; the core dates it among all rows known so far (first: ids that stand before st.order). */
   async function collectChat(title, opts, bundler, ask) {
     let sc = document.querySelector(SEL.msg_scroller[0]);
     if (!sc) throw ownErr(T("err_scroller"));
@@ -1298,14 +1299,10 @@
     let mdy = false;
     let lookUntil = Infinity;   // the end of the second look's time budget (or of its present part)
 
-    /** The row itself or the nearest one above it that carries a date of its own (an attachment often has none). */
-    const datedAbove = (rowEl) => {
-      const els = [...sc.querySelectorAll(SEL.row[0])];
-      for (let i = els.indexOf(rowEl); i >= 0; i--) {
-        const e = els[i].querySelector("[" + SEL.row_id_attr + "]"), r = e && st.rows.get(e.getAttribute(SEL.row_id_attr));
-        if (r && r.stamp) return r;
-      }
-      return null;
+    /** The ids of the drawn rows that are not in the list yet: while scrolling up they are older than all others. */
+    const drawnFirst = () => {
+      const known = new Set(st.order);
+      return [...sc.querySelectorAll("[" + SEL.row_id_attr + "]")].map((e) => e.getAttribute(SEL.row_id_attr)).filter((x) => st.rows.has(x) && !known.has(x));
     };
     // Bir satiri ayristir/kaydet; medya henuz yuklenmediyse sonraki ziyarette tekrar dener.
     // last=true: son tarama (goruntuleyici dahil, deneme siniri yukseltilir).
@@ -1348,7 +1345,7 @@
       for (let i = 0; i < row.media.length; i++) {
         const m = row.media[i], it = got.items[i];
         if (m.key || m.skip || !it) continue;
-        if (state.att && m.kind !== "image" && ask.after && ask.after(st, last ? row : datedAbove(rowEl) || row, last)) continue;     // the round does not return it
+        if (state.att && m.kind !== "image" && ask.after && ask.after(st, id, last ? null : drawnFirst())) continue;     // the round does not return it
         const k = shortId(id) + "-" + (i + 1);
         const tries = st.tries.get(k) || 0;
         if (tries >= (last ? 8 : 4)) continue;
@@ -1505,7 +1502,7 @@
     // (a picture marked dead is visited too: it may have arrived since)
     const needRows = () => st.order.filter((id) => {
       const r = st.rows.get(id);
-      return !r || (!opts.noMedia && r.media.some((m, i) => !m.key && !m.skip && !(state.att && m.kind !== "image" && ask.after && ask.after(st, r, true)) && (m.kind === "image" || !dead.has(shortId(id) + "-" + (i + 1))) && (st.tries.get(shortId(id) + "-" + (i + 1)) || 0) < 8));
+      return !r || (!opts.noMedia && r.media.some((m, i) => !m.key && !m.skip && !(state.att && m.kind !== "image" && ask.after && ask.after(st, id)) && (m.kind === "image" || !dead.has(shortId(id) + "-" + (i + 1))) && (st.tries.get(shortId(id) + "-" + (i + 1)) || 0) < 8));
     });
     const unsavedPicture = (id) => !opts.noMedia && !!st.rows.has(id) && st.rows.get(id).media.some((m) => m.kind === "image" && !m.key && !m.skip);
     const rowAt = (id) => { const el = sc.querySelector("[" + SEL.row_id_attr + '="' + CSS.escape(id) + '"]'); return el && el.closest(SEL.row[0]); };
@@ -1631,8 +1628,8 @@
   /** Satirlar (DOM sirasi, gun basligi ekli): son parca ve ara kayit ayni bicimi kullanir. */
   // A row that was drawn and not read is marked `unread` (issue #41); of a pending one only what dates it goes along, so
   // the core makes no message of it.
-  function rowsOf(st) {
-    return st.order.map((id) => {
+  function rowsOf(st, ids = st.order) {
+    return ids.map((id) => {
       const r = st.rows.get(id), lost = r ? null : st.pending.get(id);
       if (!r && !lost) return null;
       const row = r ? Object.assign({}, r) : Object.assign({}, lost, { author: null, text: "", quote: null, deleted: false,
@@ -1721,13 +1718,13 @@
       const rows = rowsOf(s).filter((r) => r.system === null && !r.unread);
       return whenOf(run.core, rows, today()).filter((t) => t && t < until).length;
     } : null;
-    let exact = null, of = -1;
+    let exact = null, of = "";
     const minutes = (rows) => new Map(run.core.call({ op: "web", f: "resolve_when", a: [rows, today()] }).r
       .map(([day, hm], i) => [rows[i].id, day && hm ? day + "T" + hm.map((n) => String(n).padStart(2, "0")).join(":") : ""]));
-    const after = until ? (s, r, all) => {
-      if (all && of !== s.rows.size) { of = s.rows.size; exact = minutes(rowsOf(s)); }
-      const t = all ? exact.get(r.id) : r.stamp && minutes([r]).get(r.id);
-      return !!t && t >= until;
+    const after = until ? (s, id, first) => {
+      const key = s.rows.size + (first ? "+" + first.length : "");
+      if (of !== key) { of = key; exact = minutes(rowsOf(s, (first || []).concat(s.order))); }
+      return !!exact.get(id) && exact.get(id) >= until;
     } : null;
     const bundler = makeBundler(emit, title, opts.maxPartMb, !maskFn && opts.seal && opts.seal.kid && opts.seal.key ? opts.seal : null, run, maskFn, factsFn);
     st = await collectChat(title, opts, bundler, { startShown, counted, after });
@@ -1742,11 +1739,11 @@
     const parts = await bundler.finish(rows, infoOf(st, opts, stopped ? { stopped: true } : {}));
     // an album the round does not return (known from an earlier one) was not opened: its pictures are not missing
     const known = (r, m) => !!returned && isAlbum(r, opts.noMedia) && wanted(m) && !returned.has(r.id);
-    const missing = rows.reduce((n, r) => n + r.media.filter((m) => !m.key && !known(r, m) && !(state.att && m.kind !== "image" && after && after(st, r, true)) && (state.att ? m.skip !== "off" : m.kind !== "document")).length, 0);
+    const missing = rows.reduce((n, r) => n + r.media.filter((m) => !m.key && !known(r, m) && !(state.att && m.kind !== "image" && after && after(st, r.id)) && (state.att ? m.skip !== "off" : m.kind !== "document")).length, 0);
     if (maskFn) {
       const failed = {};       // attachments without a file and without a reason of their own, by the step at which they ended
       if (state.att) for (const r of rows) r.media.forEach((m, i) => {
-        if (m.key || m.skip || known(r, m) || (m.kind !== "image" && after && after(st, r, true))) return;
+        if (m.key || m.skip || known(r, m) || (m.kind !== "image" && after && after(st, r.id))) return;
         const why = state.att.why.get(shortId(r.id) + "-" + (i + 1)) || "not_loaded";
         failed[why] = (failed[why] || 0) + 1;
       });
