@@ -15,7 +15,7 @@ fn call(q: Value) -> Value {
 
 /// Word lists that a language pack got after the corpus was recorded: a recorded custom pack has them empty (the rule
 /// is off, as it was at the recording).
-const FIELDS_ADDED_SINCE: [&str; 16] = ["unit_names", "unit_subjects", "unit_after", "unit_before", "firm_category",
+const FIELDS_ADDED_SINCE: [&str; 17] = ["unit_names", "unit_subjects", "unit_after", "unit_before", "firm_category",
                                        "honorific_name_stop", "honorific_name_lookalike", "honorific_name_soft",
                                        "address_types", "address_endings", "address_numbers", "address_never", "address_unnamed",
                                        "address_titles", "address_units", "address_lead", "address_field"];
