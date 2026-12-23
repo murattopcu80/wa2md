@@ -2,7 +2,7 @@
 //! The nested closures of the Python methods are methods here; their shared locals live in `Sc` / `Sp`.
 
 use super::anonymizer::Anonymizer;
-use super::names::{dec, Dec, Lm, Tok};
+use super::names::{dec, Dec, Lm, Tok, TITLE_BARE};
 use super::patterns::DASH_CH;
 use crate::pystr::*;
 use std::collections::HashSet;
@@ -576,6 +576,16 @@ impl Anonymizer {
         sc.tcl.unwrap()
     }
 
+    /// Token `x` (key `title`) may be another word than the title, by the word after it: 'beyin ameliyatı' (issue #40).
+    fn unsure_title(&self, sc: &Sc, x: usize, title: &str) -> bool {
+        match sc.toks.get(x + 1) {
+            Some(t) if blank(&sc.line[sc.toks[x].en.min(t.st)..t.st]) => {
+                self.a.hon_name_unsure.full_s(&format!("{title} {}", self.a.key(apos_head(&t.w))))
+            }
+            _ => false,
+        }
+    }
+
     fn surname_like(&mut self, sc: &mut Sc, nb: &str, nk: &str, k: &str, j: usize) -> u8 {
         let a = self.a.clone();
         let (g, f, al) = (&a.lists.g, &a.lists.f, &a.lists.a);
@@ -739,22 +749,35 @@ impl Anonymizer {
                 }
                 continue;
             }
-            if blen < 3 || (!cap && !g.contains(&k)) || a.hon.full_s(&k) {
-                continue;
-            }
-            if self.mstart.contains(&k) && self.pfull(&sc, i - 1, true) {
+            // 'abide' and 'beyda' are names too, though they read as 'abi' and 'bey' with an ending
+            if blen < 3 || (a.hon.full_s(&k) && !a.hon_name_look.contains(&k)) {
                 continue;
             }
             let nxt: Option<usize> = if i < n && blank(&line[en.min(sc.toks[i].st)..sc.toks[i].st]) { Some(i) } else { None };
             let nb: String = nxt.map(|x| apos_head(&sc.toks[x].w).to_string()).unwrap_or_default();
             let nk = a.key(&nb);
+            // issue #40: a name of no list that only the title after it shows
+            let named = nxt.is_some() && !g.contains(&k) && a.name_before_title(&base, &k, &nk);
+            let doubt = named && !self.by_key.contains_key(&k) && self.unsure_title(&sc, i, &nk);
+            let bare = named && !doubt;
+            if !cap && !g.contains(&k) && !bare {
+                if doubt {
+                    // listed for review; the line is read again when the rest of the chat is known
+                    self.emit(&mut sc, s, s + blen, &k, &base, "review", "honorific");
+                }
+                continue;
+            }
+            if self.mstart.contains(&k) && self.pfull(&sc, i - 1, true) {
+                continue;
+            }
             if self.by_key.contains_key(&k) {
                 let sl = if cap && nxt.is_some() { self.surname_like(&mut sc, &nb, &nk, &k, i) } else { 0 };
                 if sl != 0 && !self.known(&a.key(&format!("{base} {nb}"))) && !self.pfull(&sc, i, false) {
                     i = self.pair(&mut sc, i, s, nxt.unwrap(), &nb, "dictionary", sl == 2);
                     continue;
                 }
-                if self.known(&k) {
+                // a name that spreads capitalised only is still masked in lower case before its title
+                if self.known(&k) && (cap || !bare) {
                     continue;
                 }
             }
@@ -788,15 +811,18 @@ impl Anonymizer {
             if nxt.is_some() && a.hon.full_s(&nk) {
                 if g.contains(&k) {
                     self.emit(&mut sc, s, s + blen, &k, &base, if al.contains(&k) { "ctx" } else { "rx" }, "honorific");
-                } else if cap && !a.hon_stop.contains(&k) && !a.takvim.contains(&k) && !a.hon_org.full_s(&nk) {
-                    let act = if f.contains(&k) {
-                        "rx"
-                    } else if ini {
-                        if self.capparts.contains_key(&k) { "ctx" } else { "review" }
+                } else if (cap || bare) && !a.hon_stop.contains(&k) && !a.takvim.contains(&k) && !a.hon_org.full_s(&nk) {
+                    // at the start of a sentence a capital says nothing: without the title rule the word is only listed
+                    let unsure = cap && ini && !f.contains(&k);
+                    let act = if unsure && self.capparts.contains_key(&k) {
+                        "ctx"
+                    } else if unsure && !bare {
+                        "review"
                     } else {
                         "rx"
                     };
-                    self.emit(&mut sc, s, s + blen, &k, &base, act, "honorific");
+                    let only_title = bare && (!cap || (unsure && act == "rx"));
+                    self.emit(&mut sc, s, s + blen, &k, &base, act, if only_title { TITLE_BARE } else { "honorific" });
                 }
                 continue;
             }
@@ -826,7 +852,8 @@ impl Anonymizer {
                 titled = true;
             }
             let near_known = |z: &Anonymizer, sc: &Sc| [prv, nxt].iter().flatten()
-                .any(|x| z.by_key.contains_key(&a.key(apos_head(&sc.toks[*x].w))));
+                .map(|x| a.key(apos_head(&sc.toks[*x].w)))
+                .any(|k| z.by_key.contains_key(&k) && !z.title_only.contains(&k));
             if !al.contains(&k) && !cap && a.lists.c.contains(&k) && (!a.lcc || a.lists.lw.contains(&k)) {
                 self.emit(&mut sc, s, s + blen, &k, &base, "review", "dictionary");
             } else if !al.contains(&k) {

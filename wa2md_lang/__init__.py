@@ -148,6 +148,20 @@ class LanguagePack:
     honorific_after: str            # regex, key form: honorific after a name, with its suffixes ("bey", "abi")
     honorific_org: str              # regex, key form: honorific whose preceding word is an institution
     honorific_stop: Sequence[str]   # words before an honorific that are no names
+    honorific_name: str             # regex, key form: titles that make the word before them a name even when no list has
+    #                                 it, in lower case and at the start of a sentence too (NEVER: no such rule)
+    honorific_name_stop: Sequence[str]  # everyday words that are no names before such a title (adds to the ordinary words;
+    #                                     honorific_name only, the other honorifics and rules do not read it)
+    honorific_name_lookalike: Sequence[str]     # names that look like a word of honorific_name_stop, mostly with an ending; they
+    #                                             are decided first and count as names
+    honorific_name_ending: str      # regex, word as written in (Turkish) lower case: what may follow a word of
+    #                                 honorific_name_stop ("evde", "arabayı"); it is matched from the end of that word, sees the
+    #                                 word before it, and must end with $
+    honorific_name_soft: Sequence[str]  # two letters each: the last letter of a word before such an ending and in the list
+    #                                     ("ğk": "yemeği", "yemek")
+    honorific_name_verb: str        # regex, word as written in lower case: verb forms, ordinary without a list
+    honorific_name_unsure: str      # regex, key form: title + next word where the title may be another word ("beyin ameliyatı"):
+    #                                 only a name that is known otherwise counts before it
     title_before: frozenset         # key form: titles before a name ("sayin", "sn")
     title_not_name_suffix: str      # regex, key form: plural/possessive ending after a title: not a name
     title_stop: Sequence[str]       # words after a title that are no names
@@ -352,7 +366,8 @@ def check_pack(p):
     rx = [p.ampm, p.pm, p.attach_android, p.attach_ios, p.omitted, *p.strip_name, *p.system_patterns,
           p.subject_change, p.system_split, p.system_bad, p.system_notice, p.group_event, *p.group_only_patterns,
           p.group_weak, p.name_suffix_strip, p.web_system_skip, p.web_tld, p.web_tld_quick, p.legal_glued,
-          p.legal_special, p.hon_singular, p.honorific_after, p.honorific_org, p.title_not_name_suffix,
+          p.legal_special, p.hon_singular, p.honorific_after, p.honorific_org, p.honorific_name, p.honorific_name_ending,
+          p.honorific_name_verb, p.honorific_name_unsure, p.title_not_name_suffix,
           p.surname_suffix, p.landmark_before, p.org_unit, p.ordinary_suffix, p.route_from, p.route_to, p.otp_extra,
           p.otp_short, p.otp_units, p.units, p.code_context, p.iban, p.national_id, p.plate, p.secret_link, p.phone_extension, p.closing_phrases]
     rx.append(r"^(?P<s>.+?),? (?:" + p.group_weak + r")\.?$")

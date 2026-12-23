@@ -2,6 +2,7 @@
 import io
 import json
 import os
+import re
 import shutil
 import sys
 import tempfile
@@ -474,6 +475,143 @@ class SurnameWords(unittest.TestCase):
     def test_real_surname_is_masked_in_lower_case_as_on_main(self):
         self.assertEqual(self.out[10], "Kişi 9 Bey merhaba")
         self.assertEqual(self.out[11], "Kişi 9'u aradım, Kişi 9 gel")
+
+
+class UnknownNameBeforeTitle(unittest.TestCase):
+    """Issue #40: the word directly before 'hanım' / 'hanim' / 'bey' is a name even when it is in no name list, in lower
+    case too and at the start of a sentence; everyday words and jobs before the title stay (invented lines)."""
+
+    def mask(self, *texts):
+        chat = "".join("14.11.2026 10:%02d - %s: %s\n" % (i, ("Velko Darsun", "Brin Tamsel")[i % 2], t)
+                       for i, t in enumerate(("selam", "merhaba") + texts))
+        msgs, _ = wa2md.parse(chat)   # Kişi 1 = Velko Darsun, Kişi 2 = Brin Tamsel
+        a = wa2md.Anonymizer("Velko Darsun", msgs)
+        return [a.text(" ".join(v for k, v in wa2md.message_parts(m) if k == "text")) for m in msgs[2:]]
+
+    def test_unknown_name_before_the_title_is_masked(self):
+        for text, expected in (
+                ("müdürü var hava hanım", "müdürü var Kişi 3 hanım"),
+                ("hava hanım'a sordum", "Kişi 3 hanım'a sordum"),
+                ("zelvo bey geldi", "Kişi 3 bey geldi"),
+                ("Zelvo bey geldi", "Kişi 3 bey geldi"),
+                ("zelvo beyden haber yok", "Kişi 3 beyden haber yok"),
+                ("evrakı zelvo hanim getirdi", "evrakı Kişi 3 hanim getirdi"),
+                ("zelvo hanımı aradım", "Kişi 3 hanımı aradım"),
+                ("müdürü var Hava hanım", "müdürü var Kişi 3 hanım"),
+                ("tamam. Zelvo Hanım yazdı", "tamam. Kişi 3 Hanım yazdı")):
+            with self.subTest(text=text):
+                self.assertEqual(self.mask(text), [expected])
+
+    def test_everyday_words_before_the_title_stay(self):
+        for text in (
+                "müdür bey geldi", "şoför bey aradı", "yazar hanım geldi", "o bir ev hanımı", "adamın hanımı", "araç beyaz",
+                "iyi günler hanımlar", "hangi bey", "bu hanım", "bir bey", "her hanım", "küçük hanım", "yeni bey",
+                "teşekkürler hanımefendi", "müdürün hanımı aradı", "komşunun hanımı geldi", "evde hanım bekliyor",
+                "dün bey aradı", "Dün hanım aradı", "yarın hanım gelecek", "Bizim hanım evde", "gelen hanım kimdi",
+                "tamam geldi bey", "bakalım hanım", "buyurun hanım", "kiracı bey aramış", "evin sahibi bey yok",
+                "onaylandık abla", "kolay gelsin usta", "kapıda bey bekliyor", "markette hanım", "Bizimki bey", "Dediğim bey",
+                "görüşelim hanım", "merak etme hanım", "sipariş hanım nerede", "paketi teslim ettim hanım", "tatlım hanım"):
+            with self.subTest(text=text):
+                self.assertEqual(self.mask(text), [text])
+
+    def test_found_only_this_way_it_spreads_capitalised_only(self):
+        self.assertEqual(self.mask("hava hanım geldi", "bugün hava güzel", "Hava yarın gelecek", "hava hanım yok"),
+                         ["Kişi 3 hanım geldi", "bugün hava güzel", "Kişi 3 yarın gelecek", "Kişi 3 hanım yok"])
+        self.assertEqual(self.mask("Hava hanım geldi", "bugün hava güzel"), ["Kişi 3 hanım geldi", "bugün hava güzel"])
+
+    def test_it_is_no_context_for_the_word_next_to_it(self):
+        self.assertEqual(self.mask("zelvo bey aradı", "Zelvo güzel olmuş", "güzel bir gün"),
+                         ["Kişi 3 bey aradı", "Kişi 3 güzel olmuş", "güzel bir gün"])
+
+    def test_a_later_stronger_form_still_spreads_in_lower_case(self):
+        self.assertEqual(self.mask("zelvo bey geldi", "müdürü var Zelvo bey", "zelvo yok"),
+                         ["Kişi 3 bey geldi", "müdürü var Kişi 3 bey", "Kişi 3 yok"])
+
+    def test_inflected_everyday_words_before_the_title_stay(self):
+        for text in (
+                "yemeği hanım yaptı", "arabayı bey aldı", "çocuğu hanım alacak", "işe bey gitti", "okula hanım götürdü",
+                "akşama hanım gelecek", "kapıyı bey açtı", "anahtarla bey açtı", "arabasını bey yıkadı", "Yemeği hanım yaptı",
+                "çocukları hanım aldı", "eve bey geldi", "kitabı hanım okudu", "arabaya bey bindi", "arabayla hanım geldi"):
+            with self.subTest(text=text):
+                self.assertEqual(self.mask(text), [text])
+
+    def test_a_name_that_ends_like_an_inflected_word_is_masked(self):
+        for name in ("zelve", "suzi", "narvi", "dorla", "kelda", "torvula", "zelviye", "kerela", "Rozeye", "belkaya",
+                     "Zelve", "Suzi", "fatma", "ayşe", "eda", "ali", "naci", "maya", "leyla", "safiye", "helen", "helena", "eva", "ella",
+                     "marta", "martina", "karima", "halina", "belinda", "amina", "hana", "vera", "kristin", "justin", "jodi", "mirdaki"):
+            for title in ("hanım", "bey"):
+                with self.subTest(name=name, title=title):
+                    self.assertEqual(self.mask(f"{name} {title} geldi"), [f"Kişi 3 {title} geldi"])
+
+    def test_a_name_that_looks_like_an_everyday_word_is_masked(self):
+        """Names that no list of adlar/ has: everyday words themselves, or such a word with an ending ('sakin' + 'e')."""
+        names = ("hediye sakine macide sacide veliye sevde rüzgar uğraş "
+                 "abide beyda gülnar zara şirvan seniye hekime şefiye faize verde sahibe katibe haniye türkiye "
+                 "adile aliye vahide saide naile nafile cemile halime hatime naime kerime selime rahime azime hakime alime "
+                 "samiye sabriye fevziye fikriye hayriye kadriye lütfiye mürüvvet nuriye remziye resmiye rukiye saniye şükriye "
+                 "ulviye zekiye bedriye behiye fehmiye fethiye hamdiye hilmiye hüsniye ilmiye kamile makbule medine mebrure "
+                 "münire müzeyyen nadide nadire nefise raife sabiha sadiye safiye salime samime şakire vesile zahide zakire "
+                 "badem destan ezgi güneş ışık kamelya karanfil masal nergis papatya ufuk umut yağmur yazgı yonca "
+                 "ferda gülseda nida selda seda süheyla şeyda verda vuslat asude balde helin helen ayda esila "
+                 "adli avni cevri fahri fevzi hayri ilmi kadri lütfi nakdi resmi rüştü sabri şevki vehbi yazgı zati").split()
+        for name in dict.fromkeys(names):
+            title = "bey" if name in ("rüzgar", "uğraş") or name[-1] in "iü" else "hanım"
+            for form in (name, name[0].replace("i", "İ").upper() + name[1:]):
+                with self.subTest(name=form):
+                    self.assertEqual(self.mask(f"{form} {title} geldi"), [f"Kişi 3 {title} geldi"])
+
+    def test_more_everyday_words_before_the_title_stay(self):
+        for w in ("mesela", "bazen", "gerçekten", "kayınvalide", "kayınpeder", "müfettiş", "komiser", "asistan", "müşavir",
+                  "profesör", "babaanne"):
+            for text in (f"{w} hanım geldi", f"{w} bey geldi"):
+                with self.subTest(text=text):
+                    self.assertEqual(self.mask(text), [text])
+
+    def test_beyin_is_brain_or_of_the_gentleman(self):
+        for text in ("kafada beyin yok", "kafasında beyin yok", "geçirdiği beyin kanaması", "riskli beyin ameliyatı bitti",
+                     "kafanda beynin yok"):
+            with self.subTest(text=text):
+                self.assertEqual(self.mask(text), [text])
+        self.assertEqual(self.mask("zelvo beyin arabası"), ["Kişi 3 beyin arabası"])
+        self.assertEqual(self.mask("Zelvo beyin arabası"), ["Kişi 3 beyin arabası"])
+        # with a word of the brain after it only a name that is known otherwise: list, capital in mid-sentence, the chat
+        self.assertEqual(self.mask("mehmet beyin ameliyatı"), ["Kişi 3 beyin ameliyatı"])
+        self.assertEqual(self.mask("dün Zelvo beyin ameliyatı vardı"), ["dün Kişi 3 beyin ameliyatı vardı"])
+        self.assertEqual(self.mask("zelvo beyin ameliyatı bitti", "zelvo bey iyi"),
+                         ["Kişi 3 beyin ameliyatı bitti", "Kişi 3 bey iyi"])
+
+    def _measure(self, name):
+        path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures", "hitap", name)
+        with open(path, encoding="utf-8") as f:
+            return [x.rstrip("\n") for x in f if x.strip() and not x.startswith("#")]
+
+    def test_measured_ordinary_sentences(self):
+        lines = self._measure("olcum-siradan.txt")
+        self.assertEqual(len(lines), 60)
+        wrong = [x for x in lines if self.mask(x) != [x]]
+        print(f"issue 40 measurement: {len(wrong)} of 60 ordinary sentences falsely masked", file=sys.stderr)
+        # a count, not a target (44 before the list was extended, 6 before names were taken off it): no words because of this
+        # file
+        self.assertLessEqual(len(wrong), 7)
+
+    def test_second_measurement_of_ordinary_sentences(self):
+        lines = self._measure("olcum-siradan-2.txt")
+        self.assertEqual(len(lines), 40)
+        wrong = [x for x in lines if self.mask(x) != [x]]
+        print(f"issue 40 second measurement: {len(wrong)} of 40 ordinary sentences falsely masked", file=sys.stderr)
+        # counted once after the lists were final; not a target: no words because of this file
+        self.assertLessEqual(len(wrong), 8)
+
+    def test_measured_names_are_all_masked(self):
+        lines = self._measure("olcum-adlar.txt")
+        self.assertEqual(len(lines), 30)
+        open_names = []
+        for x in lines:
+            name, text = x.split(" | ")
+            if re.search(rf"\b{name}\b", self.mask(text)[0]):
+                open_names.append(name)
+        print(f"issue 40 measurement: {30 - len(open_names)} of 30 names masked", file=sys.stderr)
+        self.assertEqual(open_names, [])
 
 
 class Credentials(unittest.TestCase):

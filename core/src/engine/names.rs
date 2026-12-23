@@ -28,6 +28,10 @@ pub fn dec(st: usize, en: usize, k: &str, disp: &str, act: &'static str, why: &s
     Dec { st, en, k: k.to_string(), disp: disp.to_string(), act, why: why.to_string() }
 }
 
+/// `why` of a name that only the title after it shows (issue #40; counted as "honorific"): it spreads in its capitalised
+/// forms only, and the first scan learns it after all other evidence, so no other label changes
+pub const TITLE_BARE: &str = "honorific_bare";
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Lm {
     Yes,
