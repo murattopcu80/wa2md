@@ -380,19 +380,26 @@ fn every_english_spelling_is_one_address() {
     }
 }
 
-/// Property listings: an adjective, a building word, a floor, a price
+/// Every word with a capital: 'Lüks Sitede 4. Kat'
+fn title(s: &str) -> String {
+    s.split(' ').map(|w| w.chars().take(1).map(|c| upper(&c.to_string())).chain(w.chars().skip(1).map(|c| c.to_string())).collect::<String>()).collect::<Vec<_>>().join(" ")
+}
+
+/// Property listings in every letter case: an adjective, a building word, a floor, a price
 #[test]
 fn listings_have_no_address() {
     config(&["tr"], "tr");
     let mut wrong = Vec::new();
     let mut n = 0;
     for pre in ["", "Satılık ", "Kiralık ", "Sahibinden "] {
-        for adj in ["5 katlı", "Asansörlü", "Havuzlu", "Yeni", "Lüks", "Merkezi", "Deniz manzaralı", "Eşyasız", "Güvenlikli", "Sıfır", "Modern", "Bakımlı", "Nezih"] {
+        for adj in ["5 katlı", "Asansörlü", "Havuzlu", "Yeni", "Lüks", "Merkezi", "Deniz manzaralı", "Eşyasız", "Güvenlikli", "Sıfır", "Modern", "Bakımlı", "Nezih",
+                    "Butik", "Geniş", "Ferah", "Elit", "Ultra lüks", "Küçük", "Büyük", "Temiz", "Köşe", "Sakin", "Şık", "Kapalı", "Güzel", "Özel", "Prestijli", "Akıllı", "Bahçeli",
+                    "Merkezi konumda", "Ailelere uygun", "3 yıllık", "Metroya yakın", "Kuzey cephe", "Cadde üstü", "Sokak arası", "Kadıköy merkezde", "Müstakil", "Muhteşem"] {
             for building in ["apartmanda", "sitede", "binada", "apartman dairesi", "site içinde daire", "plazada", "rezidansta", "apt"] {
                 for floor in ["3. kat", "2. kat 3 oda", "zemin kat", "kat 4", "2+1 daire", "daire 3. kat", "3+1 daire 2. kat", "giriş katı"] {
                     for tail in ["", " 120 m2", " 2.500.000 TL", " 15000 tl", " satılık"] {
                         let text = format!("{pre}{adj} {building} {floor}{tail}");
-                        for t in [lower(&text), upper(&text), text] {
+                        for t in [lower(&text), upper(&text), title(&text), text] {
                             n += 1;
                             if !wa2md_core::engine::address::spans_for_test(&t).is_empty() {
                                 wrong.push(t);
@@ -405,6 +412,24 @@ fn listings_have_no_address() {
     }
     println!("listings: {} of {n} have a label", wrong.len());
     assert!(wrong.is_empty(), "{} of {n}:\n{}", wrong.len(), wrong.iter().step_by(wrong.len() / 60 + 1).cloned().collect::<Vec<_>>().join("\n"));
+}
+
+/// The other side: the same words are the name of a building when a house number, or a floor and a flat, goes with them
+#[test]
+fn a_building_named_like_a_listing() {
+    turkish(&[
+        ("Yeni Site No 5 Kadıköy", "[adres]"),
+        ("Modern Apt. Kat 2 Daire 5", "[adres]"),
+        ("Elit Apt. No:5 D:3", "[adres]"),
+        ("Yeni Sitesi Kat 3", "[adres]"),
+        ("Merkez Sitesi B Blok D:5", "[adres]"),
+        ("Ferah Sokak No 5", "[adres]"),
+        ("Zorlu Plaza Kat 3", "[adres]"),
+        ("Nazlı Apt. Kat 2", "[adres]"),
+        ("Güneş Apartmanda kat 3", "[adres]"),
+        ("Gül Sokak Yeni Apt. Kat 2", "[adres]"),
+    ]);
+    stay(&["tr"], "tr", &["Aile Apartmanında 2. Kat Kiralık Daire", "aile apartmanında 2. kat kiralık", "3 Yıllık Apartmanda 2. Kat", "Lüks sitede 3. kat 5 nolu daire", "Caddeye Cephe Apartmanda 3. Kat"]);
 }
 
 #[test]
