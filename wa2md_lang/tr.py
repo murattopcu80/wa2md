@@ -623,7 +623,9 @@ PACK = LanguagePack(
     address_listing=(
         "nezih modern lüks merkezi sıfır yeni butik geniş ferah elit ultra küçük büyük temiz köşe sakin şık kapalı güzel özel "
         "akıllı bahçeli sevimli değerli müstakil muhteşem harika kompakt aydınlık havadar uygun yakın cephe üstü üzeri arası konumda "
-        "merkezde yıllık katlı eski hoş cazip seçkin ucuz full süper sessiz prestij klasik rahat yüksek boş bitmiş dubleks tripleks").split(),
+        "merkezde yıllık katlı eski hoş cazip seçkin ucuz full süper sessiz prestij klasik rahat yüksek boş bitmiş dubleks tripleks "
+        "manzaralı prestijli balkonlu teraslı doğalgazlı kombili klimalı mobilyalı güneşli asansörsüz kredili tapulu iskanlı "
+        "yalıtımlı mutfaklı banyolu odalı salonlu garajlı jeneratörlü yatırımlık oturumluk kullanışlı bakımsız").split(),
     address_titles=("dr prof doç şht şehit gazi gen general org orgeneral alb albay av müh hacı hoca sultan paşa mareşal yüzbaşı "
                     "binbaşı hz").split(),
     address_units=(

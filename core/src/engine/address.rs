@@ -919,9 +919,13 @@ impl Look<'_> {
         // ('merkezi konumda sitede', but 'Lale Sitesi'nde'), when no known name stands before it.
         let bare = (group == self.l.building && form != Form::Own || form == Form::Weak) && form != Form::WeakOwn;
         let known = self.listed(k) || self.a.lists.p.contains_key(k);
-        let adjective = self.l.listing.contains(k) || !known && self.l.adjective.full_s(k);
+        // 'Çamlı Apt.', 'Kardelen Plazada': a capitalised word before a capitalised building word is its name, unless the pack
+        // lists it as a word of a listing. A readable address weighs more than a label in a listing (issue #32, the decision
+        // after review round 4); in a text without capitals the guesses below still say what is no name.
+        let titled = both && case == Case::Cap;
+        let adjective = self.l.listing.contains(k) || !known && !titled && self.l.adjective.full_s(k);
         let listing = adjective && (bare || form == Form::WeakOwn && self.case(i) != Case::Cap);
-        let nameless = listing || bare && ending > 0 && !known;
+        let nameless = listing || bare && ending > 0 && !known && !titled;
         let hardly = hardly || form == Form::Dotted || nameless;
         let sure = !hardly && match form {
             Form::Own => !self.a.is_sector(k),
