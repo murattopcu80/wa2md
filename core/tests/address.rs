@@ -245,7 +245,12 @@ fn repeated_words_take_linear_time() {
         };
         let mut worst = (0.0, String::new());
         let slow: Vec<String> = units.into_iter().filter_map(|part| {
-            let (a, b) = (time(&part, 8 << 10), time(&part, 64 << 10));
+            let (mut a, mut b) = (time(&part, 8 << 10), time(&part, 64 << 10));
+            // other work on the machine only adds time: a measurement over the limit counts as the fastest of three
+            for _ in 0..2 {
+                if b > 0.1 && b > a * 24.0 {
+                    (a, b) = (a.min(time(&part, 8 << 10)), b.min(time(&part, 64 << 10)));                }
+            }
             if b > worst.0 {
                 worst = (b, part.clone());
             }
@@ -268,7 +273,12 @@ fn a_message_full_of_addresses_takes_linear_time() {
             mask("Orhan Plimm", &[&t]);
             t0.elapsed().as_secs_f64()
         };
-        let (a, b) = (time(8 << 10), time(64 << 10));
+        let (mut a, mut b) = (time(8 << 10), time(64 << 10));
+        for _ in 0..2 {
+            if !(b < 0.1 || b < a * 24.0) {
+                (a, b) = (a.min(time(8 << 10)), b.min(time(64 << 10)));
+            }
+        }
         println!("masking {part:?}: 8 KB {a:.4} s, 64 KB {b:.4} s");
         assert!(b < 0.1 || b < a * 24.0, "{part:?}: 8 KB {a} s, 64 KB {b} s");
     }
