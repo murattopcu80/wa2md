@@ -76,7 +76,8 @@ WhatsApp Web bir albümün en çok dört fotoğrafını çizer; dördüncü kare
 - Öğe sayısı kareden gelir. Yalnız sayaç başka bir toplam gösterirse değişir; medya türlerini içeren `k` anahtarı o zaman medyasız turdakinden farklı olur.
 - Yalnız turun döndürdüğü mesajların albümleri açılır; en yeniden başlanır, her biri en çok 90 saniye, onlara geri kaydırmak dahil hepsi en çok 10 dakika sürer. Kalanlar ve **Stop and save** ile yarıda kalanlar eksik sayılır.
 - Eski bir albümü yeniden okumak için onun dakikaları istenir: `boundary={"last5": [], "last_iso": "<ondan bir dakika önce>", "until_iso": "<ondan bir dakika sonra>"}`.
-- [V] İngilizce sayfada (tek albüm). [U]: Türkçe düğme adları ve sayaç, albümdeki video (alınmaz). Başka bir dilde hiçbir düğmeye basılmaz, kalanlar eksik sayılır.
+- Sayfa sayacı resmin altyazı öğesine yazar; orada bir kişinin yazdığı metin de durabilir. Bu yüzden oradaki sayaç yalnız toplamı küçük resmin söylediği sayıyla aynıysa sayılır, değilse kalanlar eksik sayılır. Yüklenmemiş tek bir resmin altyazısı `2 of 5` gibi bir metinse o resim eksik kalır.
+- [V] İngilizce sayfada. [U]: albümdeki resmin kendi altyazısı varsa orada ne durduğu, Türkçe düğme adları ve sayaç, albümdeki video (alınmaz). Başka bir dilde hiçbir düğmeye basılmaz, kalanlar eksik sayılır.
 
 ### Kaydırma neden bitti, istenen başlangıca ulaşıldı mı
 

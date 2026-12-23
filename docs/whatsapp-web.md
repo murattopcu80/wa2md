@@ -77,7 +77,8 @@ WhatsApp Web draws at most four pictures of an album; the fourth tile then shows
 - The number of items comes from the tile. Only when the counter shows another total does it change; the join key `k`, which holds the media kinds, then differs from that of a round without media.
 - Only albums whose message the round returns are opened, newest first, each for at most 90 seconds and all together, the scrolling back to them included, for at most 10 minutes. What is left, or what **Stop and save** cut off, is missing.
 - To read an old album again, ask for its minutes: `boundary={"last5": [], "last_iso": "<a minute before it>", "until_iso": "<a minute after it>"}`.
-- [V] for the English page (one album). [U]: the Turkish labels and counter, a video in an album (it is not fetched). In any other language nothing is pressed and the rest is missing.
+- The page writes the counter into the caption element of the picture, where a text of a person can stand too. There it is taken only when its total is the number the tile says; else the rest is missing. For a single picture that is not loaded, a caption that itself reads like `2 of 5` leaves the picture missing.
+- [V] for the English page. [U]: what stands there for a picture of an album with a caption of its own, the Turkish labels and counter, a video in an album (it is not fetched). In any other language nothing is pressed and the rest is missing.
 
 ### Why the scrolling ended, and whether the asked start was reached
 

@@ -1128,15 +1128,19 @@
   }
 
   // The viewer shows '2 of 6' for a picture of an album; it goes on into the next message, where the counter is gone or another
-  // one. Only its own element counts: the whole text of exactly one element without children, not in the caption. The form with
-  // a slash is not verified (a date looks like it): taken only when its total is the one the tile says. No text leaves here.
+  // one. Only the whole text of exactly one element without children counts. The page writes it into the caption element [V],
+  // where a text of a person can stand too: there, and in the form with a slash (not verified, a date looks like it), it is taken
+  // only when its total is the one the tile says. An element outside the caption comes first. expected null (a single picture):
+  // ' of ' counts anywhere, as a sign that this is an album. No text leaves here.
   function viewerCount(expected) {
-    const v = qf(document, "viewer"), found = [];
+    const v = qf(document, "viewer"), out = [], inside = [];
     for (const n of v ? v.querySelectorAll("*") : []) {
-      if (n.childElementCount || n.closest(SEL.viewer_caption[0])) continue;
+      if (n.childElementCount) continue;
+      const caption = !!n.closest(SEL.viewer_caption[0]);
       const m = /^(\d{1,3})( of | ?\/ ?)(\d{1,3})$/.exec((n.textContent || "").replace(/[\u200e\u200f]/g, "").trim());
-      if (m && (m[2] === " of " || +m[3] === expected)) found.push({ at: +m[1], total: +m[3] });
+      if (m && (+m[3] === expected || (m[2] === " of " && (!caption || expected === null)))) (caption ? inside : out).push({ at: +m[1], total: +m[3] });
     }
+    const found = out.length ? out : inside;
     return found.length === 1 && found[0].at >= 1 && found[0].at <= found[0].total ? found[0] : null;
   }
   /** Press the viewer's own button, known by its exact label alone -> done. Any other language: nothing is pressed. */
@@ -1177,7 +1181,7 @@
     let c = null;
     for (const from = Date.now(); !c && Date.now() < from + 3000;) {
       if (stopRequested || Date.now() >= end) return;
-      if (!(c = viewerCount(expected))) await sleep(100);
+      if (!(c = viewerCount(expected || 0))) await sleep(100);   // 0: a tile without a number vouches for no counter in the caption
     }
     if (!c || c.total < order.length || (!a && c.total !== expected)) return;
     const total = c.total;
