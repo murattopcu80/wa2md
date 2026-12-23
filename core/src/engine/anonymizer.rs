@@ -1324,8 +1324,8 @@ impl Anonymizer {
     }
 
     /// `text_as`, then the street addresses of the text (crate::engine::address, issue #32) as one label each. A label covers
-    /// the masks inside it, which count no more; a mask that reaches over an end of the address stays, and so does the
-    /// label of a participant before the street name.
+    /// the masks inside it, which count no more; a mask that reaches over an end of the address or is the whole of it
+    /// stays, and so does the label of a person right before the street name ('Naime Gül Sokak No 5').
     fn text_with_addresses(&mut self, s: &str, m: Option<usize>, title: bool, cred: bool, count: bool) -> String {
         let c = cv(s);
         let found = self.a.addresses(&c);
@@ -1341,7 +1341,8 @@ impl Anonymizer {
         for f in found {
             let (mut st, mut en, mut glued) = (f.st, f.en, f.glued);
             for x in all.iter().filter(|x| x.st < x.en) {
-                if x.st < st && st < x.en || st <= x.st && x.en <= f.name && self.of_participant(&x.to, &shapes) {
+                let first = st <= x.st && x.en <= f.name && c[st..x.st].iter().all(|y| trim(*y)) && self.of_person(&x.to, &shapes);
+                if x.st < st && st < x.en || first {
                     st = x.en;
                 }
                 if x.st < en && en < x.en && st < x.st {
@@ -1351,7 +1352,7 @@ impl Anonymizer {
             while (st, en) != (f.st, f.en) && st < en && (trim(c[st]) || trim(c[en - 1])) {
                 if trim(c[st]) { st += 1 } else { en -= 1 }
             }
-            if st >= en || all.iter().any(|x| x.st <= st && en <= x.en && (x.st, x.en) != (st, en)) {
+            if st >= en || all.iter().any(|x| x.st <= st && en <= x.en) {
                 continue;
             }
             let (inside, rest): (Vec<Sub>, Vec<Sub>) = all.into_iter().partition(|x| st <= x.st && x.en <= en);
@@ -1373,9 +1374,9 @@ impl Anonymizer {
         out
     }
 
-    /// Does a replacement hold the label of a participant?
-    fn of_participant(&self, to: &[char], shapes: &LabelShapes) -> bool {
-        plain::tokens(to, shapes).into_iter().any(|(i, j, label)| label && self.people.contains(&st(&to[i..j]).replace('-', " ")))
+    /// Does a replacement hold the label of a person?
+    fn of_person(&self, to: &[char], shapes: &LabelShapes) -> bool {
+        plain::tokens(to, shapes).into_iter().any(|(i, j, label)| label && self.label_counts.contains_key(&st(&to[i..j]).replace('-', " ")))
     }
 
     /// The review words of a text that has addresses: one that only an address held is no suspect, and no sample shows

@@ -141,6 +141,7 @@ fn nothing_masked_before_gets_readable() {
         ("Gül Sokak No 5, 34 ABC 123 geldi", "[adres], [plaka] geldi"),
         ("Orhan Plimm Gül Sokak No 5", "Kişi 1 [adres]"),
         ("Orhan Plimm Caddesi No 5", "[adres]"),
+        ("Zeynep Ankara Caddesi'nde oturuyor", "Kişi 2 [adres]'te oturuyor"),
         ("Tavro Kaplo Taşımacılık A.Ş. Gül Sokak No 5", "[firma] Taşımacılık A.Ş. [adres]"),
     ]);
     config(&["tr"], "tr");
