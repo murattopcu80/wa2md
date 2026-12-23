@@ -284,6 +284,38 @@ fn a_message_full_of_addresses_takes_linear_time() {
     }
 }
 
+/// New loop, review round 1, first finding: an address and many words for the review file in one message. Every line has
+/// another invented word before 'abla', so every line adds a review word.
+#[test]
+fn many_review_words_beside_an_address_take_linear_time() {
+    let text = |bytes: usize| {
+        let mut t = String::from("Gül Sokak No 5\n");
+        let mut n = 0u32;
+        while t.len() < bytes {
+            // a word of five letters that no list has, another one each time
+            let w: String = (0..5).map(|i| char::from(b"bcdfgklmprstvz"[(n / 14u32.pow(i) % 14) as usize])).collect();
+            t.push_str(&format!("zq{w} abla\n"));
+            n += 1;
+        }
+        t
+    };
+    let time = |bytes: usize| {
+        config(&["tr"], "tr");
+        let t = text(bytes);
+        let t0 = std::time::Instant::now();
+        mask("Orhan Plimm", &[&t]);
+        t0.elapsed().as_secs_f64()
+    };
+    let (mut a, mut b) = (time(16 << 10), time(64 << 10));
+    for _ in 0..2 {
+        if b > a * 6.0 {
+            (a, b) = (a.min(time(16 << 10)), b.min(time(64 << 10)));
+        }
+    }
+    println!("review words beside an address: 16 KB {a:.4} s, 64 KB {b:.4} s");
+    assert!(b <= a * 6.0, "16 KB {a} s, 64 KB {b} s: four times the text takes more than six times the time");
+}
+
 // ---------------------------------------------------------------- review round 1
 
 /// A fixed row of pseudo-random picks
@@ -678,12 +710,65 @@ fn round_4_a_name_with_an_apostrophe() {
     stay(&["tr", "en"], "tr", &["5 o'clock street food", "saat 5 o'clock street"]);
 }
 
+/// New loop, review round 1, finding 2: the postcode before the place before an address goes with it
+#[test]
+fn new_round_1_a_postcode_before_the_address() {
+    turkish(&[
+        ("Adres: 34710 Kadıköy, Gül Sokak No 5", "Adres: [adres]"),
+        ("34710 Kadıköy / İstanbul, Gül Sokak No 5", "[adres]"),
+        ("teslim 34710 Kadıköy, Gül Sokak No 5", "teslim [adres]"),
+    ]);
+    // a number that is no postcode, and a postcode without its place
+    turkish(&[("3 araç Kadıköy, Gül Sokak No 5", "3 araç [adres]"), ("fiyat 34710, Gül Sokak No 5", "fiyat 34710, [adres]")]);
+}
+
+/// New loop, review round 1, finding 3: a floor in words above ten
+#[test]
+fn new_round_1_a_floor_in_words_above_ten() {
+    turkish(&[
+        ("Gül Sokak No 5 on ikinci kat daire 7", "[adres]"),
+        ("Gül Sokak No 5 yirminci kat", "[adres]"),
+        ("Gül Sokak No 5 yirmi birinci kat daire 80", "[adres]"),
+        ("Gül Sokak No 5 on birinci kat", "[adres]"),
+    ]);
+    stay(&["tr"], "tr", &["on ikinci kat boş", "yirminci kat çok yüksek", "on kişi geldi", "yirmi ikinci gün"]);
+}
+
+/// New loop, review round 1, finding 5: the letter of a block with a dash
+#[test]
+fn new_round_1_a_block_with_a_dash() {
+    turkish(&[
+        ("Kestane Sokak No:8 B-Blok Daire 5", "[adres]"),
+        ("Kestane Sokak No 8 b-blok daire 5", "[adres]"),
+        ("Papatya Sitesi C-Blok D:5", "[adres]"),
+        ("A-Blok kat:3 daire:14", "[adres]"),
+    ]);
+    stay(&["tr"], "tr", &["A-Blok önünde bekliyorum", "e-blok zinciri"]);
+}
+
+/// New loop, review round 1, finding 6: an English street name with a hyphen or with 'Mt.'
+#[test]
+fn new_round_1_english_names_with_a_hyphen_or_an_abbreviation() {
+    check(&["en"], "en", &[
+        ("12 Rose-Marie Street", "[address]"),
+        ("12 rose-marie street, leeds", "[address]"),
+        ("12 Mt. Oak Avenue", "[address]"),
+        ("12 Mt Oak Avenue", "[address]"),
+        ("12 Ft. Example Road", "[address]"),
+    ]);
+    stay(&["en"], "en", &["a 12-lane street", "5 one-way street signs", "the 24-hour drive"]);
+}
+
 /// What docs/anonymization.md names as not covered
 #[test]
 fn documented_limits() {
     stay(&["tr"], "tr", &["Lale 12/5 Kadıköy", "3. kat 5 nolu daire", "K:3 D:5", "Barış Bul. kat 2", "çamlı apartmanda 3. kat", "gonca sokakta oturuyor",
                           "Papatya Sitesi", "Örnek Köyü", "İş Hanı Kat 3 No 12", "Yeni Apt. Kat 2", "gül sokak ikinci kat", "Moda Plaza Ofis 12"]);
     stay(&["en"], "en", &["12 high street please", "8 birch close", "2010 Maple Avenue sold", "Wall Street is up"]);
+    // new loop, review round 1, findings 4 and 7: named in the docs
+    stay(&["tr"], "tr", &["5. sokakta oturuyorum", "12. CADDE", "2. caddede sağa dön"]);
+    stay(&["en"], "en", &["12 oak street, springfield, il 62704"]);
+    check(&["en"], "en", &[("12 Oak Street, Springfield, Illinois 62704", "[address], Springfield, Illinois 62704")]);
     turkish(&[
         ("Gül Sokak No 5 Kadıköy İstanbul 2 araç", "[adres] İstanbul 2 araç"),
         ("Gül Sokak No 5 Kadıköy-İstanbul", "[adres] Kadıköy-İstanbul"),
