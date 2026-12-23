@@ -1312,6 +1312,7 @@ impl Look<'_> {
     /// The first token of the places before an address, over a comma or a slash: 'Kadıköy, Gül Sokak No 5'; `number`: it
     /// starts with a number, then also over a blank: 'Kadıköy No 5 Gül Sokak'
     fn before(&self, mut a: usize, number: bool) -> usize {
+        let from = a;
         if let Some(p) = a.checked_sub(1).filter(|p| number && self.same_line(*p, a) && self.place(*p) && !self.route(*p) && !self.after_apostrophe(*p)) {
             a = p;
         }
@@ -1321,6 +1322,11 @@ impl Look<'_> {
                 break;
             }
             a = p;
+        }
+        // '34710 Kadıköy, Gül Sokak No 5': the postcode before the first of these places
+        if a < from && a > 0 && self.is(a - 1, Kind::Num) && self.same_line(a - 1, a) && !(a > 1 && self.joined(a - 1))
+            && self.l.postcode.match_at(self.c, self.t[a - 1].st).is_some_and(|m| m.end() == self.t[a - 1].en) {
+            a -= 1;
         }
         a
     }
