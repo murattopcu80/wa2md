@@ -42,7 +42,8 @@ LABELS = Labels(
     person_sep=" ",
     unknown_mark="?",
     masks={"phone": "[telefon]", "company": "[firma]", "path": "[yol]", "email": "[e-posta]", "user": "[kullanıcı]",
-           "password": "[parola]", "code": "[kod]", "iban": "[iban]", "national_id": "[tckn]", "plate": "[plaka]"},
+           "password": "[parola]", "code": "[kod]", "iban": "[iban]", "national_id": "[tckn]", "plate": "[plaka]",
+           "address": "[adres]"},
     cleared_name="[ad]", cleared_group="[başlık]", cleared_number="[no]", cleared_message="[gizlendi]",
     media="medya-{n}{ext}",
     participants="Katılımcılar",
@@ -460,20 +461,20 @@ PACK = LanguagePack(
     # Names that no list of adlar/ has and that look like a word of the list, mostly with an ending ('sakin' + 'e'): decided
     # before the list and its endings. A false mask is the smaller damage, so a doubtful form belongs here.
     honorific_name_lookalike=(
-        "abide adina ahsene akdeniz alana amana amanda amire aslıhanı ayniye bahsiye ballada belde belden belgide "
-        "belkiye bende beride berime berinde berine beritan beriye bernde beyda bilene binde cimriye dahile dahiye "
-        "daire dairine dalya demirde demiriz derine dide dilda dildar dilde dilene dilinde dolun dolunda döndü "
+        "abide ahsene akdeniz alana amana amanda amire aslıhanı ayniye bahsiye ballada belde belden belgide "
+        "belkiye beride berime berinde berine beritan beriye bernde beyda bilene binde cimriye dahile dahiye "
+        "dairine dalya demirde demiriz derine dide dilda dildar dilde dilene dilinde dolun dolunda döndü "
         "dürdane ebedi elana elene elide enginiz evdin evride evriye faize faziye ferde gelinay gide gülende gülene "
         "günden hacıye hakime halene haliye hanide haniye hayali hediye hekime helende helene imame imamı kadire "
         "kadiriye kalende karadeniz karine katibe kimine kimiye kurde kızında lamiye lisende macide mahire malume "
-        "memure merhume mevlide mevlite mübarize müdire müftiye mükrime müride müslime nafiye nariye nerde nezire "
-        "nisane olaya reise reside resime sacide sahibe sahide sakine sakıne salime satiye sebile selide selime "
+        "memure mevlide mevlite mübarize müftiye mükrime müride müslime nafiye nariye nezire "
+        "nisane olaya reise reside resime sacide sahibe sahide sakine salime satiye sebile selide selime "
         "semine senede senide seniye serine sevde sevdi seydi seyide siteye sittik sonda tahire talibe taliye tanla "
         "teslime türkiye uğurlu vaide vaize vakide valide varun vasfiye vekile veliye verde verdi verene vezire "
         "yamana yana yanide yedide yolanda yolande yunda yıldı zamire zatiye zeminde zemine zilan zilde zilena ziliye "
-        "çağıla çimene şadiye şahide şan şefide şefike şefiye "
+        "çağıla çimene şadiye şan şefide şefike şefiye "
         # districts that are given names too
-        "almus arife arifiye arsin burhaniye canik derik didim emet erzin felahiye gediz göksun gülnar haliliye hani "
+        "almus arife arifiye arsin burhaniye canik derik didim emet erzin felahiye gediz göksun gülnar haliliye "
         "hazro ihsaniye islahiye kemaliye mahmudiye meram mesudiye muradiye nazımiye nurhak refahiye reşadiye serik "
         "silvan şile şiran şirvan tillo tonya zara ").split(),
     # What may follow a word of the list, and verb forms that need no list: _title_word_endings.
@@ -590,6 +591,47 @@ PACK = LanguagePack(
     # bir rakam dizisinin ortasinda bitmez (telefonun basini yutup kuyrugunu acikta birakiyordu)
     plate=r"(?<!\w)(?:0[1-9]|[1-7]\d|8[01]) ?(?!(?:TL|TRY|KG|TON|KDV|ADET|LT|GR|CM|MM|USD|EUR)\b)[A-Z]{1,3} ?"
               r"(?:[1-9]\d{1,3}(?!\w)|0\d{1,3}(?!\w)(?![ \-.]\d))",
+    # ---- street addresses (issue #32): group, form, words; see wa2md_lang.LanguagePack
+    address_types=(
+        "area full mahalle", "area own mahallesi", "area short mah mh mahl", "area weak mevki mvk", "area weakown köyü mevkii mezrası",
+        "street full sokak sokağa sokağın", "street own sokağı çıkmazı", "street short çkm", "street loose sok sk", "street dotted çık",
+        "road full cadde bulvar", "road own caddesi bulvarı", "road short cad cadd blv bulv", "road loose cd", "road dotted bul", "road weakown yolu meydanı",
+        "road bare köy_yolu",
+        "building full apartman", "building own apartmanı", "building short apt aprt", "building loose ap",
+        "building weak site sit rezidans residence plaza", "building weakown sitesi evleri konutları iş_merkezi iş_hanı",
+        "building bare küme_evler küme_evleri", "block block blok bloğu blk bl"),
+    address_endings=("a e ya ye na ne ı yı yi nı ni da de ta te nda nde dan den tan ten ndan nden ın in nın nin la le yla yle "
+                     "daki deki taki teki ndaki ndeki dayım deyim tayım teyim dayız deyiz tayız teyiz").split(),
+    address_numbers=(
+        "door before no numara numarası nu nr num kapı", "door letter n", "door after nolu numaralı numara no_lu", "door with kapı bina dış iç ev",
+        "floor before kat kt", "floor letter k", "floor nth kat katı", "floor named zemin bodrum bahçe giriş çatı asma teras üst alt ara orta en_üst",
+        "floor counted birinci ikinci üçüncü dördüncü beşinci altıncı yedinci sekizinci dokuzuncu onuncu",
+        "flat before daire dai dair", "flat letter d", "flat inside dükkan dükkân ofis büro mağaza depo", "box whole posta_kutusu p_k"),
+    # no names, whatever follows
+    address_never=(
+        "bu şu o her hangi hiç aynı bir iki üç dört beş altı yedi sekiz dokuz on kaç tek çift tüm bütün bazı birkaç birçok çok "
+        "bizim sizin onun benim senin onların kendi ve ile veya ya da de mi mı için gibi diye ki ama web internet haber "
+        "alışveriş oyun film dizi bahis kumar ilan satış paylaşım sosyal resmi öbür öteki diğer başka hani nerede ne auto satılık kiralık devren sahibinden acil asansörlü havuzlu "
+        "güvenlikli eşyalı eşyasız katlı otoparklı bakımlı masrafsız").split(),
+    # a street name only when a number follows ('dar sokak', but 'Uzun Sokak No 12')
+    address_unnamed=(
+        "yan arka ön karşı alt üst ara ana dar geniş uzun kısa boş dolu yeni eski büyük küçük güzel kalabalık sessiz sakin "
+        "karanlık ıssız işlek kapalı açık köy şehir semt okul cami çarşı sanayi organize pazar merkez lüks sağ sol orta ilk son "
+        "ikinci üçüncü birinci uzak yakın güvenli temiz pis trafik iyi evin aile").split(),
+    address_unnamed_ending=r".{2,}(?:[iu]n|[dt]aki|[dt]eki)",
+    address_adjective=r"(?!.*oglu|anadolu).{2,}(?:l[iu]|s[iu]z)",
+    address_listing=(
+        "nezih modern lüks merkezi sıfır yeni butik geniş ferah elit ultra küçük büyük temiz köşe sakin şık kapalı güzel özel "
+        "akıllı bahçeli sevimli değerli müstakil muhteşem harika kompakt aydınlık havadar uygun yakın cephe üstü üzeri arası konumda "
+        "merkezde yıllık katlı eski hoş cazip seçkin ucuz full süper sessiz prestij klasik rahat yüksek boş bitmiş dubleks tripleks").split(),
+    address_titles=("dr prof doç şht şehit gazi gen general org orgeneral alb albay av müh hacı hoca sultan paşa mareşal yüzbaşı "
+                    "binbaşı hz").split(),
+    address_units=(
+        "araç kişi ton gün saat dakika dk saniye sn tl try lira euro usd eur dolar adet tane kat km metre mt m m2 yıl ay hafta kere "
+        "kez defa ev dükkan puan yaş yaşında oda arsa kg kilo cm gr lt litre ders maç gol").split(),
+    address_lead=(),
+    address_field="adres adresi adresim adresimiz adresiniz".split(),
+    address_postcode=r"(?:0[1-9]|[1-7]\d|8[01])\d{3}(?!\d)",
     dictionary_dir="adlar",
     dictionary_files={"given": "tr-adlar.txt", "surname": "tr-soyadlar.txt", "ambiguous": "sozcuk-adlar.txt", "places": "tr-yerler.txt",
                       "common": "tr-common.txt"},

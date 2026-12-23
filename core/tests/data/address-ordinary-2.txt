@@ -1,0 +1,42 @@
+# Issue #32, second measurement: 15 Turkish sentences, 15 property listings, 10 English lines, no street address in them.
+# Written before the change after review round 1; counted once, not to be used for tuning. All invented.
+tr|sokağın başındaki fırın kapanmış
+tr|kapı no yazmıyor kargocu bulamadı
+tr|asansör 4. katta kaldı yine
+tr|fatura no 8841 kat görevlisine verildi
+tr|bizim caddede park yeri kalmadı
+tr|sipariş no 77 bugün çıkar
+tr|bana iyi bir usta bul. 3 gün sonra lazım
+tr|sokak sokak gezdik bulamadık
+tr|maç 2. yarı 5 numara sakatlandı
+tr|mahalle bakkalı 7 de kapatıyor
+tr|site girişinde 2 güvenlik var
+tr|blok ders 3 saat sürdü
+tr|koltuk no 14 cam kenarı
+tr|İzmir Bursa arası 12 palet var
+tr|Gebze çıkış Konya iniş 3 araç lazım
+tr|satılık daire 5. kat 95 m2 asansörlü
+tr|kiralık 2+1 daire 3. kat eşyalı
+tr|sahibinden satılık 3+1 daire 140 m2 ara kat
+tr|kiralık dükkan zemin kat 60 m2
+tr|satılık bina 4 kat 8 daire
+tr|2. kat 3 oda 1 salon kiralık daire
+tr|daire 110 m2, kat 6, aidat 900 tl
+tr|bahçe katı 2 oda kiralık 15.000 TL
+tr|satılık daire kat 2 cephe güney
+tr|emlakçıdan 1. kat daire 90 m2 krediye uygun
+tr|yeni binada 3. kat 4 oda 2 banyo
+tr|kiralık ofis 7. kat 200 m2 otoparklı
+tr|site içinde satılık daire 2. kat
+tr|ana cadde üzeri kiralık dükkan 45 m2
+tr|çatı katı daire 3 oda teraslı
+en|20 new street lights were installed
+en|the 2 main roads are closed
+en|3 bedroom flat on the 2nd floor to rent
+en|In 2025 Example Street was repaved
+en|we walked 5 miles along the coast road
+en|room 12 is on floor 3
+en|50 mph road limit ahead
+en|top 10 street artists of the year
+en|flat 2 has 3 rooms and a balcony
+en|he finished 4th in the road race

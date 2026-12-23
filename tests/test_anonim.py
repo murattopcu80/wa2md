@@ -13,6 +13,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
 import _pin  # noqa: E402  (Turkish pack set and labels, issue #2)
 import wa2md  # noqa: E402
+import wa2md_lang  # noqa: E402
 import wa_web  # noqa: E402
 
 
@@ -567,6 +568,19 @@ class UnknownNameBeforeTitle(unittest.TestCase):
                 with self.subTest(text=text):
                     self.assertEqual(self.mask(text), [text])
 
+    def test_pronouns_and_adverbs_before_the_title_stay(self):
+        for w in ("nerde", "hani", "bende", "adına", "Nerde", "Hani"):
+            for text in (f"{w} hanım", f"{w} bey"):
+                with self.subTest(text=text):
+                    self.assertEqual(self.mask(text), [text])
+
+    def test_the_name_list_repeats_no_word(self):
+        """The lists are compared in key form (ş = s, ı = i): one spelling is enough, and a word is in one list only."""
+        pack = wa2md_lang.load_pack("tr")
+        look, stop = ([wa2md._key(w) for w in x] for x in (pack.honorific_name_lookalike, pack.honorific_name_stop))
+        self.assertEqual(sorted(w for w in set(look) if look.count(w) > 1), [])
+        self.assertEqual(sorted(set(look) & set(stop)), [])
+
     def test_beyin_is_brain_or_of_the_gentleman(self):
         for text in ("kafada beyin yok", "kafasında beyin yok", "geçirdiği beyin kanaması", "riskli beyin ameliyatı bitti",
                      "kafanda beynin yok"):
@@ -612,6 +626,22 @@ class UnknownNameBeforeTitle(unittest.TestCase):
                 open_names.append(name)
         print(f"issue 40 measurement: {30 - len(open_names)} of 30 names masked", file=sys.stderr)
         self.assertEqual(open_names, [])
+
+
+class StreetAddresses(unittest.TestCase):
+    """Issue #32 (the forms are in core/tests/address.rs): count, review words and file names. Invented addresses."""
+
+    def test_count_review_and_file_name(self):
+        msgs, _ = wa2md.parse("14.11.2026 10:00 - Velko Darsun: bora sokak no 5 kat 2\n14.11.2026 10:01 - Brin Tamsel: bora esti\n")
+        a = wa2md.Anonymizer("Velko Darsun", msgs)
+        out, _, _ = wa2md.render("x", msgs, None, anon=a)
+        self.assertIn("[adres]", out)
+        self.assertNotIn("sokak", out)
+        self.assertEqual(a.stats.get("address"), 1)
+        self.assertIn("adres 1", wa2md._count_line(a.stats))
+        self.assertEqual([(r[0], r[1]) for r in a.review.values()], [("bora", 1)])      # only the wind is readable
+        self.assertNotIn("sokak", str(a.review))
+        self.assertEqual(a.media_name("Gül Sokak No 5.pdf"), "medya-1.pdf")
 
 
 class Credentials(unittest.TestCase):

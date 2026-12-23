@@ -1,6 +1,7 @@
 //! The masking engine of wa2md.py (issue #26): one `Engine` holds what Python keeps in module globals (active pack
 //! set, pin, language, packs option, `_DOMINANT`, caches).
 
+pub mod address;
 pub mod anonymizer;
 pub mod names;
 pub mod patterns;

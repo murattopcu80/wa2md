@@ -1,0 +1,42 @@
+# Issue #32, third measurement: 25 Turkish lines (10 of them property listings) and 15 English lines, no street address in
+# them. Written before the change after review round 2; counted once, not to be used for tuning. All invented.
+tr|bizim apartmanda su kesik 2 gündür
+tr|şarjı prize sok 10 dakika bekle
+tr|bana ucuz bir nakliyeci bul. 2 palet var
+tr|çorbaya 2 kaşık un kat 5 dakika karıştır
+tr|sokakta 3 kedi var mama alalım
+tr|caddenin karşısında 2 kafe açılmış
+tr|toplantı 4. katta saat 15 te
+tr|araç plakası ve kapı no lazım
+tr|mahallede 5 fırın var hepsi kapalı
+tr|forma no 10 kalmadı 9 olur mu
+tr|dosya no 551 daire başkanlığına gitti
+tr|blok not al 2 tane
+tr|Mersin çıkışlı 3 tır lazım acil
+tr|Konya Aksaray 18 palet yarın yükler
+tr|yolun sonunda 1 km sonra sağda
+tr|4 katlı binada satılık 3. kat 2.750.000 TL
+tr|asansörlü yeni apartmanda 5. kat 110 m2
+tr|havuzlu güvenlikli sitede 3+1 kiralık daire
+tr|merkezi konumda kiralık daire kat 1 eşyasız
+tr|ara kat 2+1 satılık daire masrafsız
+tr|Deniz manzaralı sitede 7. kat 4 oda
+tr|kiralık depo 300 m2 giriş kat
+tr|sıfır binada bodrum kat 80 m2 dükkan
+tr|3 cepheli daire 2. kat 95 m2 krediye uygun
+tr|öğrenciye uygun daire 1. kat 9000 tl
+en|there are 4 new road signs near the school
+en|the 6 best street markets in town
+en|10 Great Street Style Looks
+en|top 5 Road Trip Songs
+en|the flat has 2 bedrooms and 1 bath
+en|unit 4 of the course is hard
+en|apartment on the 5th floor for rent
+en|we did 12 miles on a dirt road
+en|3 main street lights are broken
+en|I saw 2 police cars down the lane
+en|In 1998 Station Road was closed
+en|a 40 mph road near a school
+en|number 7 scored twice
+en|floor 2 is being cleaned
+en|he has 2 houses and a boat

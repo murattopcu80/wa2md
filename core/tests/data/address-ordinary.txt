@@ -1,0 +1,62 @@
+# Issue #32, measurement: 40 ordinary sentences and 20 freight lines with street-like words, no street address in them.
+# Written before the rule was tuned; not to be used for tuning. All invented.
+akşam sokakta top oynadık
+bizim sokak yine kazılmış
+cadde bugün çok kalabalıktı
+mahallenin çocukları geldi
+Mahalle maçı kaçta başlıyor
+site yöneticisi aidatı sordu
+Site aidatı 450 lira olmuş
+bu apartmanda asansör yok
+apartman toplantısı saat 20:00
+iki sokak ötede eczane var
+üç blok ileride park ettim
+blok satış yapıyorlar
+yazı bloklarını düzelttim
+kat kat giyin hava soğuk
+bir kat daha boya atalım
+kaç daire kaldı satılık
+daire çizip ortasına yaz
+evin 2 dairesi boş
+no problem abi
+numara 5 kazandı
+Ürün no: 45 mavi, 38 beden
+sıra no 17 sende
+yol çalışması var trafik kilit
+köy yolu çamur olmuş
+sokak lambası yanmıyor
+Sokak hayvanlarına mama aldım
+cadde üstünde dükkan bakıyoruz
+Karşı sokakta fırın açıldı
+arka mahallede elektrik kesik
+haber sitesi yazmış
+alışveriş sitesinden aldım 3 adet
+web sitesi 2 gündür kapalı
+kargo firmasının adresi neydi
+adres: konum atarım
+mail adresi değişti
+bulvar kafede buluşalım
+100 sokak köpeği aşılandı
+3. kat penceresi açık kalmış
+dar sokaktan kamyon geçmez
+Ali sokakta bekliyor
+İstanbul - Ankara 24 ton parsiyel yük
+Gebze OSB yükleme, Konya OSB indirme
+Kadıköy yükleme yarın sabah
+Mersin limanı çıkışlı 26 ton
+Gebze - Kayseri tenteli 13.60 tır lazım
+İkitelli Sanayi Sitesi yükleme
+Nakliyeciler Sitesi önünde bekliyorum
+Ankara yolu kapalı alternatif verin
+Bursa İzmir arası 2 araç boş
+Site içi teslim, kat farkı yok
+evden eve 3 kat asansörlü
+Adana Mersin yolu 5 km kuyruk
+Eskişehir yolu 3 araç bekliyor
+Hadımköy depo no 4 yükleme
+Tuzla mermerciler sitesi 1 palet
+sokak arası teslimat olmaz tır girmez
+Yükleme adresi: Gebze OSB
+Çorlu Trakya parsiyel 5 ton cadde üstü indirme
+Organize sanayi 3. cadde trafiği yoğun
+blok mermer 22 ton Afyon Denizli

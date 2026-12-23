@@ -57,7 +57,7 @@ LABELS = Labels(
     unknown_mark="?",
     masks={"phone": "[phone]", "company": "[company]", "path": "[path]", "email": "[email]", "user": "[user]",
            "password": "[password]", "code": "[code]", "iban": "[iban]", "national_id": "[national-id]",
-           "plate": "[plate]"},
+           "plate": "[plate]", "address": "[address]"},
     cleared_name="[name]", cleared_group="[title]", cleared_number="[number]", cleared_message="[hidden]",
     media="media-{n}{ext}",
     participants="Participants",
@@ -276,6 +276,30 @@ PACK = LanguagePack(
     iban=r"(?<![\w])(?:GB|IE)\d{2} ?[A-Z]{4}(?: ?\d{4}){3} ?\d{2}(?!\d)",     # UK and Irish IBAN
     national_id=NEVER,
     plate=NEVER,
+    address_types=(
+        "street first street road avenue lane boulevard st rd ave ln blvd",
+        "street firstcap drive court close way place terrace square gardens grove hill mews row walk park parkway highway "
+        "crescent dr ct cres sq pl hwy pkwy",
+        "building weakcap house tower towers building apartments mansions"),
+    address_endings=(),
+    address_numbers=("door before no number", "flat before flat apartment apt unit suite", "flat inside ste room rm #", "floor before floor",
+                     "floor counted first second third fourth fifth sixth seventh eighth ninth tenth ground top",
+                     "floor nth floor", "door ordinal st nd rd th", "box whole po_box p_o_box post_office_box"),
+    address_never=("the in on at of and or to for from with this that these my your his its our their every each same which "
+                   "what no some any down up off across along by minute minutes min mins mile miles km hour hours day days "
+                   "week weeks year years people car cars lane lanes way ways more other next star stars wide long open").split(),
+    address_unnamed=(),
+    address_unnamed_ending=NEVER,
+    address_adjective=NEVER,
+    address_listing=(),
+    address_titles=(),
+    address_units=("am pm minutes minute min mins miles mile km mph kph hours hour days day weeks week months years people cars usd gbp "
+                   "eur dollars pounds tonnes tons kg").split(),
+    # a number after them is a house number, also before everyday words ("at 12 high street")
+    address_lead="at to from near visit is live lives living".split(),
+    address_field=("address", "addr"),
+    # UK and US ('SW1A 1AA', 'IL 62704'), and the part of a town behind the street ('Example Avenue NW')
+    address_postcode=r"[A-Za-z]{1,2}\d[A-Za-z\d]? ?\d[A-Za-z]{2}(?!\w)|[A-Z]{2} \d{5}(?:-\d{4})?(?!\w)|(?:[NS][EW]?|[EW])(?![\w'\u2019])",
     dictionary_dir="adlar",
     dictionary_files={"given": ("en-given.txt", "en-given-more.txt"), "surname": "en-surnames.txt", "ambiguous": "en-word-names.txt",
                       "places": "en-places.txt",

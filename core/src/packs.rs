@@ -65,7 +65,7 @@ impl Pack {
         }
         let labels = Labels { person_word: ls("person_word"), person_sep: ls("person_sep"), unknown_mark: ls("unknown_mark"),
                               chat: ls("chat"), media: ls("media"), masks };
-        let need = ["phone", "company", "path", "email", "user", "password", "code", "iban", "national_id", "plate"];
+        let need = ["phone", "company", "path", "email", "user", "password", "code", "iban", "national_id", "plate", "address"];
         if labels.masks.len() != need.len() || need.iter().any(|k| !labels.masks.contains_key(*k)) {
             return Err(format!("pack {code}: label masks incomplete"));
         }

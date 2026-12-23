@@ -128,6 +128,7 @@ STAT_LABEL = {
     "phone": {"en": "phone", "tr": "telefon"}, "email": {"en": "e-mail", "tr": "e-posta"},
     "username": {"en": "username", "tr": "kullanıcı adı"}, "iban": {"en": "iban", "tr": "iban"},
     "national_id": {"en": "national id", "tr": "tckn"}, "plate": {"en": "plate", "tr": "plaka"},
+    "address": {"en": "address", "tr": "adres"},
     "password": {"en": "password", "tr": "parola"}, "code": {"en": "code", "tr": "kod"},
     "place_unclear": {"en": "place/institution unclear", "tr": "yer/kurum belirsiz"}}
 
@@ -391,7 +392,7 @@ MSG = {
     "help_anonymize": {"en": "anonymization (removal of direct identifiers); ON by default, turn off with --no-anonymize. "
                              "Person names become 'Person N', chat/folder/file name 'Chat-N' (N: position in this run), "
                              "phone -> [phone], e-mail -> [email], IBAN -> [iban], national ID -> [national-id], plate -> "
-                             "[plate], trade name (a distinctive name before a sector word such as haulage/freight/logistics "
+                             "[plate], street address -> [address], trade name (a distinctive name before a sector word such as haulage/freight/logistics "
                              "or before a legal form such as Ltd/Limited/Inc/LLC; see docs/anonymization.md) and sector domain name -> "
                              "[company], the path of a link with a masked domain -> [path]; participant "
                              "names (senders and the people in system lines; full name, a first name alone when unambiguous, "
@@ -407,7 +408,7 @@ MSG = {
                        "tr": "anonimleştirme (doğrudan tanımlayıcıların kaldırılması); varsayılan AÇIK, kapatmak için "
                              "--no-anonim. Kişi adları 'Kişi N', sohbet/klasör/dosya adı 'Sohbet-N' (N: bu çalıştırmadaki "
                              "sıra), telefon -> [telefon], e-posta -> [e-posta], IBAN -> [iban], T.C. kimlik no -> [tckn], "
-                             "plaka -> [plaka], ticari ad (nakliyat/nakliye/lojistik/taşımacılık önündeki ad ya da "
+                             "plaka -> [plaka], sokak adresi -> [adres], ticari ad (nakliyat/nakliye/lojistik/taşımacılık önündeki ad ya da "
                              "Ltd./Şti./A.Ş. biçimli ad, ilan imi gerekmeden; kargo/transport/şirketi ile kurulan ad ve küçük "
                              "harfli ad yalnız telefonlu ya da iletişim alanlı ilan mesajında; dışlananlar: genel niteleme "
                              "listesi ve ilan sözlüğü, yalnız yer adı, hitap öbeği; bkz. docs/tr/anonymization.md) ve nakliye alan adı -> "
@@ -1222,7 +1223,7 @@ def process(export, out_dir, args, chat_no=1, ref=None):
 
 REVIEW_DIR = "_inceleme"      # eski konum (<out>/_inceleme); artik varsayilan kullanici durum klasoru, bkz. default_review_dir
 _STAT_ORDER = ["sender", "system_line", "extra_name", "dictionary", "honorific", "mention", "chat_name", "phone",
-               "email", "username", "iban", "national_id", "plate", "password", "code", "place_unclear",
+               "email", "username", "iban", "national_id", "plate", "address", "password", "code", "place_unclear",
                "company", "contact", "signature"]      # the last three: former alphabetical tail, order kept
 _RUN_STAMP = []
 

@@ -41,6 +41,7 @@ fn without_additions(mut got: Value) -> Value {
 fn tab_parity() {
     // the recorded Markdown is older than the suffix rewrite (issue #38), which tests/suffix.rs and tab_options.rs cover
     wa2md_core::suffix::off_for_test(true);
+    wa2md_core::engine::address::off_for_test(true);
     let mut run = Run::new();
     let recs = records("tab.jsonl.gz");
     let (mut n, mut states) = (0usize, std::collections::BTreeMap::new());

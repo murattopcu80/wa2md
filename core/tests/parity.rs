@@ -15,11 +15,13 @@ fn call(q: Value) -> Value {
 
 /// Word lists that a language pack got after the corpus was recorded: a recorded custom pack has them empty (the rule
 /// is off, as it was at the recording).
-const FIELDS_ADDED_SINCE: [&str; 8] = ["unit_names", "unit_subjects", "unit_after", "unit_before", "firm_category",
-                                       "honorific_name_stop", "honorific_name_lookalike", "honorific_name_soft"];
+const FIELDS_ADDED_SINCE: [&str; 18] = ["unit_names", "unit_subjects", "unit_after", "unit_before", "firm_category",
+                                       "honorific_name_stop", "honorific_name_lookalike", "honorific_name_soft",
+                                       "address_types", "address_endings", "address_numbers", "address_never", "address_unnamed",
+                                       "address_titles", "address_units", "address_lead", "address_field", "address_listing"];
 /// The same for regex fields: they never match
-const RULES_ADDED_SINCE: [&str; 4] = ["honorific_name", "honorific_name_ending", "honorific_name_verb",
-                                      "honorific_name_unsure"];
+const RULES_ADDED_SINCE: [&str; 7] = ["honorific_name", "honorific_name_ending", "honorific_name_verb",
+                                      "honorific_name_unsure", "address_unnamed_ending", "address_adjective", "address_postcode"];
 
 struct Run {
     show: usize,
@@ -51,14 +53,14 @@ fn configure(cfg: &Value, packs: &HashMap<String, Value>) -> Value {
 
 #[test]
 fn parity() {
-    replay(false, false);
+    replay(Rule::None);
 }
 
 /// Issue #40: with the title rule, the replay of the whole corpus differs from the record only where a word is a person
 /// label now (or a later label has a new number); prints every newly masked word of the invented corpus, by kind.
 #[test]
 fn the_title_rule_only_adds_masks() {
-    let changed = replay(false, true);
+    let changed = replay(Rule::Titles);
     let mut kinds: std::collections::BTreeMap<(&str, String), usize> = Default::default();
     let mut wrong = Vec::new();
     for (was, now) in &changed {
@@ -135,11 +137,54 @@ fn new_masks(was: &str, now: &str) -> Option<Vec<(String, String)>> {
 /// in such suffixes only: every other byte of every masked text, and the stats and review words, are as recorded.
 #[test]
 fn the_suffix_rewrite_changes_suffixes_only() {
-    let changed = replay(true, false);
+    let changed = replay(Rule::Suffixes);
     let wrong: Vec<&(String, String)> = changed.iter().filter(|(was, now)| !only_suffixes(was, now)).take(20).collect();
     println!("suffix rewrite: {} recorded texts differ", changed.len());
     assert!(changed.len() > 100, "the corpus has Turkish suffixes after labels: {}", changed.len());
     assert!(wrong.is_empty(), "more than a suffix differs: {wrong:#?}");
+}
+
+/// Issue #32: with the address rule, a text of the corpus differs from the record only where a label stands for an
+/// address: the rest is as recorded, the numbers of the person labels too. Prints every covered place.
+#[test]
+fn the_address_rule_only_covers_places() {
+    let changed = replay(Rule::Addresses);
+    let mut places: std::collections::BTreeMap<String, usize> = Default::default();
+    let mut wrong = Vec::new();
+    for (was, now) in &changed {
+        match covered(was, now) {
+            Some(found) => found.into_iter().for_each(|x| *places.entry(x).or_insert(0) += 1),
+            None => wrong.push((was, now)),
+        }
+    }
+    println!("address rule: {} recorded texts differ, {} different places", changed.len(), places.len());
+    for (what, n) in &places {
+        println!("address rule covers: {n} | {what}");
+    }
+    assert!(wrong.is_empty(), "more than an address label differs ({}): {:#?}", wrong.len(), &wrong[..wrong.len().min(20)]);
+}
+
+/// What the address labels of `now` cover in `was`; None: something else differs
+fn covered(was: &str, now: &str) -> Option<Vec<String>> {
+    let now = now.replace("[address]", "[adres]");
+    let mut pieces = now.split("[adres]");
+    let mut rest = was.strip_prefix(pieces.next()?)?;
+    let pieces: Vec<&str> = pieces.collect();
+    let mut found = Vec::new();
+    for (n, x) in pieces.iter().enumerate() {
+        // the apostrophe before an ending that was written onto the last word
+        let at = |x: &str| if n + 1 == pieces.len() { rest.ends_with(x).then(|| rest.len() - x.len()) } else { rest.find(x) };
+        let (x, i) = match at(x) {
+            Some(i) => (*x, i),
+            None => x.strip_prefix('\'').and_then(|y| at(y).map(|i| (y, i)))?,
+        };
+        if i == 0 {
+            return None;
+        }
+        found.push(rest[..i].to_string());
+        rest = &rest[i + x.len()..];
+    }
+    (!found.is_empty()).then_some(found)
 }
 
 /// The two texts are equal except for runs of letters right after a label (and its apostrophe)
@@ -183,12 +228,25 @@ fn only_suffixes(was: &str, now: &str) -> bool {
     }
 }
 
-/// Replay the corpus. `titles`: with the title rule of issue #40, returned like `fit` (its stats and review words are not
-/// compared). `fit`: with the suffix rewrite (issue #38), which the recorded engine did not have; the texts that
-/// then differ from the record are returned as (recorded, now) instead of counted as mismatches.
-fn replay(fit: bool, titles: bool) -> Vec<(String, String)> {
-    wa2md_core::suffix::off_for_test(!fit);
-    wa2md_core::engine::patterns::title_names_off_for_test(!titles);
+/// A rule that the recorded engine did not have
+#[derive(Clone, Copy, PartialEq)]
+enum Rule {
+    None,
+    /// the title rule of issue #40
+    Titles,
+    /// the suffix rewrite of issue #38
+    Suffixes,
+    /// the street addresses of issue #32
+    Addresses,
+}
+
+/// Replay the corpus with one of the later rules on: the texts that then differ from the record are returned as
+/// (recorded, now) instead of counted as mismatches. The stats and review words are compared but for the rules that
+/// change them.
+fn replay(rule: Rule) -> Vec<(String, String)> {
+    wa2md_core::suffix::off_for_test(rule != Rule::Suffixes);
+    wa2md_core::engine::patterns::title_names_off_for_test(rule != Rule::Titles);
+    wa2md_core::engine::address::off_for_test(rule != Rule::Addresses);
     let mut changed = Vec::new();
     let path = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/corpus.jsonl.gz");
     let rd = BufReader::new(GzDecoder::new(std::fs::File::open(path).expect("corpus")));
@@ -218,6 +276,7 @@ fn replay(fit: bool, titles: bool) -> Vec<(String, String)> {
                 assert!(pack[f].is_null(), "recorded pack with a field added later: {f}");
                 pack[f] = json!("(?!)");
             }
+            pack["labels"]["masks"]["address"] = json!("<ad>");
             packs.insert(r["key"].as_str().unwrap().to_string(), pack);
             continue;
         }
@@ -286,7 +345,7 @@ fn replay(fit: bool, titles: bool) -> Vec<(String, String)> {
                                c["count"], r["cfg"]);
             if !got["error"].is_null() {
                 run.diff(idx, &what, &c["r"], &got);
-            } else if let (true, "text", Some(was), Some(now)) = (fit || titles, f, c["r"].as_str(), got["r"].as_str()) {
+            } else if let (true, "text", Some(was), Some(now)) = (rule != Rule::None, f, c["r"].as_str(), got["r"].as_str()) {
                 if was != now {
                     changed.push((was.to_string(), now.to_string()));
                 }
@@ -295,7 +354,7 @@ fn replay(fit: bool, titles: bool) -> Vec<(String, String)> {
             }
         }
         let s = call(json!({"op": "anon_state", "id": id}));
-        if !titles {
+        if !matches!(rule, Rule::Titles | Rule::Addresses) {
             run.diff(idx, "stats", &r["stats"], &s["stats"]);
             run.diff(idx, "review", &r["review"], &s["review"]);
         }

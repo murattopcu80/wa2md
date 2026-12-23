@@ -42,7 +42,7 @@ class DictionaryNameBeforeParticipant(unittest.TestCase):
         self.assertNotRegex(text, r"\bEr\b")                               # kisa soyad (< 4 harf) da kalmaz
         self.assertEqual(got[0], f"Mimar {mert} ile görüştük")              # 'Mimar' sozcuk anlamli: kurallara gore
         self.assertEqual(got[1], f"{selin} {mert} Lisesi")                   # yer adinin icindeki katilimci da maskeli
-        self.assertEqual(got[2], f"Mimar {mert} Caddesi")
+        self.assertEqual(got[2], "Mimar [adres]")                              # street address (#32)
         self.assertEqual(got[3], f"{mert} {selin} geldi")                    # iki katilimci yan yana
         self.assertEqual(got[4], f"Mimar {mert}'in ofisi")                   # ekli bicim
         self.assertRegex(got[5], rf"^dün Kişi \d+ {mert}'e söyledi$")        # onceki ad ayri kisi, birlesmez

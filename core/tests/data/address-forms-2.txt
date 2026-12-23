@@ -1,0 +1,46 @@
+# Issue #32, second measurement: 40 addresses (30 Turkish, 10 English); the address stands between the bars, the text
+# outside them is no part of it. Written before the change after review round 1; counted once, not to be used for tuning.
+# All invented.
+tr||Papatya Mah. Lale Sk. No:14 Kat:2 D:6 Örnekköy/İzmir|
+tr|kargo adresi |menekşe mah 214 sok no 9 d 4 bornova|
+tr||Nergis Sokak 18 kat 1 daire 2 Beşiktaş| yazarsın
+tr|yarın |Sümbül Cad. No 33/4|'e uğra
+tr||ZAMBAK SOKAK NO 7 KAT 3 DAİRE 8 ÜSKÜDAR|
+tr||Karanfil Bulvarı No:120 K:5 D:11|
+tr|ev |leylak sokağı no 3|
+tr||Mimoza Apt. D:4 Lale Sokak No:2|
+tr||Defne Sitesi C Blok K 4 D 16|
+tr||No:8 Akasya Sokak Kadıköy|
+tr||Çamlık Mahallesi 3021. Sokak No: 6/1 Konak/İzmir|
+tr|Adres: |Gülpınar Mah. 5. Cad. 12/7 Çankaya|
+tr||Ihlamur Sk. 22 D.5|
+tr||ihlamur sk no 22 daire 5 3. kat|
+tr||Yasemin Cd. No:41 Kat 2|, zil bozuk
+tr|depo |Manolya Bul. No 9 Nilüfer|
+tr||Kardelen Sok. No.15 K.1 D.2|
+tr||Mah: Papatya, Sok: Lale, No: 4, Kat: 1|
+tr||Örnek Köyü Köy Yolu No 12|
+tr||Begonya Sokak No 5 - Kat 2 - Daire 9|
+tr||papatya mahallesi lale sokak 16 a|
+tr||Zeytin Apartmanı 3. kat 7 numara|
+tr||Şehit Deniz Kaya Caddesi No:88 Osmangazi Bursa|
+tr||Açelya Sokağı No 11 Kapı 3|
+tr||Petunya Mah. Gonca Çıkmazı No 1|
+tr||1207/3 Sokak No 25 Buca|
+tr|biz |Fulya Sokak'ta 19 numarada| oturuyoruz
+tr||Sardunya Sk. No:6, 35000 Bornova|
+tr||A2 Blok Kat 7 Daire 28|
+tr||Gelincik Sokak
+No 13
+Kat 4 Daire 10
+Kadıköy|
+en||14 Maple Street|
+en|we moved to |27 Oakfield Road, Bristol BS1 4XX|
+en||Flat 2, 18 Willow Lane|
+en||305 Cedar Avenue, Apt 7, Springfield, IL 62704|
+en|come to |8 birch close| tonight
+en||Unit 3, 60 Harbour Road|
+en||9A Church Street, Leeds|
+en|Address: |5 The Crescent|
+en|post it to |P.O. Box 77|
+en||1420 W Elm St Apt 9|

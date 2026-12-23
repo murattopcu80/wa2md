@@ -2,6 +2,7 @@
 //! from the active language pack (`Active`, the `@_on_pack` builders of wa2md.py, in the same order).
 //! Every regex SOURCE is built exactly like the Python string.
 
+use super::address::Address;
 use super::rx::Rx;
 use crate::lists::Lists;
 use crate::packs::{Pack, PackData};
@@ -399,6 +400,8 @@ pub struct Active {
     pub url_labels: String,
     pub sig_tail: Rx,
     pub surname_pos: Rx,
+    // street addresses (crate::engine::address)
+    pub addr: Address,
     // dictionaries and caches
     pub lists: Lists,
     key_cache: RefCell<HashMap<String, String>>,
@@ -750,6 +753,7 @@ impl Active {
         let sig_tail = Rx::new(&format!(r"[\s\-\u2013\u2014:.,/|()]*(?:{tel}[\s\-\u2013\u2014:.,/|()]*)*"))?;
         let surname_pos = Rx::new(&format!(r"[ \t]*(?:$|[:\-\u2013\u2014,/|(]|\.(?!\w)|{tel})"))?;
         let lists = Lists::build(&p, data, absent, &ilan, &key)?;
+        let addr = Address::build(&p, &key)?;
         Ok(Active {
             k,
             set_key: set_key.to_string(),
@@ -887,6 +891,7 @@ impl Active {
             url_labels,
             sig_tail,
             surname_pos,
+            addr,
             lists,
             sector_w,
             sector_sfx_w,
@@ -1038,6 +1043,17 @@ impl Active {
         }
         let w = written(base);
         self.lists.f.contains(k) || !(self.hon_name_verb.fullmatch(&w).is_some() || self.inflected_stop(&w))
+    }
+
+    /// Is the word (key `k`) on the lists of everyday words, those of the rule above and of the contact rules?
+    pub fn everyday_listed(&self, k: &str) -> bool {
+        self.hon_name_stop.contains(k) || self.ord_w.contains(k) || self.hon_stop.contains(k) || self.filler.contains(k) || self.takvim.contains(k)
+    }
+
+    /// The same, or such a word with an ending, or a verb form
+    pub fn everyday(&self, base: &str, k: &str) -> bool {
+        let w = written(base);
+        self.everyday_listed(k) || self.hon_name_verb.fullmatch(&w).is_some() || self.inflected_stop(&w)
     }
 
     /// Is the word one of `honorific_name_stop` with an ending? Tries every place where the ending may begin.

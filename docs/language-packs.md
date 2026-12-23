@@ -51,12 +51,13 @@ declaration. Fields are grouped as follows (the field comments say whether a val
 | listings and routes | `listing_places`, `listing_words`, `route_*`, `place_region_kind` | listing vocabulary, route exception |
 | secrets | `secret_keywords*`, `otp_*`, `pin_word`, `units`, `secret_stop`, `code_context` | `[parola]`, `[kod]` |
 | phones and identifiers | `phone_glued_words`, `phone_national(b)`, `phone_extension`, `iban`, `national_id`, `plate` | `[telefon]`, `[iban]`, `[tckn]`, `[plaka]` |
+| street addresses | `address_types`, `address_numbers`, `address_endings`, `address_never`, `address_unnamed`, `address_unnamed_ending`, `address_adjective`, `address_listing`, `address_titles`, `address_units`, `address_lead`, `address_field`, `address_postcode` | `[adres]` (`core/src/engine/address.rs`; an entry of the first two lists is `<group> <form> <word> ...`, the forms are explained at the fields) |
 | dictionaries | `dictionary_dir`, `dictionary_files` (`given`, `surname`, `ambiguous`, `places`) | `name_lists()`, `places()` |
 | labels | `labels: Labels` | every output string |
 
 `Labels` holds the output strings: the chat label (`chat`, with `{n}`), the person label (`person_word` +
 `person_sep` + number, neutral label with `unknown_mark`), the masks (`phone company path email user password code
-iban national_id plate`), the media file name, the header words, the notes, the attachment-kind names, the
+iban national_id plate address`), the media file name, the header words, the notes, the attachment-kind names, the
 attachment-list file and its status words, the WhatsApp Web notes and the review-file suffix.
 
 `phone_national` is the only hook: a function that receives the engine's building blocks (`b.dl(...)` digit classes,
