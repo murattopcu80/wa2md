@@ -500,8 +500,8 @@ impl Look<'_> {
         next += self.sign(next, |c| c == '.') as usize;
         if self.same_line(i, next) && self.is(next, Kind::Word) && !self.after_apostrophe(next) {
             let k = &self.t[next].k;
-            if self.type_at(next).is_some() || self.number_word(next).is_some() || self.l.units.contains(k) || self.a.lists.ilan.contains(k)
-                || (strict && !self.place(next))
+            if self.type_at(next).is_some() || self.number_word(next).is_some() && self.number(next).is_none() || self.l.units.contains(k) || self.a.lists.ilan.contains(k)
+                || (strict && !self.place(next) && self.number(next).is_none())
             {
                 return None;
             }

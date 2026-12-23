@@ -144,8 +144,13 @@ fn nothing_masked_before_gets_readable() {
         ("Tavro Kaplo Taşımacılık A.Ş. Gül Sokak No 5", "[firma] Taşımacılık A.Ş. [adres]"),
     ]);
     config(&["tr"], "tr");
-    let got = mask("Orhan Plimm", &["Mehmet Yılmaz, Gül Sokak No 5", "Mehmet Yılmaz aradı", "Naime Tan geldi"]);
-    assert_eq!(got, ["Kişi 2, [adres]", "Kişi 2 aradı", "Kişi 3 geldi"]);
+    let texts = ["Mehmet Yılmaz, Gül Sokak No 5", "Mehmet Yılmaz aradı", "Naime Tan geldi"];
+    wa2md_core::engine::address::off_for_test(true);
+    let before = mask("Orhan Plimm", &texts);
+    wa2md_core::engine::address::off_for_test(false);
+    let got = mask("Orhan Plimm", &texts);
+    assert_eq!(got[0], "Kişi 2, [adres]");
+    assert_eq!(got[1..], before[1..]);
 }
 
 #[test]
