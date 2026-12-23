@@ -281,7 +281,7 @@ new MutationObserver(ms => ms.forEach(m => m.addedNodes.forEach(n => { if (n.get
 // at which it opens; total: another total in the counter; labels: 'tr' | 'xx' (a language the collector does not know);
 // stop: number of the picture at which Stop is pressed; blank: [numbers]: tiles that are not loaded and have no download button;
 // bare: [message numbers]: own albums without msg-container (issue #41); gif: [numbers]: tiles that are gifs (not loaded; give them in `other` too); redraw: the tiles that are not loaded are drawn anew (other elements) when the viewer opens; noCount: no counter at all; the counter is the text of media-caption (seen on the real page); typed: {number: text}: there stands what a person wrote instead; countOut: 1: the counter has an element of its own and the caption says '2 of 5'; same: {a: b}: picture a shows the address of b; openMs: the viewer opens that long after the click;
-// stopOnClick: Stop is pressed right after that click; stuck: the viewer does not close. window.badPress counts every other button of the viewer.
+// stopOnClick: Stop is pressed right after that click; stopOnFetch: number of the picture at whose reading (fetch) Stop is pressed; stuck: the viewer does not close. window.badPress counts every other button of the viewer.
 let shots = [];
 const shotUrl = {};
 const shot = async n => shotUrl[n] || (shotUrl[n] = await png(210 + n));
@@ -302,6 +302,12 @@ async function albumBody(m) {
   }
   return n > 1 ? '<div data-testid="media-album">' + out + '</div>' : out;
 }
+const pageFetch = window.fetch;
+window.fetch = (...a) => {
+  const F = window.fakeAlbum;
+  if (F && F.stopOnFetch !== undefined && a[0] === shotUrl[F.stopOnFetch]) document.querySelector('#wa-collect-panel button[data-wa=stop]').click();
+  return pageFetch.apply(window, a);
+};
 window.shown = []; window.badPress = 0;      // shown: the pictures the viewer showed, by number
 const LABELS = {en: ['Previous', 'Next', 'Close'], tr: ['Önceki', 'Sonraki', 'Kapat'], xx: ['Edellinen', 'Seuraava', 'Sulje']};
 const rev = m => (window.fakeAlbum.rev || []).includes(m.i);

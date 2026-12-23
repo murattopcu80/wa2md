@@ -370,7 +370,8 @@ class MaskedRound(unittest.TestCase):
 
     def test_tiles_drawn_anew_while_the_viewer_opens_keep_their_places(self):
         # the page replaces a tile when its picture loads; several albums, as the order of removed elements is arbitrary
-        blank = [n for first in range(0, 20, 4) for n in range(first + 1, first + 4)] + [21, 22, 23]
+        # (tile 2 stays: without a loaded tile after the first nothing proves the way)
+        blank = [n for first in range(0, 20, 4) for n in (first, first + 2, first + 3)] + [21, 22]
         (p, got, _), = self.album_rounds(({"msgs": [4] * 5 + [6], "blank": blank, "redraw": 1}, {}))
         want = {i: (None, list(range(4 * i, 4 * i + 4))) for i in range(5)}
         self.assertEqual(got, {**want, 5: self.full(20, 6)})
@@ -445,6 +446,16 @@ class MaskedRound(unittest.TestCase):
         self.assertEqual(typed[1], {0: ({"expected": 9, "fetched": 3, "sure": True}, [0, 2, 3]), 1: (None, [9])})
         self.assertEqual(two[1], {0: (None, [0]), 1: (None, [2, 3]), 3: (None, [4, 5])})
         self.assertEqual(two[0]["collect"]["missing"], 1)
+        # the single picture after the album says '2 of 3', the album behind it shows '3 of 3'
+        for blank, left in (([1, 2], [0]), ([2], [0, 1])):
+            (p, got, _), = self.album_rounds(({"msgs": [3, 1, 3], "rev": [0, 2], "blank": blank, "typed": {"3": "2 of 3"}}, {}))
+            self.assertEqual(got, {0: (None, left), 1: (None, [3]), 2: (None, [4, 5, 6])})
+            shutil.rmtree(os.path.join(self.tmp, "album-0"))
+
+    def test_nothing_is_pressed_after_stop_while_a_picture_is_read(self):
+        (p, got, end), = self.album_rounds(({"msgs": ["a", 9, "b"], "stopOnFetch": 4}, {}))
+        self.assertEqual((end["shown"], got[1][1][:4]), ([0, 1, 2, 3, 4], [0, 1, 2, 3]))
+        self.assertTrue(p["collect"]["run_stopped"])
 
     def test_a_viewer_that_ends_early_or_moves_wrongly_leaves_the_rest_missing(self):
         ends, jump, xx = self.album_rounds(({"msgs": ["a", 9, 2], "ends": 6}, {}), ({"msgs": ["a", 9, 2], "jump": {"5": 1}}, {}), ({"msgs": ["a", 9, 2], "labels": "xx"}, {}))
