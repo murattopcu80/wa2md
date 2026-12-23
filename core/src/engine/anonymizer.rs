@@ -1281,7 +1281,7 @@ impl Anonymizer {
     /// the text too, and every place that the engine or one of them masks is masked; the rest of the text keeps its
     /// characters. The engine itself never sees the plain forms, so nothing it masks depends on them.
     fn masked(&mut self, s: &str, m: Option<usize>, title: bool, cred: bool, count: bool) -> String {
-        let res = self.text_with_addresses(s, m, title, cred, count);
+        let res = self.text_with_addresses(s, m, title, cred, count).0;
         if self.seed.is_none() || PLAIN_OFF.with(|x| x.get()) {
             return res;
         }
@@ -1304,10 +1304,21 @@ impl Anonymizer {
         let mut readers = std::mem::take(&mut self.readers);
         for r in &mut readers {
             let p = plain::reading(&c, r.form).unwrap_or_else(|| Plain { c: c.clone(), at: (0..c.len()).collect() });
-            let out = cv(&r.an.text_with_addresses(&st(&p.c), m, title, cred, false));
-            let mut found: Vec<Sub> = plain::subs(&p.c, &out, &shapes);
-            found.extend(r.an.glued(&c, &p, title, &found, &shapes));
+            let (out, bare) = r.an.text_with_addresses(&st(&p.c), m, title, cred, false);
+            let mut found: Vec<Sub> = plain::subs(&p.c, &cv(bare.as_ref().unwrap_or(&out)), &shapes);
+            let glued = r.an.glued(&c, &p, title, &found, &shapes);
+            found.extend(glued.iter().cloned());
             found.sort_by_key(|x| (x.st, x.en));
+            if bare.is_some() {
+                // a person in an address gets a number as without the address, so the numbers after it stay the same
+                for x in &found {
+                    self.own_labels(r, &x.to, &shapes);
+                }
+                found = plain::subs(&p.c, &cv(&out), &shapes);
+                let own: Vec<Sub> = glued.into_iter().filter(|x| !found.iter().any(|f| f.st <= x.st && x.en <= f.en)).collect();
+                found.extend(own);
+                found.sort_by_key(|x| (x.st, x.en));
+            }
             let mut mine = Vec::with_capacity(found.len());
             for x in found {
                 let (a, b) = plain::origin(&c, &p, x.st, x.en);
@@ -1326,11 +1337,12 @@ impl Anonymizer {
     /// `text_as`, then the street addresses of the text (crate::engine::address, issue #32) as one label each. A label covers
     /// the masks inside it, which count no more; a mask that reaches over an end of the address stays, and so do a
     /// participant's name that looks like a street and the label of a person right before the street name ('Naime Gül Sokak No 5').
-    fn text_with_addresses(&mut self, s: &str, m: Option<usize>, title: bool, cred: bool, count: bool) -> String {
+    /// -> the text, and the text of `text_as` when it has addresses
+    fn text_with_addresses(&mut self, s: &str, m: Option<usize>, title: bool, cred: bool, count: bool) -> (String, Option<String>) {
         let c = cv(s);
         let found = self.a.addresses(&c);
         if found.is_empty() {
-            return self.text_as(s, m, title, cred, count);
+            return (self.text_as(s, m, title, cred, count), None);
         }
         let review = self.review.clone();
         let masked = self.text_as(s, m, title, cred, count);
@@ -1372,7 +1384,7 @@ impl Anonymizer {
         if count {
             self.review_again(review, &out);
         }
-        out
+        (out, Some(masked))
     }
 
     /// Does a replacement hold a label (as after a blank: `Kişi 1`) that `is` holds for?

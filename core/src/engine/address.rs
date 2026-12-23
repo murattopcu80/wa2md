@@ -32,6 +32,11 @@ pub fn find_for_test(text: &str) -> usize {
     crate::api::with_engine(|e| Ok(e.active.addresses(&cv(text)).len())).unwrap_or(0)
 }
 
+/// Test hook: the places of the addresses in a text under the Turkish pack (characters)
+pub fn spans_for_test(text: &str) -> Vec<(usize, usize)> {
+    crate::api::with_engine(|e| Ok(e.active.addresses(&cv(text)).iter().map(|f| (f.st, f.en)).collect())).unwrap_or_default()
+}
+
 /// How many words of a name before a type word are looked at, how many words may stand between a street and its number,
 /// how many places around an address go with it, the longest multi-word entry of a list
 const NAME_WORDS: usize = 4;
@@ -50,8 +55,12 @@ enum Form {
     Short,
     /// an abbreviation that is another word or name too: 'cd', 'sk'
     Loose,
+    /// the same, and it needs its dot: 'bul.'
+    Dotted,
     /// no street by itself: 'sitesi', 'köyü'
     Weak,
+    /// the same, only capitalised: 'House'
+    WeakCap,
     /// weak, and it needs no name: 'köy yolu'
     Bare,
     /// 'blok': its name is a letter or a number
@@ -86,7 +95,10 @@ pub struct Address {
     titles: HashSet<String>,
     units: HashSet<String>,
     field: HashSet<String>,
+    lead: HashSet<String>,
     postcode: Rx,
+    /// the group of the house number
+    door: Group,
 }
 
 impl Address {
@@ -114,7 +126,9 @@ impl Address {
                             "own" => Form::Own,
                             "short" => Form::Short,
                             "loose" => Form::Loose,
+                            "dotted" => Form::Dotted,
                             "weak" => Form::Weak,
+                            "weakcap" => Form::WeakCap,
                             "bare" => Form::Bare,
                             "block" => Form::Block,
                             "first" => Form::First,
@@ -141,6 +155,8 @@ impl Address {
         }
         Ok(Address {
             types, numbers, phrases,
+            door: groups.iter().position(|x| x == "door").map_or(Group::MAX - 1, |x| x as Group),
+            lead: set("address_lead"),
             endings: set("address_endings"),
             never: set("address_never"),
             unnamed: set("address_unnamed"),
@@ -194,8 +210,21 @@ enum Case {
 enum What {
     /// `sure`: enough by itself; `plain`: the word before it is hardly a name ('dar sokak')
     Street { sure: bool, plain: bool, weak: bool, numbered: bool, first: bool },
-    /// `labelled`: with its word ('no 5'); `whole`: enough by itself
-    Number { labelled: bool, whole: bool },
+    Number(Val),
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Val {
+    /// with its word: 'no 5'
+    Labelled,
+    /// the same before a unit: 'daire 120 m2'
+    Unit,
+    /// a house number behind the street: '45/B'
+    Bare,
+    /// belongs to an address only next to its other parts: 'D 3', '2 kat'
+    Loose,
+    /// enough by itself: 'P.O. Box 5'
+    Whole,
 }
 
 /// A part of an address
@@ -343,7 +372,7 @@ impl Look<'_> {
     /// The type word at token i: (group, form, token after it, letters of its ending)
     fn type_at(&self, i: usize) -> Option<(Group, Form, usize, usize)> {
         let (k, j) = self.phrase(i, |k| self.l.types.contains_key(k))?;
-        let takes = |x: (Group, Form)| !matches!(x.1, Form::Short | Form::Loose | Form::First | Form::FirstCap);
+        let takes = |x: (Group, Form)| !matches!(x.1, Form::Short | Form::Loose | Form::Dotted | Form::First | Form::FirstCap);
         let ((g, f), n) = self.l.with_ending(&self.l.types, &k, takes)?;
         Some((g, f, j, n))
     }
@@ -355,6 +384,24 @@ impl Look<'_> {
     }
 
     // ---------------------------------------------------------------- numbers
+    /// 'D 3', 'K:2': a letter of the pack with its number, at token i
+    fn letter_number(&self, i: usize) -> bool {
+        self.is(i, Kind::Word) && self.len(i) == 1 && self.number_word(i).is_some_and(|x| x.1 & LETTER != 0 && self.number_after(x.2).is_some())
+    }
+
+    /// The number at token i belongs to the word after it: '2. kat', '3 nolu', '1453. Sokak'
+    fn led(&self, i: usize) -> bool {
+        let dot = self.sign(i + 1, |c| c == '.') && self.joined(i + 1);
+        let j = i + 1 + dot as usize;
+        self.is(i, Kind::Num) && self.same_line(i, j)
+            && (self.number_word(j).is_some_and(|x| x.1 & if dot { NTH } else { AFTER } != 0) || self.type_at(j).is_some())
+    }
+
+    /// A unit stands at token i ('120 m2', '3 oda'), and no part of an address starts there ('kat 2')
+    fn unit(&self, i: usize) -> bool {
+        self.is(i, Kind::Word) && self.l.units.contains(&self.t[i].k) && self.number(i).is_none()
+    }
+
     /// The house number at token i ('5', '7/2', '45/B', '12A', '5-7'): (token after it, letters glued to it as an ending)
     fn value(&self, i: usize, digits: usize) -> Option<(usize, usize)> {
         if !self.is(i, Kind::Num) || self.len(i) > digits
@@ -366,6 +413,10 @@ impl Look<'_> {
         }
         let mut j = i + 1;
         if self.is(j, Kind::Word) && self.joined(j) {
+            // 'no5d:3', 'no5kat2'
+            if self.letter_number(j) && self.sign(j + 1, |c| c == ':') || self.len(j) > 1 && self.number_word(j).is_some_and(|x| x.1 & (BEFORE | NTH) != 0) {
+                return Some((j, 0));
+            }
             if self.len(j) > 1 || self.case(j) == Case::Lower && self.sign(j + 1, |c| c == ':') {
                 return self.l.endings.contains(&self.t[j].k).then(|| (j, self.len(j)));
             }
@@ -379,7 +430,9 @@ impl Look<'_> {
                 break;
             }
             let short = (self.is(n, Kind::Num) && self.len(n) <= 4) || (self.is(n, Kind::Word) && self.len(n) == 1);
-            if !short || (self.is(n + 1, Kind::Word) && self.joined(n + 1) && self.len(n + 1) > 1) {
+            // 'No 5 / D 3', '5 / 2. kat'
+            let other = self.letter_number(n) || self.is(n, Kind::Num) && !(self.joined(j) && self.joined(n)) && self.led(n);
+            if !short || other || (self.is(n + 1, Kind::Word) && self.joined(n + 1) && self.len(n + 1) > 1) {
                 break;
             }
             j = n + 1;
@@ -387,8 +440,8 @@ impl Look<'_> {
                 j += 1;
             }
         }
-        // '101 A', but not the block of '5 A blok' or a sentence that goes on ('Flat 3 I live')
-        if self.is(j, Kind::Word) && !self.joined(j) && self.same_line(i, j) && self.len(j) == 1 && self.capital(j)
+        // '101 A', but not the flat of '5 D 3', the block of '5 A blok' or a sentence that goes on ('Flat 3 I live')
+        if self.is(j, Kind::Word) && !self.joined(j) && self.same_line(i, j) && self.len(j) == 1 && self.capital(j) && !self.letter_number(j)
             && !(self.same_line(j, j + 1) && (self.sign(j + 1, |c| matches!(c, ':' | '.')) || self.joined(j + 1) && !self.is(j + 1, Kind::Sign)
                  || self.is(j + 1, Kind::Word) && (!self.capital(j + 1) || self.type_at(j + 1).is_some()))) {
             j += 1;
@@ -413,10 +466,11 @@ impl Look<'_> {
     }
 
     fn number(&self, i: usize) -> Option<Part> {
-        let part = |b: usize, ending: usize, g: Group, whole: bool| {
+        let made = |b: usize, ending: usize, g: Group, v: Val| {
             let (en, tail, glued) = self.tail(b, ending);
-            Some(Part { a: i, b, name: i, en, tail, glued, group: g, what: What::Number { labelled: true, whole } })
+            Some(Part { a: i, b, name: i, en, tail, glued, group: g, what: What::Number(v) })
         };
+        let part = |b: usize, ending: usize, g: Group, whole: bool| made(b, ending, g, if whole { Val::Whole } else { Val::Labelled });
         if self.is(i, Kind::Num) {
             // '5 nolu daire', '12 numara', '3. kat', '3rd floor'
             let (mut j, 0) = self.value(i, 5)? else {
@@ -451,10 +505,13 @@ impl Look<'_> {
             return None;
         }
         // 'no 5', 'daire no: 3', 'D:5', 'P.O. Box 5'
-        if self.after_apostrophe(i) || (i > 0 && self.joined(i) && self.is(i - 1, Kind::Num) && self.len(i) > 1) {
+        if self.after_apostrophe(i) {
             return None;
         }
         let (mut g, mut f, mut j, n) = self.number_word(i)?;
+        if i > 0 && self.joined(i) && self.is(i - 1, Kind::Num) && self.len(i) > 1 && self.number_after(j).is_none() {
+            return None;
+        }
         if n > 0 {
             return None;
         }
@@ -477,12 +534,30 @@ impl Look<'_> {
         }
         let v = self.number_after(j)?;
         if f & (BEFORE | WHOLE) == 0 && self.t[v].st > self.t[j - 1].en && v == j {
-            return None; // 'd 5': a single letter needs its colon
+            // 'd 5': a single letter without a colon says nothing by itself
+            let (b, n) = self.value(v, 3).filter(|_| !self.led(v))?;
+            return made(b + (n > 0) as usize, n, g, Val::Loose);
         }
-        match self.value(v, 5) {
-            Some((b, n)) => part(b + (n > 0) as usize, n, g, f & WHOLE != 0),
-            None => None,
+        let (b, n) = self.value(v, 5)?;
+        // 'daire 3. kat' is the third floor, 'daire 3. kat 2' is not
+        if n == 0 && b == v + 1 && self.sign(b, |c| c == '.') && self.joined(b) && self.same_line(v, b + 1) {
+            if let Some((g2, _, b2, n2)) = self.number_word(b + 1).filter(|x| x.1 & NTH != 0) {
+                if self.number_after(b2).and_then(|x| self.value(x, 5)).map_or(true, |x| self.is(x.0, Kind::Word) && self.l.units.contains(&self.t[x.0].k)) {
+                    return made(b2, n2, g2, Val::Labelled);
+                }
+            }
         }
+        let b = b + (n > 0) as usize;
+        let unit = self.same_line(v, b) && self.is(b, Kind::Word) && self.l.units.contains(&self.t[b].k) && self.number_word(b).map_or(true, |x| self.number_after(x.2).is_none());
+        made(b, n, g, if f & WHOLE != 0 { Val::Whole } else if unit { Val::Unit } else { Val::Labelled })
+    }
+
+    /// '3 kat' right after the number of an address
+    fn floor(&self, i: usize) -> Option<Part> {
+        let (j, 0) = self.value(i, 2)? else { return None };
+        let (g, _, b, n) = self.number_word(j).filter(|x| x.1 & NTH != 0 && self.same_line(i, j) && self.number_after(x.2).is_none())?;
+        let (en, tail, glued) = self.tail(b, n);
+        Some(Part { a: i, b, name: i, en, tail, glued, group: g, what: What::Number(Val::Loose) })
     }
 
     /// The number after a word that ends before token j: its token, behind a dot or a colon
@@ -506,14 +581,14 @@ impl Look<'_> {
         next += self.sign(next, |c| c == '.') as usize;
         if self.same_line(i, next) && self.is(next, Kind::Word) && !self.after_apostrophe(next) {
             let k = &self.t[next].k;
-            if self.type_at(next).is_some() || self.number_word(next).is_some() && self.number(next).is_none() || self.l.units.contains(k) || self.a.lists.ilan.contains(k)
+            if self.type_at(next).is_some() || self.number_word(next).is_some() && self.number(next).is_none() || self.unit(next) || self.a.lists.ilan.contains(k) && self.number(next).is_none()
                 || (strict && !self.place(next) && self.number(next).is_none())
             {
                 return None;
             }
         }
         let (en, tail, glued) = self.tail(e, n);
-        Some(Part { a: i, b: e, name: i, en, tail, glued, group: Group::MAX, what: What::Number { labelled: false, whole: false } })
+        Some(Part { a: i, b: e, name: i, en, tail, glued, group: Group::MAX, what: What::Number(Val::Bare) })
     }
 
     // ---------------------------------------------------------------- names and places
@@ -596,12 +671,23 @@ impl Look<'_> {
         let glued = glued && en < tail;
         let apostrophe = tail > en && !glued && ending == 0;
         let make = |a: usize, name: usize, sure: bool, plain: bool, numbered: bool| {
-            let weak = matches!(form, Form::Weak | Form::Bare | Form::Block);
+            let weak = matches!(form, Form::Weak | Form::WeakCap | Form::Bare | Form::Block);
             let first = matches!(form, Form::First | Form::FirstCap);
             Some(Part { a, b, name, en, tail, glued, group, what: What::Street { sure: sure && !weak, plain, weak, numbered, first } })
         };
         if form == Form::Bare {
             return make(i, i, false, false, false);
+        }
+        if form == Form::Dotted && !self.sign(b, |c| c == '.') && !(self.case(i) == Case::Cap && i > 0 && self.capital(i - 1)) {
+            return None;
+        }
+        if matches!(form, Form::Full | Form::Own | Form::Short | Form::Loose | Form::Dotted) && ending == 0
+            && (i == 0 || !self.same_line(i - 1, i) || self.is(i - 1, Kind::Sign)) {
+            if let Some(e) = self.named_after(b) {
+                let (en, tail, glued) = self.tail(e, 0);
+                return Some(Part { a: i, b: e, name: i, en, tail, glued, group,
+                                   what: What::Street { sure: false, plain: false, weak: false, numbered: false, first: false } });
+            }
         }
         // the word or number before it
         let dot = i > 0 && self.sign(i - 1, |c| c == '.') && i > 1 && self.joined(i - 1);
@@ -627,8 +713,8 @@ impl Look<'_> {
             }
             let long = self.len(n) >= 3 || start < n;
             let case = self.case(i);
-            let shown = case == Case::Cap || apostrophe || form == Form::Own || matches!(form, Form::Short | Form::Loose) && self.sign(b, |c| c == '.');
-            let sure = if long { shown || dot || ending > 0 || n < p } else { case == Case::Cap && form != Form::Loose || apostrophe };
+            let shown = case == Case::Cap || apostrophe || form == Form::Own || matches!(form, Form::Short | Form::Loose | Form::Dotted) && self.sign(b, |c| c == '.');
+            let sure = if long { shown || dot || ending > 0 || n < p } else { case == Case::Cap && !matches!(form, Form::Loose | Form::Dotted) || apostrophe };
             return make(start, start, sure, !long && !sure, true);
         }
         if first {
@@ -636,7 +722,8 @@ impl Look<'_> {
                 return Some(x);
             }
         }
-        if !self.is(p, Kind::Word) || self.after_apostrophe(p) || self.type_at(p).is_some_and(|x| x.1 != Form::Weak) {
+        if !self.is(p, Kind::Word) || self.after_apostrophe(p) || self.type_at(p).is_some_and(|x| !matches!(x.1, Form::Weak | Form::WeakCap))
+            || form == Form::WeakCap && !(self.capital(p) && self.capital(i)) {
             return None;
         }
         let (k, case) = (&self.t[p].k, self.case(p));
@@ -656,14 +743,31 @@ impl Look<'_> {
             Form::Own => !self.a.is_sector(k),
             Form::Full => both || apostrophe,
             Form::Short => named(p) || self.sign(b, |c| c == '.'),
-            Form::Loose => case == Case::Cap && self.case(i) == Case::Cap && self.sign(b, |c| c == '.'),
+            Form::Loose | Form::Dotted => case == Case::Cap && self.case(i) == Case::Cap && self.sign(b, |c| c == '.'),
             _ => false,
         };
         let a = match before {
             Some(n) => n,
             None => self.widen(p, prev),
         };
-        make(a, p, sure, hardly, false)
+        // 'Yeni Site No 5' has a name, 'lüks sitede' has none
+        make(a, p, sure, hardly && !(both && matches!(form, Form::Weak | Form::WeakCap)), false)
+    }
+
+    /// The name in a field behind the type word that ends before token b, 'Sokak: Gül': the token after it
+    fn named_after(&self, b: usize) -> Option<usize> {
+        if !self.sign(b, |c| c == ':') || !self.same_line(b, b + 1) {
+            return None;
+        }
+        let mut e = b + 1;
+        while e < b + 1 + NAME_WORDS && self.same_line(b, e) && self.is(e, Kind::Word) && self.type_at(e).is_none()
+            && self.number_word(e).is_none() && self.belongs(e) {
+            e += 1;
+        }
+        if e == b + 1 && self.is(e, Kind::Num) && self.len(e) <= 5 {
+            e += 1;
+        }
+        (e > b + 1).then_some(e)
     }
 
     /// The name of a block: 'A blok', 'B2 blok', '3. blok', 'Lale Blok', 'blok A', 'blok: 3' -> (first token, token after)
@@ -705,7 +809,7 @@ impl Look<'_> {
         if form == Form::FirstCap && !self.capital(i) {
             return None;
         }
-        let (mut j, mut words) = (i, 0);
+        let (mut j, mut words, mut common) = (i, 0, false);
         let ordinal = |x: usize| self.is(x, Kind::Word) && x > 0 && self.joined(x) && self.is(x - 1, Kind::Num)
             && self.number_word(x).map_or(false, |y| y.1 & ORDINAL != 0);
         loop {
@@ -728,22 +832,46 @@ impl Look<'_> {
                 // '12-14', '3/12'
                 let n = if n > 1 && self.sign(n - 1, |c| c == '/' || dash(c)) && self.joined(n) && self.is(n - 2, Kind::Num) { n - 2 } else { n };
                 let cut = n > 0 && self.joined(n) && self.sign(n - 1, |c| ":.,+$\u{a3}\u{20ac}".contains(c));
-                return if words == 0 || cut || self.len(n) > 5 || (n > 1 && self.joined(n) && self.is(n - 1, Kind::Num)) { None } else { make(n, n, true, false, false) };
+                let none = words == 0 || cut || self.len(n) > 5 || (n > 1 && self.joined(n) && self.is(n - 1, Kind::Num));
+                return if none || !self.shown(n, i, common) { None } else { make(n, n, true, false, false) };
             }
             let k = &self.t[p].k;
-            if words == 3 || !self.is(p, Kind::Word) || self.l.never.contains(k) || self.l.units.contains(k) || self.type_at(p).is_some_and(|x| x.1 == Form::First && !self.capital(p))
+            // '7 The Grove'
+            let the = words == 0 && self.case(p) == Case::Cap && self.case(i) == Case::Cap && p > 0 && self.is(p - 1, Kind::Num);
+            if words == 3 || !self.is(p, Kind::Word) || self.l.never.contains(k) && !the || self.l.units.contains(k) || self.type_at(p).is_some_and(|x| x.1 == Form::First && !self.capital(p))
                 || (form == Form::FirstCap && !self.capital(p)) {
                 return None;
             }
+            // an everyday word in lower case, or in a text in capitals, is hardly the name of a street
+            common |= (self.case(p) == Case::Lower || self.case(p) == Case::Upper && self.case(i) == Case::Upper && self.len(p) > 1)
+                && self.a.lists.c.contains(k) && !self.a.lists.g.contains(k);
             (j, words) = (p, words + 1);
         }
+    }
+
+    /// Is the number at token n the house number of the street word at token i? `common`: the name has an everyday word
+    /// ('10 best street food', '12 high street'); a number like a year needs more too ('In 2024 Wall Street crashed').
+    fn shown(&self, n: usize, i: usize, common: bool) -> bool {
+        let after = i + 1 + self.sign(i + 1, |c| c == '.') as usize;
+        let on = self.same_line(i, after);
+        let year = self.len(n) == 4 && (self.c[self.t[n].st..self.t[n].en] < ['2', '1', '0', '0'][..]) && self.c[self.t[n].st..self.t[n].en] >= ['1', '9', '0', '0'][..]
+            && on && self.is(after, Kind::Word) && self.case(after) == Case::Lower;
+        if !common && !year {
+            return true;
+        }
+        let first = n == 0 || !self.same_line(n - 1, n);
+        // 'at 12 high street', 'Address: ...', 'Flat 3, 12 high street'
+        let lead = !first && (self.is(n - 1, Kind::Word) && self.l.lead.contains(&self.t[n - 1].k)
+            || self.sign(n - 1, |c| c == ':') && n > 1 && self.l.field.contains(&self.t[n - 2].k)
+            || self.sign(n - 1, |c| c == ',') && n > 1 && self.is(n - 2, Kind::Num));
+        lead || !year && (first && !on || self.sign(after, |c| c == ',') && self.same_line(i, after + 1) && self.capital(after + 1))
     }
 
     // ---------------------------------------------------------------- chains
     /// Does part `y` continue the address of part `x`?
     fn linked(&self, x: &Part, y: &Part) -> bool {
         let (a, b) = (x.tail, self.t[y.a].st);
-        if b < a {
+        if b < a || y.what == What::Number(Val::Loose) && x.tail > x.en {
             return false;
         }
         let gap = &self.c[a..b];
@@ -751,31 +879,40 @@ impl Look<'_> {
         if gap.len() <= 12 && lines <= 1 && gap.iter().all(|c| uni::is_space(*c) || dash(*c) || ",;./()|\\*".contains(*c)) {
             return true;
         }
+        let from = self.t.partition_point(|t| t.st < a);
+        // 'Gül Sokak Kadıköy No 5'
+        if lines <= 1 && y.a - from <= 2 * BRIDGE && (from..y.a).any(|i| self.is(i, Kind::Word))
+            && (from..y.a).all(|i| self.place(i) && !self.route(i) || self.sign(i, |c| ",/().".contains(c))) {
+            return true;
+        }
         // 'gül sokak eczanenin yanı no 5'
         let street = matches!(x.what, What::Street { plain: false, weak: false, first: false, .. });
-        let number = matches!(y.what, What::Number { labelled: true, whole: false });
-        let from = self.t.partition_point(|t| t.st < a);
+        let number = matches!(y.what, What::Number(Val::Labelled | Val::Unit));
         street && number && lines == 0 && y.a - from <= BRIDGE + 1
             && (from..y.a).all(|i| self.is(i, Kind::Word) && !self.l.never.contains(&self.t[i].k) || self.sign(i, |c| c == ','))
     }
 
     /// Is the chain an address? `field`: it stands after 'Adres:'
     fn enough(&self, chain: &[Part], field: bool) -> bool {
-        let (mut labelled, mut bare) = (Vec::new(), false);
+        // numbers with their word, by group; the house number; any number
+        let (mut labelled, mut door, mut any, mut loose) = (Vec::new(), false, false, 0);
         let mut streets: Vec<(Group, bool)> = Vec::new(); // group, it can carry a second one
-        let (mut some, mut weak, mut numbered) = (false, false, false);
+        let (mut some, mut weak, mut numbered, mut plain_one) = (false, false, false, false);
         for p in chain {
             match p.what {
-                What::Number { whole: true, .. } | What::Street { sure: true, .. } => return true,
-                What::Number { labelled: true, .. } => {
-                    if !labelled.contains(&p.group) {
+                What::Number(Val::Whole) | What::Street { sure: true, .. } => return true,
+                What::Number(v) => {
+                    any = true;
+                    loose += (v == Val::Loose) as usize;
+                    door |= v == Val::Bare || v != Val::Loose && p.group == self.l.door;
+                    if v == Val::Labelled && !labelled.contains(&p.group) {
                         labelled.push(p.group);
                     }
                 }
-                What::Number { .. } => bare = true,
                 What::Street { plain, weak: w, numbered: n, first, .. } => {
-                    some |= !w;
-                    weak |= w;
+                    some |= !w && !plain;
+                    weak |= w && !plain;
+                    plain_one |= plain;
                     numbered |= n && plain;
                     if !plain && !first {
                         streets.push((p.group, !w || self.type_is_block(p)));
@@ -784,8 +921,9 @@ impl Look<'_> {
             }
         }
         let groups = streets.iter().any(|x| x.1) && streets.iter().any(|x| x.0 != streets[0].0);
-        (some && (!labelled.is_empty() || bare || field)) || (weak && (!labelled.is_empty() || field)) || groups
-            || (numbered && !streets.is_empty()) || labelled.len() > 1
+        // a flat without a street or a building ('3. kat 5 nolu daire') is no address, and a listing has the same words
+        (some && (any || field)) || (weak && (!labelled.is_empty() || loose > 1 || field)) || (plain_one && (door || field)) || groups
+            || (numbered && !streets.is_empty()) || labelled.len() > if field || plain_one { 1 } else { 2 }
     }
 
     fn type_is_block(&self, p: &Part) -> bool {
@@ -800,7 +938,7 @@ impl Look<'_> {
 
     /// The end of the places and the postcode after an address that ends before token `b`: the token after them
     fn after(&self, mut b: usize) -> usize {
-        for _ in 0..PLACES {
+        for n in 0..PLACES {
             // blanks, a comma, a slash or a new line between them
             let mut i = b + self.sign(b, |c| matches!(c, ',' | '/' | '(' | '.' | '-')) as usize;
             i += (i == b + 1 && self.sign(b, |c| c == '.') && self.sign(i, |c| c == ',')) as usize;
@@ -809,6 +947,11 @@ impl Look<'_> {
             // a full stop ends the address, the dot of an abbreviation does not ('Gül Sk. Kadıköy', 'Rose St., London')
             let stop = self.sign(b, |c| c == '-') || self.sign(b, |c| c == '.') && i == b + 1 && !self.abbreviated(b - 1);
             if t.line > self.t[b - 1].line + 1 || stop && !self.is(i, Kind::Num) {
+                break;
+            }
+            // 'Gebze Kayseri 24 ton' is a route: the second place belongs to it only when the line ends there
+            if n > 0 && i == b && !new_line && self.place(i) && self.same_line(i, i + 1)
+                && (self.is(i + 1, Kind::Num) || self.place(i + 1) || self.is(i + 1, Kind::Word) && (self.a.lists.ilan.contains(&self.t[i + 1].k) || self.l.units.contains(&self.t[i + 1].k))) {
                 break;
             }
             let slash = self.sign(b, |c| c == '/');
@@ -829,7 +972,7 @@ impl Look<'_> {
     }
 
     fn abbreviated(&self, i: usize) -> bool {
-        self.type_at(i).map_or(false, |t| matches!(t.1, Form::Short | Form::Loose))
+        self.type_at(i).map_or(false, |t| matches!(t.1, Form::Short | Form::Loose | Form::Dotted))
     }
 
     /// A postcode, a place or 'Place/Place' at token i: the token after it
@@ -874,8 +1017,12 @@ impl Look<'_> {
         (slash && self.capital(i) || self.place(i) && !ends(i)).then_some(i + 1)
     }
 
-    /// The first token of the places before an address, over a comma or a slash: 'Kadıköy, Gül Sokak No 5'
-    fn before(&self, mut a: usize) -> usize {
+    /// The first token of the places before an address, over a comma or a slash: 'Kadıköy, Gül Sokak No 5'; `number`: it
+    /// starts with a number, then also over a blank: 'Kadıköy No 5 Gül Sokak'
+    fn before(&self, mut a: usize, number: bool) -> usize {
+        if let Some(p) = a.checked_sub(1).filter(|p| number && self.same_line(*p, a) && self.place(*p) && !self.route(*p) && !self.after_apostrophe(*p)) {
+            a = p;
+        }
         for _ in 0..PLACES {
             let Some(p) = a.checked_sub(2).filter(|_| self.sign(a - 1, |c| c == ',' || c == '/')) else { break };
             if !self.place(p) || !self.same_line(p, a) || self.route(p) || self.after_apostrophe(p) {
@@ -928,6 +1075,14 @@ impl Active {
                     parts.push(p);
                     continue;
                 }
+                // 'no 5 3 kat'
+                if s.is(i, Kind::Num) && parts.last().is_some_and(|p| matches!(p.what, What::Number(_)) && p.tail == p.en && (p.b == i || p.b + 1 == i && s.sign(p.b, |c| c == ','))) {
+                    if let Some(p) = s.floor(i) {
+                        i = p.b;
+                        parts.push(p);
+                        continue;
+                    }
+                }
             }
             i += 1;
         }
@@ -954,7 +1109,7 @@ impl Active {
             }
             let last = &chain[chain.len() - 1];
             let floor = out.last().map_or(0, |f| f.en);
-            let start = s.t[s.before(a)].st.max(floor);
+            let start = s.t[s.before(a, !street(&chain[0]))].st.max(floor);
             let (mut en, mut glued) = (last.en, last.glued);
             if last.tail == last.en {
                 let e = s.after(last.b);

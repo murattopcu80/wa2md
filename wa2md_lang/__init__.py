@@ -226,7 +226,8 @@ class LanguagePack:
     # a word of several parts is written with "_" ("p_o_box"). One address holds at most one street of each group.
     address_types: Sequence[str]    # words for a street, a building, a block. Forms: full (sokak), own (with the possessive
     #                                 after a name: sokağı), short (abbreviation), loose (an abbreviation that is another word
-    #                                 too: cd), weak (no address without a number: sitesi), bare (weak, needs no name),
+    #                                 too: cd), dotted (loose, and it needs its dot: bul.), weak (no address without a
+    #                                 number: sitesi), weakcap (weak, only capitalised: house), bare (weak, needs no name),
     #                                 block, first (the house number stands before the name: street), firstcap (the same,
     #                                 only capitalised: drive)
     address_endings: Sequence[str]  # case endings that such a word takes without an apostrophe
@@ -238,6 +239,7 @@ class LanguagePack:
     address_unnamed_ending: str     # regex, key form: the same by ending (a word in the genitive)
     address_titles: Sequence[str]   # words in front of a name in a street name, also before a dot (Dr. Ali Sk.)
     address_units: Sequence[str]    # words after a number that is no house number (3 days)
+    address_lead: Sequence[str]     # words right before a house number (at 12 high street)
     address_field: Sequence[str]    # words before a colon that announce an address
     address_postcode: str           # regex: postcode, matched after an address
 

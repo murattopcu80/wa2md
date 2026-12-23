@@ -279,7 +279,8 @@ PACK = LanguagePack(
     address_types=(
         "street first street road avenue lane boulevard st rd ave ln blvd",
         "street firstcap drive court close way place terrace square gardens grove hill mews row walk park parkway highway "
-        "crescent dr ct cres sq pl hwy pkwy"),
+        "crescent dr ct cres sq pl hwy pkwy",
+        "building weakcap house tower towers building apartments mansions"),
     address_endings=(),
     address_numbers=("door before no number", "flat before flat apartment apt unit suite", "floor before floor",
                      "floor nth floor", "door ordinal st nd rd th", "box whole po_box p_o_box post_office_box"),
@@ -289,8 +290,10 @@ PACK = LanguagePack(
     address_unnamed=(),
     address_unnamed_ending=NEVER,
     address_titles=(),
-    address_units=("am pm minutes minute min mins miles mile km hours hour days day weeks week months years people cars usd gbp "
+    address_units=("am pm minutes minute min mins miles mile km mph kph hours hour days day weeks week months years people cars usd gbp "
                    "eur dollars pounds tonnes tons kg").split(),
+    # a number after them is a house number, also before everyday words ("at 12 high street")
+    address_lead="at to from near visit is".split(),
     address_field=("address", "addr"),
     # UK and US ('SW1A 1AA', 'IL 62704')
     address_postcode=r"[A-Z]{1,2}\d[A-Z\d]? ?\d[A-Z]{2}(?!\w)|[A-Z]{2} \d{5}(?:-\d{4})?(?!\w)",

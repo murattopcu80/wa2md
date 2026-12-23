@@ -361,7 +361,7 @@ fn an_address_changes_no_person_number() {
 fn second_measurement() {
     let lines = |t: &'static str| t.split('\n').skip_while(|l| l.starts_with('#')).collect::<Vec<_>>().join("\n");
     let (mut wrong, mut whole, mut partly, mut missed) = (Vec::new(), 0, Vec::new(), Vec::new());
-    let mut run = |pack: &str, text: &str| {
+    let run = |pack: &str, text: &str| {
         config(&[pack], pack);
         mask("Orhan Plimm", &[text]).remove(0)
     };

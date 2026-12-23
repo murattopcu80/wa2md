@@ -593,19 +593,19 @@ PACK = LanguagePack(
               r"(?:[1-9]\d{1,3}(?!\w)|0\d{1,3}(?!\w)(?![ \-.]\d))",
     # ---- street addresses (issue #32): group, form, words; see wa2md_lang.LanguagePack
     address_types=(
-        "area full mahalle", "area own mahallesi", "area short mah mh mahl", "area weak köyü mevkii mezrası",
-        "street full sokak sokağa sokağın", "street own sokağı çıkmazı", "street loose sok sk",
-        "road full cadde bulvar", "road own caddesi bulvarı", "road short cad cadd blv bulv", "road loose cd", "road weak yolu",
+        "area full mahalle", "area own mahallesi", "area short mah mh mahl", "area weak köyü mevkii mevki mvk mezrası",
+        "street full sokak sokağa sokağın", "street own sokağı çıkmazı", "street short çkm", "street loose sok sk", "street dotted çık",
+        "road full cadde bulvar", "road own caddesi bulvarı", "road short cad cadd blv bulv", "road loose cd", "road dotted bul", "road weak yolu meydanı",
         "road bare köy_yolu",
-        "building full apartman", "building own apartmanı", "building short apt", "building loose ap",
-        "building weak site sitesi evleri konutları rezidans residence plaza iş_merkezi iş_hanı",
-        "building bare küme_evler küme_evleri", "block block blok bloğu"),
+        "building full apartman", "building own apartmanı", "building short apt aprt", "building loose ap",
+        "building weak site sitesi sit evleri konutları rezidans residence plaza iş_merkezi iş_hanı",
+        "building bare küme_evler küme_evleri", "block block blok bloğu blk bl"),
     address_endings=("a e ya ye na ne ı yı yi nı ni da de ta te nda nde dan den tan ten ndan nden ın in nın nin la le yla yle "
                      "daki deki taki teki ndaki ndeki dayım deyim tayım teyim dayız deyiz tayız teyiz").split(),
     address_numbers=(
-        "door before no numara nu", "door letter n", "door after nolu numaralı numara no_lu", "door with kapı bina dış iç ev",
-        "floor before kat", "floor letter k", "floor nth kat", "floor named zemin bodrum giriş çatı asma teras",
-        "flat before daire dai", "flat letter d", "box whole posta_kutusu p_k"),
+        "door before no numara numarası nu nr num", "door letter n", "door after nolu numaralı numara no_lu", "door with kapı bina dış iç ev",
+        "floor before kat kt", "floor letter k", "floor nth kat", "floor named zemin bodrum bahçe giriş çatı asma teras",
+        "flat before daire dai dair", "flat letter d", "box whole posta_kutusu p_k"),
     # no names, whatever follows
     address_never=(
         "bu şu o her hangi hiç aynı bir iki üç dört beş altı yedi sekiz dokuz on kaç tek çift tüm bütün bazı birkaç birçok çok "
@@ -622,6 +622,7 @@ PACK = LanguagePack(
     address_units=(
         "araç kişi ton gün saat dakika dk saniye sn tl try lira euro usd eur dolar adet tane kat km metre mt m m2 yıl ay hafta kere "
         "kez defa ev dükkan puan yaş yaşında oda arsa kg kilo cm gr lt litre ders maç gol").split(),
+    address_lead=(),
     address_field="adres adresi adresim adresimiz adresiniz".split(),
     address_postcode=r"(?:0[1-9]|[1-7]\d|8[01])\d{3}(?!\d)",
     dictionary_dir="adlar",

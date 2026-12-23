@@ -15,6 +15,14 @@
 "address",
 "addr"
 ],
+"address_lead": [
+"at",
+"to",
+"from",
+"near",
+"visit",
+"is"
+],
 "address_never": [
 "the",
 "in",
@@ -93,7 +101,8 @@
 "address_titles": [],
 "address_types": [
 "street first street road avenue lane boulevard st rd ave ln blvd",
-"street firstcap drive court close way place terrace square gardens grove hill mews row walk park parkway highway crescent dr ct cres sq pl hwy pkwy"
+"street firstcap drive court close way place terrace square gardens grove hill mews row walk park parkway highway crescent dr ct cres sq pl hwy pkwy",
+"building weakcap house tower towers building apartments mansions"
 ],
 "address_units": [
 "am",
@@ -105,6 +114,8 @@
 "miles",
 "mile",
 "km",
+"mph",
+"kph",
 "hours",
 "hour",
 "days",
@@ -1155,6 +1166,7 @@
 "adresimiz",
 "adresiniz"
 ],
+"address_lead": [],
 "address_never": [
 "bu",
 "şu",
@@ -1225,15 +1237,15 @@
 "ne"
 ],
 "address_numbers": [
-"door before no numara nu",
+"door before no numara numarası nu nr num",
 "door letter n",
 "door after nolu numaralı numara no_lu",
 "door with kapı bina dış iç ev",
-"floor before kat",
+"floor before kat kt",
 "floor letter k",
 "floor nth kat",
-"floor named zemin bodrum giriş çatı asma teras",
-"flat before daire dai",
+"floor named zemin bodrum bahçe giriş çatı asma teras",
+"flat before daire dai dair",
 "flat letter d",
 "box whole posta_kutusu p_k"
 ],
@@ -1266,23 +1278,26 @@
 "area full mahalle",
 "area own mahallesi",
 "area short mah mh mahl",
-"area weak köyü mevkii mezrası",
+"area weak köyü mevkii mevki mvk mezrası",
 "street full sokak sokağa sokağın",
 "street own sokağı çıkmazı",
+"street short çkm",
 "street loose sok sk",
+"street dotted çık",
 "road full cadde bulvar",
 "road own caddesi bulvarı",
 "road short cad cadd blv bulv",
 "road loose cd",
-"road weak yolu",
+"road dotted bul",
+"road weak yolu meydanı",
 "road bare köy_yolu",
 "building full apartman",
 "building own apartmanı",
-"building short apt",
+"building short apt aprt",
 "building loose ap",
-"building weak site sitesi evleri konutları rezidans residence plaza iş_merkezi iş_hanı",
+"building weak site sitesi sit evleri konutları rezidans residence plaza iş_merkezi iş_hanı",
 "building bare küme_evler küme_evleri",
-"block block blok bloğu"
+"block block blok bloğu blk bl"
 ],
 "address_units": [
 "araç",
@@ -4998,6 +5013,14 @@
 "address",
 "addr"
 ],
+"address_lead": [
+"at",
+"to",
+"from",
+"near",
+"visit",
+"is"
+],
 "address_never": [
 "the",
 "in",
@@ -5076,7 +5099,8 @@
 "address_titles": [],
 "address_types": [
 "street first street road avenue lane boulevard st rd ave ln blvd",
-"street firstcap drive court close way place terrace square gardens grove hill mews row walk park parkway highway crescent dr ct cres sq pl hwy pkwy"
+"street firstcap drive court close way place terrace square gardens grove hill mews row walk park parkway highway crescent dr ct cres sq pl hwy pkwy",
+"building weakcap house tower towers building apartments mansions"
 ],
 "address_units": [
 "am",
@@ -5088,6 +5112,8 @@
 "miles",
 "mile",
 "km",
+"mph",
+"kph",
 "hours",
 "hour",
 "days",
@@ -6140,6 +6166,14 @@
 "address",
 "addr"
 ],
+"address_lead": [
+"at",
+"to",
+"from",
+"near",
+"visit",
+"is"
+],
 "address_never": [
 "the",
 "in",
@@ -6218,7 +6252,8 @@
 "address_titles": [],
 "address_types": [
 "street first street road avenue lane boulevard st rd ave ln blvd",
-"street firstcap drive court close way place terrace square gardens grove hill mews row walk park parkway highway crescent dr ct cres sq pl hwy pkwy"
+"street firstcap drive court close way place terrace square gardens grove hill mews row walk park parkway highway crescent dr ct cres sq pl hwy pkwy",
+"building weakcap house tower towers building apartments mansions"
 ],
 "address_units": [
 "am",
@@ -6230,6 +6265,8 @@
 "miles",
 "mile",
 "km",
+"mph",
+"kph",
 "hours",
 "hour",
 "days",
@@ -7342,6 +7379,14 @@
 "address",
 "addr"
 ],
+"address_lead": [
+"at",
+"to",
+"from",
+"near",
+"visit",
+"is"
+],
 "address_never": [
 "bu",
 "şu",
@@ -7475,15 +7520,15 @@
 "open"
 ],
 "address_numbers": [
-"door before no numara nu",
+"door before no numara numarası nu nr num",
 "door letter n",
 "door after nolu numaralı numara no_lu",
 "door with kapı bina dış iç ev",
-"floor before kat",
+"floor before kat kt",
 "floor letter k",
 "floor nth kat",
-"floor named zemin bodrum giriş çatı asma teras",
-"flat before daire dai",
+"floor named zemin bodrum bahçe giriş çatı asma teras",
+"flat before daire dai dair",
 "flat letter d",
 "box whole posta_kutusu p_k",
 "door before no number",
@@ -7522,25 +7567,29 @@
 "area full mahalle",
 "area own mahallesi",
 "area short mah mh mahl",
-"area weak köyü mevkii mezrası",
+"area weak köyü mevkii mevki mvk mezrası",
 "street full sokak sokağa sokağın",
 "street own sokağı çıkmazı",
+"street short çkm",
 "street loose sok sk",
+"street dotted çık",
 "road full cadde bulvar",
 "road own caddesi bulvarı",
 "road short cad cadd blv bulv",
 "road loose cd",
-"road weak yolu",
+"road dotted bul",
+"road weak yolu meydanı",
 "road bare köy_yolu",
 "building full apartman",
 "building own apartmanı",
-"building short apt",
+"building short apt aprt",
 "building loose ap",
-"building weak site sitesi evleri konutları rezidans residence plaza iş_merkezi iş_hanı",
+"building weak site sitesi sit evleri konutları rezidans residence plaza iş_merkezi iş_hanı",
 "building bare küme_evler küme_evleri",
-"block block blok bloğu",
+"block block blok bloğu blk bl",
 "street first street road avenue lane boulevard st rd ave ln blvd",
-"street firstcap drive court close way place terrace square gardens grove hill mews row walk park parkway highway crescent dr ct cres sq pl hwy pkwy"
+"street firstcap drive court close way place terrace square gardens grove hill mews row walk park parkway highway crescent dr ct cres sq pl hwy pkwy",
+"building weakcap house tower towers building apartments mansions"
 ],
 "address_units": [
 "araç",
@@ -7597,6 +7646,8 @@
 "mins",
 "miles",
 "mile",
+"mph",
+"kph",
 "hours",
 "hour",
 "days",
@@ -11948,6 +11999,14 @@
 "address",
 "addr"
 ],
+"address_lead": [
+"at",
+"to",
+"from",
+"near",
+"visit",
+"is"
+],
 "address_never": [
 "bu",
 "şu",
@@ -12081,15 +12140,15 @@
 "open"
 ],
 "address_numbers": [
-"door before no numara nu",
+"door before no numara numarası nu nr num",
 "door letter n",
 "door after nolu numaralı numara no_lu",
 "door with kapı bina dış iç ev",
-"floor before kat",
+"floor before kat kt",
 "floor letter k",
 "floor nth kat",
-"floor named zemin bodrum giriş çatı asma teras",
-"flat before daire dai",
+"floor named zemin bodrum bahçe giriş çatı asma teras",
+"flat before daire dai dair",
 "flat letter d",
 "box whole posta_kutusu p_k",
 "door before no number",
@@ -12128,25 +12187,29 @@
 "area full mahalle",
 "area own mahallesi",
 "area short mah mh mahl",
-"area weak köyü mevkii mezrası",
+"area weak köyü mevkii mevki mvk mezrası",
 "street full sokak sokağa sokağın",
 "street own sokağı çıkmazı",
+"street short çkm",
 "street loose sok sk",
+"street dotted çık",
 "road full cadde bulvar",
 "road own caddesi bulvarı",
 "road short cad cadd blv bulv",
 "road loose cd",
-"road weak yolu",
+"road dotted bul",
+"road weak yolu meydanı",
 "road bare köy_yolu",
 "building full apartman",
 "building own apartmanı",
-"building short apt",
+"building short apt aprt",
 "building loose ap",
-"building weak site sitesi evleri konutları rezidans residence plaza iş_merkezi iş_hanı",
+"building weak site sitesi sit evleri konutları rezidans residence plaza iş_merkezi iş_hanı",
 "building bare küme_evler küme_evleri",
-"block block blok bloğu",
+"block block blok bloğu blk bl",
 "street first street road avenue lane boulevard st rd ave ln blvd",
-"street firstcap drive court close way place terrace square gardens grove hill mews row walk park parkway highway crescent dr ct cres sq pl hwy pkwy"
+"street firstcap drive court close way place terrace square gardens grove hill mews row walk park parkway highway crescent dr ct cres sq pl hwy pkwy",
+"building weakcap house tower towers building apartments mansions"
 ],
 "address_units": [
 "araç",
@@ -12203,6 +12266,8 @@
 "mins",
 "miles",
 "mile",
+"mph",
+"kph",
 "hours",
 "hour",
 "days",
@@ -16551,6 +16616,7 @@
 "adresimiz",
 "adresiniz"
 ],
+"address_lead": [],
 "address_never": [
 "bu",
 "şu",
@@ -16621,15 +16687,15 @@
 "ne"
 ],
 "address_numbers": [
-"door before no numara nu",
+"door before no numara numarası nu nr num",
 "door letter n",
 "door after nolu numaralı numara no_lu",
 "door with kapı bina dış iç ev",
-"floor before kat",
+"floor before kat kt",
 "floor letter k",
 "floor nth kat",
-"floor named zemin bodrum giriş çatı asma teras",
-"flat before daire dai",
+"floor named zemin bodrum bahçe giriş çatı asma teras",
+"flat before daire dai dair",
 "flat letter d",
 "box whole posta_kutusu p_k"
 ],
@@ -16662,23 +16728,26 @@
 "area full mahalle",
 "area own mahallesi",
 "area short mah mh mahl",
-"area weak köyü mevkii mezrası",
+"area weak köyü mevkii mevki mvk mezrası",
 "street full sokak sokağa sokağın",
 "street own sokağı çıkmazı",
+"street short çkm",
 "street loose sok sk",
+"street dotted çık",
 "road full cadde bulvar",
 "road own caddesi bulvarı",
 "road short cad cadd blv bulv",
 "road loose cd",
-"road weak yolu",
+"road dotted bul",
+"road weak yolu meydanı",
 "road bare köy_yolu",
 "building full apartman",
 "building own apartmanı",
-"building short apt",
+"building short apt aprt",
 "building loose ap",
-"building weak site sitesi evleri konutları rezidans residence plaza iş_merkezi iş_hanı",
+"building weak site sitesi sit evleri konutları rezidans residence plaza iş_merkezi iş_hanı",
 "building bare küme_evler küme_evleri",
-"block block blok bloğu"
+"block block blok bloğu blk bl"
 ],
 "address_units": [
 "araç",
@@ -20449,6 +20518,7 @@
 "adresimiz",
 "adresiniz"
 ],
+"address_lead": [],
 "address_never": [
 "bu",
 "şu",
@@ -20519,15 +20589,15 @@
 "ne"
 ],
 "address_numbers": [
-"door before no numara nu",
+"door before no numara numarası nu nr num",
 "door letter n",
 "door after nolu numaralı numara no_lu",
 "door with kapı bina dış iç ev",
-"floor before kat",
+"floor before kat kt",
 "floor letter k",
 "floor nth kat",
-"floor named zemin bodrum giriş çatı asma teras",
-"flat before daire dai",
+"floor named zemin bodrum bahçe giriş çatı asma teras",
+"flat before daire dai dair",
 "flat letter d",
 "box whole posta_kutusu p_k"
 ],
@@ -20560,23 +20630,26 @@
 "area full mahalle",
 "area own mahallesi",
 "area short mah mh mahl",
-"area weak köyü mevkii mezrası",
+"area weak köyü mevkii mevki mvk mezrası",
 "street full sokak sokağa sokağın",
 "street own sokağı çıkmazı",
+"street short çkm",
 "street loose sok sk",
+"street dotted çık",
 "road full cadde bulvar",
 "road own caddesi bulvarı",
 "road short cad cadd blv bulv",
 "road loose cd",
-"road weak yolu",
+"road dotted bul",
+"road weak yolu meydanı",
 "road bare köy_yolu",
 "building full apartman",
 "building own apartmanı",
-"building short apt",
+"building short apt aprt",
 "building loose ap",
-"building weak site sitesi evleri konutları rezidans residence plaza iş_merkezi iş_hanı",
+"building weak site sitesi sit evleri konutları rezidans residence plaza iş_merkezi iş_hanı",
 "building bare küme_evler küme_evleri",
-"block block blok bloğu"
+"block block blok bloğu blk bl"
 ],
 "address_units": [
 "araç",

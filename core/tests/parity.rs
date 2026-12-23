@@ -18,7 +18,7 @@ fn call(q: Value) -> Value {
 const FIELDS_ADDED_SINCE: [&str; 16] = ["unit_names", "unit_subjects", "unit_after", "unit_before", "firm_category",
                                        "honorific_name_stop", "honorific_name_lookalike", "honorific_name_soft",
                                        "address_types", "address_endings", "address_numbers", "address_never", "address_unnamed",
-                                       "address_titles", "address_units", "address_field"];
+                                       "address_titles", "address_units", "address_lead", "address_field"];
 /// The same for regex fields: they never match
 const RULES_ADDED_SINCE: [&str; 6] = ["honorific_name", "honorific_name_ending", "honorific_name_verb",
                                       "honorific_name_unsure", "address_unnamed_ending", "address_postcode"];
