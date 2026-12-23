@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- WhatsApp Web collector: of a picture that had just arrived, the rough preview was saved and counted as fetched. The collector now takes the picture itself, and one that does not get beyond its preview counts as missing ([#52](../../issues/52)).
 - `tab_round` with `attachments`: files that did not arrive ended the attempts for all kinds of attachments, now only for their own kind; and with `until_iso` files of newer messages, which the round does not return, are no longer fetched.
 - WhatsApp Web collector: on the Turkish page the pictures of an album behind the `+N` tile were missing, because the viewer's button is called `İleri` there. The entry **İndir** of the message menu is found by its word alone, without the name of its icon.
 - WhatsApp Web collector: in some albums the viewer's counter runs up with **Previous** instead of **Next**, and only the four pictures of the tiles were saved. The collector now finds the direction for each album.
@@ -18,6 +19,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- `tab_round` with `attachments`: the reason `viewer_stuck` for the rest of an album whose viewer does not move.
 - `tab_round` with `attachments`: `collect.failed` counts the attachments that failed by the step at which they ended.
 - `wa_web.tab_round(attachments=...)` also reads documents, voice messages, audio, video and stickers; files get neutral names (`media-<n>.<ext>`), the original name never leaves the tab, and every message says why an attachment was not saved. Text taken from an attachment goes back in with `transcripts=` and is masked and checked like the message itself. Off by default; the files themselves are not anonymized ([#34](../../issues/34)).
 - WhatsApp Web collector: the message text and the chat name are sealed (encrypted) in the tab before a bundle is downloaded, with a one-time key kept in the user state folder; `import` opens them in memory, masks them with the one anonymizer and deletes the key after a successful run, so no readable chat text reaches the disk ([#21](../../issues/21)). In-browser masking was not built (reasons in #21).

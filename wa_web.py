@@ -775,7 +775,7 @@ def tab_round(page, chat, boundary=None, lang="tr", packs=None, media_dir=None, 
     attachments (issue #34; None: photos and the media the viewer shows, as before): {} or {max_mb, kinds, wait_seconds}:
     documents, voice messages, audio and video are read too, through WhatsApp's own Download item (nothing is played or
     opened). Every message with media then has `mx` (extension per item, from a fixed list) and `mr` (why an item was not
-    saved: too_large | not_on_server | failed | off | album_rest, else None). The file name never leaves the page.
+    saved: too_large | not_on_server | failed | off | album_rest | viewer_stuck, else None). The file name never leaves the page.
     An album with more pictures than tiles ("+N", issue #44): its message has `album` {expected, fetched, sure}, `collect` has
     the sums as `albums`; the pictures without a tile are fetched through the viewer when media is read.
     transcripts {k: {"<item number from 0>": text}}: text the caller took from attachments of an earlier round; `k` as in
