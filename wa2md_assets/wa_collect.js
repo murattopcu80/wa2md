@@ -1138,7 +1138,7 @@
       if (n.childElementCount) continue;
       const caption = !!n.closest(SEL.viewer_caption[0]);
       const m = /^(\d{1,3})( of | ?\/ ?)(\d{1,3})$/.exec((n.textContent || "").replace(/[\u200e\u200f]/g, "").trim());
-      if (m && (+m[3] === expected || (m[2] === " of " && (!caption || expected === null)))) (caption ? inside : out).push({ at: +m[1], total: +m[3] });
+      if (m && (+m[3] === expected || (m[2] === " of " && (!caption || expected === null)))) (caption ? inside : out).push({ at: +m[1], total: +m[3], caption });
     }
     const found = out.length ? out : inside;
     return found.length === 1 && found[0].at >= 1 && found[0].at <= found[0].total ? found[0] : null;
@@ -1184,6 +1184,8 @@
       if (!(c = viewerCount(expected || 0))) await sleep(100);   // 0: a tile without a number vouches for no counter in the caption
     }
     if (!c || c.total < order.length || (!a && c.total !== expected)) return;
+    // the viewer opens at picture 1 [V]: another place in the caption can be a person's text, and the way back would leave the album
+    if (c.caption && c.at !== 1) return;
     const total = c.total;
     if (a) { a.total = total; fitAlbum(row, total); }          // the viewer's number has the last word over the tile's
     for (let at = c.at; at > 1; at--) {
