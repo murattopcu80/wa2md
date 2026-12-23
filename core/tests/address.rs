@@ -607,12 +607,13 @@ fn review_round_3() {
 #[test]
 fn documented_limits() {
     stay(&["tr"], "tr", &["Lale 12/5 Kadıköy", "3. kat 5 nolu daire", "K:3 D:5", "Barış Bul. kat 2", "çamlı apartmanda 3. kat", "gonca sokakta oturuyor",
-                          "Papatya Sitesi", "Örnek Köyü", "İş Hanı Kat 3 No 12"]);
+                          "Papatya Sitesi", "Örnek Köyü", "İş Hanı Kat 3 No 12", "Yeni Apt. Kat 2", "gül sokak ikinci kat", "Moda Plaza Ofis 12"]);
     stay(&["en"], "en", &["12 high street please", "8 birch close", "2010 Maple Avenue sold", "Wall Street is up"]);
     turkish(&[
         ("Gül Sokak No 5 Kadıköy İstanbul 2 araç", "[adres] İstanbul 2 araç"),
         ("Gül Sokak No 5 Kadıköy-İstanbul", "[adres] Kadıköy-İstanbul"),
         ("karayemiş dere sokak no 5", "karayemiş [adres]"),
+        ("Gül Sokak No 5 kat 2 sol", "[adres] sol"),
     ]);
 }
 

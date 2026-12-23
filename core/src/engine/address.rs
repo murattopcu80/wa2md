@@ -612,7 +612,8 @@ impl Look<'_> {
         if self.sign(i, |c| c == '#') {
             return self.l.numbers.contains_key("#") && self.joined(i + 1) && self.is(i + 1, Kind::Num);
         }
-        self.inside_word(i, INSIDE) && (self.number_after(i + 1).is_some() || self.no_word(i + 1).is_some())
+        self.inside_word(i, INSIDE) && (self.number_after(i + 1).is_some() || self.no_word(i + 1).is_some() || self.sign(i + 1, |c| c == ':')
+                || self.same_line(i, i + 1) && self.is(i + 1, Kind::Word) && self.len(i + 1) == 1)
             || self.inside_word(i, COUNTED) && self.same_line(i, i + 1) && self.number_word(i + 1).is_some_and(|x| x.1 & NTH != 0)
     }
 
@@ -634,7 +635,7 @@ impl Look<'_> {
         let value = |v: usize| {
             let (b, n) = self.value(v, 5)?;
             let b = b + (n > 0) as usize;
-            let count = self.same_line(v, b) && self.is(b, Kind::Word) && !self.inside_starts(b)
+            let count = self.same_line(v, b) && self.is(b, Kind::Word) && self.number(b).is_none() && !self.inside_starts(b)
                 && (self.l.units.contains(&self.t[b].k) || self.a.lists.ilan.contains(&self.t[b].k));
             (!count).then_some((b, n))
         };
@@ -688,7 +689,8 @@ impl Look<'_> {
         if self.joined(next) && self.is(next, Kind::Num) {
             return Some(next + 1);
         }
-        let alone = !self.same_line(v, next) || self.is(next, Kind::Num) || self.is(next, Kind::Sign) && !(self.sign(next, apostrophe) && self.joined(next)) || self.part_starts(next);
+        let alone = !self.same_line(v, next) || self.is(next, Kind::Num) || self.is(next, Kind::Sign) && !(self.sign(next, apostrophe) && self.joined(next)) || self.part_starts(next)
+            || self.capital(v) && self.capital(next) || self.l.postcode.match_at(self.c, self.t[next].st).is_some();
         (alone || !matches!(self.t[v].k.as_str(), "a" | "e" | "i" | "ı" | "o" | "ö" | "u" | "ü")).then_some(next)
     }
 
