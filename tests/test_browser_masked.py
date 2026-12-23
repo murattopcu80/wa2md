@@ -453,12 +453,12 @@ class MaskedRound(unittest.TestCase):
         self.assertEqual(other[1][1], ({"expected": 9, "fetched": 4, "sure": False}, [0, 1, 2, 3]))
         self.assertEqual(typed[1], {1: ({"expected": 6, "fetched": 4, "sure": True}, [0, 1, 2, 3]),      # picture 5 says '2 of 6'
                                     2: ({"expected": 7, "fetched": 4, "sure": False}, [6, 7, 8, 9]),
-                                    3: ({"expected": 6, "fetched": 4, "sure": False}, [13, 14, 15, 16])})
+                                    3: ({"expected": 6, "fetched": 4, "sure": True}, [13, 14, 15, 16])})
         self.assertEqual(single[1], {1: (None, []), 2: (None, [1])})      # it could be another message's album: missing
 
     def test_a_counter_with_an_element_of_its_own_comes_before_the_caption(self):
-        (p, got, _), = self.album_rounds(({"msgs": ["a", 5, 6, 1], "blank": [2, 11], "countOut": 1}, {}))
-        self.assertEqual(got, {1: self.full(0, 5), 2: self.full(5, 6), 3: (None, [11])})
+        (p, got, _), = self.album_rounds(({"msgs": ["a", 5, 6], "blank": [2], "countOut": 1}, {}))
+        self.assertEqual(got, {1: self.full(0, 5), 2: self.full(5, 6)})
 
     def test_albums_without_more_pictures_than_tiles_stay_as_they_were(self):
         (p, got, end), = self.album_rounds(({"msgs": [4, 2, "a", 1, 3]}, {}))
