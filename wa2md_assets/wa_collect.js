@@ -274,10 +274,10 @@
   }
 
   /** Open a long message (issue #53): the page can open it in steps, with the button there again, so it is pressed until it is gone
-   * or the text grows no more. -> {rowEl: the row as it is drawn now, cut: the end of the message does not show}. After a press an
-   * ellipsis at the end counts as cut too, in case the page offers the rest in another way (a text can really end so: rather one
+   * or the text grows no more. -> {rowEl: the row as it is drawn now, cut: the end of the message does not show}. After a press
+   * (wasCut: in an earlier look) an ellipsis at the end counts as cut too, in case the page offers the rest in another way (a text can really end so: rather one
    * warning too many). */
-  async function openText(rowEl, id, scroller) {
+  async function openText(rowEl, id, scroller, wasCut) {
     const again = () => { const e = document.querySelector("[" + SEL.row_id_attr + '="' + CSS.escape(id) + '"]'); return (e && e.closest(SEL.row[0])) || rowEl; };
     let pressed = 0, b;
     for (; (b = qf(rowEl, "read_more")) && pressed < 100 && !stopRequested; pressed++) {
@@ -292,8 +292,8 @@
       }
       if (!grown) break;
     }
-    const got = pressed ? parseRow(rowEl, scroller) : null;
-    return { rowEl, cut: !!b || (!!pressed && /(?:\u2026|\.\.\.)\s*$/.test(got ? got.row.text : "")) };
+    const got = pressed || wasCut ? parseRow(rowEl, scroller) : null;
+    return { rowEl, cut: !!b || (/(?:\u2026|\.\.\.)\s*$/.test(got ? got.row.text : "")) };
   }
 
   /** The page has drawn this row (a virtualized row has none of these). */
@@ -1371,7 +1371,7 @@
       let cut = false;
       if (open) {
         if (row && row.cut) st.tries.set("text " + id, (st.tries.get("text " + id) || 0) + 1);
-        ({ rowEl, cut } = await openText(rowEl, id, sc));
+        ({ rowEl, cut } = await openText(rowEl, id, sc, !!(row || st.pending.get(id) || {}).cut));
       }
       const got = parseRow(rowEl, sc);
       if (!got) return;
@@ -1614,7 +1614,7 @@
     const visit = async (id, quick, until) => {
       beat();
       // other media (attachments) only where the row is drawn: no scrolling for them
-      const rowEl = unsavedPicture(id) || !st.rows.has(id) ? await reach(id, until) : rowAt(id);
+      const rowEl = unsavedPicture(id) || !st.rows.has(id) || st.rows.get(id).cut ? await reach(id, until) : rowAt(id);
       if (!rowEl) return;
       rowEl.scrollIntoView({ block: "center" });
       await settleFor(id);
@@ -1690,6 +1690,7 @@
       if (!r && !lost) return null;
       const row = r ? Object.assign({}, r) : Object.assign({}, lost, { author: null, text: "", quote: null, deleted: false,
         forwarded: false, media: [] });
+      if (lost) delete row.cut;      // not in the output: counted as unread alone
       if (lost ? !lost.sticker : notRead(r)) row.unread = true;
       // a pending row is one unread message and nothing else: its pictures are not counted again
       return Object.assign(row, { divider: st.divBefore.get(id) || null, album: r && r.album ? albumOf(r) : undefined });
