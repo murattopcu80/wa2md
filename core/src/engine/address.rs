@@ -596,7 +596,7 @@ impl Look<'_> {
         // 'daire 3. kat' is the third floor, 'daire 3. kat 2' is not
         if n == 0 && b == v + 1 && self.sign(b, |c| c == '.') && self.joined(b) && self.same_line(v, b + 1) {
             if let Some((g2, _, b2, n2)) = self.number_word(b + 1).filter(|x| x.1 & NTH != 0) {
-                if self.number_after(b2).and_then(|x| self.value(x, 5)).map_or(true, |x| self.is(x.0, Kind::Word) && self.l.units.contains(&self.t[x.0].k)) {
+                if self.number_after(b2).filter(|x| !self.led(*x)).and_then(|x| self.value(x, 5)).map_or(true, |x| self.is(x.0, Kind::Word) && self.l.units.contains(&self.t[x.0].k)) {
                     return made(b2, n2, g2, Val::Labelled);
                 }
             }

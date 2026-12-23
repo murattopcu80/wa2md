@@ -494,6 +494,7 @@ fn no_piece_of_an_address_is_left() {
         ("gül sokak no5d:3", "[adres]"),
         ("Gül Sokak no 5 3 kat daire 7", "[adres]"),
         ("Gül Sokak daire 3. kat 2", "[adres]"),
+        ("no 5 daire 2. kat 1453. sokak", "[adres]"),
         ("gül sokak 16 a", "[adres]"),
         ("Gül Sokağı No 11 Kapı 3", "[adres]"),
         ("B Blk. K:2 D:3", "[adres]"),
