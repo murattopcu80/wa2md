@@ -601,7 +601,7 @@ PACK = LanguagePack(
         "building weak site sitesi evleri konutları rezidans residence plaza iş_merkezi iş_hanı",
         "building bare küme_evler küme_evleri", "block block blok bloğu"),
     address_endings=("a e ya ye na ne ı yı yi nı ni da de ta te nda nde dan den tan ten ndan nden ın in nın nin la le yla yle "
-                     "daki deki taki teki ndaki ndeki").split(),
+                     "daki deki taki teki ndaki ndeki dayım deyim tayım teyim dayız deyiz tayız teyiz").split(),
     address_numbers=(
         "door before no numara nu", "door letter n", "door after nolu numaralı numara no_lu", "door with kapı bina dış iç ev",
         "floor before kat", "floor letter k", "floor nth kat", "floor named zemin bodrum giriş çatı asma teras",
@@ -615,7 +615,7 @@ PACK = LanguagePack(
     address_unnamed=(
         "yan arka ön karşı alt üst ara ana dar geniş uzun kısa boş dolu yeni eski büyük küçük güzel kalabalık sessiz sakin "
         "karanlık ıssız işlek kapalı açık köy şehir semt okul cami çarşı sanayi organize pazar merkez lüks sağ sol orta ilk son "
-        "ikinci üçüncü birinci uzak yakın güvenli temiz pis trafik").split(),
+        "ikinci üçüncü birinci uzak yakın güvenli temiz pis trafik iyi evin").split(),
     address_unnamed_ending=r".{2,}(?:[iu]n|[dt]aki|[dt]eki)",
     address_titles=("dr prof doç şht şehit gazi gen general org orgeneral alb albay av müh hacı hoca sultan paşa mareşal yüzbaşı "
                     "binbaşı hz").split(),

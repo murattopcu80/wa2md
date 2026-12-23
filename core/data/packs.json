@@ -1138,7 +1138,15 @@
 "taki",
 "teki",
 "ndaki",
-"ndeki"
+"ndeki",
+"dayım",
+"deyim",
+"tayım",
+"teyim",
+"dayız",
+"deyiz",
+"tayız",
+"teyiz"
 ],
 "address_field": [
 "adres",
@@ -1376,7 +1384,9 @@
 "güvenli",
 "temiz",
 "pis",
-"trafik"
+"trafik",
+"iyi",
+"evin"
 ],
 "address_unnamed_ending": ".{2,}(?:[iu]n|[dt]aki|[dt]eki)",
 "ampm": "[AaPp]\\.?\\s?[Mm]\\.?|ÖÖ|ÖS|öö|ös",
@@ -7313,7 +7323,15 @@
 "taki",
 "teki",
 "ndaki",
-"ndeki"
+"ndeki",
+"dayım",
+"deyim",
+"tayım",
+"teyim",
+"dayız",
+"deyiz",
+"tayız",
+"teyiz"
 ],
 "address_field": [
 "adres",
@@ -7647,7 +7665,9 @@
 "güvenli",
 "temiz",
 "pis",
-"trafik"
+"trafik",
+"iyi",
+"evin"
 ],
 "address_unnamed_ending": ".{2,}(?:[iu]n|[dt]aki|[dt]eki)",
 "ampm": "[AaPp]\\.?\\s?[Mm]\\.?|ÖÖ|ÖS|öö|ös",
@@ -11909,7 +11929,15 @@
 "taki",
 "teki",
 "ndaki",
-"ndeki"
+"ndeki",
+"dayım",
+"deyim",
+"tayım",
+"teyim",
+"dayız",
+"deyiz",
+"tayız",
+"teyiz"
 ],
 "address_field": [
 "adres",
@@ -12243,7 +12271,9 @@
 "güvenli",
 "temiz",
 "pis",
-"trafik"
+"trafik",
+"iyi",
+"evin"
 ],
 "address_unnamed_ending": ".{2,}(?:[iu]n|[dt]aki|[dt]eki)",
 "ampm": "[AaPp]\\.?\\s?[Mm]\\.?|ÖÖ|ÖS|öö|ös",
@@ -16504,7 +16534,15 @@
 "taki",
 "teki",
 "ndaki",
-"ndeki"
+"ndeki",
+"dayım",
+"deyim",
+"tayım",
+"teyim",
+"dayız",
+"deyiz",
+"tayız",
+"teyiz"
 ],
 "address_field": [
 "adres",
@@ -16742,7 +16780,9 @@
 "güvenli",
 "temiz",
 "pis",
-"trafik"
+"trafik",
+"iyi",
+"evin"
 ],
 "address_unnamed_ending": ".{2,}(?:[iu]n|[dt]aki|[dt]eki)",
 "ampm": "[AaPp]\\.?\\s?[Mm]\\.?|ÖÖ|ÖS|öö|ös",
@@ -20392,7 +20432,15 @@
 "taki",
 "teki",
 "ndaki",
-"ndeki"
+"ndeki",
+"dayım",
+"deyim",
+"tayım",
+"teyim",
+"dayız",
+"deyiz",
+"tayız",
+"teyiz"
 ],
 "address_field": [
 "adres",
@@ -20630,7 +20678,9 @@
 "güvenli",
 "temiz",
 "pis",
-"trafik"
+"trafik",
+"iyi",
+"evin"
 ],
 "address_unnamed_ending": ".{2,}(?:[iu]n|[dt]aki|[dt]eki)",
 "ampm": "[AaPp]\\.?\\s?[Mm]\\.?|ÖÖ|ÖS|öö|ös",

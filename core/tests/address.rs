@@ -99,6 +99,13 @@ fn more_turkish_forms() {
         ("lale sok. 5/3 d:4", "[adres]"),
         ("zemin kat no 2 gül apt", "[adres]"),
         ("5. Cadde 12/4 Örnekşehir / İstanbul", "[adres]"),
+        ("Atatürk Bulvarı 101 A", "[adres]"),
+        ("lale sokakta 14 numaradayız", "[adres]'teyiz"),
+        ("Papatya Sok. Gül Apt. No 7 Daire 3 (Kadıköy)", "[adres]"),
+        ("Örnek Mahallesi, Lale Caddesi, No: 12, Kat: 4, Daire: 9, 34000 Kadıköy / İstanbul", "[adres]"),
+        ("15 Temmuz Bulvarı No 3", "[adres]"),
+        ("Lale Sokak No 5 45000 TL kira", "[adres] 45000 TL kira"),
+        ("Lale Sokak 3 araç bekliyor", "[adres] 3 araç bekliyor"),
         ("dükkan çınar mahallesinde gül sokakta 14 numarada", "dükkan [adres]'te"),
     ]);
 }
@@ -120,7 +127,7 @@ fn ordinary_turkish_text_stays() {
         "bu sokak çok güzel", "hangi cadde", "web sitesi hazır", "2 kat pahalı", "ürün no 12 stokta", "cd kapağı", "yarın 14:30",
         "3 kat 5 daire satılık", "aynı sokakta oturuyoruz", "BU SOKAK ÇOK GÜZEL", "Bu sokak çok güzel", "İstanbul - Ankara 24 ton",
         "Kadıköy yükleme", "Gebze OSB", "Kadıköy / İstanbul", "A blok önünde bekliyorum", "Kadıköy'de oturuyorum",
-        "Mimar Sinan Üniversitesi", "her sokak dolu", "kat 3 ışıkları yanıyor",
+        "Mimar Sinan Üniversitesi", "her sokak dolu", "kat 3 ışıkları yanıyor", "evin sokağı karanlık", "Ankara yolu 5 km", "2 cd aldım",
     ]);
 }
 
@@ -167,6 +174,8 @@ fn english_addresses() {
         ("Address: Rose Street", "Address: [address]"),
         ("Unit 4B, 12 Rose St., London SW1A 1AA", "[address]"),
         ("221 5th Avenue Apt 4", "[address]"),
+        ("meet at 9 Hill Road at 5pm", "meet at [address] at 5pm"),
+        ("12 St. James Street", "[address]"),
         ("12 Rose Drive, Springfield, IL 62704", "[address]"),
     ]);
     stay(&["en"], "en", &["on the street", "the road to success", "5 stars", "Wall Street is up", "20 minute drive", "2 cars on the road",

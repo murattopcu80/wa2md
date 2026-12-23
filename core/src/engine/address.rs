@@ -159,7 +159,7 @@ impl Address {
         }
         let cuts: Vec<usize> = k.char_indices().map(|x| x.0).collect();
         // the longest ending first: 'sokağı-nda', not 'sokağın-da'
-        (1..=4.min(cuts.len().saturating_sub(2))).rev().find_map(|n| {
+        (1..=6.min(cuts.len().saturating_sub(2))).rev().find_map(|n| {
             let (stem, end) = k.split_at(cuts[cuts.len() - n]);
             let x = *list.get(stem).filter(|x| takes(**x))?;
             self.endings.contains(end).then_some((x, n))
@@ -386,6 +386,12 @@ impl Look<'_> {
             if self.is(n, Kind::Num) && self.is(j, Kind::Word) && self.joined(j) && self.len(j) == 1 {
                 j += 1;
             }
+        }
+        // '101 A', but not the block of '5 A blok' or a sentence that goes on ('Flat 3 I live')
+        if self.is(j, Kind::Word) && !self.joined(j) && self.same_line(i, j) && self.len(j) == 1 && self.capital(j)
+            && !(self.same_line(j, j + 1) && (self.sign(j + 1, |c| matches!(c, ':' | '.')) || self.joined(j + 1) && !self.is(j + 1, Kind::Sign)
+                 || self.is(j + 1, Kind::Word) && (!self.capital(j + 1) || self.type_at(j + 1).is_some()))) {
+            j += 1;
         }
         // '14:30', '45.000', '3,5'
         if self.sign(j, |c| matches!(c, ':' | '.' | ',')) && self.joined(j) && self.joined(j + 1) && self.is(j + 1, Kind::Num) {
@@ -625,13 +631,13 @@ impl Look<'_> {
             let sure = if long { shown || dot || ending > 0 || n < p } else { case == Case::Cap && form != Form::Loose || apostrophe };
             return make(start, start, sure, !long && !sure, true);
         }
-        if !self.is(p, Kind::Word) || self.after_apostrophe(p) || self.type_at(p).is_some_and(|x| x.1 != Form::Weak) {
-            return None;
-        }
         if first {
             if let Some(x) = self.house_first(i, form, make) {
                 return Some(x);
             }
+        }
+        if !self.is(p, Kind::Word) || self.after_apostrophe(p) || self.type_at(p).is_some_and(|x| x.1 != Form::Weak) {
+            return None;
         }
         let (k, case) = (&self.t[p].k, self.case(p));
         if self.l.never.contains(k) || self.l.field.contains(k) || (self.len(p) == 1 && case == Case::Lower)
@@ -703,7 +709,12 @@ impl Look<'_> {
         let ordinal = |x: usize| self.is(x, Kind::Word) && x > 0 && self.joined(x) && self.is(x - 1, Kind::Num)
             && self.number_word(x).map_or(false, |y| y.1 & ORDINAL != 0);
         loop {
-            let p = j.checked_sub(1)?;
+            let mut p = j.checked_sub(1)?;
+            // '12 St. James Street', '12 N. Main Street'
+            if words > 0 && p > 0 && self.sign(p, |c| c == '.') && self.joined(p) && self.is(p - 1, Kind::Word)
+                && (self.len(p - 1) == 1 || self.type_at(p - 1).is_some()) {
+                p -= 1;
+            }
             if !self.same_line(p, i) {
                 return None;
             }
@@ -801,7 +812,9 @@ impl Look<'_> {
                 break;
             }
             let slash = self.sign(b, |c| c == '/');
-            let Some(e) = self.place_group(i, slash) else { break };
+            let Some(mut e) = self.place_group(i, slash) else { break };
+            // '(Kadıköy)'
+            e += (self.sign(b, |c| c == '(') && self.sign(e, |c| c == ')')) as usize;
             if new_line && self.same_line(i, e) {
                 // a line that goes on with something else is no part of the address
                 let end = self.after(e);
