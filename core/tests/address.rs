@@ -338,6 +338,10 @@ fn every_order_and_spelling_is_one_address() {
         if street != "Barış Bul." {
             rest.truncate(rest.len() - r.n(rest.len()));
         }
+        // a floor in words and a flat with a letter are no evidence: a street in small letters needs one number more
+        if !bare && rest.iter().all(|x| *x == "Daire B" || ["Birinci", "ikinci", "Üçüncü", "Onuncu"].iter().any(|w| x.starts_with(w))) {
+            rest.push(set[0].to_string());
+        }
         let mut parts = Vec::new();
         if bare {
             parts.push(format!("{street} {}", r.of(&bares)));
@@ -568,6 +572,7 @@ fn review_round_3() {
         ("Kestane Sokak No:8 Depo no 3", "[adres]"),
         ("Kestane Sokak No:8 K:Z D:1", "[adres]"),
         ("Kestane Sokak 8 dükkan 2 Kadıköy", "[adres]"),
+        ("kestane sokak no 8 kartal istanbul", "[adres]"),
         // a count is no part of the address
         ("Kestane Sokak No:8 depo 3 araç bekliyor", "[adres] depo 3 araç bekliyor"),
         ("Kestane Sokakta dükkan 2 gün kapalı", "[adres]'te dükkan 2 gün kapalı"),

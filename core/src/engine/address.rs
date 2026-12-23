@@ -743,7 +743,7 @@ impl Look<'_> {
         next += self.sign(next, |c| c == '.') as usize;
         if self.same_line(i, next) && self.is(next, Kind::Word) && !self.after_apostrophe(next) {
             let k = &self.t[next].k;
-            if self.type_at(next).is_some_and(|x| x.1 != Form::Block || self.block_letter(next, x.2).is_none()) || self.number_word(next).is_some_and(|x| x.1 & (NAMED | WITH) == 0) && self.number(next).is_none() || self.unit(next) || self.a.lists.ilan.contains(k) && self.numbered(next).is_none()
+            if self.type_at(next).is_some_and(|x| x.1 != Form::Block || self.block_letter(next, x.2).is_none()) || self.number_word(next).is_some_and(|x| x.1 & (NAMED | WITH) == 0) && self.numbered(next).is_none() || self.unit(next) || self.a.lists.ilan.contains(k) && self.numbered(next).is_none()
                 || (strict && !self.place(next) && self.numbered(next).is_none())
             {
                 return None;
@@ -1052,16 +1052,19 @@ impl Look<'_> {
                 let none = words == 0 || cut || self.len(n) > 5 || (n > 1 && self.joined(n) && self.is(n - 1, Kind::Num));
                 return Some(if none || !self.shown(n, i, common, title) { None } else { make(n, n, true, false, false) });
             }
-            // '5 King's Road', '5 Queens' Road'
+            // '5 King's Road', '5 Queens' Road'; in small letters the second may be anything ('5 kids' road trip')
             if self.is(p, Kind::Word) && self.len(p) == 1 && self.after_apostrophe(p) && p > 1 {
                 p -= 2;
             } else if self.sign(p, apostrophe) && self.joined(p) && p > 0 {
                 p -= 1;
+                common |= !self.capital(p);
             }
+            // '5 st mary's road'
+            let saint = words > 0 && p + 1 == j && self.sign(j + 1, apostrophe);
             let k = &self.t[p].k;
             // '7 The Grove'
             let the = words == 0 && self.case(p) == Case::Cap && self.case(i) == Case::Cap && p > 0 && self.is(p - 1, Kind::Num);
-            if words == 3 || !self.is(p, Kind::Word) || self.l.never.contains(k) && !the || self.l.units.contains(k) || p == last && self.type_at(p).is_some_and(|x| x.1 == Form::First && !self.capital(p))
+            if words == 3 || !self.is(p, Kind::Word) || self.l.never.contains(k) && !the || self.l.units.contains(k) || p == last && !saint && self.type_at(p).is_some_and(|x| x.1 == Form::First && !self.capital(p))
                 || (form == Form::FirstCap && !self.capital(p)) {
                 return None;
             }
@@ -1280,6 +1283,11 @@ impl Look<'_> {
                 && (self.place(o) || self.place(i + n) || (0..=n).all(|x| self.capital(i + x)) && self.capital(o)) {
                 return Some(o + 1);
             }
+        }
+        // a district that is a name too, before its city at the end of the line: 'kartal istanbul'
+        if !slash && !self.near(i) && self.a.lists.p.contains_key(&self.t[i].k) && !self.l.never.contains(&self.t[i].k) && self.near(i + 1)
+            && self.same_line(i, i + 1) && !self.same_line(i + 1, i + 2) && !self.route(i + 1) {
+            return Some(i + 2);
         }
         (slash && self.capital(i) || self.near(i) && !ends(i)).then_some(i + 1)
     }
