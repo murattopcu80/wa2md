@@ -75,6 +75,47 @@ LABELS = Labels(
 )
 
 
+def _title_word_endings():
+    """honorific_name_ending and honorific_name_verb of the pack: endings of a word as it is written, in lower case. Vowels and
+    d/t follow the word as Turkish spells them (a word in -a, -ı takes a / ı, and so on), so 'maçı' has no form 'macide'."""
+    V, C = "(?<=[aeıioöuü])", "(?<![aeıioöuü])"
+    D = "(?:(?<=[fstkçşhp])t|(?<![fstkçşhp])d)"
+
+    def rows(forms):
+        out = []
+        for before, A, I in (("aı", "a", "ı"), ("ou", "a", "u"), ("ei", "e", "i"), ("öü", "e", "ü")):
+            # the last vowel before the ending, with up to two consonants after it; J: the vowel I after an A
+            c = "[^aeıioöuü]"
+            last = rf"(?:(?<=[{before}])|(?<=[{before}]{c})|(?<=[{before}]{c}{c}))"
+            out.append(last + "(?:" + forms(A, I, "ı" if A == "a" else "i") + ")")
+        return "|".join(out)
+
+    def case(A, I):
+        return rf"{I}n|{I}|{A}|l{A}|{D}{A}(?:n|k[iü])?"
+
+    def noun(A, I, J):
+        # Always: genitive, locative, ablative. The others look like the end of many names: only after four letters or more
+        # and with the right buffer letter ('arabayı', 'yemeği').
+        his = rf"n(?:{{0}}n|{{0}}|{A}|d{A}(?:n|k[iü])?)|yl{A}"
+        return (rf"{C}{I}n|{V}n{I}n|{D}{A}(?:n|k[iü])?|(?<=.{{4}})(?:"
+                rf"l{A}r(?:{J}(?:{his.format(J)})?|{J}[mn](?:{J}z)?(?:{case(A, J)})|{case(A, J)})?"        # 'çocukları', 'okullara'
+                rf"|(?:{C}{I}|{V}s{I})(?:{his.format(I)})"                                 # his: 'kitabını', 'arabasına'
+                rf"|(?:{C}{I}[mn]|(?:{C}{I}|{V})[mn]{I}z)(?:{case(A, I)})"                 # my, your: 'kitabımı', 'arabamızda'
+                rf"|{V}[mn](?:l{A}|{D}{A}n?)"                                              # 'arabamla', 'kafanda'
+                rf"|{V}s{I}|{C}(?:{case(A, I)})|{V}(?:n{I}n|y{I}|y{A}|yl{A}))"             # 'okula', 'anahtarla', 'kapıyı'
+                rf"|(?<=.{{3}})(?:(?:{D}{I}|s{I}n|m{I}ş)(?:l{A}r)?|{D}{I}n|m{A}(?:d{J}n?|s{J}n|m{J}ş|d{J}l{A}r|l{J}))")  # 'aradı'
+
+    def verb(A, I, J):
+        return (rf"{D}{I}ğ{I}(?:m|n|m{I}z|n{I}z)?|{A}[ly]{J}m|{A}c{A}(?:k(?:s{J}n|l{A}r|t{J})?|ğ{J}[mz])"
+                rf"|{A}bilir(?:i[mz]|sin|ler)?|(?<=.{{3}})(?:{D}{I}(?:[mk]|n{I}z)|m{A}(?:k|d{J}[mk]|d{J}n{J}z)"
+                rf"|l{A}r(?:d{A}n?|{J}n|l{A}|{J}m{J}z)|{A}r{J}m|(?:{I}l|l{I}n|l{A}n)d[{I}{J}]|{I}n{I}z)|{I}r{I}[mz]|{A}r{J}z")
+
+    return (rf"(?:{rows(noun)}|k[iü])$",
+            rf"^(?!abd).{{2,}}(?:{rows(verb)}|[ıiuü]yor(?:um|sun|uz|lar|du[mk]?)?)$")
+
+
+_TITLE_WORD_ENDINGS = _title_word_endings()
+
 PACK = LanguagePack(
     code="tr",
     name="Türkçe",
@@ -260,7 +301,8 @@ PACK = LanguagePack(
         "doktor dr av müh öğretmen kaptan komutan şef ekibimiz arkadaşlar arkadaşım dostum kanka reisim").split(),
     # issue #40: 'hava hanım', 'zelvo bey': the word directly before these titles is a name, whatever the lists say (singular;
     # 'iyi günler hanımlar' and 'beyefendi' are greetings as often as not). Kept readable: the ordinary words, the list below
-    # (closed; no word that is only there may be in the Turkish name lists), a word of the list with an ending
+    # (closed; a word that is also a used given name or surname stays off it, but for titles, jobs, kinship and a few fixed
+    # phrases such as 'küçük hanım'), a word of the list with an ending
     # (honorific_name_ending) and verb forms (honorific_name_verb).
     honorific_name=r"(?!beynin$)(?:bey|hanim)(?:imiz|miz|im|m)?(?:cigim|cim)?"
                    r"(?:['\u2019]?(?:yle|yla|nin|den|dan|ye|ya|yi|in|de|da|le|la|si|e|a|i))?",
@@ -274,40 +316,40 @@ PACK = LanguagePack(
         "sadece yalnız bile falan filan diye değil yani ayrıca hem ama fakat ancak çünkü eğer zaten hatta mutlaka "
         "kesin aslında maalesef hep asla tam pek epey gayet oldukça iyice bayağı buradan ordan oradan şuradan dışarı "
         "içeri yukarı aşağı geri ileri beraber birlikte karşı yan üst alt ön arka yanında dün bugün yarın akşam "
-        "sabah öğlen gece gündüz haftaya seneye geçen gelecek genç yaşlı küçük büyük güzel tatlı kibar nazik sarışın "
-        "esmer uzun kısa şişman zayıf yaşlıca orta saygın kötü hasta ufak koca minik tek üvey evli bekar dul hamile "
-        "yabancı yerli köylü şehirli zengin fakir yakışıklı terbiyeli sevimli tanıdık meşhur ünlü mavi siyah beyaz "
-        "kırmızı sarı yeşil gözlüklü başörtülü sakallı bıyıklı ufacık yardımcı sorumlu yetkili görevli nöbetçi "
-        "ilgili gelen giden arayan soran bekleyen oturan alan satan veren yazan bakan duran çalışan yapan olan kalan "
+        "sabah öğlen gece gündüz haftaya seneye geçen gelecek genç yaşlı küçük büyük güzel sarışın "
+        "zayıf yaşlıca kötü hasta ufak minik tek üvey evli bekar dul hamile "
+        "yabancı şehirli fakir yakışıklı terbiyeli tanıdık siyah "
+        "gözlüklü başörtülü ufacık yardımcı sorumlu yetkili görevli nöbetçi "
+        "ilgili gelen giden arayan bekleyen oturan satan veren yazan bakan çalışan yapan olan kalan "
         "isteyen getiren götüren konuşan ödeyen süren taşıyan gelince gelip gidip bakıp derken gelirken giderken "
         "anne annem annen baba babam baban abim ablam eşim eşin oğlum oğlan kız kızım kızın kardeşim dedem nenem "
         "ninem teyzem halam yengem yenge eniştem enişte gelin damat dünür görümce elti baldız bacanak torun yeğen "
         "kuzen bebek çocuk kadın adam insan misafir konuk komşu komşum arkadaşı sahibi sahip patron kiracı kapıcı "
-        "veli şoför yazar hemşire ebe esnaf bakkal manav kasap fırıncı berber kuaför terzi amir memur memure işçi "
+        "şoför yazar hemşire ebe esnaf bakkal manav kasap fırıncı berber kuaför terzi amir memur işçi "
         "sekreter avukat mühendis mimar muhasebeci satıcı alıcı müşteri öğrenci stajyer eczacı dişçi veteriner polis "
         "jandarma asker bekçi güvenlik garson aşçı temizlikçi bahçıvan çoban çiftçi pilot hostes rehber kurye "
         "tamirci boyacı marangoz elektrikçi tesisatçı nakliyeci emlakçı galerici vekil muhtar vali kaymakam imam "
         "savcı hakim noter milletvekili danışman uzman teknisyen operatör sürücü yolcu üye yönetici koordinatör "
-        "temsilci başhekim hekim psikolog diyetisyen antrenör alo hoşçakal güle görüşürüz buyur buyurun efendim aman "
-        "yahu vay hey haydi bre ulan pardon affedersiniz özür sağolasın bayramınız mübarek cumanız gel git bak dur "
-        "bekle söyle yaz ara sor ver gir çık otur kalk geç aç kapat bakın durun olmaz gelir gelmez gider bilir "
-        "bilmez bakar bakmaz arar aramaz ister istemez sorar yapar yapmaz bekler söyler verir vermez olsa der "
+        "temsilci başhekim hekim psikolog diyetisyen antrenör alo hoşçakal görüşürüz buyur buyurun efendim aman "
+        "yahu vay hey haydi bre ulan pardon affedersiniz özür sağolasın bayramınız cumanız gel git "
+        "bekle söyle yaz ara sor ver gir çık otur kalk geç aç kapat bakın durun olmaz gelir gelmez "
+        "bilmez bakmaz aramaz istemez sorar yapmaz bekler verir vermez olsa der "
         "bakalım bakayım gelelim gidelim soralım sorayım arayalım arayayım yapalım olalım alalım görelim edelim "
         "diyelim yazalım verelim lazım gerek mümkün hazır müsait meşgul burdayım tamamdır musun misin mıydı değilmi "
         "sipariş teslim kapı yol hastane okul market dükkan ofis toplantı sınıf mahalle apartman site para borç "
-        "ücret fiyat evrak dosya rapor liste kayıt randevu resepsiyon kasa muhasebe depo araç kargo paket fatura "
-        "telefon banka fabrika şantiye atölye mağaza lokanta otel eczane yer taraf ev evim iş işim yemek çay içerde "
-        "dışarda ilerde yukarda aşağıda yanım adamcağız paşa birader kuzum canısı tatlım aşkım hayatım güzelim "
+        "ücret fiyat evrak dosya rapor liste kayıt randevu resepsiyon muhasebe depo kargo paket fatura "
+        "telefon banka fabrika şantiye atölye mağaza lokanta otel eczane yer taraf ev evim iş işim yemek içerde "
+        "dışarda ilerde yukarda aşağıda yanım adamcağız birader kuzum canısı tatlım aşkım hayatım güzelim "
         "şekerim efendi yavrum evladım yeğenim kayınvalidem kayınpederim eşi karısı kocası dostlar millet gençler "
-        "çocuklar herkese kimseye beyim etme gitme üzülme yapma deme sorma bakma gelme olma verme alma unutma "
-        "bekleme korkma kızma inan boşver neyse koy olmuş haklısınız harbi bilmiyorum "
-        "müsaadenizle söndür uğra soğuk sıcak doğru yanlış elbette kesinlikle üzere sağlık rahmetli merhum merhume "
-        "emekli kat konum fotoğraf resim video link şifre kampanya indirim numara adres mesaj grup sonuç durum konu "
-        "soru cevap haber bilgi belge imza kimlik anahtar araba ekmek süt kahve getir götür gönder bırak tut çek yap "
-        "oku sil kur bul gör dön bin yürü koş "
+        "çocuklar herkese kimseye beyim etme gitme üzülme yapma deme sorma bakma gelme olma verme unutma "
+        "bekleme korkma kızma boşver neyse koy olmuş haklısınız harbi bilmiyorum "
+        "müsaadenizle söndür uğra soğuk sıcak yanlış elbette kesinlikle üzere rahmetli merhum merhume "
+        "kat konum fotoğraf resim video link şifre kampanya indirim numara adres mesaj grup durum konu "
+        "soru cevap haber imza kimlik anahtar araba ekmek süt kahve getir götür gönder bırak yap "
+        "oku sil kur bul dön bin yürü koş "
         "niye neden niçin nereden nereye nasıl kaçta keşke madem hele neyin kimden kime demle sula ölçtür ölç iç ye "
         "pişir yıka süpür topla kaldır indir kapa yak sat öde iste anlat dinle seç sakla taşı temizle hazırla bitir "
-        "başla çalış uyu uyan dinlen acele kullan dene düşün anla bil göster sakin ilet yolla getirt yaptır baktır "
+        "başla uyu uyan dinlen acele kullan dene düşün anla bil göster ilet yolla getirt yaptır baktır "
         "yazdır aldır ayarla kontrol mutfak balkon salon banyo bahçe perde çorba elektrik kira ütü kumanda gözlük "
         "ilaç tansiyon maç pazar sigara sofra sene yıl hafta gün saat dakika kesik bitti bitmiş geldi gitti "
         "hallettim "
@@ -315,7 +357,7 @@ PACK = LanguagePack(
         "mesela bazen genelde nadiren devamlı daima arada ansızın birdenbire nihayet sonunda evvela evvel evvelsi "
         "önceden sonradan sonraki önceki eskiden yakında yakınlarda geçende geçenlerde erkenden geceleyin sabahleyin "
         "akşamleyin öğleyin öğle ikindi gündüzleri sabahları akşamları bugünkü yarınki dünkü akşamki sabahki şimdilik "
-        "demincek hâlâ halen hâlen hemencecik anında derhal bilahare müteakiben ebediyen vakit kış ilkbahar sonbahar "
+        "demincek hâlâ halen hâlen hemencecik anında derhal bilahare müteakiben ebediyen vakit kış sonbahar "
         "tatil haftasonu hergün hepten "
         # adverbs of manner and degree
         "gerçekten sahiden cidden resmen açıkça gizlice yavaşça hızlı hızlıca çabucak aceleyle dikkatlice sessizce "
@@ -332,7 +374,7 @@ PACK = LanguagePack(
         "sizler benimki seninki onunki bizimki sizinki onlarınki "
         # kinship and household
         "kayınvalide kayınpeder kaynana kaynata kayınbirader kayınço babaanne anneanne nine büyükanne büyükbaba "
-        "valide amcaoğlu teyzekızı halakızı nişanlı sözlü ikiz ağabeyi ablası annesi babası kızı oğlu dedesi ninesi "
+        "amcaoğlu teyzekızı halakızı nişanlı sözlü ağabeyi ablası annesi babası kızı oğlu dedesi ninesi "
         "kardeşi amcası dayısı teyzesi halası bacı bacım kocam ailem aile akraba hısım evlat hizmetçi bakıcı dadı "
         # jobs and titles
         "müfettiş komiser asistan müşavir profesör doçent rektör dekan akademisyen araştırmacı bilim eğitmen eğitimci "
@@ -348,30 +390,30 @@ PACK = LanguagePack(
         "gündelikçi postacı dağıtıcı kargocu kuryeci taksici minibüsçü otobüsçü kamyoncu dolmuşçu makinist kondüktör "
         "muavin kabin tayfa depocu forklift ambarcı ziraatçi veterineri hayvancı besici muhasebecisi stajyeri "
         "müşterisi tekniker elektronikçi asansörcü kaloriferci kalıpçı inşaatçı peyzaj haritacı kontrolör ustası "
-        "müezzin hoca vaiz müftü yatırımcı girişimci işveren işletmeci ortak ortağı hissedar tüccar esnafı komisyoncu "
+        "müezzin hoca vaiz müftü yatırımcı girişimci işveren işletmeci ortağı hissedar tüccar esnafı komisyoncu "
         "danışmanı eğitmeni koçu antrenörü hakemi hakem futbolcu sporcu "
         # descriptions of people
-        "hoş sevecen kızgın sinirli üzgün yorgun meraklı sessiz konuşkan tembel cimri titiz şaşkın boylu sağlıklı "
-        "hastalıklı şapkalı takım elbiseli kravatlı şık bakımlı işsiz emektar malum söz konusu bahsi bahsettiğim "
+        "hoş kızgın sinirli sessiz konuşkan tembel cimri boylu sağlıklı "
+        "hastalıklı şapkalı takım elbiseli kravatlı şık bakımlı işsiz malum söz konusu bahsi bahsettiğim "
         "dediğin bildiğin tanıdığım "
         # greetings and interjections
         "hoşbulduk hoşçakalın görüşmek merhabalar selamlar eyvah tüh hıhı oldu peki okey üzgünüm afedersiniz "
         "affedersin kusura buyrun rica ederim başüstüne emredersiniz iyi geceler nazikçe inşaallah elhamdülillah "
-        "bismillah şükür geçmiş olsun başsağlığı "
+        "bismillah geçmiş olsun başsağlığı "
         # places of daily life
-        "daire oda bina avlu bodrum çatı merdiven asansör koridor sokak cadde meydan kasaba şehir ilçe çarşı park "
+        "daire oda bina avlu bodrum çatı merdiven asansör koridor sokak cadde kasaba şehir ilçe çarşı park "
         "plaj otobüs metro tramvay tren istasyon gar havalimanı havaalanı iskele liman otogar otopark garaj kreş "
         "anaokulu ilkokul ortaokul lise üniversite fakülte kütüphane kurs dershane klinik poliklinik laboratuvar acil "
         "ameliyathane sağlıkocağı muayenehane adliye mahkeme karakol cezaevi nüfus tapu vergi postane kaymakamlık "
         "valilik belediye muhtarlık fırın pastane kafe kahvehane restoran düğün salonu sinema tiyatro müze stadyum "
-        "spor hamam camii mezarlık kilise yazlık villa işyeri tarla çiftlik ahır kümes köprü yolculuk memleket gurbet "
+        "spor hamam camii mezarlık kilise yazlık villa işyeri tarla çiftlik ahır kümes yolculuk memleket "
         "yurtdışı "
         # household things
         "pencere duvar tavan zemin halı kilim koltuk kanepe sandalye masa sehpa dolap çekmece yatak yastık yorgan "
         "çarşaf battaniye havlu lamba ampul priz musluk lavabo tuvalet duş küvet tarak fırça sabun şampuan deterjan "
         "bulaşık çamaşır süpürge kova bez çöp poşet torba çanta bavul valiz cüzdan şemsiye saksı ağaç vazo tablo "
         "takvim televizyon radyo buzdolabı mikrodalga tencere tava bardak fincan kaşık bıçak tepsi çaydanlık demlik "
-        "sürahi şişe kutu koli kilit zil soba kombi klima kalorifer petek bilgisayar tablet laptop ekran klavye fare "
+        "sürahi şişe kutu koli kilit zil soba kombi klima kalorifer bilgisayar tablet laptop ekran klavye fare "
         "kablo şarj pil kalem kağıt defter kitap gazete dergi mektup zarf pul tornavida çivi matkap iğne iplik düğme "
         "makas "
         # clothes and body
@@ -381,20 +423,20 @@ PACK = LanguagePack(
         # food
         "kahvaltı pilav makarna tavuk köfte börek çörek poğaça simit pide lahmacun kebap salata turşu peynir yoğurt "
         "ayran yumurta tereyağı tuz pirinç bulgur mercimek fasulye nohut patates soğan sarımsak domates patlıcan "
-        "salatalık havuç ıspanak marul limon armut portakal mandalina karpuz kavun çilek kayısı şeftali incir fıstık "
+        "salatalık havuç ıspanak marul portakal mandalina karpuz kavun kayısı şeftali fıstık "
         "reçel pasta kek kurabiye baklava dondurma çikolata meyve sebze mama "
         # vehicles, papers, money, work, abstract
         "otomobil kamyon kamyonet minibüs motosiklet motor bisiklet uçak gemi vapur tekne lastik direksiyon fren "
-        "benzin mazot bozukluk banknot kart kredi maaş avans aidat harç ceza makbuz senet fiş dekont sözleşme anlaşma "
-        "dilekçe başvuru form ehliyet pasaport ruhsat diploma karne sınav ödev ders reçete tahlil ameliyat muayene "
+        "benzin mazot bozukluk banknot kredi maaş avans aidat harç ceza makbuz senet fiş dekont sözleşme anlaşma "
+        "dilekçe başvuru form ehliyet pasaport diploma karne sınav ödev ders reçete tahlil ameliyat muayene "
         "aşı serum tedavi hastalık grip nezle ağrı sigorta poliçe görev proje plan program mülakat izin nöbet vardiya "
-        "mesai mal eşya hediye davetiye davet nikah cenaze mevlit doğum gezi uçuş bilet hesap alacak faiz satış alış "
-        "ihale teklif sorun problem mesele olay kaza kavga şikayet dert şans hayal fikir karar öneri tavsiye cümle "
-        "soyad yazı film dizi müzik şarkı oyun internet sayfa rüzgar kedi köpek inek keçi hayvan oyuncak "
+        "mesai mal eşya davetiye davet nikah cenaze doğum gezi uçuş bilet hesap alacak faiz satış alış "
+        "ihale teklif sorun problem mesele olay kaza kavga şikayet dert fikir karar öneri tavsiye cümle "
+        "soyad yazı film dizi müzik şarkı oyun internet sayfa kedi köpek inek keçi hayvan oyuncak "
         "öğretmen doktor arkadaş kardeş abla abi amca dayı teyze "
         # short nouns, inflected (a stem of two or three letters is not enough before these endings)
         "evi eve evle evini evine işi işle işini işine suyu suya suyla suyunu odayı odaya odayla odası odasını yolu "
-        "yola yolunu yoluna çayı çaya çayla çayını çayına sütü süte sütle sütünü sütüne kıza kızla kızını kızına gözü "
+        "yolunu yoluna çayı çaya çayla çayını çayına sütü süte sütle sütünü sütüne kıza kızla kızını kızına gözü "
         "göze gözle gözünü gözüne başı başa başını başına yüzü yüze yüzle yüzünü yüzüne saçı saça saçla saçını saçına "
         "dişi dişe dişle dişini dişine kolu kolla kolunu koluna dize dizle dizini dizine sesi sese sesle sesini "
         "sesine balla balını balına tuzu tuza tuzla tuzunu tuzuna yağı yağa yağla yağını yağına eti etle etini etine "
@@ -409,30 +451,32 @@ PACK = LanguagePack(
         "müdür müdürlük şube merkez bölge ekip dernek vakıf kulüp meclis kurul federasyon komisyon komutan şef kaptan "
         "başkan reis "
         # verb stems (imperatives), here for their past tense and the like; short forms
-        "dedim yedim kaldı etti ettim ettik oldum olduk oldular sağolsun haklısın acıktı acıktım bulunsun "
+        "saati saate saatte kontrolü kontrole dikkati dikkate dedim yedim kaldı etti ettim ettik oldum olduk oldular sağolsun haklısın acıktı acıktım bulunsun "
         "ayır ayrıl bat bayıl beğen bit böl bozul buluş büyü çağır çıkar çiz çöz dağıt değiş değiştir dik dol dolaş "
         "doldur dök duy düzelt ekle evlen geçir gez giy görüş hallet hatırla hazırlan hisset ısıt ilerle imzala "
         "iyileş izle kapan karış kaybet kaybol kaydet kes kırıl kon konuş kurtul mahvet okut onayla onaylan ödet "
-        "öğren ört özle paylaş planla reddet sağla sev sun susa tamamla tamamlan tanı taşın tart tat toplan uğraş "
+        "öğren ört özle paylaş planla reddet sağla sev sun susa tamamla tamamlan tanı taşın tart tat toplan "
         "unut uzat üşü üzül var vur yakala yapış yat yatır yenile yor yorul yükle zorla ").split(),
-    # What may follow a word of the list, matched from the end of that word. The first line: genitive, locative, ablative, 'ki'.
-    # The others (object, dative, instrumental, with plural and possessive; past tense) look like the end of many names
-    # ('Fatma', 'Suzi', 'Zelve'): only after four letters or more, and with the right buffer letter ('arabayı', 'yemeği').
-    honorific_name_ending=(
-        r"(?:n?[iu]n|[dt][ae](?:n|k[iu])?|k[iu]|(?<=.{4})(?:(?:l[ae]r)?(?:"
-        r"(?:(?<![aeiou])[iu]|(?<=[aeiou])s[iu])(?:n(?:[iu]n|[iu]|[ae]|d[ae](?:n|k[iu])?)|yl[ae])"    # his: 'kitabını', 'arabasına'
-        r"|(?:(?<![aeiou])[iu][mn]|(?:(?<![aeiou])[iu]|(?<=[aeiou]))[mn][iu]z)(?:[iu]n|[iu]|[ae]|l[ae]|[dt][ae](?:n|k[iu])?)"
-        r"|(?<=[aeiou])[mn](?:l[ae]|[dt][ae]n?)"                                                      # 'arabamla', 'kafanda'
-        r"|(?<=[aeiou])s[iu]|(?<![aeiou])(?:[iu]n|[iu]|[ae]|l[ae]|[dt][ae](?:n|k[iu])?)"             # 'okula', 'anahtarla'
-        r"|(?<=[aeiou])(?:n[iu]n|y[iu]|y[ae]|yl[ae]|[dt][ae](?:n|k[iu])?))"                          # 'kapıyı', 'arabayla'
-        r"|l[ae]r)"
-        r"|(?<=.{3})(?:m[ae])?(?:(?:[dt][iu]|s[iu]n|m[iu]s)(?:l[ae]r)?|[dt][iu]n|m[ae]l[iu]))$"),  # 'aradı', 'baksın'
-    honorific_name_soft=("gk", "bp", "dt"),
-    honorific_name_verb=(
-        r"^(?!abd).{2,}(?:[dt][iu]g[iu](?:m|n|miz|niz)?|[ae][ly][iu]m|[iu]yor(?:[iu]m|s[iu]n|[iu]z|l[ae]r|d[iu][mk]?)?"
-        r"|.[dt][iu](?:[mk]|n[iu]z)|[ae]c[ae](?:k(?:s[iu]n|l[ae]r|t[iu])?|g[iu][mz])|[ae]bil[iu]r(?:[iu][mz]|s[iu]n|l[ae]r)?"
-        r"|.m[ae]k|.l[ae]r(?:d[ae]n?|[iu]n|l[ae]|[iu]m[iu]z)"
-        r"|(?:[iu]r[iu]|[ae]r[iu](?=z)|.[ae]r[iu])[mz]|.(?:[iu]l|l[iae]n)d[iu]|.[iu]n[iu]z)$"),
+    # Names that no list of adlar/ has and that look like a word of the list, mostly with an ending ('sakin' + 'e'): decided
+    # before the list and its endings. A false mask is the smaller damage, so a doubtful form belongs here.
+    honorific_name_lookalike=(
+        "abide adina ahsene akdeniz alana amana amanda amire aslıhanı ayniye bahsiye "
+        "ballada belde belden belgide belkiye bende beride berime berinde berine beritan beriye bernde bilene "
+        "binde cimriye dahile dahiye daire dairine dalya demirde demiriz derine dide dilda dildar dilde "
+        "dilene dilinde dolun dolunda döndü dürdane ebedi elana elene elide enginiz evdin evride evriye "
+        "faize faziye ferde gelinay gide gülende gülene günden hacıye hakime halene haliye "
+        "hanide haniye hayali hediye hekime helende helene imame imamı kadire "
+        "kadiriye kalende karadeniz karine katibe kimine kimiye kurde kızında lamiye lisende macide "
+        "mahire malume memure merhume mevlide mevlite mübarize müdire müftiye mükrime müride "
+        "müslime nafiye nariye nerde nezire nisane olaya reise reside resime sacide sahibe sahide sakine sakıne "
+        "salime satiye sebile selide selime semine senede senide seniye serine sevde sevdi seydi seyide siteye sittik "
+        "sonda tahire talibe taliye tanla teslime uğurlu vaide vaize vakide valide varun vasfiye "
+        "vekile veliye verde verdi verene vezire yamana yana yanide yedide yolanda yolande yunda yıldı zamire zatiye "
+        "zeminde zemine zilan zilde zilena ziliye çağıla çimene şadiye şahide şan şefide şefike şefiye şen ").split(),
+    # What may follow a word of the list, and verb forms that need no list: _title_word_endings.
+    honorific_name_ending=_TITLE_WORD_ENDINGS[0],
+    honorific_name_soft=("ğk", "bp", "dt", "cç"),
+    honorific_name_verb=_TITLE_WORD_ENDINGS[1],
     # 'beyin' is 'of the gentleman' and 'brain': with one of these words after it only a name that is known otherwise counts
     honorific_name_unsure=r"beyin (?:yok|bedava|(?:kana|ameliyat|tumor|kanser|cerrah|goc|firtina|olum|sarsinti|damar|hucre"
                           r"|jimnasti|emar|iltihab|odem|hasar)[a-z]*)",

@@ -152,11 +152,14 @@ class LanguagePack:
     #                                 it, in lower case and at the start of a sentence too (NEVER: no such rule)
     honorific_name_stop: Sequence[str]  # everyday words that are no names before such a title (adds to the ordinary words;
     #                                     honorific_name only, the other honorifics and rules do not read it)
-    honorific_name_ending: str      # regex, key form: what may follow a word of honorific_name_stop ("evde", "arabayı"); it is
-    #                                 matched from the end of that word, sees the word before it, and must end with $
-    honorific_name_soft: Sequence[str]  # two letters each, key form: the last letter of a word before such an ending and in
-    #                                     the list ("gk": "yemeği", "yemek")
-    honorific_name_verb: str        # regex, key form: verb forms, ordinary without a list
+    honorific_name_lookalike: Sequence[str]     # names that look like a word of honorific_name_stop, mostly with an ending; they
+    #                                             are decided first and count as names
+    honorific_name_ending: str      # regex, word as written in (Turkish) lower case: what may follow a word of
+    #                                 honorific_name_stop ("evde", "arabayı"); it is matched from the end of that word, sees the
+    #                                 word before it, and must end with $
+    honorific_name_soft: Sequence[str]  # two letters each: the last letter of a word before such an ending and in the list
+    #                                     ("ğk": "yemeği", "yemek")
+    honorific_name_verb: str        # regex, word as written in lower case: verb forms, ordinary without a list
     honorific_name_unsure: str      # regex, key form: title + next word where the title may be another word ("beyin ameliyatı"):
     #                                 only a name that is known otherwise counts before it
     title_before: frozenset         # key form: titles before a name ("sayin", "sn")

@@ -756,7 +756,7 @@ impl Anonymizer {
             let nb: String = nxt.map(|x| apos_head(&sc.toks[x].w).to_string()).unwrap_or_default();
             let nk = a.key(&nb);
             // issue #40: a name of no list that only the title after it shows
-            let named = nxt.is_some() && !g.contains(&k) && a.name_before_title(&k, &nk);
+            let named = nxt.is_some() && !g.contains(&k) && a.name_before_title(&base, &k, &nk);
             let doubt = named && !self.by_key.contains_key(&k) && self.unsure_title(&sc, i, &nk);
             let bare = named && !doubt;
             if !cap && !g.contains(&k) && !bare {

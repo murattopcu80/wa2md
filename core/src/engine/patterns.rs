@@ -326,6 +326,9 @@ pub struct Active {
     pub hon_stop: HashSet<String>,
     pub hon_name: Rx,
     pub hon_name_stop: HashSet<String>,
+    /// the words of `hon_name_stop` as the pack writes them, for the endings
+    hon_name_stem: HashSet<String>,
+    hon_name_look: HashSet<String>,
     pub hon_name_ending: Rx,
     pub hon_name_soft: Vec<(char, char)>,
     pub hon_name_verb: Rx,
@@ -403,6 +406,11 @@ pub struct Active {
     ordinary_cache: RefCell<HashMap<String, bool>>,
     pub title_evt_cache: RefCell<HashMap<String, bool>>,
     rx_cache: RefCell<HashMap<String, Rc<Rx>>>,
+}
+
+/// The word as it is written, in Turkish lower case: unlike the key it tells ı from i and ç from c.
+fn written(w: &str) -> Vec<char> {
+    nfc(w).chars().map(crate::suffix::lower).collect()
 }
 
 fn key_raw(table: &HashMap<char, String>, s: &str) -> String {
@@ -807,6 +815,8 @@ impl Active {
             hon_stop: keyset("honorific_stop"),
             hon_name: Rx::new(p.s("honorific_name"))?,
             hon_name_stop: keyset("honorific_name_stop"),
+            hon_name_stem: p.list("honorific_name_stop").iter().map(|w| st(&written(w))).collect(),
+            hon_name_look: keyset("honorific_name_lookalike"),
             hon_name_ending: Rx::new(p.s("honorific_name_ending"))?,
             hon_name_soft: p.list("honorific_name_soft").iter()
                 .filter_map(|x| { let mut c = x.chars(); Some((c.next()?, c.next()?)) }).collect(),
@@ -1012,33 +1022,36 @@ impl Active {
         self.lists.p.contains_key(&k) || self.ilan_place.contains(&k)
     }
 
-    /// Is `k` a name because of the title after it, though no list has it (issue #40)? Not an ordinary word, not on the
-    /// rule's stop list, also with an ending ('müdürün hanımı', 'yemeği hanım yaptı'), and no verb form. A listed surname
-    /// is not taken for a word with an ending. The endings of `ordinary` are no proof here: 'Kristin' and 'Jodi' have them.
-    pub fn name_before_title(&self, k: &str, title: &str) -> bool {
-        if BARE_OFF.with(|x| x.get()) || !self.hon_name.full_s(title) || self.hon_name_stop.contains(k)
-            || self.ordinary_word(k)
-        {
+    /// Is the word `base` (key `k`) a name because of the title after it, though no list has it (issue #40)? Not an ordinary
+    /// word, not on the rule's stop list, also with an ending ('müdürün hanımı', 'yemeği hanım yaptı'), and no verb form.
+    /// First come the names that look like such a word ('Sakine'); a listed surname is not taken for a word with an ending.
+    /// The endings of `ordinary` are no proof here: 'Kristin' and 'Jodi' have them.
+    pub fn name_before_title(&self, base: &str, k: &str, title: &str) -> bool {
+        if BARE_OFF.with(|x| x.get()) || !self.hon_name.full_s(title) {
             return false;
         }
-        if self.lists.f.contains(k) {
+        if self.hon_name_look.contains(k) {
             return true;
         }
-        !self.hon_name_verb.full_s(k) && !self.inflected_stop(&cv(k))
+        if self.hon_name_stop.contains(k) || self.ordinary_word(k) {
+            return false;
+        }
+        let w = written(base);
+        self.lists.f.contains(k) || !(self.hon_name_verb.fullmatch(&w).is_some() || self.inflected_stop(&w))
     }
 
     /// Is the word one of `honorific_name_stop` with an ending? Tries every place where the ending may begin.
     fn inflected_stop(&self, c: &[char]) -> bool {
         (2..c.len()).filter(|&cut| self.hon_name_ending.match_at(c, cut).is_some()).any(|cut| {
             let mut stem = c[..cut].to_vec();
-            if self.hon_name_stop.contains(&st(&stem)) {
+            if self.hon_name_stem.contains(&st(&stem)) {
                 return true;
             }
             // a hard last letter is soft before a vowel: 'yemek', 'yemeği'
             match self.hon_name_soft.iter().find(|(soft, _)| *soft == c[cut - 1]) {
-                Some((_, hard)) if "aeiou".contains(c[cut]) => {
+                Some((_, hard)) if "aeıioöuü".contains(c[cut]) => {
                     stem[cut - 1] = *hard;
-                    self.hon_name_stop.contains(&st(&stem))
+                    self.hon_name_stem.contains(&st(&stem))
                 }
                 _ => false,
             }

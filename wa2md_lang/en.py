@@ -202,6 +202,7 @@ PACK = LanguagePack(
     honorific_stop=(),
     honorific_name=NEVER,
     honorific_name_stop=(),
+    honorific_name_lookalike=(),
     honorific_name_ending=NEVER,
     honorific_name_soft=(),
     honorific_name_verb=NEVER,

@@ -348,7 +348,7 @@ fn realize(chain: &[&str], mut sound: Sound) -> Vec<char> {
     out
 }
 
-fn lower(c: char) -> char {
+pub(crate) fn lower(c: char) -> char {
     match c {
         'I' => 'ı',
         'İ' => 'i',
