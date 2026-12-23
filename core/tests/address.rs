@@ -631,6 +631,11 @@ fn round_4_a_named_building_with_one_number() {
     // the listing words stay what they were, in every letter case
     stay(&["tr"], "tr", &["Havuzlu Sitede 3. Kat", "Asansörlü Apt. Daire 5", "Lüks Sitede 4. Kat 3+1 Daire", "Otoparklı Site B Blok",
                           "Bahçeli Apartmanda daire 5", "çamlı apartmanda 3. kat", "ÇAMLI APARTMANDA 3. KAT"]);
+    // an everyday word with a capital is no name of a building
+    stay(&["tr"], "tr", &["Dün Apartmanda 3. Kat Yandı", "Yarın Sitede 2. Kat Boşalıyor", "Bugün Plazada 3. Katta Toplantı Var", "Ofis Plazada 3. Katta",
+                          "Merhaba Apartmanda daire 5 boş mu", "Fiyat Apartmanda daire 5 için ne kadar", "Sıcak Apartmanda 3. Kat", "Ev Apartmanda 2. Kat"]);
+    // docs/anonymization.md: a listing in title case with a word that no list has gets a label
+    turkish(&[("Şömineli Sitede 3. Kat", "[adres]"), ("Kestane Yokuşu No 3", "[adres]")]);
 }
 
 /// Review round 4, second finding: the '2' of 'm2' is no house number of the street word after it

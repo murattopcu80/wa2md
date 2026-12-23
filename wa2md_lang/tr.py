@@ -594,7 +594,7 @@ PACK = LanguagePack(
     # ---- street addresses (issue #32): group, form, words; see wa2md_lang.LanguagePack
     address_types=(
         "area full mahalle", "area own mahallesi", "area short mah mh mahl", "area weak mevki mvk", "area weakown köyü mevkii mezrası",
-        "street full sokak sokağa sokağın", "street own sokağı çıkmazı", "street short çkm", "street loose sok sk", "street dotted çık",
+        "street full sokak sokağa sokağın", "street own sokağı çıkmazı yokuşu", "street short çkm", "street loose sok sk", "street dotted çık",
         "road full cadde bulvar", "road own caddesi bulvarı", "road short cad cadd blv bulv", "road loose cd", "road dotted bul", "road weakown yolu meydanı",
         "road bare köy_yolu",
         "building full apartman", "building own apartmanı", "building short apt aprt", "building loose ap",
