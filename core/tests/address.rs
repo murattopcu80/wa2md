@@ -294,7 +294,7 @@ fn many_review_words_beside_an_address_take_linear_time() {
         while t.len() < bytes {
             // a word of five letters that no list has, another one each time
             let w: String = (0..5).map(|i| char::from(b"bcdfgklmprstvz"[(n / 14u32.pow(i) % 14) as usize])).collect();
-            t.push_str(&format!("zq{w} abla\n"));
+            t.push_str(&format!("Zq{w} abla\n"));
             n += 1;
         }
         t
@@ -303,8 +303,13 @@ fn many_review_words_beside_an_address_take_linear_time() {
         config(&["tr"], "tr");
         let t = text(bytes);
         let t0 = std::time::Instant::now();
-        mask("Orhan Plimm", &[&t]);
-        t0.elapsed().as_secs_f64()
+        let r = chat("Orhan Plimm", &[&t]);
+        let s = t0.elapsed().as_secs_f64();
+        // the input is what it is meant to be: an address, and a review word in most lines
+        assert!(r["msgs"][0]["parts"][0][1].as_str().unwrap().starts_with("[adres]"), "no address");
+        let (words, lines) = (r["review_count"].as_u64().unwrap() as usize, t.lines().count());
+        assert!(words * 2 > lines, "{words} review words in {lines} lines");
+        s
     };
     let (mut a, mut b) = (time(16 << 10), time(64 << 10));
     for _ in 0..2 {
@@ -747,6 +752,34 @@ fn new_round_1_a_block_with_a_dash() {
     stay(&["tr"], "tr", &["A-Blok önünde bekliyorum", "e-blok zinciri"]);
 }
 
+/// New loop, review round 2, finding 1: the house number before a block with a dash stays inside the label
+#[test]
+fn new_round_2_a_house_number_before_a_block_with_a_dash() {
+    turkish(&[
+        ("Kestane Sokak No:8/B-Blok Daire 5", "[adres]"),
+        ("Gül Sok. No:12/B-Blok", "[adres]"),
+        ("Kestane Sokak No:12-B-Blok Daire 5", "[adres]"),
+        ("Kestane Sokak No:12B-Blok Daire 5", "[adres]"),
+        ("Kestane Sokak 12 / B-Blok Daire 5", "[adres]"),
+        ("Kestane Sokak No:8/B Blok Daire 5", "[adres]"),
+        ("Kestane Sokak No:8/B Daire 5", "[adres]"),
+    ]);
+}
+
+/// New loop, review round 2, finding 2: a street named after a shop word is a street when a house number goes with it
+#[test]
+fn new_round_2_a_street_named_after_a_shop_word() {
+    turkish(&[
+        ("Depo Sokak No 5", "[adres]"),
+        ("Dükkan Sokağı No:3 D:4", "[adres]"),
+        ("Ofis Caddesi No 12", "[adres]"),
+        ("Adres: Depo Sokak 5", "Adres: [adres]"),
+        ("DEPO SOKAK NO:5", "[adres]"),
+        ("depo sokak no 5", "[adres]"),
+    ]);
+    stay(&["tr"], "tr", &["Satılık Dükkan Cadde Üzeri", "Kiralık Ofis Cadde Üstü", "depo sokak tarafında", "Dükkan Cadde Üzerinde"]);
+}
+
 /// New loop, review round 1, finding 6: an English street name with a hyphen or with 'Mt.'
 #[test]
 fn new_round_1_english_names_with_a_hyphen_or_an_abbreviation() {
@@ -768,6 +801,8 @@ fn documented_limits() {
     stay(&["en"], "en", &["12 high street please", "8 birch close", "2010 Maple Avenue sold", "Wall Street is up"]);
     // new loop, review round 1, findings 4 and 7: named in the docs
     stay(&["tr"], "tr", &["5. sokakta oturuyorum", "12. CADDE", "2. caddede sağa dön"]);
+    // new loop, review round 2: the postcode and the place before an address without a comma
+    turkish(&[("34710 Kadıköy Gül Sokak No 5", "34710 [adres]")]);
     stay(&["en"], "en", &["12 oak street, springfield, il 62704"]);
     check(&["en"], "en", &[("12 Oak Street, Springfield, Illinois 62704", "[address], Springfield, Illinois 62704")]);
     turkish(&[
