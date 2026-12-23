@@ -13,6 +13,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
 import _pin  # noqa: E402  (Turkish pack set and labels, issue #2)
 import wa2md  # noqa: E402
+import wa2md_lang  # noqa: E402
 import wa_web  # noqa: E402
 
 
@@ -566,6 +567,19 @@ class UnknownNameBeforeTitle(unittest.TestCase):
             for text in (f"{w} hanım geldi", f"{w} bey geldi"):
                 with self.subTest(text=text):
                     self.assertEqual(self.mask(text), [text])
+
+    def test_pronouns_and_adverbs_before_the_title_stay(self):
+        for w in ("nerde", "hani", "bende", "adına", "Nerde", "Hani"):
+            for text in (f"{w} hanım", f"{w} bey"):
+                with self.subTest(text=text):
+                    self.assertEqual(self.mask(text), [text])
+
+    def test_the_name_list_repeats_no_word(self):
+        """The lists are compared in key form (ş = s, ı = i): one spelling is enough, and a word is in one list only."""
+        pack = wa2md_lang.load_pack("tr")
+        look, stop = ([wa2md._key(w) for w in x] for x in (pack.honorific_name_lookalike, pack.honorific_name_stop))
+        self.assertEqual(sorted(w for w in set(look) if look.count(w) > 1), [])
+        self.assertEqual(sorted(set(look) & set(stop)), [])
 
     def test_beyin_is_brain_or_of_the_gentleman(self):
         for text in ("kafada beyin yok", "kafasında beyin yok", "geçirdiği beyin kanaması", "riskli beyin ameliyatı bitti",
