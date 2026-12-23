@@ -709,6 +709,7 @@ class MaskedRound(unittest.TestCase):
         p, counters = self.flow(go)
         msgs = p["chat"]["msgs"]
         self.assertEqual([m["mr"] for m in msgs], [[], ["failed"], ["off"], ["off"], ["failed"], [None], ["off"], [None], ["off"]])
+        self.assertEqual(p["collect"]["failed"], {"no_menu": 1, "never_came": 1})
         for i in (5, 7):
             with open(os.path.join(media, p["media_files"][msgs[i]["mf"][0]]), "rb") as f:
                 self.assertTrue(f.read().startswith(b"uydurma-%d" % i))

@@ -309,7 +309,7 @@ window.fetch = (...a) => {
   return pageFetch.apply(window, a);
 };
 window.shown = []; window.badPress = 0;      // shown: the pictures the viewer showed, by number
-const LABELS = {en: ['Previous', 'Next', 'Close'], tr: ['Önceki', 'Sonraki', 'Kapat'], xx: ['Edellinen', 'Seuraava', 'Sulje']};
+const LABELS = {en: ['Previous', 'Next', 'Close'], tr: ['Önceki', 'İleri', 'Kapat'], xx: ['Edellinen', 'Seuraava', 'Sulje']};
 const rev = m => (window.fakeAlbum.rev || []).includes(m.i);
 const walkOrder = () => [...new Set(shots)].flatMap(m => rev(m) ? m.shots.slice().reverse() : m.shots);
 async function showShot(v, n) {
@@ -332,7 +332,7 @@ document.addEventListener('click', async e => {
   e.stopImmediatePropagation();
   const F = window.fakeAlbum, L = LABELS[F.labels || 'en'], m = shots[+th.dataset.shot];
   const v = document.createElement('div'); v.setAttribute('data-testid', 'media-viewer-modal');
-  v.innerHTML = '<span>Naime</span><span>12/21</span><span data-count="1"></span>' + ['Zoom in', 'Reply', 'Star', 'React', 'Forward', 'Menu', L[2], L[0], L[1]]
+  v.innerHTML = '<span>Naime</span><span>12/21</span><span data-count="1"></span>' + [...(F.labels === 'tr' ? ['Yakınlaştır', 'Cevapla', 'Yıldız ekle', 'İfade bırak', 'İlet', 'Menü'] : ['Zoom in', 'Reply', 'Star', 'React', 'Forward', 'Menu']), L[2], L[0], L[1]]
     .map(t => '<button aria-label="' + t + '"></button>').join('') + '<div data-testid="media-zoomable"><div data-testid="media-url-provider"></div></div><div><p><span data-testid="media-caption"></span></p></div>';
   v.addEventListener('click', ev => {
     const b = ev.target.closest('button'), t = b && b.getAttribute('aria-label');
@@ -369,12 +369,12 @@ document.addEventListener('click', e => {
       c.dataset.again = 1; setTimeout(() => c.click(), window.fakeMenuMs); return;
     }
     const m = attach.find(x => c.closest('[data-id]').getAttribute('data-id').endsWith(String(x.i).padStart(30, '0')));
-    const ul = document.createElement('ul'); ul.id = 'ctxmenu'; ul.setAttribute('role', 'application'); ul._m = m;
-    ul.innerHTML = ['Cevapla', m.gone || (m.load && !m.loaded) ? null : 'İndir', 'İlet', 'Sil'].filter(Boolean).map(t => '<li><div>' + t + '</div></li>').join('');
+    const ul = document.createElement('div'); ul.id = 'ctxmenu'; ul.setAttribute('role', 'menu'); ul._m = m;     // as on the real page: an icon with its own name before the word
+    ul.innerHTML = ['Cevapla', m.gone || (m.load && !m.loaded) ? null : 'İndir', 'İlet', 'Sil'].filter(Boolean).map(t => '<button role="menuitem"><div><span><svg><title>ic-' + t.toLowerCase() + '</title></svg></span><span>' + t + '</span></div></button>').join('');
     document.body.appendChild(ul); return;
   }
-  const li = e.target.closest && e.target.closest('#ctxmenu li'); if (!li) return;
-  const t = li.textContent.trim(), ul = li.closest('#ctxmenu'); ul.remove();
+  const li = e.target.closest && e.target.closest('#ctxmenu button'); if (!li) return;
+  const t = li.lastChild.lastChild.textContent, ul = li.closest('#ctxmenu'); ul.remove();
   if (t === 'Sil') window.menuDeletes++;
   if (t === 'İndir') setTimeout(() => {
     window.downloads++;
