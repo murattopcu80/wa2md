@@ -415,12 +415,11 @@ def import_bundles(inputs, out_dir, date_from=None, date_to=None, max_messages=N
             msgs = messages_from_rows(final["rows"], title, today, files, staging, bool(o.get("noMedia")) or no_media)
             group = wa2md.is_group(msgs, title)
             msgs = select_messages(msgs, d_from, d_to, maxm)
-            rows, unread = final["rows"], 0
+            rows = final["rows"]
             when = core_web("resolve_when", rows, _iso(today))
-            if any(r.get("unread") for r in rows):
-                at = [w for r, w in zip(rows, when) if r.get("unread")]
-                unread = unread_in_range(at, [m["dt"].strftime("%Y-%m-%dT%H:%M") for m in msgs if m["sender"]],
-                                         d_from, d_to, maxm)
+            marked = lambda mark: unread_in_range([w for r, w in zip(rows, when) if r.get(mark)],
+                                                  [m["dt"].strftime("%Y-%m-%dT%H:%M") for m in msgs if m["sender"]], d_from, d_to, maxm)
+            unread, cut = marked("unread"), marked("cut")
             # how far the rows reach back: the topmost five with a stamp, as TOP_ROWS in wa_collect.js (a message that came
             # late is older than those around it); fewer than five say nothing
             days = [str(w[0]) for r, w in zip(rows, when) if r.get("stamp") and w[0]][:5]
@@ -428,7 +427,7 @@ def import_bundles(inputs, out_dir, date_from=None, date_to=None, max_messages=N
             # the start (issue #46; in a masked round: startFacts in wa_collect.js)
             reached = final.get("end") == "chat_start" or bool(d_from and oldest and oldest < _iso_day(d_from)) or \
                 bool(maxm and sum(1 for m in msgs if m["sender"]) >= maxm)
-            counts = {"emptyRows": final.get("emptyRows"), "unreadRows": unread, "end": final.get("end"), "oldest": oldest,
+            counts = {"emptyRows": final.get("emptyRows"), "unreadRows": unread, "cutRows": cut, "end": final.get("end"), "oldest": oldest,
                       "complete": reached}
             if not msgs:
                 print(f"{wa2md.t('warn')} [{ref if red else title}]: " + wa2md.t("empty_range_web"), file=sys.stderr)
@@ -491,10 +490,10 @@ def _warn_albums(n, ref=None):
 
 
 def unread_in_range(at, kept, date_from=None, date_to=None, max_messages=None):
-    """`import`: how many of the unread rows (drawn but not read, issue #41) stand in what was asked for. at: the core's
+    """`import`: how many of the unread rows (drawn but not read, issue #41; also: the messages cut short, issue #53) stand in what was asked for. at: the core's
     [day, [hour, minute]] of these rows (resolve_when: a row without a date of its own takes its neighbours'); kept: the
     minutes ('YYYY-MM-DDTHH:MM') of the messages that were selected. A row whose place is unclear counts: no day, or no
-    time on the day of the oldest selected one, or its minute. (A round in the tab counts in the page: countUnread.)"""
+    time on the day of the oldest selected one, or its minute. (A round in the tab counts in the page: countMarked.)"""
     low, high = _iso_day(date_from), _iso_day(date_to)
     floor = min(kept) if max_messages and kept and len(kept) >= max_messages else None
     n = 0
@@ -515,13 +514,15 @@ END_WORDS = ("from", "boundary", "max", "chat_start", "waited", "phone", "stoppe
 
 def _warn_rows(counts, ref=None, gaps=0):
     """The warnings about messages that are not in the output. counts: a row part or a payload's `collect`: emptyRows (rows
-    never drawn), unreadRows (drawn but not read, issue #41), end (why the scrolling ended; None: a checkpoint or an older
+    never drawn), unreadRows (drawn but not read, issue #41), cutRows (long messages without their end, issue #53), end (why the scrolling ended; None: a checkpoint or an older
     bundle), oldest and complete: the asked start was reached (issue #46)."""
     where = f"{wa2md.t('warn')} [{ref}]: " if ref else f"{wa2md.t('warn')}: "
     if counts.get("emptyRows") or gaps:
         print(where + wa2md.t("web_rows_missing", n=counts.get("emptyRows") or 0, gaps=gaps), file=sys.stderr)
     if counts.get("unreadRows"):
         print(where + wa2md.t("web_rows_unread", n=counts["unreadRows"]), file=sys.stderr)
+    if counts.get("cutRows"):
+        print(where + wa2md.t("web_rows_cut", n=counts["cutRows"]), file=sys.stderr)
     if counts.get("end") and not counts.get("complete"):
         print(where + wa2md.t("web_start_unsure", why=counts["end"] if counts["end"] in END_WORDS else "?", oldest=counts.get("oldest") or "-"), file=sys.stderr)
 
@@ -744,7 +745,7 @@ def _masked_payload(part, files, media_dir, lang, packs, complete):
     p["lang"], p["packs"] = lang, packs
     p["media_files"] = {k: files[k] for k in sorted(used) if k in files}
     p["collect"] = {"rows": part.get("rowCount") or 0, "emptyRows": part.get("emptyRows") or 0,
-                    "unreadRows": part.get("unreadRows") or 0, "part": part.get("part"),
+                    "unreadRows": part.get("unreadRows") or 0, "cutRows": part.get("cutRows") or 0, "part": part.get("part"),
                     "olderOnPhone": bool(part.get("olderOnPhone")), "stopped": bool(part.get("stopped")),
                     # the final part, and its rows reach back to the asked start (issue #46)
                     "complete": bool(complete and part.get("startReached")), "end": part.get("end"), "oldest": part.get("oldest"),

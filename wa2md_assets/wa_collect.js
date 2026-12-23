@@ -273,6 +273,29 @@
     return (b.left + b.right) / 2 > (s.left + s.right) / 2; // son care: sag hizali = giden
   }
 
+  /** Open a long message (issue #53): the page can open it in steps, with the button there again, so it is pressed until it is gone
+   * or the text grows no more. -> {rowEl: the row as it is drawn now, cut: the end of the message does not show}. After a press an
+   * ellipsis at the end counts as cut too, in case the page offers the rest in another way (a text can really end so: rather one
+   * warning too many). */
+  async function openText(rowEl, id, scroller) {
+    const again = () => { const e = document.querySelector("[" + SEL.row_id_attr + '="' + CSS.escape(id) + '"]'); return (e && e.closest(SEL.row[0])) || rowEl; };
+    let pressed = 0, b;
+    for (; (b = qf(rowEl, "read_more")) && pressed < 100 && !stopRequested; pressed++) {
+      const before = rowEl.textContent.length;
+      click(b);
+      let grown = false;
+      for (const end = Date.now() + 3000; !grown && Date.now() < end && !stopRequested;) {      // the page's time: not shortened by pace
+        await sleep(50);
+        beat();
+        rowEl = again();
+        grown = !qf(rowEl, "read_more") || rowEl.textContent.length > before;
+      }
+      if (!grown) break;
+    }
+    const got = pressed ? parseRow(rowEl, scroller) : null;
+    return { rowEl, cut: !!b || (!!pressed && /(?:\u2026|\.\.\.)\s*$/.test(got ? got.row.text : "")) };
+  }
+
   /** The page has drawn this row (a virtualized row has none of these). */
   const isDrawn = (rowEl) => ["container", "system", "meta"].some((k) => has(rowEl, k));
   /** A drawn message of which nothing was read (a kind the collector does not know): the core leaves it out. */
@@ -765,7 +788,7 @@
         if (body.rows) { // the rows never leave: the core masks them here and only its reply goes into the part
           const rowCount = body.rows.length;
           this_reply = complete(maskFn(body.rows, body.gaps || 0));
-          const facts = factsFn ? factsFn(body.rows, this_reply) : { unreadRows: 0 };   // after the round: the core has its language then
+          const facts = factsFn ? factsFn(body.rows, this_reply) : { unreadRows: 0, cutRows: 0 };   // after the round: the core has its language then
           delete body.rows;
           body = Object.assign(body, { masked: true, rowCount, round: this_reply }, facts);
         }
@@ -1343,13 +1366,17 @@
       let row = st.rows.get(id);
       // Bilinen, medyasiz (ya da sistem) satir bir daha degismez: her kaydirma adiminda yeniden ayristirmak gereksiz is
       // (sanal listede ayni ~50 satir adim basina tekrar tekrar gorunur).
-      if (row && (row.system !== null || (row.media.length === 0 && opts.noMedia && !notRead(row)) || (row.media.length === 0 && row.text !== ""))) return;
-      if (!row) {
-        const rm = qf(rowEl, "read_more");
-        if (rm) { click(rm); await sleep(250 * state.pace); }
+      const open = !row || notRead(row) || (row.cut && last && !readyOnly);
+      if (row && !(open && row.cut) && (row.system !== null || (row.media.length === 0 && opts.noMedia && !notRead(row)) || (row.media.length === 0 && row.text !== ""))) return;
+      let cut = false;
+      if (open) {
+        if (row && row.cut) st.tries.set("text " + id, (st.tries.get("text " + id) || 0) + 1);
+        ({ rowEl, cut } = await openText(rowEl, id, sc));
       }
       const got = parseRow(rowEl, sc);
       if (!got) return;
+      if (cut) got.row.cut = true;
+      if (row && row.cut && open && got.row.text.length >= row.text.length) { row.text = got.row.text; row.cut = cut; }     // the second look
       // a side once seen is kept: a later look that does not show it (pictures as wide as the list) does not take it away
       const before = row || st.pending.get(id);
       if (before && before.out !== null && got.row.out === null) Object.assign(got.row, { out: before.out }, before.out ? { author: null } : {});
@@ -1531,7 +1558,7 @@
     // (a picture marked dead is visited too: it may have arrived since)
     const needRows = () => st.order.filter((id) => {
       const r = st.rows.get(id);
-      return !r || (!opts.noMedia && r.media.some((m, i) => !m.key && !m.skip && !(state.att && m.kind !== "image" && ask.after && ask.after(st, id)) && (m.kind === "image" || !dead.has(shortId(id) + "-" + (i + 1))) && (st.tries.get(shortId(id) + "-" + (i + 1)) || 0) < 8));
+      return !r || (r.cut && (st.tries.get("text " + id) || 0) < 2) || (!opts.noMedia && r.media.some((m, i) => !m.key && !m.skip && !(state.att && m.kind !== "image" && ask.after && ask.after(st, id)) && (m.kind === "image" || !dead.has(shortId(id) + "-" + (i + 1))) && (st.tries.get(shortId(id) + "-" + (i + 1)) || 0) < 8));
     });
     const unsavedPicture = (id) => !opts.noMedia && !!st.rows.has(id) && st.rows.get(id).media.some((m) => m.kind === "image" && !m.key && !m.skip);
     const rowAt = (id) => { const el = sc.querySelector("[" + SEL.row_id_attr + '="' + CSS.escape(id) + '"]'); return el && el.closest(SEL.row[0]); };
@@ -1668,13 +1695,13 @@
       return Object.assign(row, { divider: st.divBefore.get(id) || null, album: r && r.album ? albumOf(r) : undefined });
     }).filter(Boolean);
   }
-  // Mask mode: how many unread rows (issue #41) stand in what the round returns, counted here so that nothing of a single
+  // Mask mode: how many unread rows (issue #41; mark: "cut": messages cut short, issue #53) stand in what the round returns, counted here so that nothing of a single
   // row leaves the page. The core dates them (a row without a date of its own takes its neighbours'); a row whose place is
   // unclear counts: no day, or no time on the day of a limit, or the minute of the limit. The rows are those of the
   // messages: with a boundary the ones after it (before until_iso), from / to / max do not apply then; without one from / to,
   // and with a binding max none older than the oldest message returned. (`import` has the same rule: wa_web.unread_in_range.)
-  function countUnread(core, rows, today, reply, boundary, opts) {
-    if (!rows.some((r) => r.unread)) return 0;
+  function countMarked(mark, core, rows, today, reply, boundary, opts) {
+    if (!rows.some((r) => r[mark])) return 0;
     const when = core.call({ op: "web", f: "resolve_when", a: [rows, today] }).r;
     const kept = ((reply && reply.chat && reply.chat.msgs) || []).filter((m) => m.s).map((m) => m.dt).sort();
     const low = boundary ? null : opts.from, high = boundary ? null : opts.to;
@@ -1682,7 +1709,7 @@
     const until = boundary && boundary.until_iso;
     const two = (n) => String(n).padStart(2, "0");
     return when.filter(([day, hm], i) => {
-      if (!rows[i].unread) return false;
+      if (!rows[i][mark]) return false;
       if (!day) return true;
       const at = hm ? day + "T" + two(hm[0]) + ":" + two(hm[1]) : null;
       if (floor && (at ? at < floor : day < floor.slice(0, 10))) return false;
@@ -1736,7 +1763,8 @@
     const today = () => opts.mask.today || new Date().toLocaleDateString("sv-SE");
     const facts = (rows, reply, end) => startFacts(run.core, rows, today(), reply, opts.mask.boundary, opts, end);
     let st = null;
-    const factsFn = maskFn ? (rows, reply) => Object.assign({ unreadRows: countUnread(run.core, rows, today(), reply, opts.mask.boundary, opts) },
+    const factsFn = maskFn ? (rows, reply) => Object.assign({ unreadRows: countMarked("unread", run.core, rows, today(), reply, opts.mask.boundary, opts),
+      cutRows: countMarked("cut", run.core, rows, today(), reply, opts.mask.boundary, opts) },
       facts(rows, reply, st && st.end)) : null;
     // asked once, before the long wait at the top of a chat; an error of the core shows at the final reply
     const startShown = maskFn && opts.mask.boundary ? (s) => {
@@ -1849,7 +1877,7 @@
     return status;
   }
 
-  window.__waCollect = { SEL, run, stop, loadCore, hookDownloads, stopped: () => stopRequested, seal, headerAad, listChats, openChat, parseRow, pickChat, normName, squash, partBlob, blobToB64, textOf, quoteText, shortId, mergeOrder, mergeSegments, makeBundler, stampDay, countUnread, startFacts };
+  window.__waCollect = { SEL, run, stop, loadCore, hookDownloads, stopped: () => stopRequested, seal, headerAad, listChats, openChat, parseRow, pickChat, normName, squash, partBlob, blobToB64, textOf, quoteText, shortId, mergeOrder, mergeSegments, makeBundler, stampDay, countMarked, startFacts };
   if (window.__WA_OPTS) {
     const o = window.__WA_OPTS;
     delete window.__WA_OPTS;
