@@ -102,7 +102,10 @@ async function rowHtml(m) {
   const meta = '<div><div data-testid="msg-meta" role="button"><span><span>' + t + '</span></span>' + tick + '</div></div>';
   let body;
   const burst = window.fakeBurst && (m.i >= window.fakeBurst.from || (window.fakeBurst.at || []).includes(m.i)) ? window.fakeBurst : null;
-  if (burst) {
+  if (burst && burst.rough !== undefined) {
+    body = '<div role="button" data-testid="image-thumb" data-loading="0" data-rough="' + burst.rough + '">' + (burst.button ? '<div data-testid="media-state-download"><span>136 kB</span></div>' : PENDING) +
+      '<div data-testid="media-url-provider"><div><img src="data:image/jpeg;base64,/9j/4AAQ"></div><div><img draggable="true" src="' + await png(90) + '"></div></div></div>';
+  } else if (burst) {
     const mark = burst.slowDl ? '<div data-testid="media-state-download"><span>136 kB</span></div>' : '';
     body = '<div role="button" data-testid="image-thumb" data-loading="' + (burst.lazyMs || 0) + '">' + mark + '<div data-testid="media-url-provider"><div><img src="data:image/jpeg;base64,/9j/4AAQ"></div></div></div>';
   } else if (m.kind === 'doc') {
@@ -159,6 +162,20 @@ async function prepend(count) {
 // at: [i, ...] makes single messages such pictures too. window.fakeOnThumb(thumb) sees every click on a thumbnail;
 // window.fakeIdPrefix gives the rows drawn from then on other ids (another chat).
 // empty: [i, ...]: these messages are drawn without content (kept in data-late until a test puts it in).
+// rough: ms (issue #52): as the real page builds a fresh picture: a rough preview (a blob too, here 90 px) under a pending
+// mark; that long after, the picture (120 px) comes as two more img elements behind it, then the mark goes; nothing is taken
+// out. 0: the preview stays under its mark. button: true: under the download button instead, until it is clicked.
+const PENDING = '<div data-testid="media-state-pending"></div>';
+async function sharpen(th) {
+  const box = th.querySelector('[data-testid=media-url-provider]');
+  for (let k = 0; k < 2; k++) { const d = document.createElement('div'); d.innerHTML = '<img draggable="true" src="' + await png(120) + '">'; box.appendChild(d); }
+  setTimeout(() => th.querySelector('[data-testid=media-state-pending]').remove(), 400);
+}
+setInterval(() => msgsEl.querySelectorAll('[data-rough]:not([data-rough="0"])').forEach(th => {
+  th.dataset.since = th.dataset.since || Date.now();
+  if (th.querySelector('[data-testid=media-state-download]') || Date.now() - th.dataset.since < +th.dataset.rough) return;
+  th.dataset.rough = '0'; sharpen(th);
+}), 50);
 const below = [];   // rows out of the list, the oldest on top of the stack
 setInterval(() => msgsEl.querySelectorAll('[data-loading]:not([data-loading="0"])').forEach(async th => {
   th.dataset.since = th.dataset.since || Date.now();
@@ -250,6 +267,7 @@ document.addEventListener('click', async e => {
   if (!b) return;
   const th = b.closest('[data-testid=image-thumb]');
   if (th.hasAttribute('data-loading')) {   // fakeBurst.slowDl: the button gives way to a spinner, the picture comes later
+    if (th.dataset.rough) { b.outerHTML = PENDING; return; }
     b.remove(); setTimeout(() => arrive(th), window.fakeBurst.slowDl); return;
   }
   if (cur === attach) { const m = attach.find(x => x.load); if (m.stuck) return; await new Promise(r => setTimeout(r, 400)); m.loaded = 1; const w = document.createElement('div'); w.innerHTML = await rowHtml(m); th.replaceWith(w.querySelector('[data-testid=image-thumb]')); return; }
@@ -324,6 +342,13 @@ async function showShot(v, n) {
   if (ms === 0 || (F.other && F.other[n])) return;
   await new Promise(r => setTimeout(r, ms || 30));
   const url = await shot(F.same && n in F.same ? F.same[n] : n);
+  if (F.rough && F.rough[n]) {      // {picture number: ms}: a rough preview first, as in a fresh tile (not seen in the viewer yet)
+    box.innerHTML = small + PENDING + '<div data-testid="media-image"><img src="' + await png(205) + '"></div>';
+    await new Promise(r => setTimeout(r, F.rough[n]));
+    if (v.shot !== n || !v.isConnected) return;
+    const img = document.createElement('img'); img.src = url; box.querySelector('[data-testid=media-image]').appendChild(img);
+    box.querySelector('[data-testid=media-state-pending]').remove(); return;
+  }
   if (v.shot === n && v.isConnected) box.innerHTML = small + '<div data-testid="media-image"><img src="' + url + '"></div>';
 }
 document.addEventListener('click', async e => {
@@ -340,6 +365,7 @@ document.addEventListener('click', async e => {
     if (!b) return;
     if (t === L[2]) { if (!F.stuck) leave(v); return; }
     if (t !== L[0] && t !== L[1]) { window.badPress++; return; }
+    if (F.frozen) return;     // seen on the real page (issue #51): the viewer of one album does not move
     const seq = walkOrder(), by = t === L[1] ? 1 : -1;
     let at = seq.indexOf(v.shot) + by;
     if (F.jump && F.jump[seq[at]]) at += by;

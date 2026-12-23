@@ -420,6 +420,15 @@ class MaskedRound(unittest.TestCase):
         self.assertEqual(other, {0: (None, [0, 1]), 1: self.full(2, 6), 2: (None, [8])})
         self.assertEqual(end2["shown"], [2, 3, 4, 5, 6, 7])
 
+    def test_the_viewer_waits_for_the_picture_behind_the_preview(self):
+        (_, got, _), = self.album_rounds(({"msgs": ["a", 6, "b"], "rough": {"4": 1500}}, {}))
+        self.assertEqual(got, {1: self.full(0, 6)})
+
+    def test_an_album_whose_viewer_does_not_move_has_a_reason_of_its_own(self):
+        (p, got, _), = self.album_rounds(({"msgs": ["a", 6, "b"], "frozen": 1}, {"attachments": {"kinds": ["image"]}}))
+        self.assertEqual(got, {1: ({"expected": 6, "fetched": 4, "sure": True}, [0, 1, 2, 3])})
+        self.assertEqual((p["chat"]["msgs"][1]["mr"], p["collect"]["missing"]), ([None] * 4 + ["viewer_stuck"] * 2, 2))
+
     def test_a_slow_picture_is_waited_for_and_one_that_never_comes_is_missing(self):
         (p, got, _), = self.album_rounds(({"msgs": ["a", 8, "b"], "slow": {"4": 2500, "5": 0}, "other": {"6": 1}},
                                           {"attachments": {"kinds": ["image"]}}))
@@ -1019,6 +1028,23 @@ class MaskedRound(unittest.TestCase):
 
     def saved(self, p, *numbers):
         return [p["chat"]["msgs"][i]["mf"][0] in p["media_files"] for i in numbers]
+
+    def picture_sizes(self, p, *numbers):
+        files = [p["media_files"].get(p["chat"]["msgs"][i]["mf"][0]) for i in numbers]
+        return [f and png_size(os.path.join(self.tmp, "media-look", f)) for f in files]
+
+    def test_the_rough_preview_of_a_fresh_picture_is_never_saved(self):
+        # the picture (120 px) comes 1.5 s after the preview (90 px) and stands behind it in the tile (issue #52)
+        for more in ({}, {"button": True}):
+            with self.subTest(more):
+                p, clicked, _ = self.second_look(dict({"from": 38, "rough": 1500}, **more))
+                self.assertEqual((p["state"], self.picture_sizes(p, 38, 39)), ("new", [120, 120]))
+                self.assertEqual(clicked if not more else [], [], "no viewer while the picture is on its way")
+
+    def test_a_picture_that_stays_a_preview_is_missing(self):
+        p, clicked, _ = self.second_look({"from": 39, "rough": 0}, seconds=10)
+        self.assertEqual((p["state"], self.picture_sizes(p, 39), clicked), ("new", [None], []))
+        self.assertEqual(p["collect"]["missing"], 1)
 
     def test_pictures_that_never_load_end_with_the_time_budget(self):
         p, clicked, _ = self.second_look(self.NEVER, seconds=3)
