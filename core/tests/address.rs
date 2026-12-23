@@ -444,8 +444,8 @@ fn listings_have_no_address() {
     for pre in ["", "Satılık ", "Kiralık ", "Sahibinden "] {
         for adj in ["5 katlı", "Asansörlü", "Havuzlu", "Yeni", "Lüks", "Merkezi", "Deniz manzaralı", "Eşyasız", "Güvenlikli", "Sıfır", "Modern", "Bakımlı", "Nezih",
                     "Butik", "Geniş", "Ferah", "Elit", "Ultra lüks", "Küçük", "Büyük", "Temiz", "Köşe", "Sakin", "Şık", "Kapalı", "Güzel", "Özel", "Prestijli", "Akıllı", "Bahçeli",
-                    "Merkezi konumda", "Ailelere uygun", "3 yıllık", "Metroya yakın", "Kuzey cephe", "Cadde üstü", "Sokak arası", "Kadıköy merkezde", "Müstakil", "Muhteşem"] {
-            for building in ["apartmanda", "sitede", "binada", "apartman dairesi", "site içinde daire", "plazada", "rezidansta", "apt"] {
+                    "Merkezi konumda", "Ailelere uygun", "3 yıllık", "Metroya yakın", "Kuzey cephe", "Cadde üstü", "Sokak arası", "Kadıköy merkezde", "Müstakil", "Muhteşem", "Eski", "Prestij", "Full eşyalı", "Süper", "Rahat", "Yüksek", "Yeni bitmiş"] {
+            for building in ["apartmanda", "sitede", "binada", "apartman dairesi", "site içinde daire", "plazada", "rezidansta", "apt", "apartman", "rezidans", "site", "plaza"] {
                 for floor in ["3. kat", "2. kat 3 oda", "zemin kat", "kat 4", "2+1 daire", "daire 3. kat", "3+1 daire 2. kat", "giriş katı"] {
                     for tail in ["", " 120 m2", " 2.500.000 TL", " 15000 tl", " satılık"] {
                         let text = format!("{pre}{adj} {building} {floor}{tail}");
