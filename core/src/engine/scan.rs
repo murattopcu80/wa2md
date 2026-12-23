@@ -749,7 +749,8 @@ impl Anonymizer {
                 }
                 continue;
             }
-            if blen < 3 || a.hon.full_s(&k) {
+            // 'abide' and 'beyda' are names too, though they read as 'abi' and 'bey' with an ending
+            if blen < 3 || (a.hon.full_s(&k) && !a.hon_name_look.contains(&k)) {
                 continue;
             }
             let nxt: Option<usize> = if i < n && blank(&line[en.min(sc.toks[i].st)..sc.toks[i].st]) { Some(i) } else { None };

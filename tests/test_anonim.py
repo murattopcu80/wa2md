@@ -546,6 +546,7 @@ class UnknownNameBeforeTitle(unittest.TestCase):
     def test_a_name_that_looks_like_an_everyday_word_is_masked(self):
         """Names that no list of adlar/ has: everyday words themselves, or such a word with an ending ('sakin' + 'e')."""
         names = ("hediye sakine macide sacide veliye sevde rüzgar uğraş "
+                 "abide beyda gülnar zara şirvan seniye hekime şefiye faize verde sahibe katibe haniye türkiye "
                  "adile aliye vahide saide naile nafile cemile halime hatime naime kerime selime rahime azime hakime alime "
                  "samiye sabriye fevziye fikriye hayriye kadriye lütfiye mürüvvet nuriye remziye resmiye rukiye saniye şükriye "
                  "ulviye zekiye bedriye behiye fehmiye fethiye hamdiye hilmiye hüsniye ilmiye kamile makbule medine mebrure "

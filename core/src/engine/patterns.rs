@@ -328,7 +328,7 @@ pub struct Active {
     pub hon_name_stop: HashSet<String>,
     /// the words of `hon_name_stop` as the pack writes them, for the endings
     hon_name_stem: HashSet<String>,
-    hon_name_look: HashSet<String>,
+    pub hon_name_look: HashSet<String>,
     pub hon_name_ending: Rx,
     pub hon_name_soft: Vec<(char, char)>,
     pub hon_name_verb: Rx,
