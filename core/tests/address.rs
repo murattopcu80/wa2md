@@ -604,6 +604,65 @@ fn review_round_3() {
     stay(&["en"], "en", &["we are #1 on the 2nd floor", "second floor, flat b", "suite b room 5", "ste 500 #4", "the 5 kids' road trip"]);
 }
 
+/// Review round 4, first finding: a building with a capitalised name and one flat, floor or block is an address. Only the
+/// words of the pack's listing list are no name there (`address_listing`, `address_never`), not every word in -lı/-siz.
+#[test]
+fn round_4_a_named_building_with_one_number() {
+    turkish(&[
+        ("Kardelen Plazada 3. kattayız", "[adres]'teyiz"),
+        ("Kardelen Apartmanda daire 5", "[adres]"),
+        ("Çamlı Apt. Daire 5", "[adres]"),
+        ("Pınarlı Site B Blok", "[adres]"),
+        ("Çamlı Apartmanı Kat 2", "[adres]"),
+        ("Pınarlı Sitede 3. Kat", "[adres]"),
+        ("Tunalı Apt. Kat 2", "[adres]"),
+        ("Yarın Kardelen Plazada 3. kattayız", "Yarın [adres]'teyiz"),
+    ]);
+    // the listing words stay what they were, in every letter case
+    stay(&["tr"], "tr", &["Havuzlu Sitede 3. Kat", "Asansörlü Apt. Daire 5", "Lüks Sitede 4. Kat 3+1 Daire", "Otoparklı Site B Blok",
+                          "Bahçeli Apartmanda daire 5", "çamlı apartmanda 3. kat", "ÇAMLI APARTMANDA 3. KAT"]);
+}
+
+/// Review round 4, second finding: the '2' of 'm2' is no house number of the street word after it
+#[test]
+fn round_4_a_unit_before_a_street_word() {
+    stay(&["tr"], "tr", &["Satılık Dükkan 60 m2 Cadde Üzeri", "satılık dükkan 60 m2 cadde üzeri", "120 m2 Sokak Arası Daire", "85 m2 site içinde"]);
+    turkish(&[("Dükkan 60 m2 Gül Caddesi No 5", "Dükkan 60 m2 [adres]")]);
+}
+
+/// Review round 4, third finding: a floor named by a letter inside an address
+#[test]
+fn round_4_a_floor_with_a_letter() {
+    turkish(&[
+        ("Kestane Sokak No:8 Kat:Z", "[adres]"),
+        ("Kestane Sokak No:8 Kat:Z D:1", "[adres]"),
+        ("Kestane Sokak No:8 Kat: Z Daire: 1", "[adres]"),
+        ("Kestane Sokak No:8 kat:z d:1", "[adres]"),
+        ("Kestane Sokak No:8 Kat:B Şişli", "[adres]"),
+    ]);
+    stay(&["tr"], "tr", &["Kat:Z", "kat: z"]);
+}
+
+/// Review round 4, fourth finding: a street name with an apostrophe inside
+#[test]
+fn round_4_a_name_with_an_apostrophe() {
+    check(&["en"], "en", &[
+        ("12 O'Connor Street", "[address]"),
+        ("12 O'Connor Street, Leeds", "[address]"),
+        ("12 o'connor street, leeds", "[address]"),
+        ("12 D'Arcy Road", "[address]"),
+        ("I live at 12 O\u{2019}Connor Street now", "I live at [address] now"),
+    ]);
+    stay(&["en"], "en", &["5 o'clock street food"]);
+    check(&["tr", "en"], "tr", &[
+        ("12 O'Connor Street", "[adres]"),
+        ("12 O'Connor Street, Leeds", "[adres]"),
+        ("12 D'Arcy Road", "[adres]"),
+        ("12 O\u{2019}Connor Street", "[adres]"),
+    ]);
+    stay(&["tr", "en"], "tr", &["5 o'clock street food", "saat 5 o'clock street"]);
+}
+
 /// What docs/anonymization.md names as not covered
 #[test]
 fn documented_limits() {
