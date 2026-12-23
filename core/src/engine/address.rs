@@ -1067,18 +1067,21 @@ impl Look<'_> {
                 return Some(if none || !self.shown(n, i, common, title) { None } else { make(n, n, true, false, false) });
             }
             // '5 King's Road', '5 Queens' Road'; in small letters the second may be anything ('5 kids' road trip')
+            // 'O' of `12 O'Connor Street` is a piece of the name, also where another pack lists 'o' as a word that is no name
+            let mut piece = false;
             if self.is(p, Kind::Word) && self.len(p) == 1 && self.after_apostrophe(p) && p > 1 {
                 p -= 2;
             } else if self.sign(p, apostrophe) && self.joined(p) && p > 0 {
                 p -= 1;
                 common |= !self.capital(p);
+                piece = self.is(p, Kind::Word) && self.len(p) == 1 && self.joined(p + 1);
             }
             // '5 st mary's road'
             let saint = words > 0 && p + 1 == j && self.sign(j + 1, apostrophe);
             let k = &self.t[p].k;
             // '7 The Grove'
             let the = words == 0 && self.case(p) == Case::Cap && self.case(i) == Case::Cap && p > 0 && self.is(p - 1, Kind::Num);
-            if words == 3 || !self.is(p, Kind::Word) || self.l.never.contains(k) && !the || self.l.units.contains(k) || p == last && !saint && self.type_at(p).is_some_and(|x| x.1 == Form::First && !self.capital(p))
+            if words == 3 || !self.is(p, Kind::Word) || self.l.never.contains(k) && !the && !piece || self.l.units.contains(k) || p == last && !saint && self.type_at(p).is_some_and(|x| x.1 == Form::First && !self.capital(p))
                 || (form == Form::FirstCap && !self.capital(p)) {
                 return None;
             }
