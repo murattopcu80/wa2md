@@ -20,8 +20,8 @@ const FIELDS_ADDED_SINCE: [&str; 17] = ["unit_names", "unit_subjects", "unit_aft
                                        "address_types", "address_endings", "address_numbers", "address_never", "address_unnamed",
                                        "address_titles", "address_units", "address_lead", "address_field"];
 /// The same for regex fields: they never match
-const RULES_ADDED_SINCE: [&str; 6] = ["honorific_name", "honorific_name_ending", "honorific_name_verb",
-                                      "honorific_name_unsure", "address_unnamed_ending", "address_postcode"];
+const RULES_ADDED_SINCE: [&str; 7] = ["honorific_name", "honorific_name_ending", "honorific_name_verb",
+                                      "honorific_name_unsure", "address_unnamed_ending", "address_adjective", "address_postcode"];
 
 struct Run {
     show: usize,

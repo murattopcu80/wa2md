@@ -182,11 +182,11 @@ first.
 `honorific_name_unsure` (title + next word, 'beyin ameliyatı'): only a name with other evidence counts there.
 
 ## Street addresses (issue #32)
-`engine/address.rs` finds them in a text (`Active::addresses`), `Anonymizer::text_with_addresses` puts the label over the
-masks of one pass (`text_as`), for the engine and for each reader of a plain form. The rule never changes what `text_as`
-sees, so learning and label numbers are as without it. A mask that reaches over an end of the address stays and the
-label ends there; masks inside it are taken out of the counts again; the review words are counted in the text with the
-labels. The words are the pack fields `address_*`; the evidence that is enough is in `enough`. The corpus and the recorded
+`engine/address.rs` finds them in a text (`Active::addresses`). `Anonymizer::masked` is the one place that puts the label:
+over the finished result of `persons_masked` (the engine and its readers of plain forms), so learning and label numbers are
+as without the rule. The places come from the text and from its plain forms (`address_places`). A mask that reaches over an
+end of the address stays and the label ends there; masks inside it are taken out of the counts again; the review words are
+counted in the text with the labels. The words are the pack fields `address_*`; the evidence that is enough is in `enough`. The corpus and the recorded
 tab rounds are older and replay with `address::off_for_test`; `tests/parity.rs` replays the corpus with the rule on as
 well, allows address labels only and prints every covered place. `tests/data/address-ordinary.txt` holds 60 ordinary
 lines written before the rule: a measurement, no words because of it.

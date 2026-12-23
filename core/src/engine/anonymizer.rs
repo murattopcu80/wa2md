@@ -1,6 +1,7 @@
 //! `class Anonymizer` of wa2md.py: construction (people, first scan, patterns), learning, masking (`text`, `sender`,
 //! `media_name`). Message identity (`id(m)`) is the message index; texts without a message use the key `S(text)`.
 
+use super::address::Found;
 use super::names::{Dec, Lm, TITLE_BARE};
 use super::patterns::*;
 use super::rx::{Rx, M};
@@ -1277,75 +1278,18 @@ impl Anonymizer {
         out
     }
 
-    /// The masks of `Anonymizer.text`. In a chat with characters that hide what a person reads (crate::plain, issue #37) the readers mask
-    /// the text too, and every place that the engine or one of them masks is masked; the rest of the text keeps its
-    /// characters. The engine itself never sees the plain forms, so nothing it masks depends on them.
-    fn masked(&mut self, s: &str, m: Option<usize>, title: bool, cred: bool, count: bool) -> String {
-        let res = self.text_with_addresses(s, m, title, cred, count).0;
-        if self.seed.is_none() || PLAIN_OFF.with(|x| x.get()) {
-            return res;
-        }
-        if !s.is_ascii() {
-            for f in plain::FORMS {
-                if self.readers.iter().all(|r| r.form != f) && plain::plain_str(s, f).is_some() && self.add_reader(f).is_err() {
-                    // no engine for the plain form: nothing of the text is shown
-                    return self.a.unknown.clone();
-                }
-            }
-        }
-        if self.readers.is_empty() {
-            return res;
-        }
-        let shapes = self.label_shapes();
-        let c = cv(s);
-        let own = plain::subs(&c, &cv(&res), &shapes);
-        let mut all = plain::neighbours(&c, own);
-        let own = all.len();
-        let mut readers = std::mem::take(&mut self.readers);
-        for r in &mut readers {
-            let p = plain::reading(&c, r.form).unwrap_or_else(|| Plain { c: c.clone(), at: (0..c.len()).collect() });
-            let (out, bare) = r.an.text_with_addresses(&st(&p.c), m, title, cred, false);
-            let mut found: Vec<Sub> = plain::subs(&p.c, &cv(bare.as_ref().unwrap_or(&out)), &shapes);
-            let glued = r.an.glued(&c, &p, title, &found, &shapes);
-            found.extend(glued.iter().cloned());
-            found.sort_by_key(|x| (x.st, x.en));
-            if bare.is_some() {
-                // a person in an address gets a number as without the address, so the numbers after it stay the same
-                for x in &found {
-                    self.own_labels(r, &x.to, &shapes);
-                }
-                found = plain::subs(&p.c, &cv(&out), &shapes);
-                let own: Vec<Sub> = glued.into_iter().filter(|x| !found.iter().any(|f| f.st <= x.st && x.en <= f.en)).collect();
-                found.extend(own);
-                found.sort_by_key(|x| (x.st, x.en));
-            }
-            let mut mine = Vec::with_capacity(found.len());
-            for x in found {
-                let (a, b) = plain::origin(&c, &p, x.st, x.en);
-                let to = self.own_labels(r, &x.to, &shapes);
-                if count && a < b && !all.iter().any(|o| o.st < b && a < o.en) {
-                    self.count_label(&to, &shapes, 1);
-                }
-                mine.push(Sub { st: a, en: b, to });
-            }
-            all.extend(plain::neighbours(&c, mine));
-        }
-        self.readers = readers;
-        if all.len() == own { res } else { st(&plain::unite(&c, all)) }
-    }
-
-    /// `text_as`, then the street addresses of the text (crate::engine::address, issue #32) as one label each. A label covers
+    /// `persons_masked`, then the street addresses of the text (crate::engine::address, issue #32) as one label each. This is
+    /// the one place that knows them: the engine and its readers learn, number and mask as without the rule. A label covers
     /// the masks inside it, which count no more; a mask that reaches over an end of the address stays, and so do a
     /// participant's name that looks like a street and the label of a person right before the street name ('Naime Gül Sokak No 5').
-    /// -> the text, and the text of `text_as` when it has addresses
-    fn text_with_addresses(&mut self, s: &str, m: Option<usize>, title: bool, cred: bool, count: bool) -> (String, Option<String>) {
+    fn masked(&mut self, s: &str, m: Option<usize>, title: bool, cred: bool, count: bool) -> String {
         let c = cv(s);
-        let found = self.a.addresses(&c);
+        let found = self.address_places(&c);
         if found.is_empty() {
-            return (self.text_as(s, m, title, cred, count), None);
+            return self.persons_masked(s, m, title, cred, count);
         }
         let review = self.review.clone();
-        let masked = self.text_as(s, m, title, cred, count);
+        let masked = self.persons_masked(s, m, title, cred, count);
         let shapes = self.label_shapes();
         let mut all = plain::subs(&c, &cv(&masked), &shapes);
         let label = cv(self.a.p.labels.mask("address"));
@@ -1384,7 +1328,81 @@ impl Anonymizer {
         if count {
             self.review_again(review, &out);
         }
-        (out, Some(masked))
+        out
+    }
+
+    /// The street addresses of a text, also those that only its plain forms show (crate::plain, issue #37)
+    fn address_places(&self, c: &[char]) -> Vec<Found> {
+        let mut all = self.a.addresses(c);
+        let Some(seed) = self.seed.as_ref().filter(|_| !PLAIN_OFF.with(|x| x.get()) && !c.iter().all(|x| x.is_ascii())) else { return all };
+        for f in plain::FORMS {
+            let Some(p) = plain::reading(c, f) else { continue };
+            let a = seed.packs.iter().find(|x| x.0 == f).map_or(&self.a, |x| &x.1);
+            all.extend(a.addresses(&p.c).into_iter().map(|x| {
+                let (st, en) = plain::origin(c, &p, x.st, x.en);
+                Found { st, en, name: p.at[x.name], glued: x.glued }
+            }));
+        }
+        all.sort_by_key(|x| (x.st, std::cmp::Reverse(x.en)));
+        let mut out: Vec<Found> = Vec::new();
+        for x in all {
+            match out.last_mut() {
+                Some(y) if x.st < y.en => {
+                    if x.en > y.en {
+                        (y.en, y.glued) = (x.en, x.glued);
+                    }
+                    y.name = y.name.max(x.name);
+                }
+                _ => out.push(x),
+            }
+        }
+        out
+    }
+
+    /// The masks of `Anonymizer.text`. In a chat with characters that hide what a person reads (crate::plain, issue #37) the readers mask
+    /// the text too, and every place that the engine or one of them masks is masked; the rest of the text keeps its
+    /// characters. The engine itself never sees the plain forms, so nothing it masks depends on them.
+    fn persons_masked(&mut self, s: &str, m: Option<usize>, title: bool, cred: bool, count: bool) -> String {
+        let res = self.text_as(s, m, title, cred, count);
+        if self.seed.is_none() || PLAIN_OFF.with(|x| x.get()) {
+            return res;
+        }
+        if !s.is_ascii() {
+            for f in plain::FORMS {
+                if self.readers.iter().all(|r| r.form != f) && plain::plain_str(s, f).is_some() && self.add_reader(f).is_err() {
+                    // no engine for the plain form: nothing of the text is shown
+                    return self.a.unknown.clone();
+                }
+            }
+        }
+        if self.readers.is_empty() {
+            return res;
+        }
+        let shapes = self.label_shapes();
+        let c = cv(s);
+        let own = plain::subs(&c, &cv(&res), &shapes);
+        let mut all = plain::neighbours(&c, own);
+        let own = all.len();
+        let mut readers = std::mem::take(&mut self.readers);
+        for r in &mut readers {
+            let p = plain::reading(&c, r.form).unwrap_or_else(|| Plain { c: c.clone(), at: (0..c.len()).collect() });
+            let out = cv(&r.an.text_as(&st(&p.c), m, title, cred, false));
+            let mut found: Vec<Sub> = plain::subs(&p.c, &out, &shapes);
+            found.extend(r.an.glued(&c, &p, title, &found, &shapes));
+            found.sort_by_key(|x| (x.st, x.en));
+            let mut mine = Vec::with_capacity(found.len());
+            for x in found {
+                let (a, b) = plain::origin(&c, &p, x.st, x.en);
+                let to = self.own_labels(r, &x.to, &shapes);
+                if count && a < b && !all.iter().any(|o| o.st < b && a < o.en) {
+                    self.count_label(&to, &shapes, 1);
+                }
+                mine.push(Sub { st: a, en: b, to });
+            }
+            all.extend(plain::neighbours(&c, mine));
+        }
+        self.readers = readers;
+        if all.len() == own { res } else { st(&plain::unite(&c, all)) }
     }
 
     /// Does a replacement hold a label (as after a blank: `Kişi 1`) that `is` holds for?

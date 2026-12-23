@@ -310,6 +310,10 @@ fn every_order_and_spelling_is_one_address() {
             parts.push(street.to_string());
             parts.extend(rest);
         }
+        if r.n(4) == 0 {
+            let at = 1 + r.n(parts.len());
+            parts.insert(at, r.of(&["B Blok", "Blok B", "A2 Blok", "Blok: C"]).to_string());
+        }
         match r.n(4) {
             // a dash beside a place is a route
             0 if sep != "\n" && sep != " - " => parts.insert(0, r.of(&places).to_string()),
@@ -335,6 +339,7 @@ fn every_order_and_spelling_is_one_address() {
 #[test]
 fn every_english_spelling_is_one_address() {
     config(&["en"], "en");
+    mask("Orhan Plimm", &["hello"]);    // the packs are chosen for a chat
     let mut r = Pick(11);
     let texts: Vec<String> = (0..40_000).map(|_| {
         let street = format!("{} {} {}", r.of(&["34", "221B", "12-14", "3/12", "7", "100", "2001", "1420"]),
@@ -474,6 +479,15 @@ fn review_round_2() {
     stay(&["en"], "en", &["5 main road closures", "30 mph road", "10 best street food", "10 Best Street Food Spots"]);
 }
 
+/// What docs/anonymization.md names as not covered
+#[test]
+fn documented_limits() {
+    stay(&["tr"], "tr", &["Lale 12/5 Kadıköy", "3. kat 5 nolu daire", "K:3 D:5", "Barış Bul. kat 2", "çamlı apartmanda 3. kat", "gonca sokakta oturuyor",
+                          "Papatya Sitesi", "Örnek Köyü"]);
+    stay(&["en"], "en", &["12 high street please", "8 birch close", "2010 Maple Avenue sold", "Wall Street is up"]);
+    turkish(&[("Gül Sokak No 5 Kadıköy İstanbul 2 araç", "[adres] İstanbul 2 araç")]);
+}
+
 /// The persons are learned and labelled as without the rule, also when only a reader finds the name
 #[test]
 fn a_person_beside_an_address_has_one_number() {
@@ -554,7 +568,9 @@ fn second_measurement() {
     assert_eq!(got, (0, 39, 0, 1));
 }
 
+/// First count: 0 false labels; 38 addresses whole, 2 partly ('18 Blok B Daire 9', 'cankaya', fixed after it), 0 missed
 #[test]
 fn third_measurement() {
-    measure("third", include_str!("data/address-ordinary-3.txt"), include_str!("data/address-forms-3.txt"));
+    let got = measure("third", include_str!("data/address-ordinary-3.txt"), include_str!("data/address-forms-3.txt"));
+    assert_eq!(got, (0, 40, 0, 0));
 }

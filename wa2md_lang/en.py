@@ -289,14 +289,15 @@ PACK = LanguagePack(
                    "week weeks year years people car cars lane lanes way ways more other next star stars wide long open").split(),
     address_unnamed=(),
     address_unnamed_ending=NEVER,
+    address_adjective=NEVER,
     address_titles=(),
     address_units=("am pm minutes minute min mins miles mile km mph kph hours hour days day weeks week months years people cars usd gbp "
                    "eur dollars pounds tonnes tons kg").split(),
     # a number after them is a house number, also before everyday words ("at 12 high street")
-    address_lead="at to from near visit is".split(),
+    address_lead="at to from near visit is live lives living".split(),
     address_field=("address", "addr"),
     # UK and US ('SW1A 1AA', 'IL 62704')
-    address_postcode=r"[A-Z]{1,2}\d[A-Z\d]? ?\d[A-Z]{2}(?!\w)|[A-Z]{2} \d{5}(?:-\d{4})?(?!\w)",
+    address_postcode=r"[A-Za-z]{1,2}\d[A-Za-z\d]? ?\d[A-Za-z]{2}(?!\w)|[A-Z]{2} \d{5}(?:-\d{4})?(?!\w)",
     dictionary_dir="adlar",
     dictionary_files={"given": ("en-given.txt", "en-given-more.txt"), "surname": "en-surnames.txt", "ambiguous": "en-word-names.txt",
                       "places": "en-places.txt",

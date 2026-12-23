@@ -604,19 +604,21 @@ PACK = LanguagePack(
                      "daki deki taki teki ndaki ndeki dayım deyim tayım teyim dayız deyiz tayız teyiz").split(),
     address_numbers=(
         "door before no numara numarası nu nr num kapı", "door letter n", "door after nolu numaralı numara no_lu", "door with kapı bina dış iç ev",
-        "floor before kat kt", "floor letter k", "floor nth kat", "floor named zemin bodrum bahçe giriş çatı asma teras",
+        "floor before kat kt", "floor letter k", "floor nth kat katı", "floor named zemin bodrum bahçe giriş çatı asma teras üst alt ara orta",
         "flat before daire dai dair", "flat letter d", "box whole posta_kutusu p_k"),
     # no names, whatever follows
     address_never=(
         "bu şu o her hangi hiç aynı bir iki üç dört beş altı yedi sekiz dokuz on kaç tek çift tüm bütün bazı birkaç birçok çok "
         "bizim sizin onun benim senin onların kendi ve ile veya ya da de mi mı için gibi diye ki ama web internet haber "
-        "alışveriş oyun film dizi bahis kumar ilan satış paylaşım sosyal resmi öbür öteki diğer başka hani nerede ne").split(),
+        "alışveriş oyun film dizi bahis kumar ilan satış paylaşım sosyal resmi öbür öteki diğer başka hani nerede ne auto satılık kiralık devren sahibinden acil asansörlü havuzlu "
+        "güvenlikli eşyalı eşyasız katlı otoparklı bakımlı masrafsız").split(),
     # a street name only when a number follows ('dar sokak', but 'Uzun Sokak No 12')
     address_unnamed=(
         "yan arka ön karşı alt üst ara ana dar geniş uzun kısa boş dolu yeni eski büyük küçük güzel kalabalık sessiz sakin "
         "karanlık ıssız işlek kapalı açık köy şehir semt okul cami çarşı sanayi organize pazar merkez lüks sağ sol orta ilk son "
         "ikinci üçüncü birinci uzak yakın güvenli temiz pis trafik iyi evin").split(),
     address_unnamed_ending=r".{2,}(?:[iu]n|[dt]aki|[dt]eki)",
+    address_adjective=r".{2,}(?:l[iu]|s[iu]z)|nezih|modern|luks|merkezi|sifir|yeni",
     address_titles=("dr prof doç şht şehit gazi gen general org orgeneral alb albay av müh hacı hoca sultan paşa mareşal yüzbaşı "
                     "binbaşı hz").split(),
     address_units=(

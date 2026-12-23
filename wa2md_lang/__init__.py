@@ -237,9 +237,10 @@ class LanguagePack:
     address_never: Sequence[str]    # words before a street word that are no name (this, which, web)
     address_unnamed: Sequence[str]  # words that are a street name only when a number follows (narrow, main)
     address_unnamed_ending: str     # regex, key form: the same by ending (a word in the genitive)
+    address_adjective: str          # regex, key form: a word before a building word that is no name (with a lift, new)
     address_titles: Sequence[str]   # words in front of a name in a street name, also before a dot (Dr. Ali Sk.)
     address_units: Sequence[str]    # words after a number that is no house number (3 days)
-    address_lead: Sequence[str]     # words right before a house number (at 12 high street)
+    address_lead: Sequence[str]     # words right before a house number (at 12 high street, live on 7 ...)
     address_field: Sequence[str]    # words before a colon that announce an address
     address_postcode: str           # regex: postcode, matched after an address
 
@@ -391,7 +392,7 @@ def check_pack(p):
           p.honorific_name_verb, p.honorific_name_unsure, p.title_not_name_suffix,
           p.surname_suffix, p.landmark_before, p.org_unit, p.ordinary_suffix, p.route_from, p.route_to, p.otp_extra,
           p.otp_short, p.otp_units, p.units, p.code_context, p.iban, p.national_id, p.plate,
-          p.address_unnamed_ending, p.address_postcode, p.secret_link, p.phone_extension, p.closing_phrases]
+          p.address_unnamed_ending, p.address_adjective, p.address_postcode, p.secret_link, p.phone_extension, p.closing_phrases]
     rx.append(r"^(?P<s>.+?),? (?:" + p.group_weak + r")\.?$")
     for r in rx:
         re.compile(r)

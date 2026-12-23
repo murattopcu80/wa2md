@@ -7,6 +7,7 @@
 ],
 "packs": {
 "en": {
+"address_adjective": "(?!)",
 "address_adjectives": [
 "dear"
 ],
@@ -21,7 +22,10 @@
 "from",
 "near",
 "visit",
-"is"
+"is",
+"live",
+"lives",
+"living"
 ],
 "address_never": [
 "the",
@@ -97,7 +101,7 @@
 "door ordinal st nd rd th",
 "box whole po_box p_o_box post_office_box"
 ],
-"address_postcode": "[A-Z]{1,2}\\d[A-Z\\d]? ?\\d[A-Z]{2}(?!\\w)|[A-Z]{2} \\d{5}(?:-\\d{4})?(?!\\w)",
+"address_postcode": "[A-Za-z]{1,2}\\d[A-Za-z\\d]? ?\\d[A-Za-z]{2}(?!\\w)|[A-Z]{2} \\d{5}(?:-\\d{4})?(?!\\w)",
 "address_titles": [],
 "address_types": [
 "street first street road avenue lane boulevard st rd ave ln blvd",
@@ -1101,6 +1105,7 @@
 ]
 },
 "tr": {
+"address_adjective": ".{2,}(?:l[iu]|s[iu]z)|nezih|modern|luks|merkezi|sifir|yeni",
 "address_adjectives": [
 "sayın",
 "sn",
@@ -1234,7 +1239,22 @@
 "başka",
 "hani",
 "nerede",
-"ne"
+"ne",
+"auto",
+"satılık",
+"kiralık",
+"devren",
+"sahibinden",
+"acil",
+"asansörlü",
+"havuzlu",
+"güvenlikli",
+"eşyalı",
+"eşyasız",
+"katlı",
+"otoparklı",
+"bakımlı",
+"masrafsız"
 ],
 "address_numbers": [
 "door before no numara numarası nu nr num kapı",
@@ -1243,8 +1263,8 @@
 "door with kapı bina dış iç ev",
 "floor before kat kt",
 "floor letter k",
-"floor nth kat",
-"floor named zemin bodrum bahçe giriş çatı asma teras",
+"floor nth kat katı",
+"floor named zemin bodrum bahçe giriş çatı asma teras üst alt ara orta",
 "flat before daire dai dair",
 "flat letter d",
 "box whole posta_kutusu p_k"
@@ -5005,6 +5025,7 @@
 },
 "sets": {
 "en@en": {
+"address_adjective": "(?!)",
 "address_adjectives": [
 "dear"
 ],
@@ -5019,7 +5040,10 @@
 "from",
 "near",
 "visit",
-"is"
+"is",
+"live",
+"lives",
+"living"
 ],
 "address_never": [
 "the",
@@ -5095,7 +5119,7 @@
 "door ordinal st nd rd th",
 "box whole po_box p_o_box post_office_box"
 ],
-"address_postcode": "[A-Z]{1,2}\\d[A-Z\\d]? ?\\d[A-Z]{2}(?!\\w)|[A-Z]{2} \\d{5}(?:-\\d{4})?(?!\\w)",
+"address_postcode": "[A-Za-z]{1,2}\\d[A-Za-z\\d]? ?\\d[A-Za-z]{2}(?!\\w)|[A-Z]{2} \\d{5}(?:-\\d{4})?(?!\\w)",
 "address_titles": [],
 "address_types": [
 "street first street road avenue lane boulevard st rd ave ln blvd",
@@ -6158,6 +6182,7 @@
 ]
 },
 "en@tr": {
+"address_adjective": "(?!)",
 "address_adjectives": [
 "dear"
 ],
@@ -6172,7 +6197,10 @@
 "from",
 "near",
 "visit",
-"is"
+"is",
+"live",
+"lives",
+"living"
 ],
 "address_never": [
 "the",
@@ -6248,7 +6276,7 @@
 "door ordinal st nd rd th",
 "box whole po_box p_o_box post_office_box"
 ],
-"address_postcode": "[A-Z]{1,2}\\d[A-Z\\d]? ?\\d[A-Z]{2}(?!\\w)|[A-Z]{2} \\d{5}(?:-\\d{4})?(?!\\w)",
+"address_postcode": "[A-Za-z]{1,2}\\d[A-Za-z\\d]? ?\\d[A-Za-z]{2}(?!\\w)|[A-Z]{2} \\d{5}(?:-\\d{4})?(?!\\w)",
 "address_titles": [],
 "address_types": [
 "street first street road avenue lane boulevard st rd ave ln blvd",
@@ -7311,6 +7339,7 @@
 ]
 },
 "tr+en@en": {
+"address_adjective": ".{2,}(?:l[iu]|s[iu]z)|nezih|modern|luks|merkezi|sifir|yeni",
 "address_adjectives": [
 "sayın",
 "sn",
@@ -7385,7 +7414,10 @@
 "from",
 "near",
 "visit",
-"is"
+"is",
+"live",
+"lives",
+"living"
 ],
 "address_never": [
 "bu",
@@ -7455,6 +7487,21 @@
 "hani",
 "nerede",
 "ne",
+"auto",
+"satılık",
+"kiralık",
+"devren",
+"sahibinden",
+"acil",
+"asansörlü",
+"havuzlu",
+"güvenlikli",
+"eşyalı",
+"eşyasız",
+"katlı",
+"otoparklı",
+"bakımlı",
+"masrafsız",
 "the",
 "in",
 "at",
@@ -7526,8 +7573,8 @@
 "door with kapı bina dış iç ev",
 "floor before kat kt",
 "floor letter k",
-"floor nth kat",
-"floor named zemin bodrum bahçe giriş çatı asma teras",
+"floor nth kat katı",
+"floor named zemin bodrum bahçe giriş çatı asma teras üst alt ara orta",
 "flat before daire dai dair",
 "flat letter d",
 "box whole posta_kutusu p_k",
@@ -7538,7 +7585,7 @@
 "door ordinal st nd rd th",
 "box whole po_box p_o_box post_office_box"
 ],
-"address_postcode": "(?:(?:0[1-9]|[1-7]\\d|8[01])\\d{3}(?!\\d)|[A-Z]{1,2}\\d[A-Z\\d]? ?\\d[A-Z]{2}(?!\\w)|[A-Z]{2} \\d{5}(?:-\\d{4})?(?!\\w))",
+"address_postcode": "(?:(?:0[1-9]|[1-7]\\d|8[01])\\d{3}(?!\\d)|[A-Za-z]{1,2}\\d[A-Za-z\\d]? ?\\d[A-Za-z]{2}(?!\\w)|[A-Z]{2} \\d{5}(?:-\\d{4})?(?!\\w))",
 "address_titles": [
 "dr",
 "prof",
@@ -11931,6 +11978,7 @@
 ]
 },
 "tr+en@tr": {
+"address_adjective": ".{2,}(?:l[iu]|s[iu]z)|nezih|modern|luks|merkezi|sifir|yeni",
 "address_adjectives": [
 "sayın",
 "sn",
@@ -12005,7 +12053,10 @@
 "from",
 "near",
 "visit",
-"is"
+"is",
+"live",
+"lives",
+"living"
 ],
 "address_never": [
 "bu",
@@ -12075,6 +12126,21 @@
 "hani",
 "nerede",
 "ne",
+"auto",
+"satılık",
+"kiralık",
+"devren",
+"sahibinden",
+"acil",
+"asansörlü",
+"havuzlu",
+"güvenlikli",
+"eşyalı",
+"eşyasız",
+"katlı",
+"otoparklı",
+"bakımlı",
+"masrafsız",
 "the",
 "in",
 "at",
@@ -12146,8 +12212,8 @@
 "door with kapı bina dış iç ev",
 "floor before kat kt",
 "floor letter k",
-"floor nth kat",
-"floor named zemin bodrum bahçe giriş çatı asma teras",
+"floor nth kat katı",
+"floor named zemin bodrum bahçe giriş çatı asma teras üst alt ara orta",
 "flat before daire dai dair",
 "flat letter d",
 "box whole posta_kutusu p_k",
@@ -12158,7 +12224,7 @@
 "door ordinal st nd rd th",
 "box whole po_box p_o_box post_office_box"
 ],
-"address_postcode": "(?:(?:0[1-9]|[1-7]\\d|8[01])\\d{3}(?!\\d)|[A-Z]{1,2}\\d[A-Z\\d]? ?\\d[A-Z]{2}(?!\\w)|[A-Z]{2} \\d{5}(?:-\\d{4})?(?!\\w))",
+"address_postcode": "(?:(?:0[1-9]|[1-7]\\d|8[01])\\d{3}(?!\\d)|[A-Za-z]{1,2}\\d[A-Za-z\\d]? ?\\d[A-Za-z]{2}(?!\\w)|[A-Z]{2} \\d{5}(?:-\\d{4})?(?!\\w))",
 "address_titles": [
 "dr",
 "prof",
@@ -16551,6 +16617,7 @@
 ]
 },
 "tr@en": {
+"address_adjective": ".{2,}(?:l[iu]|s[iu]z)|nezih|modern|luks|merkezi|sifir|yeni",
 "address_adjectives": [
 "sayın",
 "sn",
@@ -16684,7 +16751,22 @@
 "başka",
 "hani",
 "nerede",
-"ne"
+"ne",
+"auto",
+"satılık",
+"kiralık",
+"devren",
+"sahibinden",
+"acil",
+"asansörlü",
+"havuzlu",
+"güvenlikli",
+"eşyalı",
+"eşyasız",
+"katlı",
+"otoparklı",
+"bakımlı",
+"masrafsız"
 ],
 "address_numbers": [
 "door before no numara numarası nu nr num kapı",
@@ -16693,8 +16775,8 @@
 "door with kapı bina dış iç ev",
 "floor before kat kt",
 "floor letter k",
-"floor nth kat",
-"floor named zemin bodrum bahçe giriş çatı asma teras",
+"floor nth kat katı",
+"floor named zemin bodrum bahçe giriş çatı asma teras üst alt ara orta",
 "flat before daire dai dair",
 "flat letter d",
 "box whole posta_kutusu p_k"
@@ -20453,6 +20535,7 @@
 ]
 },
 "tr@tr": {
+"address_adjective": ".{2,}(?:l[iu]|s[iu]z)|nezih|modern|luks|merkezi|sifir|yeni",
 "address_adjectives": [
 "sayın",
 "sn",
@@ -20586,7 +20669,22 @@
 "başka",
 "hani",
 "nerede",
-"ne"
+"ne",
+"auto",
+"satılık",
+"kiralık",
+"devren",
+"sahibinden",
+"acil",
+"asansörlü",
+"havuzlu",
+"güvenlikli",
+"eşyalı",
+"eşyasız",
+"katlı",
+"otoparklı",
+"bakımlı",
+"masrafsız"
 ],
 "address_numbers": [
 "door before no numara numarası nu nr num kapı",
@@ -20595,8 +20693,8 @@
 "door with kapı bina dış iç ev",
 "floor before kat kt",
 "floor letter k",
-"floor nth kat",
-"floor named zemin bodrum bahçe giriş çatı asma teras",
+"floor nth kat katı",
+"floor named zemin bodrum bahçe giriş çatı asma teras üst alt ara orta",
 "flat before daire dai dair",
 "flat letter d",
 "box whole posta_kutusu p_k"
