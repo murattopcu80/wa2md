@@ -218,21 +218,59 @@ fn measured_ordinary_lines() {
     assert!(wrong.is_empty(), "falsely labelled: {wrong:?}");      // the first run of the rule counted 0 too
 }
 
-/// The time grows with the length, not with its square
+/// The time grows with the length, not with its square, and the depth of the stack does not grow at all: the words of an
+/// address with every letter and number around them, repeated up to 64 KB. The module has a small stack, so the thread has one.
 #[test]
-fn a_long_line_takes_linear_time() {
-    config(&["tr"], "tr");
-    for part in ["gül ", "sokak ", "no 5 ", "Gül Sokak ", "gül sokak no 5 ", "5 ", "a.", "kat ", "Adres: ", "Kadıköy/", "Gül "] {
-        let time = |n: usize| {
-            let t = part.repeat(n);
+fn repeated_words_take_linear_time() {
+    let mut units: Vec<String> = ["gül ", "Gül ", "sokak ", "no 5 ", "Gül Sokak ", "gül sokak no 5 ", "5 ", "a.", "b ", "5/", "5/b ", "a b c ", "Adres: ", "Kadıköy/", "Kadıköy, ",
+        "Kadıköy,\n", "Gül Sokak No 5\nKadıköy,\n", "Gül Sk\n", "1. Sk, ", "blok b ", "b blok ", "18 blok b ", "blok b 5 ", "5 blok b ", "blok: b ", "blok b blok ", "5 b blok b ", "'", "gül'ün ",
+        "12 high street ", "high street ", "12 high ", "leeds ", "leeds ls1 ", "flat b ", "flat b, ", "#4 ", "#", "2nd floor ", "2nd ", "king's ", "5 king's ", "king's road ",
+        "s' ", "12 st. ", "Rose House, "].iter().map(|x| x.to_string()).collect();
+    for word in ["mah", "mahallesi", "sokak", "sokağı", "sk.", "cadde", "cad.", "bul.", "apt", "apartmanda", "site", "sitesi", "blok", "blk", "köyü", "yolu", "köy yolu", "no", "no:", "nolu",
+                 "numara", "kapı", "kapı no", "kat", "katı", "kat:", "zemin", "zemin kat", "ikinci", "ikinci kat", "üst kat", "daire", "d", "d:", "k", "k:", "n:", "p.k.", "dükkan", "dükkan:", "ofis",
+                 "depo no", "street", "road", "drive", "house", "flat", "apt.", "suite", "unit", "floor", "second floor", "st", "th", "po box"] {
+        for unit in ["{} ", "{} b ", "{} 5 ", "b {} ", "5 {} ", "{} d ", "{} 5 b ", "5. {} ", "{} b 5 ", "{}\n"] {
+            units.push(unit.replace("{}", word));
+        }
+    }
+    let n = units.len();
+    let slow = std::thread::Builder::new().stack_size(512 * 1024).spawn(move || {
+        config(&["tr", "en"], "tr");
+        mask("Orhan Plimm", &["merhaba"]);    // the packs are chosen for a chat
+        let time = |part: &str, bytes: usize| {
+            let t = part.repeat(bytes / part.len());
             let t0 = std::time::Instant::now();
-            wa2md_core::engine::address::find_for_test(&t);
+            wa2md_core::engine::address::spans_for_test(&t);
             t0.elapsed().as_secs_f64()
         };
-        time(2000);
-        let (a, b) = (time(10_000), time(80_000));
-        println!("address, {part:?}: {a:.4} s, eight times the length {b:.4} s");
-        assert!(b < 0.05 || b < a * 24.0, "{part:?}: {a} s, eight times the length {b} s");
+        let mut worst = (0.0, String::new());
+        let slow: Vec<String> = units.into_iter().filter_map(|part| {
+            let (a, b) = (time(&part, 8 << 10), time(&part, 64 << 10));
+            if b > worst.0 {
+                worst = (b, part.clone());
+            }
+            (b > 0.1 && b > a * 24.0).then(|| format!("{part:?}: 8 KB {a:.4} s, 64 KB {b:.4} s"))
+        }).collect();
+        println!("repeated words: the slowest of {n} takes {:.4} s for 64 KB: {:?}", worst.0, worst.1);
+        slow
+    }).unwrap().join().unwrap();
+    assert!(slow.is_empty(), "{} of {n} are slow:\n{}", slow.len(), slow.join("\n"));
+}
+
+/// The same through the whole masking, with many addresses in one message
+#[test]
+fn a_message_full_of_addresses_takes_linear_time() {
+    for part in ["Gül Sk\n", "gül sokak no 5 ", "blok b ", "Orhan Gül Sokak No 5, "] {
+        let time = |bytes: usize| {
+            config(&["tr"], "tr");
+            let t = part.repeat(bytes / part.len());
+            let t0 = std::time::Instant::now();
+            mask("Orhan Plimm", &[&t]);
+            t0.elapsed().as_secs_f64()
+        };
+        let (a, b) = (time(8 << 10), time(64 << 10));
+        println!("masking {part:?}: 8 KB {a:.4} s, 64 KB {b:.4} s");
+        assert!(b < 0.1 || b < a * 24.0, "{part:?}: 8 KB {a} s, 64 KB {b} s");
     }
 }
 
