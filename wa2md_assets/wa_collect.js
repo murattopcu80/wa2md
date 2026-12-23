@@ -65,9 +65,9 @@
     download_btn: ['[data-testid="media-state-download"]', '[data-icon="media-download"]'], // [V] media-state-download: henuz inmemis fotograf (ustunde '136 kB'); tiklayinca ~1 sn'de blob gelir ve kucuk resim ogesi yeniden olusur. media-download: [U]
     viewer: ['[data-testid="media-viewer-modal"]'], // [V]
     viewer_img: ['[data-testid="media-image"] img', 'img[data-testid="media-image"]'], // [V] goruntuleyicideki buyuk gorsel (yanindaki kucuk img degil)
-    viewer_next: ['[aria-label="Next"]', '[aria-label="Sonraki"]'], // [V] Next (the only mark of the button); [U] Turkish label
-    viewer_prev: ['[aria-label="Previous"]', '[aria-label="\u00d6nceki"]'], // [V] Previous; [U] Turkish label
-    viewer_close: ['[aria-label="Close"]', '[aria-label="Kapat"]'], // [V] Close; [U] Turkish label (without it: Escape, once)
+    viewer_next: ['[aria-label="Next"]', '[aria-label="\u0130leri"]'], // [V] Next, \u0130leri: the whole label, as "\u0130let" (forward) stands beside it
+    viewer_prev: ['[aria-label="Previous"]', '[aria-label="\u00d6nceki"]'], // [V] both
+    viewer_close: ['[aria-label="Close"]', '[aria-label="Kapat"]'], // [V] both (without it: Escape, once)
     viewer_caption: ['[data-testid="media-caption"]'], // [V]
     album_more: ['[data-testid="media-album-overflow-count-container"]'], // [V] '+3' on the last tile = 6 pictures: that tile's own is counted too
     viewer_video: ['[data-testid="media-gif"] video', "video"], // [U] gif/video (ornek sohbette gorulmedi)
@@ -413,6 +413,7 @@
   // Indirme dugmesine tiklayinca blob gelmeyen medya (sunucudan silinmis / telefon gerekli): bir daha denenmez
   // (yoksa her deneme ~15 sn kaybettirir ve eski bir sohbette saatler surer).
   const dead = new Set();
+  const lateOf = (kind) => state.att.late[kind] || 0;      // waits in vain, per kind
   /** Press the download button of a thumbnail and wait until it is gone -> the item with its new element | null. */
   async function loadThumb(item, button) {
     const rowEl = item.el.closest(SEL.row[0]);
@@ -420,7 +421,7 @@
     const rid = idEl ? idEl.getAttribute(SEL.row_id_attr) : null;
     const sel = rowEl && ["image_thumb", "gif_thumb", "video"].find((s) => qa(rowEl, s).includes(item.el));
     const idx = sel ? qa(rowEl, sel).indexOf(item.el) : -1;
-    if (state.att.late >= 3) return null;                              // three waits in vain: no more
+    if (lateOf(item.kind) >= 3) { item.why = "given_up"; return null; }   // three waits in vain for this kind: no more
     click(button);
     for (const end = Date.now() + state.att.waitMs; Date.now() < end;) {
       await sleep(250);
@@ -429,7 +430,8 @@
       const el = item.el.isConnected ? item.el : (r2 && idx >= 0 ? qa(r2, sel)[idx] : null);   // the page draws it anew
       if (el && !qf(el, "download_btn")) return Object.assign({}, item, { el });
     }
-    state.att.late += 1;
+    state.att.late[item.kind] = lateOf(item.kind) + 1;
+    item.why = "never_came";
     return null;
   }
   // readyOnly: a picture only if it is there already (nothing is clicked, opened or waited for). Attachments of other
@@ -443,7 +445,7 @@
       if (el) return fetchBlob(el.src);
       if (key && dead.has(key)) return null;
       // a video that is not on this computer yet: its download button first (as for a photo), then the file as above
-      const button = item.kind !== "document" && qf(item.el, "download_btn");
+      const asked = item, button = item.kind !== "document" && qf(item.el, "download_btn");
       if (button) {
         item = await loadThumb(item, button);
         const v = item && [item.el, ...item.el.querySelectorAll("*")].find((n) => n.tagName !== "IMG" && String(n.src || "").startsWith("blob:"));
@@ -451,6 +453,7 @@
       }
       let res = item && alone ? await menuFetch(item) : null;
       for (let i = 0; button && res && res.skip === "not_on_server" && i < 3; i++) { await sleep(2000); res = await menuFetch(item); }  // still loading
+      if (key && !res && (item || asked).why) state.att.why.set(key, (item || asked).why);
       if (key && (!res || res.skip)) dead.add(key);
       return res;
     }
@@ -533,13 +536,22 @@
   const menuOpen = () => qa(document, "menu_item").length > 0;
   // Escape only while a menu is open: with nothing open it closes the chat [V, seen once] (issue #46)
   const escape = () => { if (menuOpen()) document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", code: "Escape", keyCode: 27, which: 27, bubbles: true })); };
+  /** The words of a menu entry without the name its icon carries (<svg><title>, "ic-download") [V]. */
+  function words(el) {
+    const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    let s = "";
+    while (walk.nextNode()) if (!walk.currentNode.parentElement.closest("svg")) s += walk.currentNode.data;
+    return s.trim();
+  }
+  /** -> the file | {skip} | null; then item.why says at which step it ended (collect.failed: counts only). */
   async function menuFetch(item) {
+    item.why = "given_up";
     const rowEl = item.el.closest(SEL.row[0]);
     const D = window.__waHeldFiles;
-    if (!rowEl || !D || !D.run || state.att.late >= 3) return null;       // three waits in vain: no more
+    if (!rowEl || !D || !D.run || lateOf(item.kind) >= 3) return null;
     // after a download that never came, a late file could be taken for this one: only a document can be told by its name
     const named = (o) => o.kind === "document" && !!o.label;
-    if (owedNow(D).length && !(named(item) && D.owed.every((o) => o.kind !== "document" || (named(o) && o.label !== item.label)))) return null;
+    if (owedNow(D).length && !(named(item) && D.owed.every((o) => o.kind !== "document" || (named(o) && o.label !== item.label)))) { item.why = "held_back"; return null; }
     const mc = qf(rowEl, "container") || rowEl;
     const wait = async (ms, fn) => { for (const end = Date.now() + ms; Date.now() < end;) { const x = fn(); if (x) return x; await sleep(150); } return null; };
     if (state.att.lateMenu) { escape(); await wait(1000, () => !menuOpen()); }   // one that opened after its wait: of another message
@@ -548,10 +560,11 @@
       for (const t of ["pointerover", "mouseover", "pointermove", "mousemove"]) mc.dispatchEvent(new MouseEvent(t, { bubbles: true, view: window, relatedTarget: document.body }));
       return qf(rowEl, "msg_menu_btn");
     });
+    item.why = "no_menu";
     if (!btn) return null;
     click(btn);
     if (!await wait(3000, menuOpen)) { state.att.lateMenu = true; return null; }
-    const dl = await wait(600, () => qa(document, "menu_item").find((li) => DOWNLOAD_ITEM_RE.test((li.innerText || "").trim())));
+    const dl = await wait(600, () => qa(document, "menu_item").find((li) => DOWNLOAD_ITEM_RE.test(words(li))));
     if (!dl) { escape(); return { skip: "not_on_server" }; } // the menu is there and offers no download
     const mine = D.run;
     const came = new Promise((res) => {
@@ -563,13 +576,14 @@
     click(dl);                                                         // once: a second click would bring a second file
     const got = await Promise.race([came, sleep(state.att.waitMs).then(() => null)]);
     mine.waiting = null;
+    item.why = got ? "not_read" : "never_came";
     if (got) {
       const r = await got.p;
       const e = /\.([a-z0-9]{1,5})$/i.exec(got.name);
       return r ? Object.assign(r, e ? { ext: e[1].toLowerCase() } : {}) : null;
     }
     D.owed.push({ kind: item.kind, label: item.label || "", until: Date.now() + OWED_MS });
-    state.att.late += 1;
+    state.att.late[item.kind] = lateOf(item.kind) + 1;
     escape();
     return null;
   }
@@ -1275,7 +1289,8 @@
   }
 
   /** ask.startShown(st) (a round with a boundary): the rows collected so far reach back to it. ask.counted(st) (a boundary with
-   * until_iso): how many of the messages stand before that minute. */
+   * until_iso): how many of the messages stand before that minute; ask.after(st, id, first): this row
+   * stands at it or later; the core dates it among all rows known so far (first: ids that stand before st.order). */
   async function collectChat(title, opts, bundler, ask) {
     let sc = document.querySelector(SEL.msg_scroller[0]);
     if (!sc) throw ownErr(T("err_scroller"));
@@ -1284,6 +1299,11 @@
     let mdy = false;
     let lookUntil = Infinity;   // the end of the second look's time budget (or of its present part)
 
+    /** The ids of the drawn rows that are not in the list yet: while scrolling up they are older than all others. */
+    const drawnFirst = () => {
+      const known = new Set(st.order);
+      return [...sc.querySelectorAll("[" + SEL.row_id_attr + "]")].map((e) => e.getAttribute(SEL.row_id_attr)).filter((x) => st.rows.has(x) && !known.has(x));
+    };
     // Bir satiri ayristir/kaydet; medya henuz yuklenmediyse sonraki ziyarette tekrar dener.
     // last=true: son tarama (goruntuleyici dahil, deneme siniri yukseltilir).
     // readyOnly=true: only what is there already (no viewer); such a look does not count as a try.
@@ -1325,6 +1345,7 @@
       for (let i = 0; i < row.media.length; i++) {
         const m = row.media[i], it = got.items[i];
         if (m.key || m.skip || !it) continue;
+        if (state.att && m.kind !== "image" && ask.after && ask.after(st, id, last ? null : drawnFirst())) continue;     // the round does not return it
         const k = shortId(id) + "-" + (i + 1);
         const tries = st.tries.get(k) || 0;
         if (tries >= (last ? 8 : 4)) continue;
@@ -1481,7 +1502,7 @@
     // (a picture marked dead is visited too: it may have arrived since)
     const needRows = () => st.order.filter((id) => {
       const r = st.rows.get(id);
-      return !r || (!opts.noMedia && r.media.some((m, i) => !m.key && !m.skip && (m.kind === "image" || !dead.has(shortId(id) + "-" + (i + 1))) && (st.tries.get(shortId(id) + "-" + (i + 1)) || 0) < 8));
+      return !r || (!opts.noMedia && r.media.some((m, i) => !m.key && !m.skip && !(state.att && m.kind !== "image" && ask.after && ask.after(st, id)) && (m.kind === "image" || !dead.has(shortId(id) + "-" + (i + 1))) && (st.tries.get(shortId(id) + "-" + (i + 1)) || 0) < 8));
     });
     const unsavedPicture = (id) => !opts.noMedia && !!st.rows.has(id) && st.rows.get(id).media.some((m) => m.kind === "image" && !m.key && !m.skip);
     const rowAt = (id) => { const el = sc.querySelector("[" + SEL.row_id_attr + '="' + CSS.escape(id) + '"]'); return el && el.closest(SEL.row[0]); };
@@ -1607,8 +1628,8 @@
   /** Satirlar (DOM sirasi, gun basligi ekli): son parca ve ara kayit ayni bicimi kullanir. */
   // A row that was drawn and not read is marked `unread` (issue #41); of a pending one only what dates it goes along, so
   // the core makes no message of it.
-  function rowsOf(st) {
-    return st.order.map((id) => {
+  function rowsOf(st, ids = st.order) {
+    return ids.map((id) => {
       const r = st.rows.get(id), lost = r ? null : st.pending.get(id);
       if (!r && !lost) return null;
       const row = r ? Object.assign({}, r) : Object.assign({}, lost, { author: null, text: "", quote: null, deleted: false,
@@ -1697,8 +1718,16 @@
       const rows = rowsOf(s).filter((r) => r.system === null && !r.unread);
       return whenOf(run.core, rows, today()).filter((t) => t && t < until).length;
     } : null;
+    let exact = null, of = "";
+    const minutes = (rows) => new Map(run.core.call({ op: "web", f: "resolve_when", a: [rows, today()] }).r
+      .map(([day, hm], i) => [rows[i].id, day && hm ? day + "T" + hm.map((n) => String(n).padStart(2, "0")).join(":") : ""]));
+    const after = until ? (s, id, first) => {
+      const key = s.rows.size + (first ? "+" + first.length : "");
+      if (of !== key) { of = key; exact = minutes(rowsOf(s, (first || []).concat(s.order))); }
+      return !!exact.get(id) && exact.get(id) >= until;
+    } : null;
     const bundler = makeBundler(emit, title, opts.maxPartMb, !maskFn && opts.seal && opts.seal.kid && opts.seal.key ? opts.seal : null, run, maskFn, factsFn);
-    st = await collectChat(title, opts, bundler, { startShown, counted });
+    st = await collectChat(title, opts, bundler, { startShown, counted, after });
     await readAlbums(st, opts, bundler, () => {
       if (maskFn) maskFn(rowsOf(st), Math.max(0, st.segs.length - 1));
       return returned;
@@ -1710,11 +1739,17 @@
     const parts = await bundler.finish(rows, infoOf(st, opts, stopped ? { stopped: true } : {}));
     // an album the round does not return (known from an earlier one) was not opened: its pictures are not missing
     const known = (r, m) => !!returned && isAlbum(r, opts.noMedia) && wanted(m) && !returned.has(r.id);
-    const missing = rows.reduce((n, r) => n + r.media.filter((m) => !m.key && !known(r, m) && (state.att ? m.skip !== "off" : m.kind !== "document")).length, 0);
+    const missing = rows.reduce((n, r) => n + r.media.filter((m) => !m.key && !known(r, m) && !(state.att && m.kind !== "image" && after && after(st, r.id)) && (state.att ? m.skip !== "off" : m.kind !== "document")).length, 0);
     if (maskFn) {
+      const failed = {};       // attachments without a file and without a reason of their own, by the step at which they ended
+      if (state.att) for (const r of rows) r.media.forEach((m, i) => {
+        if (m.key || m.skip || known(r, m) || (m.kind !== "image" && after && after(st, r.id))) return;
+        const why = state.att.why.get(shortId(r.id) + "-" + (i + 1)) || "not_loaded";
+        failed[why] = (failed[why] || 0) + 1;
+      });
       const r = bundler.reply() || {};
       if (r.state === "new") run.written += 1;
-      return { rows: rows.length, media, missing, parts, emptyRows: empty, olderOnPhone: st.olderPrompt, stopped, end: st.end,
+      return { rows: rows.length, media, missing, parts, emptyRows: empty, olderOnPhone: st.olderPrompt, stopped, end: st.end, failed,
         round: r.state || null, newCount: r.n_new || 0 };
     }
     return { chat: title, rows: rows.length, media, missing, parts, emptyRows: empty, olderOnPhone: st.olderPrompt, stopped, end: st.end };
@@ -1730,7 +1765,7 @@
     maskMode = !!opts.mask;
     // all attachments {maxMb, kinds: [...] | null, waitSec} (issue #34): only in mask mode, where no file name leaves the page
     const a = opts.mask && opts.attachments;
-    state.att = a ? { maxBytes: Math.min(+a.maxMb > 0 ? a.maxMb * 1024 * 1024 : BLOB_MAX, BLOB_MAX), held: 0, late: 0,
+    state.att = a ? { maxBytes: Math.min(+a.maxMb > 0 ? a.maxMb * 1024 * 1024 : BLOB_MAX, BLOB_MAX), held: 0, late: {}, why: new Map(),
       waitMs: (+a.waitSec > 0 ? +a.waitSec : 60) * 1000, kinds: new Set(a.kinds || ["image", "gif", "video", "audio", "document", "sticker"]) } : null;
     let unhook = null;
     const rawEmit = opts.emit || downloadEmit;

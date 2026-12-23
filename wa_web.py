@@ -721,7 +721,8 @@ _RUN_JS = """(o) => { const out = window.__waOut = []; window.__waRunDone = fals
 _POLL_JS = "() => ({done: !!window.__waRunDone, parts: (window.__waOut || []).splice(0, 4)})"
 _STATUS_JS = """() => { const s = window.__waStatus || {}; return {state: s.state || null, error: s.error || null,
   stopped: !!s.stopped, results: (s.results || []).map(x => ({error: x.error || null, rows: x.rows || 0,
-  media: x.media || 0, missing: x.missing || 0, emptyRows: x.emptyRows || 0, round: x.round || null}))}; }"""
+  media: x.media || 0, missing: x.missing || 0, emptyRows: x.emptyRows || 0, round: x.round || null,
+  failed: x.failed || null}))}; }"""
 
 
 def _iso_day(d):
@@ -868,6 +869,8 @@ def tab_round(page, chat, boundary=None, lang="tr", packs=None, media_dir=None, 
         raise TabRoundError("collect", str(status.get("error") or res.get("error") or ""), partial())
     payload = _masked_payload(final, files, media_dir, lang, packs, True)
     payload["collect"].update(media=res.get("media", 0), missing=res.get("missing", 0), run_stopped=bool(status.get("stopped")))
+    if attachments is not None:
+        payload["collect"]["failed"] = {str(k): int(v) for k, v in (res.get("failed") or {}).items()}
     return payload
 
 
