@@ -63,7 +63,7 @@ Playwright sayfasını kendisi tutan çağıranlar için `wa_web.tab_round(page,
 
 - Henüz yüklenmemiş ek, WhatsApp Web'in mesaj menüsündeki **İndir** ile alınır; henüz inmemiş videonun önce kendi indirme düğmesine basılır. Başka bir şeye tıklanmaz, hiçbir şey oynatılmaz ya da açılmaz. Tur boyunca ve süresinde gelmeyen bir dosyadan sonra 10 dakika daha sekme hiçbir dosyayı tarayıcıya indirmez, sizin istediğinizi de. Bu 10 dakikada yalnız fotoğraflar, zaten yüklenmiş ekler ve belgeler okunur, öbürleri `failed` olur.
 - Dosya adı `media-<n>.<uzantı>` olur; uzantı bilinen uzantılar listesinden gelir. **Asıl dosya adı sekmeden çıkmaz.**
-- Her mesajda `mx` (uzantı) ve `mr` (neden kaydedilmedi: `too_large`, `not_on_server`, `failed`, `off`) bulunur.
+- Her mesajda `mx` (uzantı) ve `mr` (neden kaydedilmedi: `too_large`, `not_on_server`, `failed`, `off`) bulunur. `attachments` verilince `collect.failed`, `failed` olanları takıldıkları adıma göre sayar: `no_menu` (mesaj menüsü açılmadı), `never_came` (İndir'e basıldı, dosya `wait_seconds` içinde gelmedi), `not_read`, `held_back` (gelmeyen bir indirmeden sonra), `given_up` (üçü gelmedi), `not_loaded` (kalan her şey).
 - **Dosyaların kendisi anonimleştirilmez.** Onlardan sonradan çıkarılan metin (sesin yazıya dökümü, PDF metni) aynı sınırla ikinci bir turda `transcripts={k: {"<0'dan başlayan ek sırası>": metin}}` ile geri verilir; mesajıyla birlikte maskelenir ve aynı sızıntı denetiminden geçer.
 
 ### Kareden çok fotoğrafı olan albümler
@@ -77,7 +77,7 @@ WhatsApp Web bir albümün en çok dört fotoğrafını çizer; dördüncü kare
 - Yalnız turun döndürdüğü mesajların albümleri açılır; en yeniden başlanır, her biri en çok 90 saniye, onlara geri kaydırmak dahil hepsi en çok 10 dakika sürer. Kalanlar ve **Stop and save** ile yarıda kalanlar eksik sayılır.
 - Eski bir albümü yeniden okumak için onun dakikaları istenir: `boundary={"last5": [], "last_iso": "<ondan bir dakika önce>", "until_iso": "<ondan bir dakika sonra>"}`.
 - Sayfa sayacı resmin altyazı öğesine yazar; orada bir kişinin yazdığı metin de durabilir. Bu yüzden oradaki sayaç yalnız toplamı küçük resmin söylediği sayıyla aynıysa ve 1. resimle başlıyorsa sayılır, değilse kalanlar eksik sayılır. Yüklenmemiş tek bir resmin altyazısı `2 of 5` gibi bir metinse o resim eksik kalır.
-- [V] İngilizce sayfada. [U]: albümdeki resmin kendi altyazısı varsa orada ne durduğu, Türkçe düğme adları ve sayaç, albümdeki video (alınmaz). Başka bir dilde hiçbir düğmeye basılmaz, kalanlar eksik sayılır.
+- [V] İngilizce sayfada; Türkçe sayfanın düğme adları (`Önceki`, `İleri`, `Kapat`). [U]: albümdeki resmin kendi altyazısı varsa orada ne durduğu, Türkçe sayfanın sayacı, albümdeki video (alınmaz). Başka bir dilde hiçbir düğmeye basılmaz, kalanlar eksik sayılır.
 
 ### Kaydırma neden bitti, istenen başlangıca ulaşıldı mı
 
@@ -116,7 +116,7 @@ Eksiksizlik kesin değilse tur `mismatch` durumuyla ve bir `reason` (neden) ile 
 
 Listelenen ama mesaj vermeyen satırları iki sayı gösterir; ikisi de bildirilir (`export` ve `import` uyarı yazar), tur reddedilmez:
 
-- `collect.emptyRows`: WhatsApp Web'in listelediği ama ikinci ziyarette de çizmediği satırlar.
+- `collect.emptyRows`: WhatsApp Web'in listelediği ama ikinci ziyarette de çizmediği satırlar. `complete` doğru olsa bile bu mesajlar çıktıda yoktur (o yalnız istenen başlangıca ulaşıldığını söyler): aynı aralığı yeniden isteyin.
 - `collect.unreadRows`: çizilmiş (saati görünen) ama mesaj okunamayan satırlar: wa2md'nin okumadığı bir tür ya da mesaj kabı olmayan ve hangi tarafta durduğu belli olmayan bir mesaj (bkz. Sınırlar). Bu mesajlar çıktıda yoktur. Yalnız döndürülen kapsamdaki satırlar sayılır: `--from` / `--to` ve `--max-messages` içinde kalanlar; sınırlı (boundary) turda yalnız sınırdan sonrakiler (ve `until_iso`'dan öncekiler), orada mesajlarda olduğu gibi `date_from` / `date_to` / `max_messages` uygulanmaz; kendi tarihi olmayan satırın yeri komşularından bulunur, yeri belli olmayan satır (sınırla aynı dakikadaki de) sayılır. Çıkartma sayılmaz: tanınır, yalnız `attachments` ile toplanır. Maskeli turda sayım sekmede yapılır: sekmeden yalnız sayı çıkar.
 
 Art arda turlarda son `new` yanıtının `last5` ve `last_iso` değerlerini sınır olarak değiştirmeden ve aynı sırayla geri verin (`until_iso` verilen bir turunkileri değil: onun `last5` değeri o dakikadan sonrası dahil toplanan her şeyi anlatır). Her `last5` girdisinde mesaj düzenlenince değişen bir özet (`sha256`) ve değişmeyen bir özet (`rid`) vardır; böylece bilinen mesajların arasına geç gelen bir mesaj, bilinenlerden biri düzenlenmiş ya da silinmiş olsa da döner ve bilinenler yeniden gelmez. Düzenlenen bir mesaj yalnız altında değişmemiş bilinen bir mesaj yoksa yeniden gelir. İlk girdi beşin üstündeki en çok on mesajı da tanır (`above`). WhatsApp'ın bunların hepsinin üstünde gösterdiği geç bir mesaj fark edilmez. Beşin üstündekiler ve beşin en eskisi birlikte silinmişse bilinen birkaç mesaj yeniden gelebilir. Bilinen mesajların hiçbiri kalmamışsa (`boundary_kind` değeri `time`) beşin en eski zamanı belirler; daha eski zamanlı geç bir mesaj ya da günü hiçbir başlıkta görünmeyen bir fotoğraf o zaman fark edilmeyebilir. Önceki bir sürümün sakladığı sınır (`rid` olmadan) çalışmaya devam eder.

@@ -868,6 +868,8 @@ def tab_round(page, chat, boundary=None, lang="tr", packs=None, media_dir=None, 
         raise TabRoundError("collect", str(status.get("error") or res.get("error") or ""), partial())
     payload = _masked_payload(final, files, media_dir, lang, packs, True)
     payload["collect"].update(media=res.get("media", 0), missing=res.get("missing", 0), run_stopped=bool(status.get("stopped")))
+    if attachments is not None:
+        payload["collect"]["failed"] = {str(k): int(v) for k, v in (res.get("failed") or {}).items()}
     return payload
 
 

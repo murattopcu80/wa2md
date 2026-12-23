@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- WhatsApp Web collector: on the Turkish page the pictures of an album behind the `+N` tile were missing, because the viewer's button is called `İleri` there. The entry **İndir** of the message menu is found by its word alone, without the name of its icon.
 - WhatsApp Web collector: in some albums the viewer's counter runs up with **Previous** instead of **Next**, and only the four pictures of the tiles were saved. The collector now finds the direction for each album.
 - WhatsApp Web collector: the pictures of an album behind the `+N` tile were still missing on the real page, because the viewer writes its counter (`1 of 6`) into the caption element, which was left out. It is now read there too, but only with the total the tile says, as a person's caption can look the same.
 - WhatsApp Web collector: the scrolling could end before the asked start without a word, and messages were lost. `collect` (and the bundle) now says why it ended (`end`), the day the reading reaches back to (`oldest`, judged by the topmost five messages, so one that arrived late does not end the scrolling) and `gaps`; `collect.complete` is true only when the asked start was reached, and `export` and `import` warn otherwise. At the top the collector waits for up to 180 s (before: about 65 s) and moves the list before each further wait. With `until_iso` the messages from that minute on no longer count for `max_messages` ([#46](../../issues/46)).
@@ -16,6 +17,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- `tab_round` with `attachments`: `collect.failed` counts the attachments that failed by the step at which they ended.
 - `wa_web.tab_round(attachments=...)` also reads documents, voice messages, audio, video and stickers; files get neutral names (`media-<n>.<ext>`), the original name never leaves the tab, and every message says why an attachment was not saved. Text taken from an attachment goes back in with `transcripts=` and is masked and checked like the message itself. Off by default; the files themselves are not anonymized ([#34](../../issues/34)).
 - WhatsApp Web collector: the message text and the chat name are sealed (encrypted) in the tab before a bundle is downloaded, with a one-time key kept in the user state folder; `import` opens them in memory, masks them with the one anonymizer and deletes the key after a successful run, so no readable chat text reaches the disk ([#21](../../issues/21)). In-browser masking was not built (reasons in #21).
 - WhatsApp Web collector: checkpoint parts every 10 minutes (`--checkpoint-minutes`) and a **Stop and save** button; `import` converts an unfinished collection from its newest checkpoint ([#20](../../issues/20)).
