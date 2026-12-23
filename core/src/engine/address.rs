@@ -534,6 +534,9 @@ impl Look<'_> {
             return None;
         }
         let v = self.number_after(j)?;
+        if self.sign(v + 1, |c| c == '.') && self.joined(v + 1) && self.same_line(v, v + 2) && self.type_at(v + 2).is_some() {
+            return None; // '3 nolu daire 1453. Sokak': the number of the street
+        }
         if f & (BEFORE | WHOLE) == 0 && self.t[v].st > self.t[j - 1].en && v == j {
             // 'd 5': a single letter without a colon says nothing by itself
             let (b, n) = self.value(v, 3).filter(|_| !self.led(v))?;
