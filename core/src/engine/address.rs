@@ -703,6 +703,10 @@ impl Look<'_> {
         if self.sign(v, dash) && self.joined(v + 1) && (v > j || !self.joined(v)) {
             return self.value(v + 1, 2).filter(|x| x.1 == 0).map(|x| (x.0, Val::Labelled));
         }
+        // 'Kat:Z', 'Kat: B': a letter behind the colon. It belongs to an address and says nothing by itself.
+        if v > j && self.sign(j, |c| c == ':') && self.is(v, Kind::Word) && self.len(v) == 1 && !self.letter_number(v) && !self.block_after(v) {
+            return Some((v + 1, Val::Inside));
+        }
         let (_, f, b, _) = self.number_word(v).filter(|x| x.1 & NAMED != 0)?;
         let b = self.number_word(b).filter(|x| f & NAMED != 0 && x.1 & NTH != 0 && self.same_line(v, b) && self.number_after(x.2).is_none()).map_or(b, |x| x.2);
         Some((b, if v > j { Val::Labelled } else { Val::Loose }))
