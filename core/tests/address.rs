@@ -91,6 +91,15 @@ fn more_turkish_forms() {
         ("Uzun Sokak No 12", "[adres]"),
         ("lale mah gül sokak", "[adres]"),
         ("P.K. 123 Örnekşehir", "[adres] Örnekşehir"),
+        ("Gül Sk. Kadıköy", "[adres]"),
+        ("adresim papatya mah 3. sok no 8 kat 1 kadıköy istanbul", "adresim [adres]"),
+        ("Atatürk Caddesi üzerinde bekliyorum", "[adres] üzerinde bekliyorum"),
+        ("Şht. Ali Veli Sokağı 7", "[adres]"),
+        ("gül apartmanı kat 3", "[adres]"),
+        ("lale sok. 5/3 d:4", "[adres]"),
+        ("zemin kat no 2 gül apt", "[adres]"),
+        ("5. Cadde 12/4 Örnekşehir / İstanbul", "[adres]"),
+        ("dükkan çınar mahallesinde gül sokakta 14 numarada", "dükkan [adres]'te"),
     ]);
 }
 
@@ -130,7 +139,7 @@ fn nothing_masked_before_gets_readable() {
     turkish(&[
         ("Gül Sokak No 5 0500 000 00 00", "[adres] [telefon]"),
         ("Gül Sokak No 5, 34 ABC 123 geldi", "[adres], [plaka] geldi"),
-        ("Orhan Gül Sokak No 5", "Kişi 1 [adres]"),
+        ("Orhan Plimm Gül Sokak No 5", "Kişi 1 [adres]"),
         ("Orhan Plimm Caddesi No 5", "[adres]"),
         ("Tavro Kaplo Taşımacılık A.Ş. Gül Sokak No 5", "[firma] Taşımacılık A.Ş. [adres]"),
     ]);

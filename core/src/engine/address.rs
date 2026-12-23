@@ -158,7 +158,8 @@ impl Address {
             return Some((*x, 0));
         }
         let cuts: Vec<usize> = k.char_indices().map(|x| x.0).collect();
-        (1..=4.min(cuts.len().saturating_sub(2))).find_map(|n| {
+        // the longest ending first: 'sokağı-nda', not 'sokağın-da'
+        (1..=4.min(cuts.len().saturating_sub(2))).rev().find_map(|n| {
             let (stem, end) = k.split_at(cuts[cuts.len() - n]);
             let x = *list.get(stem).filter(|x| takes(**x))?;
             self.endings.contains(end).then_some((x, n))
@@ -230,10 +231,6 @@ struct Look<'a> {
     l: &'a Address,
     c: &'a [char],
     t: Vec<Tok>,
-}
-
-fn blank(c: char) -> bool {
-    c != '\n' && c != '\r' && uni::is_space(c)
 }
 
 fn apostrophe(c: char) -> bool {
@@ -565,6 +562,10 @@ impl Look<'_> {
             if self.sign(w, |c| c == '.') && w > 0 && self.joined(w)
                 && self.is(w - 1, Kind::Word) && (self.len(w - 1) == 1 || self.l.titles.contains(&self.t[w - 1].k)) {
                 w -= 1;
+                // 'A.Ş.' is the end of a company name
+                if w > 1 && self.a.as_.match_at(self.c, self.t[w - 2].st).map_or(false, |m| m.end() >= self.t[w].en) {
+                    break;
+                }
             } else if self.sign(w, dash) && self.joined(w) && self.joined(w + 1) && w > 0 && self.is(w - 1, Kind::Word) && !self.place(w - 1) {
                 w -= 1;
             }
@@ -794,7 +795,9 @@ impl Look<'_> {
             i += (i == b + 1 && self.sign(b, |c| c == '.') && self.sign(i, |c| c == ',')) as usize;
             let Some(t) = self.tok(i) else { break };
             let new_line = t.line != self.t[b - 1].line;
-            if t.line > self.t[b - 1].line + 1 || (self.sign(b, |c| c == '.' || c == '-') && !self.is(i, Kind::Num)) {
+            // a full stop ends the address, the dot of an abbreviation does not ('Gül Sk. Kadıköy', 'Rose St., London')
+            let stop = self.sign(b, |c| c == '-') || self.sign(b, |c| c == '.') && i == b + 1 && !self.abbreviated(b - 1);
+            if t.line > self.t[b - 1].line + 1 || stop && !self.is(i, Kind::Num) {
                 break;
             }
             let slash = self.sign(b, |c| c == '/');
@@ -812,13 +815,17 @@ impl Look<'_> {
         b
     }
 
+    fn abbreviated(&self, i: usize) -> bool {
+        self.type_at(i).map_or(false, |t| matches!(t.1, Form::Short | Form::Loose))
+    }
+
     /// A postcode, a place or 'Place/Place' at token i: the token after it
     fn place_group(&self, i: usize, slash: bool) -> Option<usize> {
         let ends = |j: usize| self.after_apostrophe(j + 2) && self.sign(j + 1, apostrophe);
         // up to three capitalised words, then the postcode ('Springfield, IL 62704')
         let mut j = i;
         for _ in 0..4 {
-            let t = self.tok(j)?;
+            let Some(t) = self.tok(j) else { break };
             if let Some(m) = self.l.postcode.match_at(self.c, t.st).filter(|_| t.kind == Kind::Num || self.capital(j)) {
                 let mut e = self.t.partition_point(|x| x.st < m.end());
                 if self.is(e, Kind::Word) && self.same_line(j, e) && self.t[e].st > m.end() && (self.l.units.contains(&self.t[e].k) || self.a.lists.ilan.contains(&self.t[e].k) && !self.place(e)) {
@@ -940,7 +947,7 @@ impl Active {
                 let e = s.after(last.b);
                 if e > last.b {
                     (en, glued) = (s.t[e - 1].en, false);
-                } else if s.sign(e, |c| c == '.') && s.joined(e) && s.same_line(e, e + 1) && s.type_at(e - 1).map_or(false, |t| matches!(t.1, Form::Short | Form::Loose)) {
+                } else if s.sign(e, |c| c == '.') && s.joined(e) && s.same_line(e, e + 1) && s.abbreviated(e - 1) {
                     en += 1; // the dot of an abbreviation
                 }
             }
