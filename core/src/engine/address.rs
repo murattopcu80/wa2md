@@ -84,6 +84,7 @@ const ORDINAL: u16 = 128; // '5th'
 // these two are read by `inside` only: they belong to an address and say nothing by themselves
 const INSIDE: u16 = 256; // 'ofis 12', '#4'
 const COUNTED: u16 = 512; // 'ikinci kat'
+const TENS: u16 = 1024; // 'on' of 'on ikinci kat'
 
 type Group = u8;
 
@@ -158,6 +159,7 @@ impl Address {
                             "ordinal" => ORDINAL,
                             "inside" => INSIDE,
                             "counted" => COUNTED,
+                            "tens" => TENS,
                             x => return Err(format!("{field}: {x:?}")),
                         };
                         numbers.entry(k).or_insert((g, 0)).1 |= form;
@@ -398,7 +400,7 @@ impl Look<'_> {
     fn number_word(&self, i: usize) -> Option<(Group, u16, usize, usize)> {
         let (k, j) = self.phrase(i, |k| self.l.numbers.contains_key(k))?;
         let ((g, f), n) = self.l.with_ending(&self.l.numbers, &k, |x| x.1 & (AFTER | NTH) != 0)?;
-        (f & !(INSIDE | COUNTED) != 0).then_some((g, f, j, n))
+        (f & !(INSIDE | COUNTED | TENS) != 0).then_some((g, f, j, n))
     }
 
     /// The word at token i has one of the forms that only `inside` reads
@@ -614,7 +616,15 @@ impl Look<'_> {
         }
         self.inside_word(i, INSIDE) && (self.number_after(i + 1).is_some() || self.no_word(i + 1).is_some() || self.sign(i + 1, |c| c == ':')
                 || self.same_line(i, i + 1) && self.is(i + 1, Kind::Word) && self.len(i + 1) == 1)
-            || self.inside_word(i, COUNTED) && self.same_line(i, i + 1) && self.number_word(i + 1).is_some_and(|x| x.1 & NTH != 0)
+            || self.counted(i).is_some_and(|j| self.same_line(i, j) && self.number_word(j).is_some_and(|x| x.1 & NTH != 0))
+    }
+
+    /// A number in words at token i, 'ikinci', 'on ikinci', 'yirminci': the token after it
+    fn counted(&self, i: usize) -> Option<usize> {
+        if self.inside_word(i, COUNTED) {
+            return Some(i + 1);
+        }
+        (self.inside_word(i, TENS) && self.same_line(i, i + 1) && self.inside_word(i + 1, COUNTED)).then_some(i + 2)
     }
 
     /// 'no' with its number behind the word that ends before token j: 'depo no 3' -> its token
@@ -651,8 +661,8 @@ impl Look<'_> {
         if !self.is(i, Kind::Word) || self.after_apostrophe(i) {
             return None;
         }
-        if self.inside_word(i, COUNTED) {
-            let (_, _, b, n) = self.number_word(i + 1).filter(|x| x.1 & NTH != 0 && self.same_line(i, i + 1))?;
+        if let Some(j) = self.counted(i) {
+            let (_, _, b, n) = self.number_word(j).filter(|x| x.1 & NTH != 0 && self.same_line(i, j))?;
             return made(b, n);
         }
         let shop = self.inside_word(i, INSIDE);

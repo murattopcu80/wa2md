@@ -234,7 +234,8 @@ class LanguagePack:
     address_numbers: Sequence[str]  # words around a number. Forms: before (no 5), letter (D:5), after (5 nolu), nth (3. kat),
     #                                 with (before such a word: kapı no), named (instead of the number: zemin kat),
     #                                 whole (enough by itself: P.O. Box 5), ordinal (5th), and two that belong to an address
-    #                                 and say nothing by themselves: inside (ofis 12, #4), counted (ikinci kat)
+    #                                 and say nothing by themselves: inside (ofis 12, #4), counted (ikinci kat),
+    #                                 tens ('on' before a counted word: on ikinci kat)
     address_never: Sequence[str]    # words before a street word that are no name (this, which, web)
     address_unnamed: Sequence[str]  # words that are a street name only when a number follows (narrow, main)
     address_unnamed_ending: str     # regex, key form: the same by ending (a word in the genitive)

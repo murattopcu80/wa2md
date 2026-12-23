@@ -105,7 +105,11 @@
 "box whole po_box p_o_box post_office_box"
 ],
 "address_postcode": "[A-Za-z]{1,2}\\d[A-Za-z\\d]? ?\\d[A-Za-z]{2}(?!\\w)|[A-Z]{2} \\d{5}(?:-\\d{4})?(?!\\w)|(?:[NS][EW]?|[EW])(?![\\w'\\u2019])",
-"address_titles": [],
+"address_titles": [
+"mt",
+"ft",
+"pt"
+],
 "address_types": [
 "street first street road avenue lane boulevard st rd ave ln blvd",
 "street firstcap drive court close way place terrace square gardens grove hill mews row walk park parkway highway crescent dr ct cres sq pl hwy pkwy",
@@ -1350,7 +1354,8 @@
 "floor letter k",
 "floor nth kat katı",
 "floor named zemin bodrum bahçe giriş çatı asma teras üst alt ara orta en_üst",
-"floor counted birinci ikinci üçüncü dördüncü beşinci altıncı yedinci sekizinci dokuzuncu onuncu",
+"floor counted birinci ikinci üçüncü dördüncü beşinci altıncı yedinci sekizinci dokuzuncu onuncu yirminci otuzuncu kırkıncı ellinci",
+"floor tens on yirmi otuz kırk elli",
 "flat before daire dai dair",
 "flat letter d",
 "flat inside dükkan dükkân ofis büro mağaza depo",
@@ -5213,7 +5218,11 @@
 "box whole po_box p_o_box post_office_box"
 ],
 "address_postcode": "[A-Za-z]{1,2}\\d[A-Za-z\\d]? ?\\d[A-Za-z]{2}(?!\\w)|[A-Z]{2} \\d{5}(?:-\\d{4})?(?!\\w)|(?:[NS][EW]?|[EW])(?![\\w'\\u2019])",
-"address_titles": [],
+"address_titles": [
+"mt",
+"ft",
+"pt"
+],
 "address_types": [
 "street first street road avenue lane boulevard st rd ave ln blvd",
 "street firstcap drive court close way place terrace square gardens grove hill mews row walk park parkway highway crescent dr ct cres sq pl hwy pkwy",
@@ -6373,7 +6382,11 @@
 "box whole po_box p_o_box post_office_box"
 ],
 "address_postcode": "[A-Za-z]{1,2}\\d[A-Za-z\\d]? ?\\d[A-Za-z]{2}(?!\\w)|[A-Z]{2} \\d{5}(?:-\\d{4})?(?!\\w)|(?:[NS][EW]?|[EW])(?![\\w'\\u2019])",
-"address_titles": [],
+"address_titles": [
+"mt",
+"ft",
+"pt"
+],
 "address_types": [
 "street first street road avenue lane boulevard st rd ave ln blvd",
 "street firstcap drive court close way place terrace square gardens grove hill mews row walk park parkway highway crescent dr ct cres sq pl hwy pkwy",
@@ -7753,7 +7766,8 @@
 "floor letter k",
 "floor nth kat katı",
 "floor named zemin bodrum bahçe giriş çatı asma teras üst alt ara orta en_üst",
-"floor counted birinci ikinci üçüncü dördüncü beşinci altıncı yedinci sekizinci dokuzuncu onuncu",
+"floor counted birinci ikinci üçüncü dördüncü beşinci altıncı yedinci sekizinci dokuzuncu onuncu yirminci otuzuncu kırkıncı ellinci",
+"floor tens on yirmi otuz kırk elli",
 "flat before daire dai dair",
 "flat letter d",
 "flat inside dükkan dükkân ofis büro mağaza depo",
@@ -7790,7 +7804,10 @@
 "mareşal",
 "yüzbaşı",
 "binbaşı",
-"hz"
+"hz",
+"mt",
+"ft",
+"pt"
 ],
 "address_types": [
 "area full mahalle",
@@ -12481,7 +12498,8 @@
 "floor letter k",
 "floor nth kat katı",
 "floor named zemin bodrum bahçe giriş çatı asma teras üst alt ara orta en_üst",
-"floor counted birinci ikinci üçüncü dördüncü beşinci altıncı yedinci sekizinci dokuzuncu onuncu",
+"floor counted birinci ikinci üçüncü dördüncü beşinci altıncı yedinci sekizinci dokuzuncu onuncu yirminci otuzuncu kırkıncı ellinci",
+"floor tens on yirmi otuz kırk elli",
 "flat before daire dai dair",
 "flat letter d",
 "flat inside dükkan dükkân ofis büro mağaza depo",
@@ -12518,7 +12536,10 @@
 "mareşal",
 "yüzbaşı",
 "binbaşı",
-"hz"
+"hz",
+"mt",
+"ft",
+"pt"
 ],
 "address_types": [
 "area full mahalle",
@@ -17133,7 +17154,8 @@
 "floor letter k",
 "floor nth kat katı",
 "floor named zemin bodrum bahçe giriş çatı asma teras üst alt ara orta en_üst",
-"floor counted birinci ikinci üçüncü dördüncü beşinci altıncı yedinci sekizinci dokuzuncu onuncu",
+"floor counted birinci ikinci üçüncü dördüncü beşinci altıncı yedinci sekizinci dokuzuncu onuncu yirminci otuzuncu kırkıncı ellinci",
+"floor tens on yirmi otuz kırk elli",
 "flat before daire dai dair",
 "flat letter d",
 "flat inside dükkan dükkân ofis büro mağaza depo",
@@ -21138,7 +21160,8 @@
 "floor letter k",
 "floor nth kat katı",
 "floor named zemin bodrum bahçe giriş çatı asma teras üst alt ara orta en_üst",
-"floor counted birinci ikinci üçüncü dördüncü beşinci altıncı yedinci sekizinci dokuzuncu onuncu",
+"floor counted birinci ikinci üçüncü dördüncü beşinci altıncı yedinci sekizinci dokuzuncu onuncu yirminci otuzuncu kırkıncı ellinci",
+"floor tens on yirmi otuz kırk elli",
 "flat before daire dai dair",
 "flat letter d",
 "flat inside dükkan dükkân ofis büro mağaza depo",

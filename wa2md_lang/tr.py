@@ -605,7 +605,8 @@ PACK = LanguagePack(
     address_numbers=(
         "door before no numara numarası nu nr num kapı", "door letter n", "door after nolu numaralı numara no_lu", "door with kapı bina dış iç ev",
         "floor before kat kt", "floor letter k", "floor nth kat katı", "floor named zemin bodrum bahçe giriş çatı asma teras üst alt ara orta en_üst",
-        "floor counted birinci ikinci üçüncü dördüncü beşinci altıncı yedinci sekizinci dokuzuncu onuncu",
+        "floor counted birinci ikinci üçüncü dördüncü beşinci altıncı yedinci sekizinci dokuzuncu onuncu yirminci otuzuncu kırkıncı ellinci",
+        "floor tens on yirmi otuz kırk elli",
         "flat before daire dai dair", "flat letter d", "flat inside dükkan dükkân ofis büro mağaza depo", "box whole posta_kutusu p_k"),
     # no names, whatever follows
     address_never=(

@@ -292,7 +292,7 @@ PACK = LanguagePack(
     address_unnamed_ending=NEVER,
     address_adjective=NEVER,
     address_listing=(),
-    address_titles=(),
+    address_titles="mt ft pt".split(),
     address_units=("am pm minutes minute min mins miles mile km mph kph hours hour days day weeks week months years people cars usd gbp "
                    "eur dollars pounds tonnes tons kg").split(),
     # a number after them is a house number, also before everyday words ("at 12 high street")
