@@ -1,0 +1,46 @@
+# Issue #32, third measurement: 40 addresses (25 Turkish, 15 English); the address stands between the bars, the text
+# outside them is no part of it. Written before the change after review round 2; counted once, not to be used for tuning.
+# All invented.
+tr||menekşe sokak no 14 c kat 3|
+tr||Sümbül Cad. 8 a D:2 Üsküdar|
+tr||Papatya Mah. Nergis Sk. No:3 Kat:Zemin|
+tr||leylak sok no 6 bodrum kat|
+tr||Zambak Sokağı 11 giriş katı Bornova/İzmir|
+tr||Karanfil Cad No 27 Kat -2|
+tr||KARDELEN MAH. 512. SOK. NO:4/C KAT:1|
+tr||çamlı sokak no 9 daire 4|
+tr||Mimoza Sitesi A Blok zemin kat D:1|
+tr||Akasya Bul. No:77 Kat 6|
+tr|selam |fulya mah defne sok no 3 e daire 5 karşıyaka|
+tr||3. kat D:7 Gelincik Apt. Lale Cad. No:19|
+tr||No 21 b Yasemin Sokak|
+tr|konum |begonya caddesi 60/a kat 2| zili çalın
+tr||Açelya Sk. No:1 Çatı katı|
+tr||Manolya Mahallesi 7. Sokak 15 Nilüfer/Bursa|
+tr||petunya sk 13b d 6|
+tr||Ihlamur Caddesi No:140 Daire:22, 06500 Çankaya|
+tr||Sardunya Sokak No 2 asma kat|
+tr|ofis |Defne İş Merkezi Kat:5 No:502|
+tr||Gonca Bulvarı 18 Blok B Daire 9|
+tr||Nergis Mah Zambak Cad
+No 5 a
+kat 2
+Bornova|
+tr||gulpinar mah 14 sok no 2 d 8 cankaya|
+tr||Kat:3 D:12 No:8 Papatya Cad. Maltepe|
+tr||Lale Sokak No:44 Üst kat|
+en||22 station road, york YO1 7HH|
+en||flat 6 9 church road|
+en||100 park avenue apt 12|
+en|we live at |3 mill lane|
+en||48 HIGH STREET LEEDS|
+en||Apartment 2, 71 Green Lane, Bristol|
+en||1999 Cedar Road, Unit 4|
+en|address: |15 main street|
+en||17b church lane, oxford ox1 2ab|
+en||6 Old Mill Road|
+en||Flat 1A, Harbour House, 5 Bridge Street|
+en||88 King St. Apt 3C|
+en||unit 7 30 victoria road, cardiff|
+en|he lives on |9 park road| now
+en||PO Box 4410|
