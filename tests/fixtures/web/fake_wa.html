@@ -280,7 +280,7 @@ new MutationObserver(ms => ms.forEach(m => m.addedNodes.forEach(n => { if (n.get
 // closes itself; other: {number: 1}: a video; wrong: next goes back; jump: {number: 1}: this one is stepped over; opensAt: place
 // at which it opens; total: another total in the counter; labels: 'tr' | 'xx' (a language the collector does not know);
 // stop: number of the picture at which Stop is pressed; blank: [numbers]: tiles that are not loaded and have no download button;
-// bare: [message numbers]: own albums without msg-container (issue #41); gif: [numbers]: tiles that are gifs (not loaded; give them in `other` too); redraw: the tiles that are not loaded are drawn anew (other elements) when the viewer opens; noCount: no counter at all; same: {a: b}: picture a shows the address of b; openMs: the viewer opens that long after the click;
+// bare: [message numbers]: own albums without msg-container (issue #41); gif: [numbers]: tiles that are gifs (not loaded; give them in `other` too); redraw: the tiles that are not loaded are drawn anew (other elements) when the viewer opens; noCount: no counter at all; the counter is the text of media-caption (seen on the real page); typed: {number: text}: there stands what a person wrote instead; countOut: 1: the counter has an element of its own and the caption says '2 of 5'; same: {a: b}: picture a shows the address of b; openMs: the viewer opens that long after the click;
 // stopOnClick: Stop is pressed right after that click; stuck: the viewer does not close. window.badPress counts every other button of the viewer.
 let shots = [];
 const shotUrl = {};
@@ -309,8 +309,9 @@ async function showShot(v, n) {
   if (n === F.stop) document.querySelector('#wa-collect-panel button[data-wa=stop]').click();
   if (n === F.ends) { v.remove(); return; }
   const box = v.querySelector('[data-testid=media-url-provider]'), ms = (F.slow || {})[n], of = m.shots.length;
-  v.querySelector('[data-count]').textContent = of < 2 || F.noCount ? '' : (n - m.shots[0] + 1) + (F.labels === 'tr' ? ' / ' : ' of ') + (F.total || of);
-  v.querySelector('[data-testid=media-caption]').innerHTML = '<span>2 of 5</span>';
+  const count = of < 2 || F.noCount ? '' : (n - m.shots[0] + 1) + (F.labels === 'tr' ? ' / ' : ' of ') + (F.total || of);
+  v.querySelector('[data-count]').textContent = F.countOut ? count : '';
+  v.querySelector('[data-testid=media-caption]').textContent = F.countOut ? '2 of 5' : F.typed && n in F.typed ? F.typed[n] : count;
   box.innerHTML = small + (F.other && F.other[n] ? '<video></video>' : '');
   if (ms === 0 || (F.other && F.other[n])) return;
   await new Promise(r => setTimeout(r, ms || 30));
@@ -324,7 +325,7 @@ document.addEventListener('click', async e => {
   const F = window.fakeAlbum, L = LABELS[F.labels || 'en'], m = shots[+th.dataset.shot];
   const v = document.createElement('div'); v.setAttribute('data-testid', 'media-viewer-modal');
   v.innerHTML = '<span>Naime</span><span>12/21</span><span data-count="1"></span>' + ['Zoom in', 'Reply', 'Star', 'React', 'Forward', 'Menu', L[2], L[0], L[1]]
-    .map(t => '<button aria-label="' + t + '"></button>').join('') + '<div data-testid="media-zoomable"><div data-testid="media-url-provider"></div></div><div data-testid="media-caption"></div>';
+    .map(t => '<button aria-label="' + t + '"></button>').join('') + '<div data-testid="media-zoomable"><div data-testid="media-url-provider"></div></div><div><p><span data-testid="media-caption"></span></p></div>';
   v.addEventListener('click', ev => {
     const b = ev.target.closest('button'), t = b && b.getAttribute('aria-label');
     ev.stopPropagation();
