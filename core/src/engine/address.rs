@@ -469,6 +469,10 @@ impl Look<'_> {
             if self.letter_number(j) && self.sign(j + 1, |c| c == ':') || self.len(j) > 1 && self.number_word(j).is_some_and(|x| x.1 & (BEFORE | NTH) != 0) {
                 return Some((j, 0));
             }
+            // '12B-Blok': the letter is the name of the block
+            if self.is_block(j + 2) && self.block_dash(j + 2) {
+                return Some((j, 0));
+            }
             if self.len(j) > 1 || self.case(j) == Case::Lower && self.sign(j + 1, |c| c == ':') {
                 return self.l.endings.contains(&self.t[j].k).then(|| (j, self.len(j)));
             }
@@ -483,7 +487,7 @@ impl Look<'_> {
             }
             let short = (self.is(n, Kind::Num) && self.len(n) <= 4) || (self.is(n, Kind::Word) && self.len(n) == 1);
             // 'No 5 / D 3', '5 / 2. kat'
-            let other = self.letter_number(n) || self.is(n, Kind::Word) && (self.block_after(n) || self.joined(n + 1) && self.is(n + 1, Kind::Num)) || self.is(n, Kind::Num) && !(self.joined(j) && self.joined(n)) && self.led(n);
+            let other = self.letter_number(n) || self.is(n, Kind::Word) && (self.block_after(n) || self.is_block(n + 2) && self.block_dash(n + 2) || self.joined(n + 1) && self.is(n + 1, Kind::Num)) || self.is(n, Kind::Num) && !(self.joined(j) && self.joined(n)) && self.led(n);
             if !short || other || (self.is(n + 1, Kind::Word) && self.joined(n + 1) && self.len(n + 1) > 1) {
                 break;
             }
