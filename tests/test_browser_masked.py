@@ -861,6 +861,33 @@ class MaskedRound(unittest.TestCase):
                                               max_messages=15), TEXTS)
         self.assert_end(p, "new", 11, "max", "2026-11-13", True)
 
+    def test_attachments_after_the_end_of_a_window_are_not_fetched(self):
+        def go(page):
+            page.evaluate(self.ZERO)
+            p = self.round(page, chat="Ekler Grubu", boundary={"last5": [], "last_iso": "2026-11-14T10:59", "until_iso": "2026-11-14T11:20"},
+                           media_dir=os.path.join(self.tmp, "m-until"), attachments={"kinds": ["document"], "wait_seconds": 10})
+            return p, page.evaluate(self.COUNTERS)
+        p, counters = self.flow(go)
+        self.assertEqual([m["mr"] for m in p["chat"]["msgs"]], [[], [None], ["off"], ["off"]])
+        self.assertEqual((counters, p["collect"]["missing"], p["collect"]["failed"]), ([1, 0, 0, 0, 0], 0, {}))
+
+    def test_vain_waits_count_for_their_own_kind(self):
+        # documents 1 and 5 and video 3 do not come in time; document 7 is still asked for
+        def go(page):
+            page.evaluate(self.ZERO)
+            page.evaluate("() => { window.click0 = HTMLAnchorElement.prototype.click; window.fakeLate = {1: 9000, 3: 9000, 5: 9000}; }")
+            p = self.round(page, chat="Ekler Grubu", boundary=ALL_NEW, media_dir=os.path.join(self.tmp, "m-kind"),
+                           attachments={"kinds": ["document", "video"], "wait_seconds": 2})
+            page.wait_for_function("() => window.downloads === 4", timeout=30000)
+            page.evaluate("() => { window.__waHeldFiles.owed = []; }")
+            page.wait_for_function("() => HTMLAnchorElement.prototype.click === window.click0", timeout=15000)
+            page.evaluate("() => { window.fakeLate = null; }")
+            return p, page.evaluate(self.COUNTERS)
+        p, counters = self.flow(go)
+        self.assertEqual([m["mr"] for m in p["chat"]["msgs"]],
+                         [[], ["failed"], ["off"], ["failed"], ["not_on_server"], ["failed"], ["off"], [None], ["failed"]])
+        self.assertEqual((p["collect"]["failed"], counters), ({"never_came": 3, "held_back": 1}, [4, 0, 0, 0, 0]))
+
     def test_a_menu_that_opens_late_is_closed_at_the_end(self):
         def go(page):
             page.evaluate("() => { window.chatClosed = 0; window.fakeNoMenu = [7]; window.fakeMenuMs = 3500; }")
