@@ -437,13 +437,28 @@ class MaskedRound(unittest.TestCase):
         self.assertEqual((xx[1][1], xx[2]["shown"]), (rest(4, 0), [0]))      # an unknown language: nothing is pressed
 
     def test_the_number_comes_from_the_tile_and_the_counter_has_the_last_word(self):
-        tr, no_number, other, slash = self.album_rounds(({"msgs": ["a", 7], "labels": "tr"}, {}), ({"msgs": ["a", 7], "more": ""}, {}),
-                                                        ({"msgs": ["a", 7, 1], "more": 6}, {}), ({"msgs": ["a", 7, 1], "more": 6, "labels": "tr"}, {}))
+        tr, no_number, other, slash = self.album_rounds(({"msgs": ["a", 7], "labels": "tr"}, {}), ({"msgs": ["a", 7], "more": "", "countOut": 1}, {}),
+                                                        ({"msgs": ["a", 7, 1], "more": 6, "countOut": 1}, {}), ({"msgs": ["a", 7, 1], "more": 6, "labels": "tr", "countOut": 1}, {}))
         for r in (tr, no_number, other):
             self.assertEqual(r[1][1], self.full(0, 7))
             self.assertEqual((len(r[0]["chat"]["msgs"][1]["mk"]), r[0]["collect"]["missing"]), (7, 0))
         # '1 / 7' could be a date: with another number on the tile it is not taken
         self.assertEqual(slash[1][1], ({"expected": 9, "fetched": 4, "sure": False}, [0, 1, 2, 3]))
+
+    def test_a_counter_in_the_caption_counts_only_with_the_number_of_the_tile(self):
+        # the real page writes the counter into media-caption, where a text of a person can stand as well
+        other, typed, single = self.album_rounds(({"msgs": ["a", 7, 1], "more": 6}, {}),
+                                                 ({"msgs": ["a", 6, 7, 6], "typed": {"4": "2 of 6", "6": "5 of 6", "13": "3 of 6"}}, {}),
+                                                 ({"msgs": ["a", 1, 1], "blank": [0, 1], "typed": {"0": "2 of 5", "1": "Merhaba"}}, {}))
+        self.assertEqual(other[1][1], ({"expected": 9, "fetched": 4, "sure": False}, [0, 1, 2, 3]))
+        self.assertEqual(typed[1], {1: ({"expected": 6, "fetched": 4, "sure": True}, [0, 1, 2, 3]),      # picture 5 says '2 of 6'
+                                    2: ({"expected": 7, "fetched": 4, "sure": False}, [6, 7, 8, 9]),
+                                    3: ({"expected": 6, "fetched": 4, "sure": False}, [13, 14, 15, 16])})
+        self.assertEqual(single[1], {1: (None, []), 2: (None, [1])})      # it could be another message's album: missing
+
+    def test_a_counter_with_an_element_of_its_own_comes_before_the_caption(self):
+        (p, got, _), = self.album_rounds(({"msgs": ["a", 5, 6, 1], "blank": [2, 11], "countOut": 1}, {}))
+        self.assertEqual(got, {1: self.full(0, 5), 2: self.full(5, 6), 3: (None, [11])})
 
     def test_albums_without_more_pictures_than_tiles_stay_as_they_were(self):
         (p, got, end), = self.album_rounds(({"msgs": [4, 2, "a", 1, 3]}, {}))
