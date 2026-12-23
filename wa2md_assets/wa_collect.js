@@ -1140,7 +1140,7 @@
   }
   /** What leaves the page of an album: expected (null: no number on the tile), fetched, sure: the viewer's counter showed that number. */
   const albumOf = (r) => ({ tiles: r.album.tiles, expected: r.album.total || (r.album.more ? r.album.tiles + r.album.more - 1 : null),
-    fetched: r.media.filter((m) => m.key).length, sure: !!r.album.total });
+    fetched: r.media.filter((m) => m.key).length, sure: !!r.album.total, stuck: !!r.album.stuck });
   /** Mask mode: the core returns neither row ids nor these counts. One item of every album gets a media key for the time of the
    * call; it leads from a message of the reply back to its row. isNew(row id): called for every album in the reply. */
   function withAlbums(rows, noMedia, call, isNew) {
@@ -1237,7 +1237,8 @@
     // picture 1 [V]. So the first step tries one, comes back to picture 1 when that was wrong, and takes the other.
     const way = ["viewer_next", "viewer_prev"];
     const step = async (at) => {
-      const press = () => !stopRequested && Date.now() < end && viewerPress(way[0]);
+      let pressed = 0;
+      const press = () => !stopRequested && Date.now() < end && viewerPress(way[0]) && !!(pressed += 1);
       const go = () => (press() ? viewerStep(at - 1, at, total, old, end, true) : null);
       const p = await go();
       if (p || at !== 2 || stopRequested || Date.now() >= end) return p;
@@ -1248,7 +1249,7 @@
         if (!back || (old && back.src !== old)) return null;
       }
       const q = await go(), c2 = viewerCount(total);
-      if (!q && a && !stopRequested && Date.now() < end && c2 && c2.at === 1 && c2.total === total) a.stuck = true;   // no button moves it [V, one album]
+      if (!q && a && pressed > 1 && !stopRequested && Date.now() < end && c2 && c2.at === 1 && c2.total === total) a.stuck = true;   // no button moves it [V, one album]
       return q;
     };
     // The counter alone does not prove the way: the neighbour message can say the same ("2 of 2", or a caption a person typed).

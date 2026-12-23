@@ -425,9 +425,12 @@ class MaskedRound(unittest.TestCase):
         self.assertEqual(got, {1: self.full(0, 6)})
 
     def test_an_album_whose_viewer_does_not_move_has_a_reason_of_its_own(self):
-        (p, got, _), = self.album_rounds(({"msgs": ["a", 6, "b"], "frozen": 1}, {"attachments": {"kinds": ["image"]}}))
+        only = {"attachments": {"kinds": ["image"]}}
+        (p, got, _), (q, _, _) = self.album_rounds(({"msgs": ["a", 6, "b"], "frozen": 1}, only), ({"msgs": ["a", 6, "b"], "labels": "xx"}, only))
         self.assertEqual(got, {1: ({"expected": 6, "fetched": 4, "sure": True}, [0, 1, 2, 3])})
         self.assertEqual((p["chat"]["msgs"][1]["mr"], p["collect"]["missing"]), ([None] * 4 + ["viewer_stuck"] * 2, 2))
+        # buttons in a language the collector does not know: none was pressed, so this is not a stuck viewer
+        self.assertEqual(q["chat"]["msgs"][1]["mr"], [None] * 4 + ["album_rest"] * 2)
 
     def test_a_slow_picture_is_waited_for_and_one_that_never_comes_is_missing(self):
         (p, got, _), = self.album_rounds(({"msgs": ["a", 8, "b"], "slow": {"4": 2500, "5": 0}, "other": {"6": 1}},
