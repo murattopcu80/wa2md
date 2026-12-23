@@ -267,7 +267,7 @@ document.addEventListener('click', async e => {
   if (!b) return;
   const th = b.closest('[data-testid=image-thumb]');
   if (th.hasAttribute('data-loading')) {   // fakeBurst.slowDl: the button gives way to a spinner, the picture comes later
-    if (th.dataset.rough) { b.outerHTML = PENDING; return; }
+    if (th.dataset.rough) { th.dataset.since = Date.now(); b.outerHTML = PENDING; return; }
     b.remove(); setTimeout(() => arrive(th), window.fakeBurst.slowDl); return;
   }
   if (cur === attach) { const m = attach.find(x => x.load); if (m.stuck) return; await new Promise(r => setTimeout(r, 400)); m.loaded = 1; const w = document.createElement('div'); w.innerHTML = await rowHtml(m); th.replaceWith(w.querySelector('[data-testid=image-thumb]')); return; }
@@ -324,6 +324,9 @@ const pageFetch = window.fetch;
 window.fetch = (...a) => {
   const F = window.fakeAlbum;
   if (F && F.stopOnFetch !== undefined && a[0] === shotUrl[F.stopOnFetch]) document.querySelector('#wa-collect-panel button[data-wa=stop]').click();
+  // test hook (issue #52): window.fakeScans = [low bits still missing after each scan]: every picture reads as a progressive JPEG of these scans
+  if (window.fakeScans && String(a[0]).startsWith('blob:')) return Promise.resolve(new Response(new Blob([new Uint8Array([0xff, 0xd8, 0xff, 0xc2, 0, 11, 8, 0, 80, 0, 80, 1, 1, 0x11, 0,
+    ...window.fakeScans.flatMap(low => [0xff, 0xda, 0, 8, 1, 1, 0, 0, 0, low, 0x12, 0xff, 0, 0x34, 0xff, 0xd0, 0x56]), 0xff, 0xd9])], {type: 'image/jpeg'})));
   return pageFetch.apply(window, a);
 };
 window.shown = []; window.badPress = 0;      // shown: the pictures the viewer showed, by number

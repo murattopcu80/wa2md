@@ -1021,6 +1021,7 @@ class MaskedRound(unittest.TestCase):
             run_js = wa_web._RUN_JS.replace("o.emit =", limits)
             with mock.patch.object(wa_web, "_RUN_JS", run_js):
                 p = self.round(page, boundary=boundary, media_dir=media, max_messages=max_messages)
+            page.evaluate("() => { window.fakeScans = null; }")
             return p, page.evaluate("() => window.fakeLook"), page.evaluate("() => document.getElementById('msgs').scrollTop")
         return self.flow(go, burst=burst, rows=rows)
 
@@ -1039,7 +1040,15 @@ class MaskedRound(unittest.TestCase):
             with self.subTest(more):
                 p, clicked, _ = self.second_look(dict({"from": 38, "rough": 1500}, **more))
                 self.assertEqual((p["state"], self.picture_sizes(p, 38, 39)), ("new", [120, 120]))
-                self.assertEqual(clicked if not more else [], [], "no viewer while the picture is on its way")
+                if not more:
+                    self.assertEqual(clicked, [], "no viewer while the picture is on its way")
+
+    def test_a_picture_file_without_its_last_scans_is_not_saved(self):
+        # the safety net: a preview without any mark on the page. low bits missing: one scan, a later scan, none
+        for scans, whole in (([1], False), ([1, 0, 2], False), ([1, 0], True)):
+            with self.subTest(scans):
+                p, _, _ = self.second_look({"from": 39, "lazyMs": 100}, "() => { window.fakeScans = %s; }" % scans, seconds=10)
+                self.assertEqual((p["state"], self.saved(p, 39), p["collect"]["missing"] == 0), ("new", [whole], whole))
 
     def test_a_picture_that_stays_a_preview_is_missing(self):
         p, clicked, _ = self.second_look({"from": 39, "rough": 0}, seconds=10)
