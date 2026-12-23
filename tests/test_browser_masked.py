@@ -872,21 +872,21 @@ class MaskedRound(unittest.TestCase):
         self.assertEqual((counters, p["collect"]["missing"], p["collect"]["failed"]), ([1, 0, 0, 0, 0], 0, {}))
 
     def test_vain_waits_count_for_their_own_kind(self):
-        # documents 1 and 5 and video 3 do not come in time; document 7 is still asked for
+        # three videos whose download button leads to nothing, then the fourth is left alone; the documents still come
         def go(page):
             page.evaluate(self.ZERO)
-            page.evaluate("() => { window.click0 = HTMLAnchorElement.prototype.click; window.fakeLate = {1: 9000, 3: 9000, 5: 9000}; }")
-            p = self.round(page, chat="Ekler Grubu", boundary=ALL_NEW, media_dir=os.path.join(self.tmp, "m-kind"),
-                           attachments={"kinds": ["document", "video"], "wait_seconds": 2})
-            page.wait_for_function("() => window.downloads === 4", timeout=30000)
-            page.evaluate("() => { window.__waHeldFiles.owed = []; }")
-            page.wait_for_function("() => HTMLAnchorElement.prototype.click === window.click0", timeout=15000)
-            page.evaluate("() => { window.fakeLate = null; }")
-            return p, page.evaluate(self.COUNTERS)
+            page.evaluate("""() => { window.kept = attach.slice();
+                for (const i of [2, 3, 4]) attach[i] = Object.assign({}, attach[i], {kind: 'vthumb', load: 1, stuck: 1, gone: 0});
+                attach[8] = Object.assign({}, attach[8], {loaded: 0}); }""")
+            try:
+                return self.round(page, chat="Ekler Grubu", boundary=ALL_NEW, media_dir=os.path.join(self.tmp, "m-kind"),
+                                  attachments={"kinds": ["document", "video"], "wait_seconds": 2}), page.evaluate(self.COUNTERS)
+            finally:
+                page.evaluate("() => { attach.splice(0, attach.length, ...window.kept); }")
         p, counters = self.flow(go)
         self.assertEqual([m["mr"] for m in p["chat"]["msgs"]],
-                         [[], ["failed"], ["off"], ["failed"], ["not_on_server"], ["failed"], ["off"], [None], ["failed"]])
-        self.assertEqual((p["collect"]["failed"], counters), ({"never_came": 3, "held_back": 1}, [4, 0, 0, 0, 0]))
+                         [[], [None], ["failed"], ["failed"], ["failed"], [None], ["off"], [None], ["failed"]])
+        self.assertEqual((p["collect"]["failed"], counters), ({"never_came": 3, "given_up": 1}, [3, 0, 0, 0, 0]))
 
     def test_a_menu_that_opens_late_is_closed_at_the_end(self):
         def go(page):

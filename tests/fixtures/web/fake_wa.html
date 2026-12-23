@@ -252,7 +252,7 @@ document.addEventListener('click', async e => {
   if (th.hasAttribute('data-loading')) {   // fakeBurst.slowDl: the button gives way to a spinner, the picture comes later
     b.remove(); setTimeout(() => arrive(th), window.fakeBurst.slowDl); return;
   }
-  if (cur === attach) { const m = attach.find(x => x.load); await new Promise(r => setTimeout(r, 400)); m.loaded = 1; const w = document.createElement('div'); w.innerHTML = await rowHtml(m); th.replaceWith(w.querySelector('[data-testid=image-thumb]')); return; }
+  if (cur === attach) { const m = attach.find(x => x.load); if (m.stuck) return; await new Promise(r => setTimeout(r, 400)); m.loaded = 1; const w = document.createElement('div'); w.innerHTML = await rowHtml(m); th.replaceWith(w.querySelector('[data-testid=image-thumb]')); return; }
   const url = await png(120);
   await new Promise(r => setTimeout(r, 400));
   const n = document.createElement('div'); n.setAttribute('role', 'button'); n.setAttribute('data-testid', 'image-thumb');
