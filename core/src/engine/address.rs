@@ -879,6 +879,10 @@ impl Look<'_> {
             if first {
                 return self.house_first(i, form, make).flatten();
             }
+            // the '2' of '60 m2 Cadde Üzeri' belongs to its unit
+            if n > 0 && self.joined(n) && self.is(n - 1, Kind::Word) {
+                return None;
+            }
             // '1453/2 sokak'
             let start = if n > 1 && self.sign(n - 1, |c| c == '/') && self.joined(n) && self.is(n - 2, Kind::Num) { n - 2 } else { n };
             if self.len(n) > 5 || (start > 0 && self.joined(start) && self.sign(start - 1, |c| ":.,".contains(c)) && start > 1 && self.is(start - 2, Kind::Num) && self.joined(start - 1)) {
