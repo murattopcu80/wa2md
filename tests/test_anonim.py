@@ -590,12 +590,17 @@ class UnknownNameBeforeTitle(unittest.TestCase):
         self.assertEqual(len(lines), 60)
         wrong = [x for x in lines if self.mask(x) != [x]]
         print(f"issue 40 measurement: {len(wrong)} of 60 ordinary sentences falsely masked", file=sys.stderr)
+        # a count, not a target (44 before the list was extended, 6 before names were taken off it): no words because of this
+        # file
+        self.assertLessEqual(len(wrong), 7)
 
     def test_second_measurement_of_ordinary_sentences(self):
         lines = self._measure("olcum-siradan-2.txt")
         self.assertEqual(len(lines), 40)
         wrong = [x for x in lines if self.mask(x) != [x]]
         print(f"issue 40 second measurement: {len(wrong)} of 40 ordinary sentences falsely masked", file=sys.stderr)
+        # counted once after the lists were final; not a target: no words because of this file
+        self.assertLessEqual(len(wrong), 8)
 
     def test_measured_names_are_all_masked(self):
         lines = self._measure("olcum-adlar.txt")
