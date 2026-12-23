@@ -215,7 +215,7 @@ fn measured_ordinary_lines() {
     config(&["tr"], "tr");
     let wrong: Vec<&str> = lines.into_iter().filter(|l| mask("Orhan Plimm", &[l])[0].contains("[adres]")).collect();
     println!("issue 32 measurement: {} of 60 ordinary lines falsely labelled: {wrong:?}", wrong.len());
-    assert!(wrong.len() <= 60);
+    assert!(wrong.is_empty(), "falsely labelled: {wrong:?}");      // the first run of the rule counted 0 too
 }
 
 /// The time grows with the length, not with its square
