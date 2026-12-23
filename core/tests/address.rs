@@ -235,3 +235,162 @@ fn a_long_line_takes_linear_time() {
         assert!(b < 0.05 || b < a * 24.0, "{part:?}: {a} s, eight times the length {b} s");
     }
 }
+
+// ---------------------------------------------------------------- review round 1
+
+/// Every order and spelling of a street, a house number, a floor, a flat and a district is ONE address with nothing left over
+#[test]
+fn every_order_and_spelling_is_one_address() {
+    config(&["tr"], "tr");
+    let streets = ["Gül Sokak", "gül sokak", "GÜL SOKAK", "Gul Sokak", "gul sokak", "Barış Caddesi", "BARIŞ CADDESİ", "baris caddesi", "Barış Cad.",
+                   "Barış Bul.", "Çınar Mah. Gül Sk.", "çınar mah gül sk", "1453. Sokak"];
+    let numbers = ["No 5", "No:5", "no: 5", "NO 5", "No.5", "no 5/2", "No:5/A", "5", "5/2", "45/B"];
+    let floors = ["kat 2", "Kat:2", "KAT 2", "Kat: 2", "2. kat", "2.kat", "K:2", "K 2", "k 2", "K.2"];
+    let flats = ["daire 3", "Daire:3", "DAİRE 3", "daire no 3", "3 nolu daire", "D:3", "D 3", "d 3", "D.3", "d:3"];
+    let places = ["Kadıköy", "KADIKÖY", "kadıköy", "Kadikoy"];
+    let orders = [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]];
+    let (mut seed, mut wrong, mut n) = (7u64, Vec::new(), 0);
+    let mut next = |k: usize| {
+        seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        (seed >> 33) as usize % k
+    };
+    for _ in 0..40_000 {
+        let sep = [" ", ", ", " / ", "\n"][next(4)];
+        let number = numbers[next(numbers.len())];
+        let bare = number.as_bytes()[0].is_ascii_digit();
+        // a bare number stands right after its street
+        let mut parts = if bare { vec![format!("{} {number}", streets[next(streets.len())])] } else { vec![] };
+        let set = [number, floors[next(floors.len())], flats[next(flats.len())]];
+        let rest: Vec<String> = orders[next(6)].iter().filter(|x| !(bare && **x == 0)).map(|x| set[*x].to_string()).collect();
+        let rest = rest[..rest.len() - next(rest.len())].to_vec();
+        if bare {
+            parts.extend(rest);
+        } else {
+            let street = streets[next(streets.len())].to_string();
+            if next(3) == 0 {
+                parts.extend(rest);
+                parts.push(street);
+            } else {
+                parts.push(street);
+                parts.extend(rest);
+            }
+        }
+        let place = places[next(places.len())].to_string();
+        match next(4) {
+            0 if sep != "\n" => parts.insert(0, place),
+            1 => parts.push(place),
+            2 if parts.len() > 1 && sep != "\n" => parts.insert(1 + next(parts.len() - 1), place),
+            _ => {}
+        }
+        let text = parts.join(sep);
+        let got = wa2md_core::engine::address::spans_for_test(&text);
+        n += 1;
+        if got != [(0, text.chars().count())] {
+            wrong.push(format!("{text:?}: {got:?}"));
+        }
+    }
+    wrong.sort_by_key(|x| x.len());
+    println!("address forms: {} of {n} are not one whole address", wrong.len());
+    assert!(wrong.is_empty(), "{} of {n}:\n{}", wrong.len(), wrong[..wrong.len().min(60)].join("\n"));
+}
+
+#[test]
+fn no_piece_of_an_address_is_left() {
+    turkish(&[
+        ("Gül Sokak No 5 D 3 Kadıköy", "[adres]"),
+        ("Gül Sokak 5 kat 2 daire 3 Kadıköy", "[adres]"),
+        ("Barış Caddesi 45 Kat 3", "[adres]"),
+        ("Barış Bul. No 45", "[adres]"),
+        ("Barış Bul. 45 Kadıköy", "[adres]"),
+        ("Gül Sokak No:5/D:3", "[adres]"),
+        ("gül sokak no5d:3", "[adres]"),
+        ("Gül Sokak no 5 3 kat daire 7", "[adres]"),
+        ("Gül Sokak daire 3. kat 2", "[adres]"),
+        ("B Blk. K:2 D:3", "[adres]"),
+        ("Sokak: Gül, No: 5, Daire: 3", "[adres]"),
+        ("Mahalle: Çınar\nSokak: Gül\nNo: 5", "[adres]"),
+        ("Adres: kat 2 daire 3", "Adres: [adres]"),
+    ]);
+    check(&["en"], "en", &[
+        ("Address: 7 The Grove", "Address: [address]"),
+        ("Flat 3, Rose House, 12 Example Lane", "[address]"),
+        ("I live at 2010 Maple Avenue now", "I live at [address] now"),
+        ("I live at 12 high street now", "I live at [address] now"),
+        ("12 high street", "[address]"),
+        ("12 High Street", "[address]"),
+        ("12 high street, London", "[address]"),
+    ]);
+}
+
+#[test]
+fn listings_and_references_stay() {
+    stay(&["tr"], "tr", &[
+        "satılık daire 3. kat 120 m2", "kiralık daire 2. kat 3 oda", "kat 5 no 38 beden ayakkabı", "no: 5 kat: 2", "irsaliye no 12345 kat 2",
+        "SATILIK DAİRE 3. KAT 120 M2", "Kiralık daire, 2. kat, 3 oda", "ana cadde üstü 2. kat daire", "bana usta bul 5 dakika sürer",
+        "Sokak: çok güzel", "lüks sitede 3. kat 120 m2", "3. kat 5 nolu daire satılık",
+    ]);
+    stay(&["en"], "en", &["10 best street food", "30 mph road", "In 2024 Wall Street crashed", "5 main road closures", "2008 Wall Street crash",
+                          "the 10 best street food places", "2 bedroom flat, floor 3"]);
+}
+
+#[test]
+fn only_the_place_of_the_address_goes_with_it() {
+    turkish(&[
+        ("Gül Sokak No 5 Gebze Kayseri 24 ton", "[adres] Kayseri 24 ton"),
+        ("Gül Sokak No 5 Kadıköy İstanbul", "[adres]"),
+    ]);
+}
+
+/// A person whom only the reading of the plain form finds, in an address: the numbers of the persons are as without the rule
+#[test]
+fn an_address_changes_no_person_number() {
+    config(&["tr"], "tr");
+    let texts = ["Oŕhan Yılmaz Caddesi No 5", "Naime Taŕık Sokak No 7", "Mehḿet aradı", "Zeynep geldi", "Oŕhan aradı", "Taŕık geldi"];
+    for (a, b) in [(0, 6), (1, 6), (0, 5)] {
+        wa2md_core::engine::address::off_for_test(true);
+        let before = mask("Velko Plimm", &texts[a..b]);
+        wa2md_core::engine::address::off_for_test(false);
+        let got = mask("Velko Plimm", &texts[a..b]);
+        assert!(got[0].contains("[adres]"), "{got:?}");
+        assert_eq!(got[2 - a..], before[2 - a..]);
+    }
+}
+
+/// Counted once on lines that were written before the change; prints the numbers and the lines
+#[test]
+fn second_measurement() {
+    let lines = |t: &'static str| t.split('\n').skip_while(|l| l.starts_with('#')).collect::<Vec<_>>().join("\n");
+    let (mut wrong, mut whole, mut partly, mut missed) = (Vec::new(), 0, Vec::new(), Vec::new());
+    let mut run = |pack: &str, text: &str| {
+        config(&[pack], pack);
+        mask("Orhan Plimm", &[text]).remove(0)
+    };
+    let label = |pack: &str| if pack == "tr" { "[adres]" } else { "[address]" };
+    let ordinary = lines(include_str!("data/address-ordinary-2.txt"));
+    for (pack, text) in ordinary.lines().map(|l| l.split_once('|').unwrap()) {
+        let got = run(pack, text);
+        if got.contains(label(pack)) {
+            wrong.push(got);
+        }
+    }
+    let forms = lines(include_str!("data/address-forms-2.txt"));
+    let fields: Vec<&str> = forms.trim_end().split('|').collect();
+    // <pack>|<before>|<address>|<after>, where <after> ends with the next line's <pack>
+    let mut pack = fields[0];
+    for x in fields[1..].chunks(3) {
+        let (after, next) = x[2].rsplit_once('\n').unwrap_or((x[2], ""));
+        let got = run(pack, &format!("{}{}{after}", x[0], x[1]));
+        let rest = got.strip_prefix(x[0]).and_then(|g| g.strip_prefix(label(pack)));
+        if !got.contains(label(pack)) {
+            missed.push(got);
+        } else if rest.is_some_and(|r| r.trim_start_matches('\'').trim_start_matches(char::is_alphabetic) == after.trim_start_matches('\'').trim_start_matches(char::is_alphabetic)) {
+            whole += 1;
+        } else {
+            partly.push(got);
+        }
+        pack = next;
+    }
+    println!("second measurement: {} of {} ordinary lines falsely labelled: {wrong:#?}", wrong.len(), ordinary.lines().count());
+    println!("second measurement: {whole} addresses whole, {} partly: {partly:#?}, {} missed: {missed:#?}", partly.len(), missed.len());
+    assert_eq!((ordinary.lines().count(), whole + partly.len() + missed.len()), (40, 40));
+}
