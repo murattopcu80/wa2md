@@ -628,6 +628,22 @@ class UnknownNameBeforeTitle(unittest.TestCase):
         self.assertEqual(open_names, [])
 
 
+class StreetAddresses(unittest.TestCase):
+    """Issue #32 (the forms are in core/tests/address.rs): count, review words and file names. Invented addresses."""
+
+    def test_count_review_and_file_name(self):
+        msgs, _ = wa2md.parse("14.11.2026 10:00 - Velko Darsun: bora sokak no 5 kat 2\n14.11.2026 10:01 - Brin Tamsel: bora esti\n")
+        a = wa2md.Anonymizer("Velko Darsun", msgs)
+        out, _, _ = wa2md.render("x", msgs, None, anon=a)
+        self.assertIn("[adres]", out)
+        self.assertNotIn("sokak", out)
+        self.assertEqual(a.stats.get("address"), 1)
+        self.assertIn("adres 1", wa2md._count_line(a.stats))
+        self.assertEqual([(r[0], r[1]) for r in a.review.values()], [("bora", 1)])      # only the wind is readable
+        self.assertNotIn("sokak", str(a.review))
+        self.assertEqual(a.media_name("Gül Sokak No 5.pdf"), "medya-1.pdf")
+
+
 class Credentials(unittest.TestCase):
     """Parola / gizli anahtar maskeleme (sezgisel). Tum degerler uydurmadir."""
 
