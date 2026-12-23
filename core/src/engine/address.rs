@@ -496,6 +496,7 @@ impl Look<'_> {
         // in small letters only before another part of an address: '12 b beşiktaş', 'no 5 b kat 2'
         if self.is(j, Kind::Word) && !self.joined(j) && self.same_line(i, j) && self.len(j) == 1 && !self.letter_number(j)
             && !(self.joined(j + 1) && self.is(j + 1, Kind::Num))
+            && !(self.is_block(j + 2) && self.block_dash(j + 2))
             && (!self.same_line(j, j + 1) || self.part_starts(j + 1) || self.capital(j)
             && !(self.same_line(j, j + 1) && (self.sign(j + 1, |c| matches!(c, ':' | '.')) || self.joined(j + 1) && !self.is(j + 1, Kind::Sign)
                  || self.is(j + 1, Kind::Word) && (!self.capital(j + 1) || self.type_at(j + 1).is_some())))) {
@@ -849,7 +850,9 @@ impl Look<'_> {
     // ---------------------------------------------------------------- streets
     fn street(&self, i: usize, prev: Option<&Part>) -> Option<Part> {
         let (group, form, b, ending) = self.type_at(i)?;
-        if self.after_apostrophe(i) || (i > 0 && self.joined(i) && self.sign(i - 1, |c| "@/_#-".contains(c))) {
+        // 'B-Blok': the letter of a block with a dash
+        let hyphen = form == Form::Block && self.block_dash(i);
+        if self.after_apostrophe(i) || (i > 0 && self.joined(i) && self.sign(i - 1, |c| "@/_#-".contains(c)) && !hyphen) {
             return None;
         }
         let (en, tail, glued) = self.tail(b, ending);
@@ -878,7 +881,7 @@ impl Look<'_> {
         }
         // the word or number before it
         let dot = i > 0 && self.sign(i - 1, |c| c == '.') && i > 1 && self.joined(i - 1);
-        let p = i.checked_sub(1 + dot as usize).filter(|p| self.same_line(*p, i));
+        let p = i.checked_sub(1 + (dot || hyphen) as usize).filter(|p| self.same_line(*p, i));
         if form == Form::Block {
             return self.block(i, b, p, dot).and_then(|(a, e)| {
                 let (en, tail, glued) = if e > b { self.tail(e, 0) } else { (en, tail, glued) };
@@ -982,6 +985,12 @@ impl Look<'_> {
             e += 1;
         }
         (e > b + 1).then_some(e)
+    }
+
+    /// A single letter and a dash stand right before the word at token i: 'B-Blok'
+    fn block_dash(&self, i: usize) -> bool {
+        i > 1 && self.joined(i) && self.joined(i - 1) && self.sign(i - 1, |c| c == '-') && self.is(i - 2, Kind::Word) && self.len(i - 2) == 1
+            && !self.after_apostrophe(i - 2)
     }
 
     fn is_block(&self, i: usize) -> bool {
