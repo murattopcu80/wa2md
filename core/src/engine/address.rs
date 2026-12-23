@@ -938,9 +938,9 @@ impl Look<'_> {
                     && (self.a.takvim.contains(k) || *n + 2 == p));
         let named = |x: usize| self.capital(x);
         let both = named(p) && self.capital(i) && !(case == Case::Upper && self.case(i) == Case::Upper && !matches!(form, Form::Short));
-        // a shop word is a street name only like the words of `address_unnamed`, when a number follows:
-        // 'Depo Sokak No 5', but 'Satılık Dükkan Cadde Üzeri'
-        let hardly = before.is_none() && (self.l.unnamed.contains(k) || self.inside_word(p, INSIDE)
+        // a shop word is a street name only like the words of `address_unnamed`, when a number follows, or with the
+        // possessive or an apostrophe: 'Depo Sokak No 5', 'Depo Sokağı', but 'Satılık Dükkan Cadde Üzeri'
+        let hardly = before.is_none() && (self.l.unnamed.contains(k) || self.inside_word(p, INSIDE) && form != Form::Own && !apostrophe
             || (!both && !apostrophe && (self.everyday(p) || (case != Case::Cap && !self.listed(k) && self.l.unnamed_ending.full_s(k)))));
         // 'asansörlü apartmanda', 'Lüks Sitede': a building that has no name. The ending without the possessive says so too
         // ('merkezi konumda sitede', but 'Lale Sitesi'nde'), when no known name stands before it.

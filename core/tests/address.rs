@@ -776,6 +776,9 @@ fn new_round_2_a_street_named_after_a_shop_word() {
         ("Adres: Depo Sokak 5", "Adres: [adres]"),
         ("DEPO SOKAK NO:5", "[adres]"),
         ("depo sokak no 5", "[adres]"),
+        ("Depo Sokağı", "[adres]"),
+        ("Dükkan Caddesi üzerinde", "[adres] üzerinde"),
+        ("Depo Sokak'ta bekliyorum", "[adres]'te bekliyorum"),
     ]);
     stay(&["tr"], "tr", &["Satılık Dükkan Cadde Üzeri", "Kiralık Ofis Cadde Üstü", "depo sokak tarafında", "Dükkan Cadde Üzerinde"]);
 }
