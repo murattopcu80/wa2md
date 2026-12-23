@@ -671,6 +671,31 @@ class MaskedRound(unittest.TestCase):
         self.assertEqual(rc, 0, e.getvalue())
         self.assertIn("3 messages were drawn by WhatsApp Web but could not be read", e.getvalue())
 
+    # ---- long messages (issue #53)
+    LONG = " ".join(["kelime"] * 1300) + " SON"         # 9103 characters
+
+    def long_round(self, long, **kw):
+        def go(page):
+            page.evaluate("(l) => { window.fakeLong = l; }", {str(i): v for i, v in long.items()})
+            try:
+                return self.round(page, **dict({"boundary": ALL_NEW}, **kw))
+            finally:
+                page.evaluate("() => { window.fakeLong = null; }")
+        p = self.flow(go, texts={i: self.LONG for i in long})
+        self.assertEqual((p["state"], len(p["chat"]["msgs"])), ("new", 40))
+        return p, {i: "".join(v for k, v in p["chat"]["msgs"][i]["parts"] if k == "text") for i in long}
+
+    def test_a_long_message_is_opened_to_its_end(self):
+        # the page opens it in steps, the button is there again after each; one step comes late
+        p, got = self.long_round({39: {"cuts": [700, 4000, 7300], "ms": 100}, 36: {"cuts": [700], "ms": 1200}})
+        self.assertEqual({i: (len(t), t[-3:]) for i, t in got.items()}, {i: (len(self.LONG), "SON") for i in got})
+        self.assertEqual(p["collect"]["cutRows"], 0)
+
+    def test_a_message_that_stays_cut_is_counted(self):
+        p, got = self.long_round({39: {"cuts": [700, 4000], "ms": 50, "stuck": 1}, 36: {"cuts": [700, 4000], "ms": 50, "bare": 1}})
+        self.assertEqual({i: (len(t) > 3900, t[-1:]) for i, t in got.items()}, {39: (True, "…"), 36: (True, "…")})
+        self.assertEqual(p["collect"]["cutRows"], 2)
+
     # ---- all attachments (issue #34)
     COUNTERS = "() => [window.downloads, window.menuDeletes, window.mediaTouches, window.viewerOpens, window.browserDownloads]"
     ZERO = "() => { window.downloads = window.menuDeletes = window.mediaTouches = window.viewerOpens = window.browserDownloads = 0; }"
