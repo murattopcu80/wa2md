@@ -282,7 +282,8 @@ PACK = LanguagePack(
         "crescent dr ct cres sq pl hwy pkwy",
         "building weakcap house tower towers building apartments mansions"),
     address_endings=(),
-    address_numbers=("door before no number", "flat before flat apartment apt unit suite", "floor before floor",
+    address_numbers=("door before no number", "flat before flat apartment apt unit suite", "flat inside ste room rm #", "floor before floor",
+                     "floor counted first second third fourth fifth sixth seventh eighth ninth tenth ground top",
                      "floor nth floor", "door ordinal st nd rd th", "box whole po_box p_o_box post_office_box"),
     address_never=("the in on at of and or to for from with this that these my your his its our their every each same which "
                    "what no some any down up off across along by minute minutes min mins mile miles km hour hours day days "
@@ -290,6 +291,7 @@ PACK = LanguagePack(
     address_unnamed=(),
     address_unnamed_ending=NEVER,
     address_adjective=NEVER,
+    address_listing=(),
     address_titles=(),
     address_units=("am pm minutes minute min mins miles mile km mph kph hours hour days day weeks week months years people cars usd gbp "
                    "eur dollars pounds tonnes tons kg").split(),

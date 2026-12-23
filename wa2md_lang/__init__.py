@@ -227,17 +227,20 @@ class LanguagePack:
     address_types: Sequence[str]    # words for a street, a building, a block. Forms: full (sokak), own (with the possessive
     #                                 after a name: sokağı), short (abbreviation), loose (an abbreviation that is another word
     #                                 too: cd), dotted (loose, and it needs its dot: bul.), weak (no address without a
-    #                                 number: sitesi), weakcap (weak, only capitalised: house), bare (weak, needs no name),
+    #                                 number: site), weakown (weak, with the possessive: sitesi), weakcap (weak, only capitalised: house), bare (weak, needs no name),
     #                                 block, first (the house number stands before the name: street), firstcap (the same,
     #                                 only capitalised: drive)
     address_endings: Sequence[str]  # case endings that such a word takes without an apostrophe
     address_numbers: Sequence[str]  # words around a number. Forms: before (no 5), letter (D:5), after (5 nolu), nth (3. kat),
     #                                 with (before such a word: kapı no), named (instead of the number: zemin kat),
-    #                                 whole (enough by itself: P.O. Box 5), ordinal (5th)
+    #                                 whole (enough by itself: P.O. Box 5), ordinal (5th), and two that belong to an address
+    #                                 and say nothing by themselves: inside (ofis 12, #4), counted (ikinci kat)
     address_never: Sequence[str]    # words before a street word that are no name (this, which, web)
     address_unnamed: Sequence[str]  # words that are a street name only when a number follows (narrow, main)
     address_unnamed_ending: str     # regex, key form: the same by ending (a word in the genitive)
-    address_adjective: str          # regex, key form: a word before a building word that is no name (with a lift, new)
+    address_adjective: str          # regex, key form: a word before a building word that is no name (with a lift), when it is
+    #                                 in no name or place list
+    address_listing: Sequence[str]  # the same as words, whatever the name lists say (new, luxury)
     address_titles: Sequence[str]   # words in front of a name in a street name, also before a dot (Dr. Ali Sk.)
     address_units: Sequence[str]    # words after a number that is no house number (3 days)
     address_lead: Sequence[str]     # words right before a house number (at 12 high street, live on 7 ...)

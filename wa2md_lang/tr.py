@@ -593,19 +593,20 @@ PACK = LanguagePack(
               r"(?:[1-9]\d{1,3}(?!\w)|0\d{1,3}(?!\w)(?![ \-.]\d))",
     # ---- street addresses (issue #32): group, form, words; see wa2md_lang.LanguagePack
     address_types=(
-        "area full mahalle", "area own mahallesi", "area short mah mh mahl", "area weak köyü mevkii mevki mvk mezrası",
+        "area full mahalle", "area own mahallesi", "area short mah mh mahl", "area weak mevki mvk", "area weakown köyü mevkii mezrası",
         "street full sokak sokağa sokağın", "street own sokağı çıkmazı", "street short çkm", "street loose sok sk", "street dotted çık",
-        "road full cadde bulvar", "road own caddesi bulvarı", "road short cad cadd blv bulv", "road loose cd", "road dotted bul", "road weak yolu meydanı",
+        "road full cadde bulvar", "road own caddesi bulvarı", "road short cad cadd blv bulv", "road loose cd", "road dotted bul", "road weakown yolu meydanı",
         "road bare köy_yolu",
         "building full apartman", "building own apartmanı", "building short apt aprt", "building loose ap",
-        "building weak site sitesi sit evleri konutları rezidans residence plaza iş_merkezi iş_hanı",
+        "building weak site sit rezidans residence plaza", "building weakown sitesi evleri konutları iş_merkezi iş_hanı",
         "building bare küme_evler küme_evleri", "block block blok bloğu blk bl"),
     address_endings=("a e ya ye na ne ı yı yi nı ni da de ta te nda nde dan den tan ten ndan nden ın in nın nin la le yla yle "
                      "daki deki taki teki ndaki ndeki dayım deyim tayım teyim dayız deyiz tayız teyiz").split(),
     address_numbers=(
         "door before no numara numarası nu nr num kapı", "door letter n", "door after nolu numaralı numara no_lu", "door with kapı bina dış iç ev",
-        "floor before kat kt", "floor letter k", "floor nth kat katı", "floor named zemin bodrum bahçe giriş çatı asma teras üst alt ara orta",
-        "flat before daire dai dair", "flat letter d", "box whole posta_kutusu p_k"),
+        "floor before kat kt", "floor letter k", "floor nth kat katı", "floor named zemin bodrum bahçe giriş çatı asma teras üst alt ara orta en_üst",
+        "floor counted birinci ikinci üçüncü dördüncü beşinci altıncı yedinci sekizinci dokuzuncu onuncu",
+        "flat before daire dai dair", "flat letter d", "flat inside dükkan dükkân ofis büro mağaza depo", "box whole posta_kutusu p_k"),
     # no names, whatever follows
     address_never=(
         "bu şu o her hangi hiç aynı bir iki üç dört beş altı yedi sekiz dokuz on kaç tek çift tüm bütün bazı birkaç birçok çok "
@@ -616,9 +617,13 @@ PACK = LanguagePack(
     address_unnamed=(
         "yan arka ön karşı alt üst ara ana dar geniş uzun kısa boş dolu yeni eski büyük küçük güzel kalabalık sessiz sakin "
         "karanlık ıssız işlek kapalı açık köy şehir semt okul cami çarşı sanayi organize pazar merkez lüks sağ sol orta ilk son "
-        "ikinci üçüncü birinci uzak yakın güvenli temiz pis trafik iyi evin").split(),
+        "ikinci üçüncü birinci uzak yakın güvenli temiz pis trafik iyi evin aile").split(),
     address_unnamed_ending=r".{2,}(?:[iu]n|[dt]aki|[dt]eki)",
-    address_adjective=r".{2,}(?:l[iu]|s[iu]z)|nezih|modern|luks|merkezi|sifir|yeni",
+    address_adjective=r"(?!.*oglu|anadolu).{2,}(?:l[iu]|s[iu]z)",
+    address_listing=(
+        "nezih modern lüks merkezi sıfır yeni butik geniş ferah elit ultra küçük büyük temiz köşe sakin şık kapalı güzel özel "
+        "akıllı bahçeli sevimli değerli müstakil muhteşem harika kompakt aydınlık havadar uygun yakın cephe üstü üzeri arası konumda "
+        "merkezde yıllık katlı").split(),
     address_titles=("dr prof doç şht şehit gazi gen general org orgeneral alb albay av müh hacı hoca sultan paşa mareşal yüzbaşı "
                     "binbaşı hz").split(),
     address_units=(

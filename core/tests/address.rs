@@ -570,7 +570,7 @@ fn review_round_3() {
         ("Kestane Sokak 8 dükkan 2 Kadıköy", "[adres]"),
         // a count is no part of the address
         ("Kestane Sokak No:8 depo 3 araç bekliyor", "[adres] depo 3 araç bekliyor"),
-        ("Kestane Sokakta dükkan 2 gün kapalı", "[adres]'ta dükkan 2 gün kapalı"),
+        ("Kestane Sokakta dükkan 2 gün kapalı", "[adres]'te dükkan 2 gün kapalı"),
     ]);
     // none of them is evidence
     stay(&["tr"], "tr", &["ofis 12 ikinci kat", "dükkan:2 depo 3 büro no 5", "ikinci kat dükkan 2", "mağaza 3 üst kat", "2. kat ofis 12", "bu sokakta ikinci kat", "depo no 3 kat 2",
