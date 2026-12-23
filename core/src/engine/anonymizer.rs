@@ -1281,7 +1281,7 @@ impl Anonymizer {
     /// the text too, and every place that the engine or one of them masks is masked; the rest of the text keeps its
     /// characters. The engine itself never sees the plain forms, so nothing it masks depends on them.
     fn masked(&mut self, s: &str, m: Option<usize>, title: bool, cred: bool, count: bool) -> String {
-        let res = self.text_as(s, m, title, cred, count);
+        let res = self.text_with_addresses(s, m, title, cred, count);
         if self.seed.is_none() || PLAIN_OFF.with(|x| x.get()) {
             return res;
         }
@@ -1304,7 +1304,7 @@ impl Anonymizer {
         let mut readers = std::mem::take(&mut self.readers);
         for r in &mut readers {
             let p = plain::reading(&c, r.form).unwrap_or_else(|| Plain { c: c.clone(), at: (0..c.len()).collect() });
-            let out = cv(&r.an.text_as(&st(&p.c), m, title, cred, false));
+            let out = cv(&r.an.text_with_addresses(&st(&p.c), m, title, cred, false));
             let mut found: Vec<Sub> = plain::subs(&p.c, &out, &shapes);
             found.extend(r.an.glued(&c, &p, title, &found, &shapes));
             found.sort_by_key(|x| (x.st, x.en));
@@ -1321,6 +1321,81 @@ impl Anonymizer {
         }
         self.readers = readers;
         if all.len() == own { res } else { st(&plain::unite(&c, all)) }
+    }
+
+    /// `text_as`, then the street addresses of the text (crate::engine::address, issue #32) as one label each. A label covers
+    /// the masks inside it, which count no more; a mask that reaches over an end of the address stays, and so does the
+    /// label of a participant before the street name.
+    fn text_with_addresses(&mut self, s: &str, m: Option<usize>, title: bool, cred: bool, count: bool) -> String {
+        let c = cv(s);
+        let found = self.a.addresses(&c);
+        if found.is_empty() {
+            return self.text_as(s, m, title, cred, count);
+        }
+        let review = self.review.clone();
+        let masked = self.text_as(s, m, title, cred, count);
+        let shapes = self.label_shapes();
+        let mut all = plain::subs(&c, &cv(&masked), &shapes);
+        let label = cv(self.a.p.labels.mask("address"));
+        let trim = |c: char| !(uni::is_alnum(c) || plain::is_mark(c));
+        for f in found {
+            let (mut st, mut en, mut glued) = (f.st, f.en, f.glued);
+            for x in all.iter().filter(|x| x.st < x.en) {
+                if x.st < st && st < x.en || st <= x.st && x.en <= f.name && self.of_participant(&x.to, &shapes) {
+                    st = x.en;
+                }
+                if x.st < en && en < x.en && st < x.st {
+                    (en, glued) = (x.st, false);
+                }
+            }
+            while (st, en) != (f.st, f.en) && st < en && (trim(c[st]) || trim(c[en - 1])) {
+                if trim(c[st]) { st += 1 } else { en -= 1 }
+            }
+            if st >= en || all.iter().any(|x| x.st <= st && en <= x.en && (x.st, x.en) != (st, en)) {
+                continue;
+            }
+            let (inside, rest): (Vec<Sub>, Vec<Sub>) = all.into_iter().partition(|x| st <= x.st && x.en <= en);
+            all = rest;
+            if count {
+                for x in &inside {
+                    self.count_label(&x.to, &shapes, -1);
+                }
+                self.bump("address", 1);
+            }
+            // a case ending that was written onto the last word follows the label like one after a name
+            let to = label.iter().copied().chain(glued.then_some('\'')).collect();
+            all.push(Sub { st, en, to });
+        }
+        let out = st(&plain::unite(&c, all));
+        if count {
+            self.review_again(review, &out);
+        }
+        out
+    }
+
+    /// Does a replacement hold the label of a participant?
+    fn of_participant(&self, to: &[char], shapes: &LabelShapes) -> bool {
+        plain::tokens(to, shapes).into_iter().any(|(i, j, label)| label && self.people.contains(&st(&to[i..j]).replace('-', " ")))
+    }
+
+    /// The review words of a text that has addresses: one that only an address held is no suspect, and no sample shows
+    /// what the label covers. `before`: the review words without this text, `out`: the text with its labels.
+    fn review_again(&mut self, before: IndexMap<String, (String, i64, String, Vec<String>)>, out: &str) {
+        let c = cv(out);
+        let now = std::mem::replace(&mut self.review, before);
+        for (k, (disp, n, why, samples)) in now {
+            let (was, had) = self.review.get(&k).map_or((0, 0), |r| (r.1, r.3.len()));
+            if n == was {
+                continue;
+            }
+            let found = Rx::new(&format!(r"(?<!\w){}(?!\w)", re_escape(&disp))).map(|rx| rx.find_iter(&c)).unwrap_or_default();
+            let Some(m) = found.first() else { continue };
+            let r = self.review.entry(k).or_insert_with(|| (disp, 0, why, Vec::new()));
+            r.1 += (n - was).min(found.len() as i64);
+            if samples.len() > had {
+                r.3.push(strip(&st(&c[m.start().saturating_sub(40)..(m.end() + 40).min(c.len())])).to_string());
+            }
+        }
     }
 
     fn label_shapes(&self) -> LabelShapes {

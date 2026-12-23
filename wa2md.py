@@ -128,6 +128,7 @@ STAT_LABEL = {
     "phone": {"en": "phone", "tr": "telefon"}, "email": {"en": "e-mail", "tr": "e-posta"},
     "username": {"en": "username", "tr": "kullanıcı adı"}, "iban": {"en": "iban", "tr": "iban"},
     "national_id": {"en": "national id", "tr": "tckn"}, "plate": {"en": "plate", "tr": "plaka"},
+    "address": {"en": "address", "tr": "adres"},
     "password": {"en": "password", "tr": "parola"}, "code": {"en": "code", "tr": "kod"},
     "place_unclear": {"en": "place/institution unclear", "tr": "yer/kurum belirsiz"}}
 
@@ -1222,7 +1223,7 @@ def process(export, out_dir, args, chat_no=1, ref=None):
 
 REVIEW_DIR = "_inceleme"      # eski konum (<out>/_inceleme); artik varsayilan kullanici durum klasoru, bkz. default_review_dir
 _STAT_ORDER = ["sender", "system_line", "extra_name", "dictionary", "honorific", "mention", "chat_name", "phone",
-               "email", "username", "iban", "national_id", "plate", "password", "code", "place_unclear",
+               "email", "username", "iban", "national_id", "plate", "address", "password", "code", "place_unclear",
                "company", "contact", "signature"]      # the last three: former alphabetical tail, order kept
 _RUN_STAMP = []
 

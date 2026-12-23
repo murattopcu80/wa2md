@@ -263,7 +263,7 @@ class F08AmbiguousWords(unittest.TestCase):
              "ramazan ayında", "hilal göründü", "erdem sahibi", "kamil bir insan", "poyraz esti", "fırat kenarında",
              "ceyhan nehri", "dicle kıyısı", "mert duruş", "ozan türkü söyledi", "ece kraliçe demek", "cihan harbi",
              "yavuz bir hareket", "şahin uçtu", "ceylan koştu", "yasemin kokusu"]
-    FIXED = ["Hz. Muhammed", "Mimar Sinan Üniversitesi", "Fatih Sultan Mehmet Köprüsü", "Atatürk Caddesi"]
+    FIXED = ["Hz. Muhammed", "Mimar Sinan Üniversitesi", "Fatih Sultan Mehmet Köprüsü"]
 
     def test_lowercase_ambiguous_words_untouched_and_counted(self):
         out, a = md(chat(self.LOWER))
@@ -275,6 +275,10 @@ class F08AmbiguousWords(unittest.TestCase):
         out, a = md(chat([f"dün {s} tarafına gittik" for s in self.FIXED]))
         for s in self.FIXED:
             self.assertIn(f"dün {s} tarafına", out)
+
+    def test_a_street_is_an_address(self):
+        out, _ = md(chat(["dün Atatürk Caddesi tarafına gittik"]))        # issue #32; readable before
+        self.assertIn("dün [adres] tarafına", out)
 
     def test_clues_still_mask(self):
         out, _ = md(chat(["bora'ya söyle", "bora abi geldi", "toplantıda Bora konuştu"]))

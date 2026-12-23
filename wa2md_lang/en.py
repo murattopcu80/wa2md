@@ -57,7 +57,7 @@ LABELS = Labels(
     unknown_mark="?",
     masks={"phone": "[phone]", "company": "[company]", "path": "[path]", "email": "[email]", "user": "[user]",
            "password": "[password]", "code": "[code]", "iban": "[iban]", "national_id": "[national-id]",
-           "plate": "[plate]"},
+           "plate": "[plate]", "address": "[address]"},
     cleared_name="[name]", cleared_group="[title]", cleared_number="[number]", cleared_message="[hidden]",
     media="media-{n}{ext}",
     participants="Participants",
@@ -276,6 +276,24 @@ PACK = LanguagePack(
     iban=r"(?<![\w])(?:GB|IE)\d{2} ?[A-Z]{4}(?: ?\d{4}){3} ?\d{2}(?!\d)",     # UK and Irish IBAN
     national_id=NEVER,
     plate=NEVER,
+    address_types=(
+        "street first street road avenue lane boulevard st rd ave ln blvd",
+        "street firstcap drive court close way place terrace square gardens grove hill mews row walk park parkway highway "
+        "crescent dr ct cres sq pl hwy pkwy"),
+    address_endings=(),
+    address_numbers=("door before no number", "flat before flat apartment apt unit suite", "floor before floor",
+                     "floor nth floor", "door ordinal st nd rd th", "box whole po_box p_o_box post_office_box"),
+    address_never=("the in on at of and or to for from with this that these my your his its our their every each same which "
+                   "what no some any down up off across along by minute minutes min mins mile miles km hour hours day days "
+                   "week weeks year years people car cars lane lanes way ways more other next star stars wide long open").split(),
+    address_unnamed=(),
+    address_unnamed_ending=NEVER,
+    address_titles=(),
+    address_units=("am pm minutes minute min mins miles mile km hours hour days day weeks week months years people cars usd gbp "
+                   "eur dollars pounds tonnes tons kg").split(),
+    address_field=("address", "addr"),
+    # UK and US ('SW1A 1AA', 'IL 62704')
+    address_postcode=r"[A-Z]{1,2}\d[A-Z\d]? ?\d[A-Z]{2}(?!\w)|[A-Z]{2} \d{5}(?:-\d{4})?(?!\w)",
     dictionary_dir="adlar",
     dictionary_files={"given": ("en-given.txt", "en-given-more.txt"), "surname": "en-surnames.txt", "ambiguous": "en-word-names.txt",
                       "places": "en-places.txt",

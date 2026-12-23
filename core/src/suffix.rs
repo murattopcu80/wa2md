@@ -109,6 +109,7 @@ fn mask_word(word: &str) -> &str {
         "path" => "pat",
         "national-id" => "aydi",
         "plate" => "pleyt",
+        "address" => "edres",
         "user" => "yuzır",
         "name" => "neym",
         "title" => "taytıl",

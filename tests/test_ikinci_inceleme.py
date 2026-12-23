@@ -114,7 +114,7 @@ class B1Landmark(unittest.TestCase):
     LEAK = ["Kenan Ankara Hastanesinde yatıyor", "Kenan müzesinde", "Kenan istasyonu bekliyor",
             "Zeynep Gazi Üniversitesi'ni kazandı", "Hz. Kenan geldi", "Selin Kadıköy Lisesinde okuyor",
             "dün Sinan üniversitesi dedi", "Zeynep Ankara Caddesi'nde oturuyor"]
-    KEEP = ["Mimar Sinan Üniversitesi", "Fatih Sultan Mehmet Köprüsü", "Atatürk Caddesi", "Hz. Muhammed"]
+    KEEP = ["Mimar Sinan Üniversitesi", "Fatih Sultan Mehmet Köprüsü", "Hz. Muhammed"]   # a street is an address (#32)
 
     def test_participant_and_loose_forms_masked_in_all_formats(self):
         for fmt, mk in FORMATS.items():

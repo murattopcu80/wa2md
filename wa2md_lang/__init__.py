@@ -31,7 +31,7 @@ class Labels:
     person_sep: str
     unknown_mark: str               # neutral label = person_word + person_sep + unknown_mark ("Kişi ?")
     masks: Mapping[str, str]        # kind -> mask text; kinds: phone company path email user password code iban
-    #                                 national_id plate
+    #                                 national_id plate address
     cleared_name: str               # tab round, text the leak check would count: a word that contains a participant's name,
     cleared_group: str              #   a word of the chat title (none of these labels may contain a word that is common in
     cleared_number: str             #   chat titles: it would be a hit itself), a long digit run, and
@@ -222,6 +222,25 @@ class LanguagePack:
     national_id: str                # regex: national identity number
     plate: str                      # regex: vehicle plate
 
+    # ---- street addresses (core/src/engine/address.rs). An entry of the first and the third list is "<group> <form> <word> ...",
+    # a word of several parts is written with "_" ("p_o_box"). One address holds at most one street of each group.
+    address_types: Sequence[str]    # words for a street, a building, a block. Forms: full (sokak), own (with the possessive
+    #                                 after a name: sokağı), short (abbreviation), loose (an abbreviation that is another word
+    #                                 too: cd), weak (no address without a number: sitesi), bare (weak, needs no name),
+    #                                 block, first (the house number stands before the name: street), firstcap (the same,
+    #                                 only capitalised: drive)
+    address_endings: Sequence[str]  # case endings that such a word takes without an apostrophe
+    address_numbers: Sequence[str]  # words around a number. Forms: before (no 5), letter (D:5), after (5 nolu), nth (3. kat),
+    #                                 with (before such a word: kapı no), named (instead of the number: zemin kat),
+    #                                 whole (enough by itself: P.O. Box 5), ordinal (5th)
+    address_never: Sequence[str]    # words before a street word that are no name (this, which, web)
+    address_unnamed: Sequence[str]  # words that are a street name only when a number follows (narrow, main)
+    address_unnamed_ending: str     # regex, key form: the same by ending (a word in the genitive)
+    address_titles: Sequence[str]   # words in front of a name in a street name, also before a dot (Dr. Ali Sk.)
+    address_units: Sequence[str]    # words after a number that is no house number (3 days)
+    address_field: Sequence[str]    # words before a colon that announce an address
+    address_postcode: str           # regex: postcode, matched after an address
+
     # ---- name dictionaries (files in dictionary_dir next to wa2md.py; '#' lines are comments)
     dictionary_dir: str
     dictionary_files: Mapping[str, object]  # given, surname, ambiguous, common (ordinary words of the language):
@@ -369,12 +388,13 @@ def check_pack(p):
           p.legal_special, p.hon_singular, p.honorific_after, p.honorific_org, p.honorific_name, p.honorific_name_ending,
           p.honorific_name_verb, p.honorific_name_unsure, p.title_not_name_suffix,
           p.surname_suffix, p.landmark_before, p.org_unit, p.ordinary_suffix, p.route_from, p.route_to, p.otp_extra,
-          p.otp_short, p.otp_units, p.units, p.code_context, p.iban, p.national_id, p.plate, p.secret_link, p.phone_extension, p.closing_phrases]
+          p.otp_short, p.otp_units, p.units, p.code_context, p.iban, p.national_id, p.plate,
+          p.address_unnamed_ending, p.address_postcode, p.secret_link, p.phone_extension, p.closing_phrases]
     rx.append(r"^(?P<s>.+?),? (?:" + p.group_weak + r")\.?$")
     for r in rx:
         re.compile(r)
     L = p.labels
-    need = {"phone", "company", "path", "email", "user", "password", "code", "iban", "national_id", "plate"}
+    need = {"phone", "company", "path", "email", "user", "password", "code", "iban", "national_id", "plate", "address"}
     if set(L.masks) != need:
         raise ValueError(f"pack {p.code}: label masks must be exactly {sorted(need)}")
     if set(L.kinds) != {"image", "video", "audio", "contact", "pdf", "office", "archive", "other"}:

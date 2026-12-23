@@ -193,3 +193,21 @@ fn measured_ordinary_lines() {
     println!("issue 32 measurement: {} of 60 ordinary lines falsely labelled: {wrong:?}", wrong.len());
     assert!(wrong.len() <= 60);
 }
+
+/// The time grows with the length, not with its square
+#[test]
+fn a_long_line_takes_linear_time() {
+    config(&["tr"], "tr");
+    for part in ["gül ", "sokak ", "no 5 ", "Gül Sokak ", "gül sokak no 5 ", "5 ", "a.", "kat ", "Adres: ", "Kadıköy/", "Gül "] {
+        let time = |n: usize| {
+            let t = part.repeat(n);
+            let t0 = std::time::Instant::now();
+            wa2md_core::engine::address::find_for_test(&t);
+            t0.elapsed().as_secs_f64()
+        };
+        time(2000);
+        let (a, b) = (time(10_000), time(80_000));
+        println!("address, {part:?}: {a:.4} s, eight times the length {b:.4} s");
+        assert!(b < 0.05 || b < a * 24.0, "{part:?}: {a} s, eight times the length {b} s");
+    }
+}
