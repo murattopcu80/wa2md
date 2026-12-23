@@ -274,10 +274,10 @@ new MutationObserver(ms => ms.forEach(m => m.addedNodes.forEach(n => { if (n.get
 // test hook (issue #44): window.fakeAlbum = {msgs: [...], ...}: the chat consists of these messages: a string is a text, a number an
 // album (or a single picture) of so many pictures. Four tiles at most; with more the fourth one carries '+N' in
 // media-album-overflow-count-container, N = pictures - 3 (more: another number, '' = none). As seen on the real page: a click on any
-// tile opens the viewer at picture 1; it shows '1 of 6' in an album and no counter elsewhere; its buttons have only an aria-label;
+// tile opens the viewer at picture 1 (rev: only on the first and the '+N' tile, another one opens at its own picture); it shows '1 of 6' in an album and no counter elsewhere; its buttons have only an aria-label;
 // next and previous go on into the neighbour messages; tile and viewer have the same address. Every picture has bytes of its own
 // (its size: 210 + its number in the chat). slow: {picture number: ms} (0: never); ends: number of the picture at which the viewer
-// closes itself; other: {number: 1}: a video; wrong: next goes back; jump: {number: 1}: this one is stepped over; opensAt: place
+// closes itself; other: {number: 1}: a video; rev: [message numbers]: albums whose counter runs down with next and up with previous (seen on the real page), while the messages follow each other as always; jump: {number: 1}: this one is stepped over; opensAt: place
 // at which it opens; total: another total in the counter; labels: 'tr' | 'xx' (a language the collector does not know);
 // stop: number of the picture at which Stop is pressed; blank: [numbers]: tiles that are not loaded and have no download button;
 // bare: [message numbers]: own albums without msg-container (issue #41); gif: [numbers]: tiles that are gifs (not loaded; give them in `other` too); redraw: the tiles that are not loaded are drawn anew (other elements) when the viewer opens; noCount: no counter at all; the counter is the text of media-caption (seen on the real page); typed: {number: text}: there stands what a person wrote instead; countOut: 1: the counter has an element of its own and the caption says '2 of 5'; same: {a: b}: picture a shows the address of b; openMs: the viewer opens that long after the click;
@@ -304,6 +304,8 @@ async function albumBody(m) {
 }
 window.shown = []; window.badPress = 0;      // shown: the pictures the viewer showed, by number
 const LABELS = {en: ['Previous', 'Next', 'Close'], tr: ['Önceki', 'Sonraki', 'Kapat'], xx: ['Edellinen', 'Seuraava', 'Sulje']};
+const rev = m => (window.fakeAlbum.rev || []).includes(m.i);
+const walkOrder = () => [...new Set(shots)].flatMap(m => rev(m) ? m.shots.slice().reverse() : m.shots);
 async function showShot(v, n) {
   const F = window.fakeAlbum, m = shots[n], small = '<img src="data:image/jpeg;base64,/9j/4AAQ">'; v.shot = n; window.shown.push(n);
   if (n === F.stop) document.querySelector('#wa-collect-panel button[data-wa=stop]').click();
@@ -332,15 +334,18 @@ document.addEventListener('click', async e => {
     if (!b) return;
     if (t === L[2]) { if (!F.stuck) leave(v); return; }
     if (t !== L[0] && t !== L[1]) { window.badPress++; return; }
-    let to = v.shot + ((t === L[1]) === !F.wrong ? 1 : -1);
-    if (F.jump && F.jump[to]) to++;
+    const seq = walkOrder(), by = t === L[1] ? 1 : -1;
+    let at = seq.indexOf(v.shot) + by;
+    if (F.jump && F.jump[seq[at]]) at += by;
+    const to = seq[at];
     if (shots[to]) showShot(v, to);
   });
   window.topAtOpen = msgsEl.scrollTop; if (!window.fakeBurst) msgsEl.scrollTop = 0;     // the list moves behind the viewer
   if (F.stopOnClick) document.querySelector('#wa-collect-panel button[data-wa=stop]').click();
   if (F.openMs) await new Promise(r => setTimeout(r, F.openMs));
   if (F.redraw) msgsEl.querySelectorAll('[data-shot]').forEach(n => { if (F.blank.includes(+n.dataset.shot)) n.replaceWith(n.cloneNode(true)); });
-  document.body.appendChild(v); showShot(v, m.shots[(F.opensAt || 1) - 1]);
+  const k = m.shots.indexOf(+th.dataset.shot), own = rev(m) && !(k === 3 && m.shots.length > 4) ? k + 1 : 1;
+  document.body.appendChild(v); showShot(v, m.shots[(F.opensAt || own) - 1]);
 }, true);
 // menu oku: yalniz fare ustundeyken
 document.addEventListener('mouseover', e => {
