@@ -283,8 +283,9 @@ fn every_order_and_spelling_is_one_address() {
     let numbers = ["No 5", "No:5", "No: 5", "No.5", "No 5/2", "No:5/A", "No 5 B", "No 5b", "No:5-B", "Kapı No: 5"];
     let bares = ["5", "5/2", "45/B", "12 B", "12b", "12-B"];
     let floors = ["Kat 2", "Kat:2", "Kat: 2", "2. Kat", "2.kat", "K:2", "K 2", "K.2", "Kat:Giriş", "Kat: Zemin", "Bodrum Kat", "Zemin kat", "Giriş katı",
-                  "Çatı katı", "Asma kat", "Kat -1", "Kat:-1"];
-    let flats = ["Daire 3", "Daire:3", "Daire No 3", "3 nolu daire", "D:3", "D 3", "D.3", "Daire 3/A"];
+                  "Çatı katı", "Asma kat", "Kat -1", "Kat:-1", "Birinci kat", "ikinci kat", "Üçüncü Kat", "Onuncu Kat", "Üst kat", "Alt Kat", "En üst kat"];
+    let rooms = ["Dükkan:2", "Dükkan 2", "Dükkan No: 2", "Ofis 12", "Ofis:12", "Ofis No 12", "Büro 3", "Büro No:3", "Mağaza 4", "Mağaza:4", "Depo 3", "Depo no 3", "Depo:B"];
+    let flats = ["Daire 3", "Daire:3", "Daire No 3", "3 nolu daire", "D:3", "D 3", "D.3", "Daire 3/A", "Daire B"];
     let places = ["Kadıköy", "Beşiktaş", "Üsküdar"];
     let ends = ["Kadıköy", "Beşiktaş", "Kadıköy/İstanbul", "34710 Kadıköy", "Örnekşehir/İstanbul"];
     let orders = [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]];
@@ -313,6 +314,10 @@ fn every_order_and_spelling_is_one_address() {
         if r.n(4) == 0 {
             let at = 1 + r.n(parts.len());
             parts.insert(at, r.of(&["B Blok", "Blok B", "A2 Blok", "Blok: C"]).to_string());
+        }
+        if r.n(4) == 0 {
+            let at = r.n(parts.len() + 1);
+            parts.insert(at, r.of(&rooms).to_string());
         }
         match r.n(4) {
             // a dash beside a place is a route
@@ -343,14 +348,17 @@ fn every_english_spelling_is_one_address() {
     let mut r = Pick(11);
     let texts: Vec<String> = (0..40_000).map(|_| {
         let street = format!("{} {} {}", r.of(&["34", "221B", "12-14", "3/12", "7", "100", "2001", "1420"]),
-            r.of(&["Rose", "Church", "Station", "High", "Main", "Oak", "Maple", "St. James", "Old Mill", "5th", "Best", "New Park", "N Elm"]),
+            r.of(&["Rose", "Church", "Station", "High", "Main", "Oak", "Maple", "St. James", "Old Mill", "5th", "Best", "New Park", "N Elm", "King's", "St Mary's", "St. John\u{2019}s", "Queens'"]),
             r.of(&["Street", "Road", "Avenue", "Lane", "St", "Rd", "Ave", "Blvd"]));
         let sep = r.of(&[" ", ", ", "\n"]);
-        let flat = r.of(&["Flat 3", "Apt 5", "Unit 4B", "Flat 3b", "Apartment 12", "Suite 200"]);
+        let flat = r.of(&["Flat 3", "Apt 5", "Unit 4B", "Flat 3b", "Apartment 12", "Suite 200", "2nd Floor", "Third Floor", "1st floor", "Ground Floor", "Top floor", "#4", "#4B", "Apt #5",
+                          "Apt B", "Apt. B", "Flat B", "Flat A", "Unit B2", "Unit C", "Suite C", "Ste 500", "Ste. 500", "Room 5"]);
+        let more = r.of(&["2nd Floor", "Floor 3", "Suite 12", "Rm 5"]);
         let mut parts = match r.n(4) {
             0 => vec![flat, &street],
             1 => vec![&street, flat],
             2 => vec!["Flat 3", "Rose House", &street],
+            3 if r.n(3) == 0 => vec![&street, more, flat],
             _ => vec![&street[..]],
         };
         let us = r.n(6);
@@ -504,6 +512,52 @@ fn review_round_2() {
         ("2001 Oak Street apt 3", "[address]"),
     ]);
     stay(&["en"], "en", &["5 main road closures", "30 mph road", "10 best street food", "10 Best Street Food Spots"]);
+}
+
+/// Floors in words, shops and offices, flats with a letter or '#', a name with an apostrophe
+#[test]
+fn review_round_3() {
+    turkish(&[
+        ("Kestane Sokak No 8 ikinci kat daire 6", "[adres]"),
+        ("Kestane Sokak No 8 üst kat", "[adres]"),
+        ("Kestane Sokak No 8 alt kat daire 1", "[adres]"),
+        ("Kestane Sokak No:8 en üst kat", "[adres]"),
+        ("Kestane Sokak No:8 Dükkan:2", "[adres]"),
+        ("Kestane Sokak No:8 Ofis 12", "[adres]"),
+        ("Kestane Sokak No:8 Ofis:12 Şişli", "[adres]"),
+        ("Kestane Sokak No:8 Büro No 12", "[adres]"),
+        ("Kestane Sokak No:8 Mağaza 3'te", "[adres]'te"),
+        ("Kestane Sokak No:8 Depo no 3", "[adres]"),
+        ("Kestane Sokak No:8 K:Z D:1", "[adres]"),
+        ("Kestane Sokak 8 dükkan 2 Kadıköy", "[adres]"),
+        // a count is no part of the address
+        ("Kestane Sokak No:8 depo 3 araç bekliyor", "[adres] depo 3 araç bekliyor"),
+        ("Kestane Sokakta dükkan 2 gün kapalı", "[adres]'ta dükkan 2 gün kapalı"),
+    ]);
+    // none of them is evidence
+    stay(&["tr"], "tr", &["ofis 12 ikinci kat", "dükkan:2 depo 3 büro no 5", "ikinci kat dükkan 2", "mağaza 3 üst kat", "2. kat ofis 12", "bu sokakta ikinci kat", "depo no 3 kat 2",
+                          "yük ikinci depoda", "lüks sitede ikinci kat daire", "Ofis 12 Kadıköy"]);
+    check(&["en"], "en", &[
+        ("12 Oak Street, 2nd Floor", "[address]"),
+        ("12 Oak Street, second floor", "[address]"),
+        ("12 Oak Street #4", "[address]"),
+        ("#4, 12 Oak Street", "[address]"),
+        ("12 Oak Street, Apt B", "[address]"),
+        ("12 Oak Street, Apt B please", "[address] please"),
+        ("12 Oak Street Apt #5", "[address]"),
+        ("Flat B, 12 Oak Street", "[address]"),
+        ("flat b, 12 oak street", "[address]"),
+        ("200 Market St Ste 500", "[address]"),
+        ("200 Market St, Suite C, Springfield, IL 62704", "[address]"),
+        ("5 King's Road, London", "[address]"),
+        ("12 St Mary's Road, Oxford", "[address]"),
+        ("12 St. John's Street", "[address]"),
+        ("55 queen's road", "[address]"),
+        ("5 Queens' Road", "[address]"),
+        ("12 Oak Street flat a mess", "[address] flat a mess"),
+        ("12 Oak Street, flat I rent", "[address], flat I rent"),
+    ]);
+    stay(&["en"], "en", &["we are #1 on the 2nd floor", "second floor, flat b", "suite b room 5", "ste 500 #4", "the 5 kids' road trip"]);
 }
 
 /// What docs/anonymization.md names as not covered
