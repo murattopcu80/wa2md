@@ -543,6 +543,22 @@ class UnknownNameBeforeTitle(unittest.TestCase):
                 with self.subTest(name=name, title=title):
                     self.assertEqual(self.mask(f"{name} {title} geldi"), [f"Kişi 3 {title} geldi"])
 
+    def test_a_name_that_looks_like_an_everyday_word_is_masked(self):
+        """Names that no list of adlar/ has: everyday words themselves, or such a word with an ending ('sakin' + 'e')."""
+        names = ("hediye sakine macide sacide veliye sevde rüzgar uğraş "
+                 "adile aliye vahide saide naile nafile cemile halime hatime naime kerime selime rahime azime hakime alime "
+                 "samiye sabriye fevziye fikriye hayriye kadriye lütfiye mürüvvet nuriye remziye resmiye rukiye saniye şükriye "
+                 "ulviye zekiye bedriye behiye fehmiye fethiye hamdiye hilmiye hüsniye ilmiye kamile makbule medine mebrure "
+                 "münire müzeyyen nadide nadire nefise raife sabiha sadiye safiye salime samime şakire vesile zahide zakire "
+                 "badem destan ezgi güneş ışık kamelya karanfil masal nergis papatya ufuk umut yağmur yazgı yonca "
+                 "ferda gülseda nida selda seda süheyla şeyda verda vuslat asude balde helin helen ayda esila "
+                 "adli avni cevri fahri fevzi hayri ilmi kadri lütfi nakdi resmi rüştü sabri şevki vehbi yazgı zati").split()
+        for name in dict.fromkeys(names):
+            title = "bey" if name in ("rüzgar", "uğraş") or name[-1] in "iü" else "hanım"
+            for form in (name, name[0].replace("i", "İ").upper() + name[1:]):
+                with self.subTest(name=form):
+                    self.assertEqual(self.mask(f"{form} {title} geldi"), [f"Kişi 3 {title} geldi"])
+
     def test_more_everyday_words_before_the_title_stay(self):
         for w in ("mesela", "bazen", "gerçekten", "kayınvalide", "kayınpeder", "müfettiş", "komiser", "asistan", "müşavir",
                   "profesör", "babaanne"):
@@ -575,6 +591,12 @@ class UnknownNameBeforeTitle(unittest.TestCase):
         print(f"issue 40 measurement: {len(wrong)} of 60 ordinary sentences falsely masked", file=sys.stderr)
         # counted once after the list was extended (44 before); not a target: do not add words because of this file
         self.assertLessEqual(len(wrong), 6)
+
+    def test_second_measurement_of_ordinary_sentences(self):
+        lines = self._measure("olcum-siradan-2.txt")
+        self.assertEqual(len(lines), 40)
+        wrong = [x for x in lines if self.mask(x) != [x]]
+        print(f"issue 40 second measurement: {len(wrong)} of 40 ordinary sentences falsely masked", file=sys.stderr)
 
     def test_measured_names_are_all_masked(self):
         lines = self._measure("olcum-adlar.txt")
