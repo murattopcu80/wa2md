@@ -929,9 +929,7 @@ impl Look<'_> {
         }
         let (k, case) = (&self.t[p].k, self.case(p));
         if self.l.never.contains(k) || self.l.field.contains(k) || (self.len(p) == 1 && case == Case::Lower)
-            || (dot && self.len(p) > 1 && !self.l.titles.contains(k)) || self.number_word(p).is_some_and(|x| x.1 & (BEFORE | AFTER | NTH) != 0)
-            || self.inside_word(p, INSIDE) {
-            // 'Satılık Dükkan Cadde Üzeri': a shop is no name of a street
+            || (dot && self.len(p) > 1 && !self.l.titles.contains(k)) || self.number_word(p).is_some_and(|x| x.1 & (BEFORE | AFTER | NTH) != 0) {
             return None;
         }
         // '19 Mayıs Caddesi', '100. Yıl Mah.'
@@ -940,7 +938,9 @@ impl Look<'_> {
                     && (self.a.takvim.contains(k) || *n + 2 == p));
         let named = |x: usize| self.capital(x);
         let both = named(p) && self.capital(i) && !(case == Case::Upper && self.case(i) == Case::Upper && !matches!(form, Form::Short));
-        let hardly = before.is_none() && (self.l.unnamed.contains(k)
+        // a shop word is a street name only like the words of `address_unnamed`, when a number follows:
+        // 'Depo Sokak No 5', but 'Satılık Dükkan Cadde Üzeri'
+        let hardly = before.is_none() && (self.l.unnamed.contains(k) || self.inside_word(p, INSIDE)
             || (!both && !apostrophe && (self.everyday(p) || (case != Case::Cap && !self.listed(k) && self.l.unnamed_ending.full_s(k)))));
         // 'asansörlü apartmanda', 'Lüks Sitede': a building that has no name. The ending without the possessive says so too
         // ('merkezi konumda sitede', but 'Lale Sitesi'nde'), when no known name stands before it.
