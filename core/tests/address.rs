@@ -673,7 +673,8 @@ fn round_4_a_named_building_with_one_number() {
 /// Review round 4, second finding: the '2' of 'm2' is no house number of the street word after it
 #[test]
 fn round_4_a_unit_before_a_street_word() {
-    stay(&["tr"], "tr", &["Satılık Dükkan 60 m2 Cadde Üzeri", "satılık dükkan 60 m2 cadde üzeri", "120 m2 Sokak Arası Daire", "85 m2 site içinde"]);
+    stay(&["tr"], "tr", &["Satılık Dükkan 60 m2 Cadde Üzeri", "satılık dükkan 60 m2 cadde üzeri", "120 m2 Sokak Arası Daire", "85 m2 site içinde",
+                          "Satılık Dükkan Cadde Üzeri", "Kiralık Ofis Cadde Üstü"]);
     turkish(&[("Dükkan 60 m2 Gül Caddesi No 5", "Dükkan 60 m2 [adres]")]);
 }
 

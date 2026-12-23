@@ -925,7 +925,9 @@ impl Look<'_> {
         }
         let (k, case) = (&self.t[p].k, self.case(p));
         if self.l.never.contains(k) || self.l.field.contains(k) || (self.len(p) == 1 && case == Case::Lower)
-            || (dot && self.len(p) > 1 && !self.l.titles.contains(k)) || self.number_word(p).is_some_and(|x| x.1 & (BEFORE | AFTER | NTH) != 0) {
+            || (dot && self.len(p) > 1 && !self.l.titles.contains(k)) || self.number_word(p).is_some_and(|x| x.1 & (BEFORE | AFTER | NTH) != 0)
+            || self.inside_word(p, INSIDE) {
+            // 'Satılık Dükkan Cadde Üzeri': a shop is no name of a street
             return None;
         }
         // '19 Mayıs Caddesi', '100. Yıl Mah.'
