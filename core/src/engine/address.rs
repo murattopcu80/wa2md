@@ -1066,7 +1066,7 @@ impl Look<'_> {
             let last = p;
             // '12 St. James Street', '12 N. Main Street'
             if words > 0 && p > 0 && self.sign(p, |c| c == '.') && self.joined(p) && self.is(p - 1, Kind::Word)
-                && (self.len(p - 1) == 1 || self.type_at(p - 1).is_some()) {
+                && (self.len(p - 1) == 1 || self.type_at(p - 1).is_some() || self.l.titles.contains(&self.t[p - 1].k)) {
                 p -= 1;
             }
             if !self.same_line(p, i) {
@@ -1094,6 +1094,9 @@ impl Look<'_> {
                 p -= 1;
                 common |= !self.capital(p);
                 piece = self.is(p, Kind::Word) && self.len(p) == 1 && self.joined(p + 1);
+            } else if words > 0 && p > 0 && self.sign(p, |c| c == '-') && self.joined(p) && self.joined(p + 1) && self.is(p - 1, Kind::Word) {
+                // 'Rose-Marie Street': the dash inside a name
+                p -= 1;
             }
             // '5 st mary's road'
             let saint = words > 0 && p + 1 == j && self.sign(j + 1, apostrophe);
