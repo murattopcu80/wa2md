@@ -460,20 +460,20 @@ PACK = LanguagePack(
     # Names that no list of adlar/ has and that look like a word of the list, mostly with an ending ('sakin' + 'e'): decided
     # before the list and its endings. A false mask is the smaller damage, so a doubtful form belongs here.
     honorific_name_lookalike=(
-        "abide adina ahsene akdeniz alana amana amanda amire aslıhanı ayniye bahsiye ballada belde belden belgide "
-        "belkiye bende beride berime berinde berine beritan beriye bernde beyda bilene binde cimriye dahile dahiye "
-        "daire dairine dalya demirde demiriz derine dide dilda dildar dilde dilene dilinde dolun dolunda döndü "
+        "abide ahsene akdeniz alana amana amanda amire aslıhanı ayniye bahsiye ballada belde belden belgide "
+        "belkiye beride berime berinde berine beritan beriye bernde beyda bilene binde cimriye dahile dahiye "
+        "dairine dalya demirde demiriz derine dide dilda dildar dilde dilene dilinde dolun dolunda döndü "
         "dürdane ebedi elana elene elide enginiz evdin evride evriye faize faziye ferde gelinay gide gülende gülene "
         "günden hacıye hakime halene haliye hanide haniye hayali hediye hekime helende helene imame imamı kadire "
         "kadiriye kalende karadeniz karine katibe kimine kimiye kurde kızında lamiye lisende macide mahire malume "
-        "memure merhume mevlide mevlite mübarize müdire müftiye mükrime müride müslime nafiye nariye nerde nezire "
-        "nisane olaya reise reside resime sacide sahibe sahide sakine sakıne salime satiye sebile selide selime "
+        "memure mevlide mevlite mübarize müftiye mükrime müride müslime nafiye nariye nezire "
+        "nisane olaya reise reside resime sacide sahibe sahide sakine salime satiye sebile selide selime "
         "semine senede senide seniye serine sevde sevdi seydi seyide siteye sittik sonda tahire talibe taliye tanla "
         "teslime türkiye uğurlu vaide vaize vakide valide varun vasfiye vekile veliye verde verdi verene vezire "
         "yamana yana yanide yedide yolanda yolande yunda yıldı zamire zatiye zeminde zemine zilan zilde zilena ziliye "
-        "çağıla çimene şadiye şahide şan şefide şefike şefiye "
+        "çağıla çimene şadiye şan şefide şefike şefiye "
         # districts that are given names too
-        "almus arife arifiye arsin burhaniye canik derik didim emet erzin felahiye gediz göksun gülnar haliliye hani "
+        "almus arife arifiye arsin burhaniye canik derik didim emet erzin felahiye gediz göksun gülnar haliliye "
         "hazro ihsaniye islahiye kemaliye mahmudiye meram mesudiye muradiye nazımiye nurhak refahiye reşadiye serik "
         "silvan şile şiran şirvan tillo tonya zara ").split(),
     # What may follow a word of the list, and verb forms that need no list: _title_word_endings.
