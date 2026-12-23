@@ -1288,7 +1288,8 @@ impl Anonymizer {
         if found.is_empty() {
             return self.persons_masked(s, m, title, cred, count);
         }
-        let review = self.review.clone();
+        // the review words of this text alone: `review_again` puts them back to the others
+        let review = std::mem::take(&mut self.review);
         let masked = self.persons_masked(s, m, title, cred, count);
         let shapes = self.label_shapes();
         let mut all = plain::subs(&c, &cv(&masked), &shapes);
@@ -1327,6 +1328,14 @@ impl Anonymizer {
         let out = st(&plain::unite(&c, all));
         if count {
             self.review_again(review, &out);
+        } else {
+            // nothing is filtered: the words of this text go to the others as they are
+            for (k, (disp, n, why, samples)) in std::mem::replace(&mut self.review, review) {
+                let r = self.review.entry(k).or_insert_with(|| (disp, 0, why, Vec::new()));
+                r.1 += n;
+                let room = 3usize.saturating_sub(r.3.len());
+                r.3.extend(samples.into_iter().take(room));
+            }
         }
         out
     }
@@ -1412,20 +1421,45 @@ impl Anonymizer {
 
     /// The review words of a text that has addresses: one that only an address held is no suspect, and no sample shows
     /// what the label covers. `before`: the review words without this text, `out`: the text with its labels.
+    ///
+    /// `self.review` holds only the words of this text (`masked` set the others aside), so the work does not grow with the
+    /// chat, and the text is cut into its words once: every review word is looked up there instead of searched for in the
+    /// whole text (review round 1 of the new loop: 5,800 review words in a message of 64 KB took 3.4 s).
     fn review_again(&mut self, before: IndexMap<String, (String, i64, String, Vec<String>)>, out: &str) {
         let c = cv(out);
         let now = std::mem::replace(&mut self.review, before);
-        for (k, (disp, n, why, samples)) in now {
-            let (was, had) = self.review.get(&k).map_or((0, 0), |r| (r.1, r.3.len()));
-            if n == was {
+        if now.is_empty() {
+            return;
+        }
+        // where every run of word characters of the text starts
+        let mut runs: HashMap<&[char], Vec<usize>> = HashMap::new();
+        let mut i = 0;
+        while i < c.len() {
+            if !uni::is_word(c[i]) {
+                i += 1;
                 continue;
             }
-            let found = Rx::new(&format!(r"(?<!\w){}(?!\w)", re_escape(&disp))).map(|rx| rx.find_iter(&c)).unwrap_or_default();
-            let Some(m) = found.first() else { continue };
+            let j = (i..c.len()).find(|x| !uni::is_word(c[*x])).unwrap_or(c.len());
+            runs.entry(&c[i..j]).or_default().push(i);
+            i = j;
+        }
+        for (k, (disp, n, why, samples)) in now {
+            let d = cv(&disp);
+            // (count, first place) of the word between two characters that are no word characters
+            let (found, first) = if d.first().is_some_and(|x| uni::is_word(*x)) {
+                let head = d.iter().position(|x| !uni::is_word(*x)).unwrap_or(d.len());
+                let at: Vec<usize> = runs.get(&d[..head]).map_or(Vec::new(), |v| v.iter().copied()
+                    .filter(|s| c[*s..].starts_with(&d) && c.get(s + d.len()).map_or(true, |x| !uni::is_word(*x))).collect());
+                (at.len(), at.first().copied())
+            } else {
+                let m = Rx::new(&format!(r"(?<!\w){}(?!\w)", re_escape(&disp))).map(|rx| rx.find_iter(&c)).unwrap_or_default();
+                (m.len(), m.first().map(|x| x.start()))
+            };
+            let Some(m) = first else { continue };
             let r = self.review.entry(k).or_insert_with(|| (disp, 0, why, Vec::new()));
-            r.1 += (n - was).min(found.len() as i64);
-            if samples.len() > had {
-                r.3.push(strip(&st(&c[m.start().saturating_sub(40)..(m.end() + 40).min(c.len())])).to_string());
+            r.1 += n.min(found as i64);
+            if !samples.is_empty() && r.3.len() < 3 {
+                r.3.push(strip(&st(&c[m.saturating_sub(40)..(m + d.len() + 40).min(c.len())])).to_string());
             }
         }
     }
