@@ -413,6 +413,7 @@
   // Indirme dugmesine tiklayinca blob gelmeyen medya (sunucudan silinmis / telefon gerekli): bir daha denenmez
   // (yoksa her deneme ~15 sn kaybettirir ve eski bir sohbette saatler surer).
   const dead = new Set();
+  const lateOf = (kind) => state.att.late[kind] || 0;      // waits in vain, per kind
   /** Press the download button of a thumbnail and wait until it is gone -> the item with its new element | null. */
   async function loadThumb(item, button) {
     const rowEl = item.el.closest(SEL.row[0]);
@@ -420,7 +421,7 @@
     const rid = idEl ? idEl.getAttribute(SEL.row_id_attr) : null;
     const sel = rowEl && ["image_thumb", "gif_thumb", "video"].find((s) => qa(rowEl, s).includes(item.el));
     const idx = sel ? qa(rowEl, sel).indexOf(item.el) : -1;
-    if (state.att.late >= 3) return null;                              // three waits in vain: no more
+    if (lateOf(item.kind) >= 3) return null;                           // three waits in vain for this kind: no more
     click(button);
     for (const end = Date.now() + state.att.waitMs; Date.now() < end;) {
       await sleep(250);
@@ -429,7 +430,7 @@
       const el = item.el.isConnected ? item.el : (r2 && idx >= 0 ? qa(r2, sel)[idx] : null);   // the page draws it anew
       if (el && !qf(el, "download_btn")) return Object.assign({}, item, { el });
     }
-    state.att.late += 1;
+    state.att.late[item.kind] = lateOf(item.kind) + 1;
     return null;
   }
   // readyOnly: a picture only if it is there already (nothing is clicked, opened or waited for). Attachments of other
@@ -546,7 +547,7 @@
     item.why = "given_up";
     const rowEl = item.el.closest(SEL.row[0]);
     const D = window.__waHeldFiles;
-    if (!rowEl || !D || !D.run || state.att.late >= 3) return null;       // three waits in vain: no more
+    if (!rowEl || !D || !D.run || lateOf(item.kind) >= 3) return null;
     // after a download that never came, a late file could be taken for this one: only a document can be told by its name
     const named = (o) => o.kind === "document" && !!o.label;
     if (owedNow(D).length && !(named(item) && D.owed.every((o) => o.kind !== "document" || (named(o) && o.label !== item.label)))) { item.why = "held_back"; return null; }
@@ -581,7 +582,7 @@
       return r ? Object.assign(r, e ? { ext: e[1].toLowerCase() } : {}) : null;
     }
     D.owed.push({ kind: item.kind, label: item.label || "", until: Date.now() + OWED_MS });
-    state.att.late += 1;
+    state.att.late[item.kind] = lateOf(item.kind) + 1;
     escape();
     return null;
   }
@@ -1287,7 +1288,8 @@
   }
 
   /** ask.startShown(st) (a round with a boundary): the rows collected so far reach back to it. ask.counted(st) (a boundary with
-   * until_iso): how many of the messages stand before that minute. */
+   * until_iso): how many of the messages stand before that minute; ask.after(st, row, all): the row stands
+   * at it or later, by its own date or (all) by those of all rows, as the second look and the counts go. */
   async function collectChat(title, opts, bundler, ask) {
     let sc = document.querySelector(SEL.msg_scroller[0]);
     if (!sc) throw ownErr(T("err_scroller"));
@@ -1296,6 +1298,15 @@
     let mdy = false;
     let lookUntil = Infinity;   // the end of the second look's time budget (or of its present part)
 
+    /** The row itself or the nearest one above it that carries a date of its own (an attachment often has none). */
+    const datedAbove = (rowEl) => {
+      const els = [...sc.querySelectorAll(SEL.row[0])];
+      for (let i = els.indexOf(rowEl); i >= 0; i--) {
+        const e = els[i].querySelector("[" + SEL.row_id_attr + "]"), r = e && st.rows.get(e.getAttribute(SEL.row_id_attr));
+        if (r && r.stamp) return r;
+      }
+      return null;
+    };
     // Bir satiri ayristir/kaydet; medya henuz yuklenmediyse sonraki ziyarette tekrar dener.
     // last=true: son tarama (goruntuleyici dahil, deneme siniri yukseltilir).
     // readyOnly=true: only what is there already (no viewer); such a look does not count as a try.
@@ -1337,6 +1348,7 @@
       for (let i = 0; i < row.media.length; i++) {
         const m = row.media[i], it = got.items[i];
         if (m.key || m.skip || !it) continue;
+        if (state.att && m.kind !== "image" && ask.after && ask.after(st, last ? row : datedAbove(rowEl) || row, last)) continue;     // the round does not return it
         const k = shortId(id) + "-" + (i + 1);
         const tries = st.tries.get(k) || 0;
         if (tries >= (last ? 8 : 4)) continue;
@@ -1493,7 +1505,7 @@
     // (a picture marked dead is visited too: it may have arrived since)
     const needRows = () => st.order.filter((id) => {
       const r = st.rows.get(id);
-      return !r || (!opts.noMedia && r.media.some((m, i) => !m.key && !m.skip && (m.kind === "image" || !dead.has(shortId(id) + "-" + (i + 1))) && (st.tries.get(shortId(id) + "-" + (i + 1)) || 0) < 8));
+      return !r || (!opts.noMedia && r.media.some((m, i) => !m.key && !m.skip && !(state.att && m.kind !== "image" && ask.after && ask.after(st, r, true)) && (m.kind === "image" || !dead.has(shortId(id) + "-" + (i + 1))) && (st.tries.get(shortId(id) + "-" + (i + 1)) || 0) < 8));
     });
     const unsavedPicture = (id) => !opts.noMedia && !!st.rows.has(id) && st.rows.get(id).media.some((m) => m.kind === "image" && !m.key && !m.skip);
     const rowAt = (id) => { const el = sc.querySelector("[" + SEL.row_id_attr + '="' + CSS.escape(id) + '"]'); return el && el.closest(SEL.row[0]); };
@@ -1709,8 +1721,16 @@
       const rows = rowsOf(s).filter((r) => r.system === null && !r.unread);
       return whenOf(run.core, rows, today()).filter((t) => t && t < until).length;
     } : null;
+    let exact = null, of = -1;
+    const minutes = (rows) => new Map(run.core.call({ op: "web", f: "resolve_when", a: [rows, today()] }).r
+      .map(([day, hm], i) => [rows[i].id, day && hm ? day + "T" + hm.map((n) => String(n).padStart(2, "0")).join(":") : ""]));
+    const after = until ? (s, r, all) => {
+      if (all && of !== s.rows.size) { of = s.rows.size; exact = minutes(rowsOf(s)); }
+      const t = all ? exact.get(r.id) : r.stamp && minutes([r]).get(r.id);
+      return !!t && t >= until;
+    } : null;
     const bundler = makeBundler(emit, title, opts.maxPartMb, !maskFn && opts.seal && opts.seal.kid && opts.seal.key ? opts.seal : null, run, maskFn, factsFn);
-    st = await collectChat(title, opts, bundler, { startShown, counted });
+    st = await collectChat(title, opts, bundler, { startShown, counted, after });
     await readAlbums(st, opts, bundler, () => {
       if (maskFn) maskFn(rowsOf(st), Math.max(0, st.segs.length - 1));
       return returned;
@@ -1722,11 +1742,11 @@
     const parts = await bundler.finish(rows, infoOf(st, opts, stopped ? { stopped: true } : {}));
     // an album the round does not return (known from an earlier one) was not opened: its pictures are not missing
     const known = (r, m) => !!returned && isAlbum(r, opts.noMedia) && wanted(m) && !returned.has(r.id);
-    const missing = rows.reduce((n, r) => n + r.media.filter((m) => !m.key && !known(r, m) && (state.att ? m.skip !== "off" : m.kind !== "document")).length, 0);
+    const missing = rows.reduce((n, r) => n + r.media.filter((m) => !m.key && !known(r, m) && !(state.att && m.kind !== "image" && after && after(st, r, true)) && (state.att ? m.skip !== "off" : m.kind !== "document")).length, 0);
     if (maskFn) {
       const failed = {};       // attachments without a file and without a reason of their own, by the step at which they ended
       if (state.att) for (const r of rows) r.media.forEach((m, i) => {
-        if (m.key || m.skip || known(r, m)) return;
+        if (m.key || m.skip || known(r, m) || (m.kind !== "image" && after && after(st, r, true))) return;
         const why = state.att.why.get(shortId(r.id) + "-" + (i + 1)) || "not_loaded";
         failed[why] = (failed[why] || 0) + 1;
       });
@@ -1748,7 +1768,7 @@
     maskMode = !!opts.mask;
     // all attachments {maxMb, kinds: [...] | null, waitSec} (issue #34): only in mask mode, where no file name leaves the page
     const a = opts.mask && opts.attachments;
-    state.att = a ? { maxBytes: Math.min(+a.maxMb > 0 ? a.maxMb * 1024 * 1024 : BLOB_MAX, BLOB_MAX), held: 0, late: 0, why: new Map(),
+    state.att = a ? { maxBytes: Math.min(+a.maxMb > 0 ? a.maxMb * 1024 * 1024 : BLOB_MAX, BLOB_MAX), held: 0, late: {}, why: new Map(),
       waitMs: (+a.waitSec > 0 ? +a.waitSec : 60) * 1000, kinds: new Set(a.kinds || ["image", "gif", "video", "audio", "document", "sticker"]) } : null;
     let unhook = null;
     const rawEmit = opts.emit || downloadEmit;
