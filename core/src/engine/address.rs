@@ -942,7 +942,7 @@ impl Look<'_> {
         for n in 0..PLACES {
             // blanks, a comma, a slash or a new line between them
             let mut i = b + self.sign(b, |c| matches!(c, ',' | '/' | '(' | '.' | '-')) as usize;
-            i += (i == b + 1 && self.sign(b, |c| c == '.') && self.sign(i, |c| c == ',')) as usize;
+            i += (i == b + 1 && self.sign(b, |c| c == '.') && self.sign(i, |c| c == ',' || c == '/')) as usize;
             let Some(t) = self.tok(i) else { break };
             let new_line = t.line != self.t[b - 1].line;
             // a full stop ends the address, the dot of an abbreviation does not ('Gül Sk. Kadıköy', 'Rose St., London')
@@ -955,7 +955,7 @@ impl Look<'_> {
                 && (self.is(i + 1, Kind::Num) || self.place(i + 1) || self.is(i + 1, Kind::Word) && (self.a.lists.ilan.contains(&self.t[i + 1].k) || self.l.units.contains(&self.t[i + 1].k))) {
                 break;
             }
-            let slash = self.sign(b, |c| c == '/');
+            let slash = self.sign(i - 1, |c| c == '/') && i > b;
             let Some(mut e) = self.place_group(i, slash) else { break };
             // '(Kadıköy)'
             e += (self.sign(b, |c| c == '(') && self.sign(e, |c| c == ')')) as usize;
@@ -1110,7 +1110,7 @@ impl Active {
             }
             let last = &chain[chain.len() - 1];
             let floor = out.last().map_or(0, |f| f.en);
-            let start = s.t[s.before(a, !street(&chain[0]))].st.max(floor);
+            let start = s.t[s.before(a, !street(&chain[0]) || s.is(a, Kind::Num))].st.max(floor);
             let (mut en, mut glued) = (last.en, last.glued);
             if last.tail == last.en {
                 let e = s.after(last.b);
