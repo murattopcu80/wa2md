@@ -101,7 +101,7 @@
 "door ordinal st nd rd th",
 "box whole po_box p_o_box post_office_box"
 ],
-"address_postcode": "[A-Za-z]{1,2}\\d[A-Za-z\\d]? ?\\d[A-Za-z]{2}(?!\\w)|[A-Z]{2} \\d{5}(?:-\\d{4})?(?!\\w)",
+"address_postcode": "[A-Za-z]{1,2}\\d[A-Za-z\\d]? ?\\d[A-Za-z]{2}(?!\\w)|[A-Z]{2} \\d{5}(?:-\\d{4})?(?!\\w)|(?:[NS][EW]?|[EW])(?![\\w'\\u2019])",
 "address_titles": [],
 "address_types": [
 "street first street road avenue lane boulevard st rd ave ln blvd",
@@ -5119,7 +5119,7 @@
 "door ordinal st nd rd th",
 "box whole po_box p_o_box post_office_box"
 ],
-"address_postcode": "[A-Za-z]{1,2}\\d[A-Za-z\\d]? ?\\d[A-Za-z]{2}(?!\\w)|[A-Z]{2} \\d{5}(?:-\\d{4})?(?!\\w)",
+"address_postcode": "[A-Za-z]{1,2}\\d[A-Za-z\\d]? ?\\d[A-Za-z]{2}(?!\\w)|[A-Z]{2} \\d{5}(?:-\\d{4})?(?!\\w)|(?:[NS][EW]?|[EW])(?![\\w'\\u2019])",
 "address_titles": [],
 "address_types": [
 "street first street road avenue lane boulevard st rd ave ln blvd",
@@ -6276,7 +6276,7 @@
 "door ordinal st nd rd th",
 "box whole po_box p_o_box post_office_box"
 ],
-"address_postcode": "[A-Za-z]{1,2}\\d[A-Za-z\\d]? ?\\d[A-Za-z]{2}(?!\\w)|[A-Z]{2} \\d{5}(?:-\\d{4})?(?!\\w)",
+"address_postcode": "[A-Za-z]{1,2}\\d[A-Za-z\\d]? ?\\d[A-Za-z]{2}(?!\\w)|[A-Z]{2} \\d{5}(?:-\\d{4})?(?!\\w)|(?:[NS][EW]?|[EW])(?![\\w'\\u2019])",
 "address_titles": [],
 "address_types": [
 "street first street road avenue lane boulevard st rd ave ln blvd",
@@ -7585,7 +7585,7 @@
 "door ordinal st nd rd th",
 "box whole po_box p_o_box post_office_box"
 ],
-"address_postcode": "(?:(?:0[1-9]|[1-7]\\d|8[01])\\d{3}(?!\\d)|[A-Za-z]{1,2}\\d[A-Za-z\\d]? ?\\d[A-Za-z]{2}(?!\\w)|[A-Z]{2} \\d{5}(?:-\\d{4})?(?!\\w))",
+"address_postcode": "(?:(?:0[1-9]|[1-7]\\d|8[01])\\d{3}(?!\\d)|[A-Za-z]{1,2}\\d[A-Za-z\\d]? ?\\d[A-Za-z]{2}(?!\\w)|[A-Z]{2} \\d{5}(?:-\\d{4})?(?!\\w)|(?:[NS][EW]?|[EW])(?![\\w'\\u2019]))",
 "address_titles": [
 "dr",
 "prof",
@@ -12224,7 +12224,7 @@
 "door ordinal st nd rd th",
 "box whole po_box p_o_box post_office_box"
 ],
-"address_postcode": "(?:(?:0[1-9]|[1-7]\\d|8[01])\\d{3}(?!\\d)|[A-Za-z]{1,2}\\d[A-Za-z\\d]? ?\\d[A-Za-z]{2}(?!\\w)|[A-Z]{2} \\d{5}(?:-\\d{4})?(?!\\w))",
+"address_postcode": "(?:(?:0[1-9]|[1-7]\\d|8[01])\\d{3}(?!\\d)|[A-Za-z]{1,2}\\d[A-Za-z\\d]? ?\\d[A-Za-z]{2}(?!\\w)|[A-Z]{2} \\d{5}(?:-\\d{4})?(?!\\w)|(?:[NS][EW]?|[EW])(?![\\w'\\u2019]))",
 "address_titles": [
 "dr",
 "prof",

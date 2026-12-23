@@ -474,6 +474,8 @@ fn review_round_2() {
         ("flat 3 34 church street", "[address]"),
         ("i live on 7 station road", "i live on [address]"),
         ("100 main street apt 5", "[address]"),
+        ("1600 Example Avenue NW", "[address]"),
+        ("1600 Example Avenue NW, Springfield, IL 62704 is new", "[address] is new"),
         ("2001 Oak Street apt 3", "[address]"),
     ]);
     stay(&["en"], "en", &["5 main road closures", "30 mph road", "10 best street food", "10 Best Street Food Spots"]);
@@ -483,9 +485,13 @@ fn review_round_2() {
 #[test]
 fn documented_limits() {
     stay(&["tr"], "tr", &["Lale 12/5 Kadıköy", "3. kat 5 nolu daire", "K:3 D:5", "Barış Bul. kat 2", "çamlı apartmanda 3. kat", "gonca sokakta oturuyor",
-                          "Papatya Sitesi", "Örnek Köyü"]);
+                          "Papatya Sitesi", "Örnek Köyü", "İş Hanı Kat 3 No 12"]);
     stay(&["en"], "en", &["12 high street please", "8 birch close", "2010 Maple Avenue sold", "Wall Street is up"]);
-    turkish(&[("Gül Sokak No 5 Kadıköy İstanbul 2 araç", "[adres] İstanbul 2 araç")]);
+    turkish(&[
+        ("Gül Sokak No 5 Kadıköy İstanbul 2 araç", "[adres] İstanbul 2 araç"),
+        ("Gül Sokak No 5 Kadıköy-İstanbul", "[adres] Kadıköy-İstanbul"),
+        ("karayemiş dere sokak no 5", "karayemiş [adres]"),
+    ]);
 }
 
 /// The persons are learned and labelled as without the rule, also when only a reader finds the name

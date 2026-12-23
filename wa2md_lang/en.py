@@ -296,8 +296,8 @@ PACK = LanguagePack(
     # a number after them is a house number, also before everyday words ("at 12 high street")
     address_lead="at to from near visit is live lives living".split(),
     address_field=("address", "addr"),
-    # UK and US ('SW1A 1AA', 'IL 62704')
-    address_postcode=r"[A-Za-z]{1,2}\d[A-Za-z\d]? ?\d[A-Za-z]{2}(?!\w)|[A-Z]{2} \d{5}(?:-\d{4})?(?!\w)",
+    # UK and US ('SW1A 1AA', 'IL 62704'), and the part of a town behind the street ('Example Avenue NW')
+    address_postcode=r"[A-Za-z]{1,2}\d[A-Za-z\d]? ?\d[A-Za-z]{2}(?!\w)|[A-Z]{2} \d{5}(?:-\d{4})?(?!\w)|(?:[NS][EW]?|[EW])(?![\w'\u2019])",
     dictionary_dir="adlar",
     dictionary_files={"given": ("en-given.txt", "en-given-more.txt"), "surname": "en-surnames.txt", "ambiguous": "en-word-names.txt",
                       "places": "en-places.txt",
