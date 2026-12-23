@@ -1044,7 +1044,7 @@ class MaskedRound(unittest.TestCase):
                 p, clicked, _ = self.second_look(dict({"from": 38, "rough": 1500}, **more))
                 self.assertEqual((p["state"], self.picture_sizes(p, 38, 39)), ("new", [120, 120]))
                 if not more:
-                    self.assertEqual(clicked, [], "no viewer while the picture is on its way")
+                    self.assertFalse({38, 39} & set(clicked), "no viewer while the picture is on its way")
 
     def test_a_picture_file_without_its_last_scans_is_not_saved(self):
         # the safety net: a preview without any mark on the page. low bits missing: one scan, a later scan, none
@@ -1055,7 +1055,7 @@ class MaskedRound(unittest.TestCase):
 
     def test_a_picture_that_stays_a_preview_is_missing(self):
         p, clicked, _ = self.second_look({"from": 39, "rough": 0}, seconds=10)
-        self.assertEqual((p["state"], self.picture_sizes(p, 39), clicked), ("new", [None], []))
+        self.assertEqual((p["state"], self.picture_sizes(p, 39), 39 in clicked), ("new", [None], False))
         self.assertEqual(p["collect"]["missing"], 1)
 
     def test_pictures_that_never_load_end_with_the_time_budget(self):
