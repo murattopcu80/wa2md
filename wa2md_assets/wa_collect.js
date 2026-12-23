@@ -63,6 +63,7 @@
     image_blur: ['img[src^="data:"]'], // [V] bulanik 30px onizleme (kaydedilmez)
     gif_thumb: ['[data-testid="image-thumb-gif"]'], // [U] (ornek sohbette gif gorulmedi) role=button; ici yalniz bulanik arka plan, video goruntuleyicide
     download_btn: ['[data-testid="media-state-download"]', '[data-icon="media-download"]'], // [V] media-state-download: henuz inmemis fotograf (ustunde '136 kB'); tiklayinca ~1 sn'de blob gelir ve kucuk resim ogesi yeniden olusur. media-download: [U]
+    media_pending: ['[data-testid="media-state-pending"]'], // [V] the picture is on its way; a rough preview (a blob too) can stand there already
     viewer: ['[data-testid="media-viewer-modal"]'], // [V]
     viewer_img: ['[data-testid="media-image"] img', 'img[data-testid="media-image"]'], // [V] goruntuleyicideki buyuk gorsel (yanindaki kucuk img degil)
     viewer_next: ['[aria-label="Next"]', '[aria-label="\u0130leri"]'], // [V] Next, \u0130leri: the whole label, as "\u0130let" (forward) stands beside it
@@ -326,7 +327,7 @@
       else { const a = qa(mc, "audio").find((n) => !inQuote(n)); if (a) add("audio", a); }
     }
     if (!items.length) { // sticker [U]: the one loaded picture of a bubble that is none of the kinds above
-      const s = qa(mc, "image_blob").find((n) => !inQuote(n) && !previews.some((p) => p.contains(n)));
+      const s = qa(mc, "image_blob").filter((n) => !inQuote(n) && !previews.some((p) => p.contains(n))).pop();     // the last: see blobOf
       if (s && state.att) add("sticker", s);
       else if (s) r.sticker = true;   // collected only with attachments (issue #34)
     }
@@ -354,10 +355,28 @@
     }
     return out.join("");
   }
-  async function fetchBlob(url) {
+  /** A progressive JPEG that ends before its last scans: the rough preview of a fresh picture (issue #52) is only the first one [V].
+   * Its last scan leaves low bits open (Al, the last half byte of the scan header); in a whole picture that is 0. */
+  function unfinished(u) {
+    let progressive = false, low = 0;
+    if (u[0] !== 0xff || u[1] !== 0xd8) return false;
+    for (let i = 2; i + 3 < u.length;) {
+      const c = u[i + 1];
+      if (u[i] !== 0xff || c === 0 || c === 0xff || (c >= 0xd0 && c <= 0xd7)) { i += u[i] === 0xff && c !== 0xff ? 2 : 1; continue; }     // the data of a scan
+      if (c === 0xd9) break;
+      const len = (u[i + 2] << 8) | u[i + 3];
+      if (c === 0xc2) progressive = true;
+      if (c === 0xda) low = u[i + 1 + len] & 15;
+      i += 2 + len;
+    }
+    return progressive && low > 0;
+  }
+  /** picture: a photo of the page or the viewer, not a file somebody sent: that one is kept as it is. */
+  async function fetchBlob(url, picture) {
     try {
       const resp = await fetch(url);
       const b = await resp.blob();
+      if (picture && unfinished(new Uint8Array(await b.arrayBuffer()))) return null;
       if (state.att && (b.size > state.att.maxBytes || state.att.held + b.size > HELD_MAX)) return { skip: "too_large" };
       if (b.size > BLOB_MAX) return null;
       if (state.att) state.att.held += b.size;
@@ -365,7 +384,12 @@
     } catch (e) { return null; }
   }
 
-  const blobOf = (el) => qa(el, "image_blob").find((i) => i.complete && i.naturalWidth > 64) || null;
+  // A fresh picture is built up from several img elements, all blobs of the full width and height, and none is taken out again
+  // [V] (issue #52): a rough preview first, the picture last. So only the last one counts, and none while the tile is loading.
+  const lastPic = (imgs, width) => { const i = imgs[imgs.length - 1]; return i && i.src.startsWith("blob:") && i.complete && i.naturalWidth > width ? i : null; };
+  const blobOf = (el) => (qf(el, "media_pending") || qf(el, "download_btn") ? null : lastPic(qa(el, "image_blob"), 64));
+  /** The picture the viewer shows, by the same rule | null. */
+  const viewerPic = (v) => (qf(v, "media_pending") ? null : lastPic(qa(v, "viewer_img"), 200));
 
   /** The one way into the viewer: click the tile, run fn while the viewer is open, close it on every way out. A viewer that was
    * open before is not ours: it is closed first; when it does not close, nothing is taken (null). */
@@ -387,11 +411,13 @@
    * an album the viewer may show another picture than that of the tile (readAlbum). */
   async function viewerFetch(thumbEl, kind) {
     return inViewer(thumbEl, Math.max(400, 9000 * state.pace), async () => {
+      let last = null;
       for (const end = Date.now() + Math.max(1500, 9000 * state.pace); Date.now() < end && !stopRequested; await sleep(200)) {
         const v = qf(document, "viewer"), c = viewerCount(null);
         if (!v || (c && c.at !== 1)) return null;    // an album after all, and not at its first picture
-        const got = kind === "image" ? qf(v, "viewer_img") : qa(v, "viewer_video").find((x) => x.src);
-        if (got && got.src.startsWith("blob:") && (kind !== "image" || got.naturalWidth > 200)) return fetchBlob(got.src);
+        const got = kind === "image" ? viewerPic(v) : qa(v, "viewer_video").find((x) => x.src);
+        if (got && got.src.startsWith("blob:") && (kind !== "image" || got.src === last)) return fetchBlob(got.src, kind === "image");     // a picture: the same in two looks
+        last = got && got.src;
       }
       return null;
     });
@@ -459,9 +485,9 @@
     }
     if (item.kind === "image") {
       const b = blobOf(item.el);
-      if (b) return fetchBlob(b.src);
+      if (b) return fetchBlob(b.src, true);
       // a dead one is not clicked again; a picture that arrives late is still read above
-      if (readyOnly || (key && dead.has(key))) return null;
+      if (readyOnly || (key && dead.has(key)) || qf(item.el, "media_pending")) return null;     // on its way: the second look waits for it
       const dl = qf(item.el, "download_btn");
       if (dl) {
         // Tiklayinca WhatsApp kucuk resim ogesini yeniden olusturur (eski oge DOM'dan duser): satiri kimlikle, ogeyi sirayla yeniden bul.
@@ -480,7 +506,7 @@
             th = r2 ? qa(r2, "image_thumb")[idx] || null : null;
           }
           const b2 = th && blobOf(th);
-          if (b2) return fetchBlob(b2.src);
+          if (b2) return fetchBlob(b2.src, true);
         }
         if (key) dead.add(key);
         return null;
@@ -1114,7 +1140,7 @@
   }
   /** What leaves the page of an album: expected (null: no number on the tile), fetched, sure: the viewer's counter showed that number. */
   const albumOf = (r) => ({ tiles: r.album.tiles, expected: r.album.total || (r.album.more ? r.album.tiles + r.album.more - 1 : null),
-    fetched: r.media.filter((m) => m.key).length, sure: !!r.album.total });
+    fetched: r.media.filter((m) => m.key).length, sure: !!r.album.total, stuck: !!r.album.stuck });
   /** Mask mode: the core returns neither row ids nor these counts. One item of every album gets a media key for the time of the
    * call; it leads from a message of the reply back to its row. isNew(row id): called for every album in the reply. */
   function withAlbums(rows, noMedia, call, isNew) {
@@ -1133,7 +1159,7 @@
         const i = spot(r);
         if (r.album) m.album = { expected: r.album.expected, fetched: r.album.fetched, sure: r.album.sure };
         if (!r.media[i].key) { m.mf[i] = null; if (m.mx) m.mx[i] = null; }
-        if (m.mr) r.media.forEach((x, j) => { if (hidden(x)) m.mr[j] = x.skip; else if (j === i && !x.key) m.mr[j] = x.skip || "failed"; });
+        if (m.mr) r.media.forEach((x, j) => { if (hidden(x)) m.mr[j] = r.album && r.album.stuck ? "viewer_stuck" : x.skip; else if (j === i && !x.key) m.mr[j] = x.skip || "failed"; });
         if (isNew) isNew(r.id);
       }
       if (noMedia) delete m.mf;
@@ -1178,9 +1204,9 @@
       if (c && c.total === total && c.at === was) { if (Date.now() > from + 3000) return null; continue; }
       if (!c || c.total !== total || c.at !== at) { if ((odd += 1) > 3) return null; continue; }   // it may be drawn anew: a moment
       odd = 0;
-      const img = qf(v, "viewer_img");
-      if (!wantPicture || (!img && qf(v, "viewer_video"))) return {};
-      if (img && img.src !== old && img.src.startsWith("blob:") && img.complete && img.naturalWidth > 200 && img.src === last) return { src: img.src };
+      const img = viewerPic(v);
+      if (!wantPicture || (!qf(v, "viewer_img") && qf(v, "viewer_video"))) return {};
+      if (img && img.src !== old && img.src === last) return { src: img.src };
       last = img && img.src;
     }
     return {};
@@ -1189,7 +1215,7 @@
   /** The pictures of one message through the viewer: from picture 1 on with its own buttons, never beyond the last. A picture is
    * saved only while the counter shows its place and the total, and only when no other place has the same address (then the
    * step did not work): a wrong picture in a place would be worse than a missing one. order: the items of the tiles in page
-   * order, srcs: the address per tile, both taken before the viewer opened: the page can draw a tile anew at any time. */
+   * order, srcs: the addresses per tile (null: not loaded), both taken before the viewer opened: the page can draw a tile anew at any time. */
   async function readAlbum(row, order, srcs, end, save) {
     const a = row.album, expected = a ? albumOf(row).expected : row.media.length;
     let c = null;
@@ -1211,17 +1237,20 @@
     // picture 1 [V]. So the first step tries one, comes back to picture 1 when that was wrong, and takes the other.
     const way = ["viewer_next", "viewer_prev"];
     const step = async (at) => {
-      const press = () => !stopRequested && Date.now() < end && viewerPress(way[0]);
+      let pressed = 0;
+      const press = () => !stopRequested && Date.now() < end && viewerPress(way[0]) && !!(pressed += 1);
       const go = () => (press() ? viewerStep(at - 1, at, total, old, end, true) : null);
       const p = await go();
       if (p || at !== 2 || stopRequested || Date.now() >= end) return p;
       way.reverse();
-      const v = qf(document, "viewer"), now = viewerCount(total), img = v && qf(v, "viewer_img");
+      const v = qf(document, "viewer"), now = viewerCount(total), img = v && viewerPic(v);
       if (!now || now.at !== 1 || now.total !== total || (old && (!img || img.src !== old))) {
         const back = press() && await viewerStep(0, 1, total, null, end, true);
         if (!back || (old && back.src !== old)) return null;
       }
-      return go();
+      const q = await go(), c2 = viewerCount(total);
+      if (!q && a && pressed > 1 && !stopRequested && Date.now() < end && c2 && c2.at === 1 && c2.total === total) a.stuck = true;   // no button moves it [V, one album]
+      return q;
     };
     // The counter alone does not prove the way: the neighbour message can say the same ("2 of 2", or a caption a person typed).
     // A loaded tile after the first does, when its place shows its address. Until then the pictures are held; without one only
@@ -1232,13 +1261,13 @@
       const p = at > 1 ? await step(at) : await viewerStep(0, 1, total, null, end, true);
       if (!p) return;
       if (!p.src) continue;
-      if (srcs[i] && srcs[i] !== p.src) return;      // not the picture of the tile: not this album, or not its order
+      if (srcs[i] && !srcs[i].includes(p.src)) return;      // not the picture of the tile: not this album, or not its order
       if (at > 1 && srcs[i]) proven = true;
       while (proven && held.length) await save(...held.shift());
-      const twice = seen.has(p.src) || srcs.some((s, j) => s === p.src && j !== i);
+      const twice = seen.has(p.src) || srcs.some((s, j) => s && s.includes(p.src) && j !== i);
       seen.add(old = p.src);
       if (twice || !wanted(m)) continue;
-      const res = await fetchBlob(p.src), now = viewerCount(total), img = qf(document, "viewer") && qf(qf(document, "viewer"), "viewer_img");
+      const res = await fetchBlob(p.src, true), now = viewerCount(total), img = qf(document, "viewer") && viewerPic(qf(document, "viewer"));
       if (!now || now.at !== at || now.total !== total || !img || img.src !== p.src) return;
       if (at === 1 || proven) await save(i, res); else held.push([i, res]);
     }
@@ -1274,7 +1303,7 @@
       // the page order, read in one go with the tiles, while all of them are in the row (later one can be drawn anew)
       const drawn = [...rowEl.querySelectorAll("*")], at = tiles.map((t) => drawn.indexOf(t));
       if (!rowEl.isConnected || at.includes(-1)) continue;
-      const order = tiles.map((_, i) => i).sort((x, y) => at[x] - at[y]), srcs = tiles.map((t) => { const b = blobOf(t); return b && b.src; });
+      const order = tiles.map((_, i) => i).sort((x, y) => at[x] - at[y]), srcs = tiles.map((t) => (blobOf(t) ? qa(t, "image_blob").map((b) => b.src) : null));
       const y = rowEl.getBoundingClientRect().top, top = sc.scrollTop;
       const end = Math.min(roundEnd, Date.now() + (+opts.albumSec || 90) * 1000);
       try {
