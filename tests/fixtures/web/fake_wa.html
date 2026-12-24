@@ -66,7 +66,7 @@ document.addEventListener('click', e => {
 });
 const svg = t => '<svg viewBox="0 0 8 13"><title>' + t + '</title></svg>';
 // test hook (issue #41): window.fakeRows = {message index: {kind, bare, ...}} draws single messages differently. kind: 'album'
-// (four cells, every cell with a msg-meta of its own), 'photo', 'audio', 'poll' (a kind the collector does not read).
+// (four cells, every cell with a msg-meta of its own), 'photo', 'audio', 'ptt' (a voice message of the real page: test ids only), 'poll' (a kind the collector does not read).
 // bare: without msg-container, as WhatsApp Web can draw an own album: row > div[role=group] + addon-bubble-container (no
 // author, no data-pre-plain-text); own / other is then told by the tick and by the side the group stands on. noside: no tick,
 // full width. load: 'button': the pictures are not loaded (download button). more: n: '+n' on the fourth cell (pictures the
@@ -86,6 +86,7 @@ async function otherInner(m, spec, tail, label, full, tick) {
   if (spec.edited) meta = meta.replace('<span><span>', '<span><span>Düzenlendi</span><span>');
   let body = '';
   if (spec.kind === 'audio') body = '<div data-kind="audio"><span role="button" data-icon="audio-play"><svg width="24" height="24"></svg></span></div>';
+  else if (spec.kind === 'ptt') body = '<div data-testid="ptt_audio_body"><div data-testid="ptt-message-waveform"><svg width="120" height="24"></svg></div><span role="button" data-testid="ptt-playback-speed-btn"><span>1x</span></span></div>';   // a voice message as recorded on the real page: no audio element, no audio-play icon (issue #50)
   else if (spec.kind === 'sticker') body = '<div><img draggable="true" src="' + await png(64) + '"></div>';
   else if (spec.kind === 'loading') body = '<div><canvas width="240" height="24"></canvas></div>';   // a placeholder as wide as the bubble
   else if (spec.kind === 'time') body = '';

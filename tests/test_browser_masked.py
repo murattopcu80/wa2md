@@ -597,6 +597,15 @@ class MaskedRound(unittest.TestCase):
                          "no message for the poll rows, the line or the picture of no side")
         self.assertEqual((p["collect"]["emptyRows"], p["collect"]["unreadRows"]), (0, 3))
 
+    def test_a_voice_message_of_the_real_page_is_read_as_audio_and_not_counted_unread(self):
+        # issue #50: ptt_audio_body, ptt-message-waveform and ptt-playback-speed-btn, no audio element and no audio-play icon
+        p = self.flow(lambda page: self.round(page, boundary=ALL_NEW), rows={32: {"kind": "audio", "bare": True}, 37: {"kind": "ptt"}})
+        self.assert_nothing_raw_crossed()
+        msgs = p["chat"]["msgs"]
+        self.assertEqual((p["state"], p["n_new"]), ("new", 40))
+        self.assertEqual((msgs[37]["mk"], msgs[37]["mk"] == msgs[32]["mk"]), (["audio"], True), "as the other voice messages")
+        self.assertEqual(p["collect"]["unreadRows"], 0)
+
     def test_a_side_once_seen_is_kept_and_a_row_unclear_at_first_is_read_later(self):
         album = self.OWN_ALBUM
         rows = {31: {"kind": "loading", "bare": True, "notick": True,     # own by the side its placeholder stands on
