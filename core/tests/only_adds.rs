@@ -5,7 +5,8 @@
 
 mod common;
 
-use common::only_adds::{bare_surname_glued_by_underscore, check, digits_of_a_run_in_the_web_round, judge, only_adds, opened, read, shown,
+use common::only_adds::{bare_surname_glued_by_underscore, check, digits_behind_a_surname_with_glued_digits,
+                        digits_of_a_run_in_the_web_round, judge, only_adds, opened, read, shown,
                         tail_of_a_name_behind_a_removed_parameter, Case, Msg, Out, Seeds, HIDDEN, MAP, NAME, PHONE07, SUFFIX, TITLE, TRACK};
 
 // ---------------------------------------------------------------- one line per rule
@@ -81,7 +82,7 @@ fn typed_surnames_58() {
         "Selin yılmaz34 geldi", "Selin yılmaz_velmor", "zorvanoğulları_1985 geldi", "Kişi 3 demiroğlu", "Selin\u{a0}yılmaz aradı",
         "Selin yılmaz {}", "Ayşe demiroğlu {}", "{} yılmaz", "{} zorvanoğlu", "zorvanoğulları {}", "{} zorvanoğullarından",
         "Selin yılmaz 12345678 {}", "https://example.com/s?igsh=abc-Selin yılmaz {}",
-    ], NAME));
+    ], NAME).except(65, "web round: the rest of a digit run whose start was glued to a surname", digits_behind_a_surname_with_glued_digits));
 }
 
 // ---------------------------------------------------------------- the comparison can fail (without this it proves nothing)
