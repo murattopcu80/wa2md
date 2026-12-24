@@ -120,14 +120,15 @@ fn the_comparison_sees_a_word_that_comes_back() {
     assert!(worse("https://example.com/s？igsh=abcdef-Kişi 2 bak", "https://example.com/s？Kişi 2 bak"));
 }
 
-/// Both ways of masking the chat, with the rule and without it: (what it is, with, without) per text
+/// Both ways of masking the chat, with the rule and without it: (what it is, with, without) per text. A round that is
+/// refused without the rule and goes out with it is compared with the phone export without the rule.
 fn both(c: &Chat, packs: &[&str]) -> Vec<(&'static str, String, String)> {
     off(true);
     let (phone0, web0) = (mask(c, packs), round(c, packs));
     off(false);
     let (phone1, web1) = (mask(c, packs), round(c, packs));
     assert_eq!(phone1.len(), phone0.len());
-    let mut all: Vec<(&'static str, String, String)> = phone1.into_iter().zip(phone0).map(|(a, b)| ("mask_chat", a, b)).collect();
+    let mut all: Vec<(&'static str, String, String)> = phone1.into_iter().zip(phone0.clone()).map(|(a, b)| ("mask_chat", a, b)).collect();
     match (web1, web0) {
         (Some(a), Some(b)) => {
             assert_eq!(a.len(), b.len(), "{c:?}");
@@ -135,7 +136,12 @@ fn both(c: &Chat, packs: &[&str]) -> Vec<(&'static str, String, String)> {
         }
         // a round that is refused shows nothing
         (None, _) => {}
-        (Some(a), None) => all.extend(a.into_iter().map(|a| ("tab_round, refused without the rule", a, String::new()))),
+        // Without the rule the leak check found a name that it could not clear and refused the round; with the rule that
+        // name is a label and the round goes out. It shows nothing that the phone export shows without the rule.
+        (Some(a), None) => {
+            assert_eq!(a.len(), phone0.len(), "{c:?}");
+            all.extend(a.into_iter().zip(phone0).map(|(a, b)| ("tab_round that is refused without the rule, against mask_chat", a, b)));
+        }
     }
     all
 }
@@ -274,7 +280,7 @@ fn no_word_is_readable_that_was_masked_without_the_rule() {
         seed ^= seed << 17;
         ((seed.wrapping_mul(0x2545_F491_4F6C_DD1D) >> 33) % n as u64) as usize
     };
-    let (mut chats, mut rounds, mut texts, mut more, mut wrong) = (0, 0, 0, 0, Vec::new());
+    let (mut chats, mut rounds, mut refused, mut texts, mut more, mut wrong) = (0, 0, 0, 0, 0, Vec::new());
     for n in 0..1000 {
         let one: Chat = (0..3 + below(4)).map(|_| {
             (SENDER[below(SENDER.len())].to_string(), fill(LINE[below(LINE.len())], &mut below))
@@ -286,6 +292,9 @@ fn no_word_is_readable_that_was_masked_without_the_rule() {
             let all = both(&c, packs);
             chats += 1;
             rounds += all.iter().any(|x| x.0 == "tab_round") as usize;
+            let let_out = all.iter().any(|x| x.0.starts_with("tab_round that"));
+            rounds += let_out as usize;
+            refused += let_out as usize;
             for (host, with, without) in &all {
                 texts += 1;
                 more += (read(with).0.len() < read(without).0.len()) as usize;
@@ -295,8 +304,8 @@ fn no_word_is_readable_that_was_masked_without_the_rule() {
             }
         }
     }
-    println!("surname rule: {chats} chats and {rounds} web rounds, {texts} texts compared, {more} with more masked, {} with a word readable again",
-             wrong.len());
+    println!("surname rule: {chats} chats and {rounds} web rounds ({refused} of them refused without the rule), {texts} texts compared, \
+              {more} with more masked, {} with a word readable again", wrong.len());
     assert!(wrong.is_empty(), "{} of {texts}:\n{}", wrong.len(), wrong[..wrong.len().min(60)].join("\n"));
     assert!(chats == 2000 && rounds * 2 > chats && more * 10 > texts, "{chats} chats, {rounds} rounds, {more} of {texts}");
 }
