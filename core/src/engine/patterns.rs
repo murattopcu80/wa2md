@@ -268,6 +268,16 @@ pub fn phone_rest_off_for_test(off: bool) {
     REST_OFF.with(|x| x.set(off));
 }
 
+thread_local! {
+    static REST_ONLY: std::cell::Cell<Option<&'static str>> = const { std::cell::Cell::new(None) };
+}
+
+/// Test hook like `phone_rest_off_for_test`: `phone_rest` of this pack only (`en`: the engine before issue #59). It is read
+/// when the patterns are built, so it is set before the first call of a thread.
+pub fn phone_rest_only_for_test(pack: Option<&'static str>) {
+    REST_ONLY.with(|x| x.set(pack));
+}
+
 /// Everything derived from the active pack set (and its dictionaries).
 pub struct Active {
     pub k: Rc<Statics>,
@@ -648,7 +658,9 @@ impl Active {
         let phone_rx = Rx::new(&phone)?;
         let mut rest: Vec<String> = Vec::new();
         for c in &data.order {
-            rest.extend(data.pack(c)?.list("phone_rest"));
+            if REST_ONLY.with(|x| x.get()).map_or(true, |only| only == c.as_str()) {
+                rest.extend(data.pack(c)?.list("phone_rest"));
+            }
         }
         let phone_rest = if rest.is_empty() { None } else { Some(Rx::new(&bounds(&rest))?) };
         let (iban, tckn, plaka) = (p.s("iban").to_string(), p.s("national_id").to_string(), p.s("plate").to_string());

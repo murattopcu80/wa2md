@@ -343,3 +343,36 @@ fn the_word_ne_with_its_endings_stays() {
         ("Kişi 1'naydı", "Kişi 1'eydi"),
     ]);
 }
+
+/// Issue #60: `ata` is a word, not the dative with `de` (too), which is never written `ta` or `te`
+#[test]
+fn the_word_ata_stays() {
+    stay(&["ata", "ATA"]);
+}
+
+/// Issue #60: `'ta` and `'te` are the place ("in") and fit every label, and a misspelled `de` (too) with a `t` is still
+/// fitted: left as typed, `'yete` would show that the hidden name ends in a front vowel
+#[test]
+fn a_t_that_is_a_suffix_stays_fitted() {
+    let place = ["de", "de", "te", "te", "te", "da", "de", "de", "da", "da"];
+    let mut table: Vec<(String, String)> = Vec::new();
+    for (i, want) in place.iter().enumerate() {
+        for typed in ["ta", "te", "da", "de"] {
+            table.push((format!("Kişi {}'{typed} sor", i + 1), format!("Kişi {}'{want} sor", i + 1)));
+        }
+    }
+    for typed in ["ta", "te"] {
+        for (label, want) in [("[telefon]", "da"), ("[firma]", "da"), ("[tckn]", "de"), ("Kişi 40", "ta"), ("Kişi ?", "de")] {
+            table.push((format!("{label}'{typed} sor"), format!("{label}'{want} sor")));
+        }
+    }
+    for typed in ["yete", "yata", "nete", "nata", "ete", "ate", "ıta", "danta", "dente", "YETE"] {
+        let accusative = typed == "ıta";
+        let ablative = typed.starts_with('d');
+        let (one, six) = if accusative { ("ide", "yıda") } else if ablative { ("dende", "danda") } else { ("ede", "yada") };
+        let (one, six) = if typed == "YETE" { ("EDE", "YADA") } else { (one, six) };
+        table.push((format!("Kişi 1'{typed} sor"), format!("Kişi 1'{one} sor")));
+        table.push((format!("Kişi 6'{typed} sor"), format!("Kişi 6'{six} sor")));
+    }
+    check(&table.iter().map(|x| (x.0.as_str(), x.1.as_str())).collect::<Vec<_>>());
+}
