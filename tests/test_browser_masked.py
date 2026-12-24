@@ -1032,18 +1032,18 @@ class MaskedRound(unittest.TestCase):
 
     # ---- a download that WhatsApp gives up, and one that only takes long (issue #48)
     def spin_round(self, spin):
-        """One picture at the end of the chat whose arrow turns into a spinner at the click. -> (payload, clicks on the tile, seconds)."""
+        """One picture at the end of the chat whose arrow turns into a spinner at the click. -> (payload, clicks on the download button, seconds, the phase of the round when the picture came)."""
         media = os.path.join(self.tmp, "media-spin")
 
         def go(page):
-            page.evaluate("() => { window.fakeClicks = 0; window.fakeOnThumb = () => { window.fakeClicks += 1; }; }")
+            page.evaluate("() => { window.fakeDlClicks = 0; window.fakeArrivedIn = null; }")
             start = time.time()
             p = self.round(page, boundary=ALL_NEW, media_dir=media, attachments={"kinds": ["image"], "wait_seconds": 10})
-            return p, page.evaluate("() => window.fakeClicks"), time.time() - start
+            return p, page.evaluate("() => window.fakeDlClicks"), time.time() - start, page.evaluate("() => window.fakeArrivedIn")
         return self.flow(go, burst={"from": 39, "spin": spin})
 
     def test_a_picture_whose_arrow_comes_back_after_the_spinner_has_a_reason_of_its_own(self):
-        p, clicks, _ = self.spin_round({"ms": 2500, "end": "arrow"})
+        p, clicks, _, _ = self.spin_round({"ms": 2500, "end": "arrow"})
         msg = p["chat"]["msgs"][-1]
         self.assertEqual((msg["mk"], msg["mr"], msg["mf"][0] in p["media_files"]), (["image"], ["failed"], False))
         self.assertEqual(p["collect"]["failed"], {"not_available": 1})
@@ -1051,14 +1051,15 @@ class MaskedRound(unittest.TestCase):
         self.assert_nothing_raw_crossed()
 
     def test_a_picture_whose_spinner_runs_longer_than_the_first_wait_is_waited_for(self):
-        p, clicks, _ = self.spin_round({"ms": 7000, "end": "blob"})
+        p, clicks, _, phase = self.spin_round({"ms": 7000, "end": "blob"})
         msg = p["chat"]["msgs"][-1]
         self.assertEqual((msg["mr"], msg["mf"][0] in p["media_files"], p["collect"]["failed"]), ([None], True, {}))
         self.assertEqual(clicks, 1)
+        self.assertTrue(phase and phase not in ("revisit", "emit", "end"), "the picture came while the first look still waited for it, not in a later phase: %s" % phase)
         self.assert_nothing_raw_crossed()
 
     def test_a_spinner_that_never_ends_is_waited_for_up_to_the_limit_and_stays_not_loaded(self):
-        p, clicks, seconds = self.spin_round({"ms": 0, "end": "never"})
+        p, clicks, seconds, _ = self.spin_round({"ms": 0, "end": "never"})
         msg = p["chat"]["msgs"][-1]
         self.assertEqual((msg["mr"], msg["mf"][0] in p["media_files"], p["collect"]["failed"]), (["failed"], False, {"not_loaded": 1}))
         self.assertEqual(clicks, 1)
