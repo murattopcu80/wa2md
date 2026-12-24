@@ -202,6 +202,8 @@ the next line (`carry`). The engine never looks at what is shown of the line abo
 above a text, a line behind a hidden character) is cleared by the leak check of the tab round, which reads the labels of
 `tab::digit_labels` (the location label and `numbers::labels`) as digits in `LeakRx::beside`. That list is the ONE place that
 tells the leak check that digits stood where a label stands; a new rule whose label replaces digits adds its label there.
+The removal of tracking parameters reads the same list (`tracking::digit_labels`): it leaves its `?` or `&` between a digit
+and such a label, as between two numbers (issue #47), or the leak check would clear the digit as the rest of the number.
 Before a currency or unit only thousands grouping is an amount (`numbers::thousands`); every other writing is a number.
 Three rules know an IBAN and the union decides: `iban` of the pack (its own country, no check sum), `IBAN_ANY` with `iban_valid`
 (any country, the check sum must fit; it is what masks a country that is not in `LENGTHS`), `iban_num` (the length of the country,
