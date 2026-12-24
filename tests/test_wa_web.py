@@ -322,14 +322,18 @@ class Bundles(unittest.TestCase):
         with open(os.path.join(self.out, name, name + ".md"), encoding="utf-8") as f:
             return f.read()
 
-    def test_two_sessions_of_one_name_never_overwrite_each_other(self):
-        """Issue #16: two chats with the same name (or one chat collected twice) in one import."""
-        parts = [self.part(1, final=True, rows=[synth(1, stamp="[14:05, 14.11.2026] Naime: ", text=s)], total=1, session=s)
-                 for s in ("birinci", "ikinci")]
-        res, _, err = self.run_import(*parts)
-        self.assertEqual(res, (2, 0), err)
-        self.assertIn("birinci", self.md())
-        self.assertIn("ikinci", self.md("Naime (2)"))
+    def test_a_chat_imported_again_stays_in_its_folder(self):
+        """Issue #16: the live readers import a kept checkpoint and later the complete session; they read one folder."""
+        rows = [synth(i, stamp="[14:0%d, 14.11.2026] Naime: " % i, text="mesaj %d" % i) for i in range(1, 6)]
+        half = self.part(1, rows=rows[:2], session="aaa1", snapshot=True, today="2026-11-16", opts={})
+        full = self.part(1, final=True, rows=rows, total=1, session="bbb2")
+        for paths in ([half, full], [half], [full]):
+            if not os.path.exists(full):
+                self.part(1, final=True, rows=rows, total=1, session="bbb2")
+            res, _, err = self.run_import(*paths)
+            self.assertEqual(res, (len(paths), 0), err)
+            self.assertEqual(os.listdir(self.out), ["Naime"])
+        self.assertEqual([i for i in range(1, 6) if "mesaj %d" % i in self.md()], [1, 2, 3, 4, 5])
 
     def test_import_warns_when_the_asked_start_is_not_shown(self):
         """Issue #46: the bundle says why the scrolling ended; its rows say how far it came."""
