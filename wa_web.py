@@ -420,8 +420,8 @@ def import_bundles(inputs, out_dir, date_from=None, date_to=None, max_messages=N
             marked = lambda mark: unread_in_range([w for r, w in zip(rows, when) if r.get(mark)],
                                                   [m["dt"].strftime("%Y-%m-%dT%H:%M") for m in msgs if m["sender"]], d_from, d_to, maxm)
             unread, cut = marked("unread"), marked("cut")
-            # messages whose day the page did not prove (issue #55), by the newest day they can stand on
-            unsure = unread_in_range([[d, None] for d in core_web("unsure_days", rows, _iso(today)) if d],
+            # messages whose day the page did not prove (issue #55), by the oldest and the newest day they can stand on
+            unsure = unread_in_range([[d[1], None] for d in core_web("unsure_days", rows, _iso(today)) if d and not (d_to and d[0] > _iso_day(d_to))],
                                      [m["dt"].strftime("%Y-%m-%dT%H:%M") for m in msgs if m["sender"]], d_from, None, maxm)
             # how far the rows reach back: the topmost five with a stamp, as TOP_ROWS in wa_collect.js (a message that came
             # late is older than those around it); fewer than five say nothing

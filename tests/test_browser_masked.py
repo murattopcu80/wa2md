@@ -602,6 +602,15 @@ class MaskedRound(unittest.TestCase):
         p = self.flow(go, rows={38: {"kind": "photo"}, 39: {"kind": "photo"}})
         self.assertEqual((p["state"], p["collect"]["unsureDays"]), ("new", 2))
 
+    def test_an_uncertain_day_is_counted_by_the_oldest_day_it_can_be(self):
+        """38 and 39 as above, but the clock went back: dated today, they leave a round that ends the day after 14.11. and are counted."""
+        def go(page):
+            page.evaluate("() => { window.fakeLateDay = {at: 30, until: 99}; window.fakeWhen = {37: ['14.11.2026', '23:50']}; }")
+            return self.round(page, boundary={"last5": [], "last_iso": "2026-11-14T12:00", "until_iso": "2026-11-15T00:00"}, max_messages=5)
+        p = self.flow(go, rows={38: {"kind": "photo"}, 39: {"kind": "photo"}})
+        self.assertEqual({m["dt"][:10] for m in p["chat"]["msgs"]}, {"2026-11-14"})
+        self.assertEqual((p["chat"]["msgs"][-1]["dt"], p["collect"]["unsureDays"]), ("2026-11-14T23:50", 2))
+
     # 36, 37: a kind the collector does not read, without and with msg-container; 39: a picture whose side does not show
     UNREAD = {36: {"kind": "poll", "bare": True, "separator": True}, 37: {"kind": "poll"},
               39: {"kind": "photo", "bare": True, "noside": True}}

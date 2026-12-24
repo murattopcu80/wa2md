@@ -1703,11 +1703,11 @@
   // unclear counts: no day, or no time on the day of a limit, or the minute of the limit. The rows are those of the
   // messages: with a boundary the ones after it (before until_iso), from / to / max do not apply then; without one from / to,
   // and with a binding max none older than the oldest message returned. (`import` has the same rule: wa_web.unread_in_range.)
-  // mark "day" (issue #55): messages whose day the page did not prove, by the newest day they can stand on (the core's
-  // unsure_days): one that was dated too early must not fall out of the count for that.
+  // mark "day" (issue #55): messages whose day the page did not prove, by the oldest and the newest day they can stand
+  // on (the core's unsure_days): one that was given the wrong one of them must not fall out of the count for that.
   function countMarked(mark, core, rows, today, reply, boundary, opts) {
-    const newest = mark === "day" ? core.call({ op: "web", f: "unsure_days", a: [rows, today] }).r : null;
-    if (!(newest || rows.map((r) => r[mark])).some(Boolean)) return 0;
+    const days = mark === "day" ? core.call({ op: "web", f: "unsure_days", a: [rows, today] }).r : null;
+    if (!(days || rows.map((r) => r[mark])).some(Boolean)) return 0;
     const when = core.call({ op: "web", f: "resolve_when", a: [rows, today] }).r;
     const kept = ((reply && reply.chat && reply.chat.msgs) || []).filter((m) => m.s).map((m) => m.dt).sort();
     const low = boundary ? null : opts.from, high = boundary ? null : opts.to;
@@ -1715,12 +1715,12 @@
     const until = boundary && boundary.until_iso;
     const two = (n) => String(n).padStart(2, "0");
     return when.filter(([day, hm], i) => {
-      if (!(newest ? newest[i] : rows[i][mark])) return false;
+      if (!(days ? days[i] : rows[i][mark])) return false;
       if (!day) return true;
-      const at = hm ? day + "T" + two(hm[0]) + ":" + two(hm[1]) : null, last = newest ? newest[i] : day;
-      if (floor && (at && last === day ? at < floor : last < floor.slice(0, 10))) return false;
-      if (until && (at ? at >= until : day > until.slice(0, 10))) return false;
-      return !(low && last < low) && !(high && day > high);
+      const [first, last] = days ? days[i] : [day, day], at = hm && first === last ? day + "T" + two(hm[0]) + ":" + two(hm[1]) : null;
+      if (floor && (at ? at < floor : last < floor.slice(0, 10))) return false;
+      if (until && (at ? at >= until : first > until.slice(0, 10))) return false;
+      return !(low && last < low) && !(high && first > high);
     }).length;
   }
   /** The minute of every row as the core dates it ('YYYY-MM-DDTHH:MM'; without a time the end of its day) | null. */

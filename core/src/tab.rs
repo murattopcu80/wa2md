@@ -538,10 +538,8 @@ fn transcripts(p: &Prep) -> Result<Vec<Vec<(usize, String)>>, String> {
     Ok(out)
 }
 
-/// A message may stand a few minutes before the one above it (it arrived late). A step back of this many minutes or more
-/// is not that: runs of rows were joined in the wrong order, and the date of a row without its own stamp (taken from its
-/// neighbours) cannot be trusted either.
-const MAX_STEP_BACK: i64 = 60;
+// A step back of MAX_STEP_BACK minutes or more is no late arrival: runs of rows were joined in the wrong order, and the date
+// of a row without its own stamp (taken from its neighbours) cannot be trusted either.
 
 /// (number of steps back, the largest distance in minutes behind the newest message so far) of the rows in their order.
 /// Only messages with a stamp of their own count: the date of the others is borrowed from a neighbour or a day heading.
@@ -801,7 +799,7 @@ fn round(q: &Value, raw: bool, clear: bool) -> R {
     let mut out = json!({"state": "none", "n_new": p.n_new, "boundary_kind": p.kind, "collected": p.collected, "last_iso": p.last_iso});
     // completeness first (issue #36), also when nothing looks new: a round whose rows may miss messages gives no chat
     let gaps = q["gaps"].as_u64().unwrap_or(0);
-    if gaps > 0 || p.most_back >= MAX_STEP_BACK || p.undated {
+    if gaps > 0 || p.most_back >= web::MAX_STEP_BACK || p.undated {
         out["state"] = json!("mismatch");
         out["reason"] = json!(if gaps > 0 { "gap" } else if p.undated { "undated" } else { "order" });
         out["gaps"] = json!(gaps);
