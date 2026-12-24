@@ -183,6 +183,19 @@ MSG = {
                   "tr": "Geçersiz --packs değeri '{value}' (auto ya da şunların listesi: {packs})"},
     "bad_packs_env": {"en": "Invalid WA2MD_PACKS value '{value}' (auto or a list of: {packs})",
                       "tr": "Geçersiz WA2MD_PACKS değeri '{value}' (auto ya da şunların listesi: {packs})"},
+    "chat_file_missing": {"en": "the file named with --chat-file is not in this input: '{name}' (in '{path}').",
+                          "tr": "--chat-file ile verilen dosya bu girdide yok: '{name}' ('{path}')."},
+    "chat_file_missing_red": {"en": "the file named with --chat-file is not in this input.",
+                              "tr": "--chat-file ile verilen dosya bu girdide yok."},
+    "txt_size": {"en": "{lines} message lines, {kb} KB", "tr": "{lines} mesaj satırı, {kb} KB"},
+    "several_chats": {"en": "{n} chat files in the input. Read: {read}. Skipped: {skipped}. To read another one: "
+                            "--chat-file NAME.",
+                      "tr": "girdide {n} sohbet dosyası var. Okunan: {read}. Atlanan: {skipped}. Başkasını okumak "
+                            "için: --chat-file AD."},
+    "txt_attached": {"en": "{n} .txt attachment(s) of the chat are handled as attachments, not read as a chat{names}",
+                     "tr": "sohbetin {n} .txt eki sohbet olarak okunmadı, ek olarak işlendi{names}"},
+    "txt_other": {"en": "{n} other .txt file(s) that are not the chat were not read{names}",
+                  "tr": "sohbet olmayan başka {n} .txt dosyası okunmadı{names}"},
     # ---- per-chat summary (stdout) ----
     "summary": {"en": "[{shown}] {real} messages, {copied} media copied, {missing} media missing -> {path}",
                 "tr": "[{shown}] {real} mesaj, {copied} medya kopyalandı, {missing} medya eksik -> {path}"},
@@ -363,6 +376,10 @@ MSG = {
     "web_collect_failed": {"en": "collection failed", "tr": "toplama başarısız"},
     "web_collect_failed_kind": {"en": "collection failed ({kind}).", "tr": "toplama başarısız ({kind})."},
     # ---- help text ----
+    "help_chat_file": {"en": "name of the chat .txt to read when the input holds several (default: the one with the "
+                             "most message lines)",
+                       "tr": "girdide birden çok sohbet .txt'si varsa okunacak dosyanın adı (varsayılan: mesaj "
+                             "satırı en çok olan)"},
     "help_lang": {"en": "language of help, console messages and the labels written into the output (Chat-N, Person N, "
                         "[phone] / Sohbet-N, Kişi N, [telefon]); default: English; environment variable WA2MD_LANG",
                   "tr": "yardım, konsol iletileri ve çıktıya yazılan etiketlerin dili (Chat-N, Person N, [phone] / "
@@ -735,6 +752,7 @@ class Export:
 
     def __init__(self, label, txt_name, txt_bytes, files):
         self.label = label          # zip/klasor adi (uzantisiz)
+        self.txts = None            # what pick_txt did with the other .txt files of the input
         self.txt_name = txt_name
         self.txt_bytes = txt_bytes
         self.files = files          # {nfc(basename): (size, opener)}
@@ -747,15 +765,94 @@ class Export:
         return self.lower.get(name.lower())
 
 
-def pick_txt(entries):
-    """entries: [(name, size)] -> secilen txt adi veya None."""
-    txts = [e for e in entries if e[0].lower().endswith(".txt")]
-    if not txts:
-        return None
-    for n, _ in txts:
-        if n.lower() == "_chat.txt":
-            return n
-    return max(txts, key=lambda e: e[1])[0]
+class ChatFileError(ValueError):
+    """The file named with --chat-file is not in the input. `red`: the text without names, for anonymous mode."""
+
+    def __init__(self, name, path):
+        super().__init__(t("chat_file_missing", name=name, path=path))
+        self.red = t("chat_file_missing_red")
+
+
+def line_format(lines):
+    """The one line format of a file: of Android and iOS the one more lines match (a tie: the one met first).
+    -> (its pattern, the other pattern, number of its lines)."""
+    n, first = {ANDROID_RE: 0, IOS_RE: 0}, None
+    for line in lines:
+        m = ANDROID_RE.match(line) or IOS_RE.match(line)
+        if m:
+            n[m.re] += 1
+            first = first or m.re
+    fmt = (first or ANDROID_RE) if n[ANDROID_RE] == n[IOS_RE] else max(n, key=n.get)
+    return fmt, IOS_RE if fmt is ANDROID_RE else ANDROID_RE, n[fmt]
+
+
+def _record(m):
+    """A matched message line -> (raw, sender or None, the line's text after date and time, the text of the message)."""
+    a, b, y, H, M, S, ap, rest = m.groups()
+    sender, body = None, rest
+    if ": " in rest:
+        n, t = rest.split(": ", 1)
+        if len(n) <= 60:
+            sender, body = n.strip(), t
+    elif rest.endswith(":"):
+        if len(rest) - 1 <= 60:
+            sender, body = rest[:-1].strip(), ""
+    return (int(a), int(b), int(y), int(H), int(M), int(S or 0), ap), sender, rest, body
+
+
+def scan_txt(text):
+    """One .txt of an input -> (number of message lines, lower-case names of the .txt files it sends as attachments)."""
+    lines = text.split("\n")
+    fmt, _, count = line_format(lines)
+    sent = set()
+    for line in lines:
+        if ".txt" not in line.lower():
+            continue
+        m = fmt.match(line)
+        for kind, val in split_line(_record(m)[3] if m else line):
+            if kind == "file" and val.lower().endswith(".txt"):
+                sent.add(nfc(os.path.basename(val.replace("\\", "/"))).lower())
+    return count, sent
+
+
+def pick_txt(files, wanted=None, path=""):
+    """The chat among the .txt files of an input. files: {name: (size, opener)}.
+    -> (name or None, rest). The chat is the .txt with the most message lines (then the larger file); a .txt that
+    another chat sends as an attachment is not the chat. No message line anywhere: _chat.txt, else the largest.
+    `wanted` (--chat-file) beats the rule. rest, when the input holds several .txt files: "read" (name, message lines,
+    size), "chats" the other chats (same shape), "attached" the attachments of the chat read, "other" the rest."""
+    txts = sorted(n for n in files if n.lower().endswith(".txt"))
+    named = None
+    if wanted:
+        named = next((n for n in txts if n.lower() == nfc(os.path.basename(wanted)).lower()), None)
+        if named is None:
+            raise ChatFileError(wanted, path)
+    if len(txts) <= 1:
+        return (txts[0] if txts else None), None
+    count, sent = {}, {}
+    for n in txts:
+        with files[n][1]() as fh:
+            count[n], sent[n] = scan_txt(decode(fh.read()))
+    attached = {a for n in txts if count[n] for a in sent[n] if a != n.lower()}
+    like = [n for n in txts if count[n]]
+    chats = [n for n in like if n.lower() not in attached] or like
+    if named:
+        txt = named
+    elif chats:
+        txt = max(chats, key=lambda n: (count[n], files[n][0]))
+    else:
+        txt = next((n for n in txts if n.lower() == "_chat.txt"), None) or max(txts, key=lambda n: files[n][0])
+    rest = {"read": (txt, count[txt], files[txt][0]), "chats": [], "attached": [], "other": []}
+    for n in txts:
+        if n == txt:
+            continue
+        if n.lower() in sent[txt]:
+            rest["attached"].append(n)
+        elif n in chats:
+            rest["chats"].append((n, count[n], files[n][0]))
+        else:
+            rest["other"].append(n)
+    return txt, rest
 
 
 def safe_zip_name(raw):
@@ -769,7 +866,7 @@ def safe_zip_name(raw):
     return parts[-1]
 
 
-def load_zip(path):
+def load_zip(path, chat_file=None):
     label = os.path.splitext(os.path.basename(path))[0]
     zf = zipfile.ZipFile(path)
     files = {}
@@ -779,12 +876,13 @@ def load_zip(path):
             continue
         base = nfc(base)
         files[base] = (info.file_size, (lambda i=info: zf.open(i)))
-    txt = pick_txt([(n, files[n][0]) for n in files])
+    txt, rest = pick_txt(files, chat_file, path)
     if txt is None:
         raise ValueError(t("no_chat_in_zip", path=path))
     data = files[txt][1]().read()
-    media = {k: v for k, v in files.items() if k != txt and not k.lower().endswith(".txt")}
-    return Export(label, txt, data, media)
+    export = Export(label, txt, data, {k: v for k, v in files.items() if k != txt})   # a sent .txt is an attachment
+    export.txts = rest
+    return export
 
 
 def scan_files(path):
@@ -797,16 +895,17 @@ def scan_files(path):
     return files
 
 
-def load_dir(path):
+def load_dir(path, chat_file=None):
     label = os.path.basename(os.path.normpath(path))
     files = scan_files(path)
-    txt = pick_txt([(n, files[n][0]) for n in files])
+    txt, rest = pick_txt(files, chat_file, path)
     if txt is None:
         raise ValueError(t("no_chat_in_dir", path=path))
     with files[txt][1]() as fh:
         data = fh.read()
-    media = {k: v for k, v in files.items() if k != txt and not k.lower().endswith(".txt")}
-    return Export(label, txt, data, media)
+    export = Export(label, txt, data, {k: v for k, v in files.items() if k != txt})   # a sent .txt is an attachment
+    export.txts = rest
+    return export
 
 
 def has_txt(path):
@@ -1184,6 +1283,28 @@ def copy_media(export, names, dest, rename=None):
     return copied
 
 
+def report_input(export, notes, who, red):
+    """What reading the export did that the user has to know. Anonymous mode: counts and sizes, no names, no text."""
+    def warn(key, **kw):
+        print(f"{t('warn')} [{who}]: " + t(key, **kw), file=sys.stderr)
+
+    rest = export.txts
+    if rest:
+        def item(name, lines, size):
+            what = t("txt_size", lines=lines, kb=(size + 1023) // 1024)
+            return what if red else f"{name} ({what})"
+
+        def names(found):
+            return "" if red else ": " + ", ".join(found)
+
+        if rest["chats"]:
+            warn("several_chats", n=len(rest["chats"]) + 1, read=item(*rest["read"]),
+                 skipped="; ".join(item(*c) for c in rest["chats"]))
+        for key in ("attached", "other"):
+            if rest[key]:
+                warn("txt_" + key, n=len(rest[key]), names=names(rest[key]))
+
+
 def process(export, out_dir, args, chat_no=1, ref=None):
     ref = ref or t("ref_input", n=1)
     txt_stem = os.path.splitext(export.txt_name)[0]
@@ -1195,7 +1316,9 @@ def process(export, out_dir, args, chat_no=1, ref=None):
             return None
     red = redact_console(args)
     who = ref if red else chat
+    notes = {}
     msgs, unparsed = parse(decode(export.txt_bytes))
+    report_input(export, notes, who, red)
     if not msgs:
         if red:  # yalniz sayi; ayrintili tani icin --no-anonim
             print(f"{t('err')} [{who}]: " + t("no_messages_count", n=len(unparsed)), file=sys.stderr)
@@ -1439,6 +1562,7 @@ def build_parser():
     ap.add_argument("--from", dest="date_from", type=parse_date, help="YYYY-MM-DD")
     ap.add_argument("--to", dest="date_to", type=parse_date, help="YYYY-MM-DD")
     ap.add_argument("--name", help=t("help_name"))
+    ap.add_argument("--chat-file", "--sohbet-dosyasi", dest="chat_file", help=t("help_chat_file"))
     ap.add_argument("--no-media", "--medya-yok", dest="no_media", action="store_true", help=t("help_no_media"))
     ap.add_argument("--copy-documents", "--belgeleri-kopyala", dest="copy_docs", action="store_true",
                     help=t("help_copy_documents"))
@@ -1477,14 +1601,16 @@ def _main(argv):
     for idx, (kind, path) in enumerate(items, 1):
         ref = t("ref_input", n=idx)
         try:
-            export = load_zip(path) if kind == "zip" else load_dir(path)
+            chat_file = getattr(args, "chat_file", None)
+            export = load_zip(path, chat_file) if kind == "zip" else load_dir(path, chat_file)
             r = process(export, args.out, args, done + 1, ref)
         except zipfile.BadZipFile:
             print(f"{t('err')}: " + t("not_a_zip", who=ref if red else repr(path)), file=sys.stderr)
             failed += 1
             continue
         except ValueError as e:
-            print(f"{t('err')}: {ref + ': ' + t('no_chat_in_input') if red else e}", file=sys.stderr)
+            why = ref + ": " + getattr(e, "red", t("no_chat_in_input")) if red else e
+            print(f"{t('err')}: {why}", file=sys.stderr)
             failed += 1
             continue
         except Exception as e:  # noqa: BLE001 - anonimde iz/yol (ad icerir) yerine yalniz tur
