@@ -23,7 +23,7 @@ Zaten İngilizce olanlar değişmedi: `--out`, `--only`, `--from`, `--to`, `--na
 
 - Adın tamamı büyük/küçük harf fark etmeden, ardındaki Türkçe eklerle ve bitişik yazılmış haliyle de (`VexlundLojistik`, `vexlund.lojistik`) maskelenir.
 - Adın tek bir sözcüğü, yalnız bir kişi adında da tek başına maskelenecekse ve aracın listelerine göre sektör, hukuki biçim ya da gündelik sözcük değilse maskelenir: `Vexlund` maskelenir, `Lojistik` ve `Ltd` maskelenmez. Bu listelerin hiçbirinde olmayan genel bir sözcük de maskelenir.
-- Bir gönderenin ya da sohbetteki başka bir kişinin adı veya ad parçası o kişinin etiketiyle kalır.
+- Bir gönderenin, bir sistem satırındaki kişinin ya da imsiz bir girdinin adı veya ad parçası o kişinin etiketiyle kalır. Aracın yalnız mesaj metninde bulduğu ve işletmeyle ayırt edici bir sözcüğü ortak olan kişi, o sözcükte firma etiketiyle görünür.
 - Bilinmeyen bir im (`:` öncesindeki başka herhangi bir tek sözcük) ve adı olmayan im, çalışmayı argüman hatasıyla durdurur.
 
 **Konsol dili:** yardım metni, konsol ve hata iletileri (ve inceleme dosyasının başlığı) varsayılan olarak İngilizcedir. Türkçe için `--lang tr` ya da ortam değişkeni `WA2MD_LANG=tr` (öncelik: `--lang`, sonra `WA2MD_LANG`, sonra İngilizce; bilinmeyen `WA2MD_LANG` değeri yok sayılır). Tarayıcı konsolundaki `[wa]` satırları ve yeşil kutu da aynı dili kullanır (dil `snippet` ile koda gömülür). Python'un kendi `argparse` metinleri (`usage:`, `error:`) çevrilmez. Aynı anahtar çıktıdaki etiketleri de seçer (bkz. [Dil desteği](language-support.md)). Aşağıdaki bölümlerde alıntılanan konsol çıktıları `--lang tr` ile görülen Türkçe iletilerdir.
