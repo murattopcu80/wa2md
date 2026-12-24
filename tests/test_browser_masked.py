@@ -759,13 +759,14 @@ class MaskedRound(unittest.TestCase):
 
         def go(page):
             page.evaluate(self.ZERO)
-            page.evaluate("(how) => { window.fakeStray = {2: how}; window.fakeLate = {2: 1500}; }", how)
+            page.evaluate("(how) => { window.click0 = HTMLAnchorElement.prototype.click; window.fakeStray = {2: how}; window.fakeLate = {2: 1500}; }", how)
             try:
                 p = self.round(page, chat="Ekler Grubu", boundary=ALL_NEW, media_dir=media,
                                attachments={"kinds": ["audio"], "wait_seconds": wait})
                 return p, page.evaluate(self.COUNTERS)
-            finally:       # else the page keeps holding files back for 10 minutes
+            finally:       # else the page keeps holding files back for 10 minutes; the next test needs the page's own click
                 page.evaluate("() => { window.fakeLate = null; if (window.__waHeldFiles) window.__waHeldFiles.owed = []; }")
+                page.wait_for_function("() => HTMLAnchorElement.prototype.click === window.click0", timeout=15000)
         p, counters = self.flow(go)
         self.assertEqual(counters, [1, 0, 0, 0, 0])     # neither file reached the disk by the browser
         self.assert_nothing_raw_crossed()
