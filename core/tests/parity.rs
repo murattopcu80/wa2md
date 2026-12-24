@@ -136,26 +136,28 @@ fn new_masks(was: &str, now: &str) -> Option<Vec<(String, String)>> {
 #[test]
 fn the_suffix_rewrite_changes_suffixes_only() {
     let changed = replay(true, false);
-    let mut runs: std::collections::BTreeMap<(String, String), usize> = Default::default();
-    let mut wrong = Vec::new();
-    for (was, now) in &changed {
-        match suffix_changes(was, now) {
-            Some(found) => found.into_iter().for_each(|x| *runs.entry(x).or_insert(0) += 1),
-            None => wrong.push((was, now)),
-        }
-    }
-    wrong.truncate(20);
+    let wrong: Vec<&(String, String)> = changed.iter().filter(|(was, now)| !only_suffixes(was, now)).take(20).collect();
     println!("suffix rewrite: {} recorded texts differ", changed.len());
-    for ((was, now), n) in &runs {
-        println!("suffix rewrite run: {was:?} {now:?} {n}");
-    }
     assert!(changed.len() > 100, "the corpus has Turkish suffixes after labels: {}", changed.len());
     assert!(wrong.is_empty(), "more than a suffix differs: {wrong:#?}");
 }
 
+/// Every letter run after a label that the suffix rewrite changes in the corpus: (as recorded, the forms a label may
+/// give it). The corpus is frozen, so another run is new: a suffix that the grammar learned since (add it here), or a
+/// word that was rewritten (add it to `WORDS` in src/suffix.rs).
+const SUFFIX_RUNS: [(&str, &str); 30] = [
+    ("CIGIM", "CİĞİM"), ("CÜĞÜM", "CİĞİM"), ("NUN", "İN"), ("a", "e ya ye"), ("cigima", "ciğime"), ("cuk", "cik"),
+    ("cum", "cim"), ("cüm", "cim"), ("cüğüm", "ciğim"), ("cım", "cim"), ("dan", "den ten"), ("den", "dan ten"),
+    ("e", "a ya ye"), ("i", "ü"), ("in", "nin nın un ün"), ("la", "le yla yle"), ("lar", "ler"), ("le", "la yla yle"),
+    ("na", "e"), ("nin", "in nın un ün"), ("nun", "in"), ("nın", "in nin ün"), ("ya", "a e ye"), ("ye", "a e ya"),
+    ("yi", "i u yı ü"), ("yu", "i yi"), ("yı", "i u yi ü"), ("ı", "i yi ü"), ("ım", "m"), ("ın", "in nin nın un ün"),
+];
+
 /// The two texts differ in suffixes after labels only
 fn only_suffixes(was: &str, now: &str) -> bool {
-    suffix_changes(was, now).is_some()
+    suffix_changes(was, now).is_some_and(|runs| {
+        runs.iter().all(|(w, n)| SUFFIX_RUNS.iter().any(|(typed, forms)| *typed == w.as_str() && forms.split(' ').any(|f| f == n.as_str())))
+    })
 }
 
 /// Issue #45: a word after a label that was rewritten is no difference in a suffix
