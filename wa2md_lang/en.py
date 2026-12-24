@@ -241,6 +241,14 @@ PACK = LanguagePack(
     unit_after=(),
     unit_before=(),
     contraction_suffixes=frozenset({"t"}),   # don't, can't, won't, ain't, shan't (never a name + suffix)
+    # "Ask for Kowalczyk", "tell Emily or Zabrowski". No "called": "a place called Zorvia" names the thing.
+    name_ask=(r"(?<!\w)(?i:ask(?:s|ed|ing)?(?:[ \t]+for)?|call|(?:speak|spoke|spoken|speaking|talk|talked|talking|chat|chatted)"
+              r"[ \t]+(?:to|with)|tells?|told|telling|(?:message|call|text|email|e-mail|mail|letter|note|word|news|reply|hear|"
+              r"heard)[ \t]+from|thanks|thank[ \t]+you|thx|cc)(?:[ \t]+[A-Z][^\W\d_]+[ \t]+(?:and|or|&))?"),
+    name_after=r"(?<!\w)(?i:from)",
+    name_ask_stop=("back new free good long house street google amazon uber lyft zoom netflix youtube facebook instagram "
+                   "skype outlook excel gmail apple microsoft paypal ebay airbnb booking fedex tesco asda ikea spotify "
+                   "chatgpt claude cortana bixby").split(),
     letter_words=("plan option vitamin hepatitis exit entrance section type class grade part unit gate group team block door bay "
                   "terminal platform size appendix version level zone row series point building wing schedule annex").split(),
     # ---- listings and routes

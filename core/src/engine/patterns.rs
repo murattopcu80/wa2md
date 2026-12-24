@@ -383,6 +383,10 @@ pub struct Active {
     pub unit_after: HashSet<String>,
     pub unit_before: HashSet<String>,
     pub contraction: HashSet<String>,
+    /// what stands before a name ('ask for', 'from'; issue #5), up to the name
+    pub name_ask: Rx,
+    pub name_after: Rx,
+    pub name_ask_stop: HashSet<String>,
     /// words that a single letter follows ('plan B'): it is no initial (issue #5)
     pub letter_words: HashSet<String>,
     pub route_load: Rx,
@@ -874,6 +878,9 @@ impl Active {
             unit_after: keyset("unit_after"),
             unit_before: keyset("unit_before"),
             contraction: keyset("contraction_suffixes"),
+            name_ask: Rx::new(&format!(r"(?:{})[ \t]*:?[ \t]+\Z", p.s("name_ask")))?,
+            name_after: Rx::new(&format!(r"(?:{})[ \t]*:?[ \t]+\Z", p.s("name_after")))?,
+            name_ask_stop: keyset("name_ask_stop"),
             letter_words: keyset("letter_words"),
             route_load,
             route_from,
