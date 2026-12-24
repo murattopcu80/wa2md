@@ -100,6 +100,8 @@ pub struct Numbers {
     iban_rx: Rx,
     card_rx: Rx,
     iban_any: Rx,
+    /// a currency or unit after a number: the number is an amount
+    unit: Rx,
     /// the keywords; the group that matched is one of `KINDS`
     word: Rx,
     /// per kind: what stands between keyword and number, and the number (group `v`)
@@ -147,7 +149,9 @@ impl Numbers {
         for v in [iban, card, id, id] {
             value.push(Rx::new(&fill(&format!("{gap}(?P<v>{v})"), &parts))?);
         }
-        Ok(Numbers { iban_rx: Rx::new(&iban_num())?, card_rx: Rx::new(&card_num())?, iban_any: Rx::new(IBAN_ANY)?, word: Rx::new(&word)?, value })
+        let unit = format!(r"[ \t\u00a0]?(?:(?i:{})|[\u20ba$€£])(?!\w)", words("units"));
+        Ok(Numbers { iban_rx: Rx::new(&iban_num())?, card_rx: Rx::new(&card_num())?, iban_any: Rx::new(IBAN_ANY)?, unit: Rx::new(&unit)?,
+                     word: Rx::new(&word)?, value })
     }
 }
 
@@ -250,6 +254,11 @@ impl Active {
         let (a, b) = n.value[k].match_at(s, from).and_then(|v| n.value[k].named(&v, "v"))?;
         // an IBAN without its country code has 13 characters or more: a plate or a short number after the word is none
         if k == 0 && s[a..b].iter().filter(|c| uni::is_alnum(**c)).count() < 13 {
+            return None;
+        }
+        // an amount ('hesap numarasına 25.000 TL attım'): a currency or unit follows, and no eight digits stand together
+        let run = s[a..b].split(|c| !uni::is_decimal(*c)).map(|x| x.len()).max().unwrap_or(0);
+        if run < 8 && n.unit.match_at(s, b).is_some() {
             return None;
         }
         let whole = n.iban_rx.match_at(s, a).is_some() || self.iban_rx.match_at(s, a).is_some()
