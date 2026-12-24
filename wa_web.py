@@ -912,9 +912,7 @@ def write_masked(payload, out_dir, media_dir=None):
     with open(md_path, "w", encoding="utf-8", newline="\n") as f:
         f.write(md)
     real = sum(1 for m in chat["msgs"] if m["s"] is not None)
-    days = [m["dt"][:10] for m in chat["msgs"]]
-    print(wa2md.t("summary", shown=shown, real=real, copied=copied, missing=missing, first=min(days), last=max(days),
-                  path=md_path))
+    print(wa2md.t("summary", shown=shown, real=real, copied=copied, missing=missing, path=md_path))
     if payload.get("packs") is None and payload.get("pack"):
         codes = str(payload["pack"]).split("@")[0].split("+")
         print(wa2md.t("packs_auto", codes=", ".join(codes), n=len(codes), total=len(wa2md_lang.PACKS)))

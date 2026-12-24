@@ -620,10 +620,9 @@ class RunSummary(Base):
     def test_messages_first_and_last_date(self):
         text = lines("14.11.2026 09:00", "16.11.2026 09:00", "02.12.2026 09:00")
         inp = self.folder("in", {"WhatsApp Chat with Brin Tamsel.txt": text})
-        for argv, want in (((), "3 messages, 0 media copied, 0 media missing; first 2026-11-14, last 2026-12-02 -> "),
-                           (("--lang", "tr"), "3 mesaj, 0 medya kopyalandı, 0 medya eksik; ilk 2026-11-14, son "
-                                              "2026-12-02 -> "),
-                           (("--from", "2026-11-15"), "2 messages, 0 media copied, 0 media missing; first 2026-11-16, ")):
+        for argv, want in (((), "   first 2026-11-14, last 2026-12-02: "),
+                           (("--lang", "tr"), "   ilk 2026-11-14, son 2026-12-02: "),
+                           (("--from", "2026-11-15"), "   first 2026-11-16, last 2026-12-02: ")):
             with self.subTest(argv=argv):
                 code, out, err, md, _ = self.run_tool(inp, *argv, anon=True)
                 self.assertEqual(code, 0)
