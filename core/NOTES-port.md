@@ -297,6 +297,22 @@ labels) is `leak` as before. The reply of such a round has `cleared` (replacemen
 round without a hit has neither field and is unchanged. `tab::round_uncleared_for_test` is the check alone: the recorded
 rounds are compared with it, and the full round may differ from it only where the check counted something.
 
+### A column of amounts is no number (issue #54; deliberate difference from the reader)
+The digit pattern of the check crosses line breaks, so that a number split over lines is one run. Three amounts under each
+other (`120`, `150`, `180`) were therefore one number of nine digits: counted, and replaced by the number label. `amounts`
+(tab.rs) takes such a run out for the raw rows, the count and the clearing step alike (`LeakRx::finds`, the one reading of a
+digit run). A run is a column only when every line it covers holds one number of at most four ASCII digits without a leading
+zero and nothing else, and then: under ten digits in all unless pieces next to each other anywhere in the column are those of
+a short number (`SPLIT_SHAPES`: 3-2-2, 3-4, 3-1-3, 3-2-4; so `150` above `1800` is masked too); with ten digits or more only
+when every piece has three digits, there are at least three and none starts with 90. The
+minutes of the time line above a message are no piece of the column. Everything else is one run as before: a piece with a
+leading zero or a plus sign, a line with a second group or a dot, pieces of different length with ten digits or more (so four
+amounts of two, three, three and three digits are still masked: they cannot be told from an identity number). Known cost,
+one bare piece per line each: a number of seven to nine digits in other pieces (4-4, 3-3-3, 4-3) and a number of twelve
+digits or more in threes only without a plus sign (a country code other than 90) are read as amounts. `tools/reader_ref.py` does not
+know the rule; none of the recorded rounds has such a column (tab parity is unchanged), a new record with one would differ.
+tests/tab_options.rs: `short_numbers_on_separate_lines_stay`, `a_number_split_over_lines_is_still_masked`.
+
 ### Plain form (issue #37; deliberate difference from the Python engine)
 `plain.rs`: characters that show nothing, combining marks and NFKC look-alikes inside or next to a word are left out or
 resolved for the comparison only. A chat in which a text, a sender or the title has such characters gets a second engine
