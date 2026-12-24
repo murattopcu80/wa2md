@@ -6,7 +6,7 @@
 mod common;
 
 use common::only_adds::{bare_surname_glued_by_underscore, check, digits_of_a_run_in_the_web_round, judge, only_adds, opened, read, shown,
-                        tail_of_a_name_behind_a_removed_parameter, Case, Msg, Out, Seeds, HIDDEN, MAP, PHONE07, SUFFIX, TITLE, TRACK};
+                        tail_of_a_name_behind_a_removed_parameter, Case, Msg, Out, Seeds, HIDDEN, MAP, NAME, PHONE07, SUFFIX, TITLE, TRACK};
 
 // ---------------------------------------------------------------- one line per rule
 /// Map links and pairs of coordinates (issue #56)
@@ -70,6 +70,19 @@ fn plain_forms_37() {
         "Zorvan\u{a0}Quell {}", "Zo\u{34f}rvan {}",
     ], HIDDEN).except(62, "web round: the rest of a digit run beside a number that only the plain form shows", digits_of_a_run_in_the_web_round)
         .except(63, "a participant's ASCII surname glued by _ is readable on main in any chat", bare_surname_glued_by_underscore));
+}
+
+/// Surnames as they are typed: a listed surname in lower case or one in `-oğlu` directly after a first name, and the
+/// family form `-oğulları` with its case suffixes (issue #58)
+#[test]
+fn typed_surnames_58() {
+    only_adds("typed surnames (#58)", wa2md_core::engine::patterns::typed_surnames_off_for_test, Seeds::new(&[
+        "Selin yılmaz", "Ayşe öztürk aradı", "Naime zorvanoğlu", "dün Zelvo zorvanoğluna sordum", "Ayşe demiroğlu'na sor",
+        "zorvanoğulları", "zorvanoğullarından biri", "Zorvanoğullarına", "velmoroğullarının", "zorvanogullarindan",
+        "Selin yılmaz34 geldi", "Selin yılmaz_velmor", "zorvanoğulları_1985 geldi", "Kişi 3 demiroğlu", "Selin\u{a0}yılmaz aradı",
+        "Selin yılmaz {}", "Ayşe demiroğlu {}", "{} yılmaz", "{} zorvanoğlu", "zorvanoğulları {}", "{} zorvanoğullarından",
+        "Selin yılmaz 12345678 {}", "https://example.com/s?igsh=abc-Selin yılmaz {}",
+    ], NAME));
 }
 
 // ---------------------------------------------------------------- the comparison can fail (without this it proves nothing)
