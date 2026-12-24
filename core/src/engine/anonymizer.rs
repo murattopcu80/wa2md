@@ -1,6 +1,7 @@
 //! `class Anonymizer` of wa2md.py: construction (people, first scan, patterns), learning, masking (`text`, `sender`,
 //! `media_name`). Message identity (`id(m)`) is the message index; texts without a message use the key `S(text)`.
 
+use super::location;
 use super::names::{Dec, Lm, TITLE_BARE};
 use super::patterns::*;
 use super::rx::{Rx, M};
@@ -1547,6 +1548,13 @@ impl Anonymizer {
         if self.pre_keys.contains(&self.actx.0) {
             let key = self.actx.0.clone();
             joined = self.pre_apply(&joined, &key, &rx);
+        }
+        // map links and coordinates (crate::engine::location, issue #56), before the rules that would mask a part of one
+        if let Some((out, n)) = location::mask(&joined, l.mask("location")) {
+            joined = out;
+            if self.counting {
+                self.bump("location", n as i64);
+            }
         }
         if a.web_q.has_s(&joined) {
             let c = cv(&joined);

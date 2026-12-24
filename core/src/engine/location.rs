@@ -1,0 +1,186 @@
+//! Shared locations (issue #56): a link to a place on a map and a pair of coordinates are one label each. A place that a
+//! person shares is often a home or a workplace, so when in doubt it is masked.
+//! - A link to a map service with a path or a query is masked as a whole: the id of a short link leads to the place. The
+//!   bare host of the service stays.
+//! - A link of any other host that holds a pair of coordinates, and a `geo:` URI, as a whole.
+//! - Two numbers with four decimals or more (about 11 m; prices and measures have fewer), one within -90..90 and the other
+//!   within -180..180, in either order.
+//! - Two positions in degrees with a hemisphere letter, with any number of decimals or with minutes and seconds.
+//!
+//! Known cost: two other numbers with that many decimals side by side ('3.14159, 2.71828') are taken for a place.
+
+use super::rx::{Rx, M};
+use crate::pystr::cv;
+use crate::uni;
+
+/// The characters of a link: up to a blank, an angle bracket or a double quote
+const CH: &str = r#"[^\s<>"\u201c\u201d]"#;
+/// Map services: the host, with the part of the path that makes it a map where the host has other pages too
+const HOSTS: &str = concat!(
+    r"maps\.google(?:\.[a-z]{2,3}){1,2}|maps\.googleapis\.com|google(?:\.[a-z]{2,3}){1,2}/maps|maps\.app\.goo\.gl|goo\.gl/maps",
+    r"|maps\.apple(?:\.com)?|maps\.yandex(?:\.[a-z]{2,3}){1,2}|yandex(?:\.[a-z]{2,3}){1,2}/(?:maps|harita)",
+    r"|openstreetmap\.org|osm\.org|ul\.waze\.com|waze\.com(?:/[a-z\-]{2,7})?/(?:ul|live-map)|bing\.com/maps",
+    r"|(?:wego|share)\.here\.com|what3words\.com|w3w\.co|plus\.codes|foursquare\.com/v");
+
+/// a hemisphere letter before and after a number; K, G, D and B are the Turkish ones
+const BEFORE: &str = r"(?:(?<![^\W\d_])[NSEWKGDB][ \t\u00a0]?)";
+const AFTER: &str = r"(?:[ \t\u00a0]?[\u00b0\u00ba])?(?:[ \t\u00a0]?[NSEWKGDB](?![^\W\d_]))?";
+const SIGN: &str = r"[+\-\u2212]?";
+/// the word before the second number: 'lat: 12.3456, lon: 65.4321'
+const WORD: &str = r"(?:(?i:latitude|lat|longitude|long|lon|lng|enlem|boylam)[ \t]*[:=]?[ \t]*)";
+/// degrees, with minutes and seconds or without
+const DEGREES: &str = concat!(
+    r"\d{1,3}(?:[.,]\d+)?[ \t\u00a0]?[\u00b0\u00ba](?:[ \t\u00a0]?\d{1,2}(?:[.,]\d+)?[ \t\u00a0]?['\u2032\u2019]",
+    r#"(?:[ \t\u00a0]?\d{1,2}(?:[.,]\d+)?[ \t\u00a0]?(?:["\u2033\u201d]|''))?)?"#);
+
+thread_local! {
+    static OFF: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    static RULES: Rules = Rules::new();
+}
+
+/// Test hook (not reachable through `api::call` or the C ABI): the engine without this rule, as the frozen corpus of
+/// tests/parity.rs recorded it.
+pub fn off_for_test(off: bool) {
+    OFF.with(|x| x.set(off));
+}
+
+struct Rules {
+    map: Rx,
+    link: Rx,
+    /// a pair of coordinates inside a link, as links write it
+    in_link: Rx,
+    geo: Rx,
+    /// with a decimal point, with a decimal comma
+    pairs: [Rx; 2],
+    degrees: Rx,
+}
+
+fn rx(src: &str) -> Rx {
+    let parts = [("CH", CH), ("HOSTS", HOSTS), ("BEFORE", BEFORE), ("AFTER", AFTER), ("SIGN", SIGN), ("WORD", WORD),
+                 ("DEG", DEGREES)];
+    let src = parts.iter().fold(src.to_string(), |s, (k, v)| s.replace(&format!("%{k}%"), v));
+    Rx::new(&src).expect("location pattern")
+}
+
+impl Rules {
+    fn new() -> Rules {
+        let pair = |first: &str, number: &str, sep: &str, end: &str| {
+            rx(&format!("{first}%BEFORE%?%SIGN%(?P<a>{number})%AFTER%{sep}%BEFORE%?%SIGN%(?P<b>{number})%AFTER%{end}"))
+        };
+        // one way to read a run of blanks: more of them only after a sign or a line break
+        let labelled = r"[ \t\u00a0]*(?:(?:[,;/|~]|\r?\n)\s*)?%WORD%";
+        Rules {
+            // also a link that stands percent-encoded inside another one
+            map: rx(concat!(r"(?:(?<![\w\-.@])|(?<=%2[Ff])|(?<=%3[Dd]))(?:(?i:https?)://)?(?:[A-Za-z0-9\-]{1,10}\.){0,2}",
+                            r"(?i:%HOSTS%)(?::\d{1,5})?(?:[/?#]|%2[Ff]|%3[Ff])(?=%CH%*?[\w=@%])%CH%*")),
+            link: rx(r"(?<![\w\-.@])(?:(?i:https?)://|(?:[\w\-]+\.)+[A-Za-z]{2,}(?::\d{1,5})?[/?#])%CH%*"),
+            in_link: rx(concat!(r"(?<![\d.])(?P<a>\d{1,3}\.\d{4,})",
+                                r"(?:%[0-9A-Fa-f]{2}|![0-9][a-z]|&(?:amp;)?\w*=|[,;/~|+:_ \-])+(?P<b>\d{1,3}\.\d{4,})")),
+            geo: rx(r"(?<!\w)(?i:geo):[+\-]?\d{1,3}(?:\.\d+)?,[+\-]?\d{1,3}(?:\.\d+)?%CH%*"),
+            pairs: [
+                pair(r"(?<![\d.])(?<!\d,)", r"\d{1,3}\.\d{4,}",
+                     &format!(r"(?:{labelled}|[ \t\u00a0]*[,;/|~][ \t\u00a0]*(?:\r?\n[ \t]*)?|[ \t\u00a0]+)"), r"(?!\d)(?!\.\d)"),
+                // a decimal comma: a comma alone does not separate the two numbers
+                pair(r"(?<![\d.,])", r"\d{1,3},\d{4,}",
+                     &format!(r"(?:{labelled}|[ \t\u00a0]*[;/|~][ \t\u00a0]*(?:\r?\n[ \t]*)?|,?[ \t\u00a0]+|,[ \t]*\r?\n[ \t]*)"),
+                     r"(?!\d)(?!,\d)"),
+            ],
+            degrees: rx(concat!(r"(?<![\d.,])(?:",
+                                r"%DEG%[ \t\u00a0]?[NSEWKGDB](?![^\W\d_])[ \t\u00a0]*(?:(?:[,;/|]|\r?\n)\s*)?%DEG%[ \t\u00a0]?[NSEWKGDB](?![^\W\d_])",
+                                r"|%BEFORE%%DEG%[ \t\u00a0]*(?:(?:[,;/|]|\r?\n)\s*)?%BEFORE%%DEG%(?!\d))")),
+        }
+    }
+}
+
+/// Both numbers can be a latitude and a longitude, in either order
+fn in_range(rx: &Rx, m: &M, c: &[char]) -> bool {
+    let value = |g: &str| rx.text(m, c, g).replace(',', ".").parse::<f64>().unwrap_or(0.0);
+    let (a, b) = (value("a"), value("b"));
+    a.min(b) <= 90.0 && a.max(b) <= 180.0
+}
+
+/// The places of `c` where `rx` finds two numbers in range
+fn pairs(rx: &Rx, c: &[char], out: &mut Vec<(usize, usize)>) {
+    let mut pos = 0;
+    while let Some(m) = rx.search_in(c, pos, c.len()) {
+        if in_range(rx, &m, c) {
+            out.push((m.start(), m.end()));
+            pos = m.end();
+        } else {
+            // the second number can be the first one of the next pair
+            pos = rx.named(&m, "a").map_or(m.end(), |x| x.1);
+        }
+    }
+}
+
+/// The end of a link without the punctuation of the sentence around it, and without a bracket that the link does not open
+fn link_end(c: &[char], start: usize, mut end: usize) -> usize {
+    let count = |x: char| c[start..end].iter().filter(|z| **z == x).count() as isize;
+    let mut over = [count(')') - count('('), count(']') - count('['), count('}') - count('{')];
+    while end > start {
+        let x = c[end - 1];
+        match ")]}".find(x) {
+            Some(i) if over[i] > 0 => over[i] -= 1,
+            _ if ".,;:!?'\u{2019}\u{2026}*~_".contains(x) => {}
+            _ => break,
+        }
+        end -= 1;
+    }
+    end
+}
+
+fn places(r: &Rules, c: &[char]) -> Vec<(usize, usize)> {
+    let mut out = Vec::new();
+    // a map link has a host with a dot and a path or a query behind it
+    if c.contains(&'.') && c.iter().any(|x| matches!(x, '/' | '?' | '#' | '%')) {
+        out.extend(r.map.find_iter(c).iter().map(|m| (m.start(), link_end(c, m.start(), m.end()))));
+        for m in r.link.find_iter(c) {
+            let mut inside = Vec::new();
+            pairs(&r.in_link, &c[m.start()..m.end()], &mut inside);
+            if !inside.is_empty() {
+                out.push((m.start(), link_end(c, m.start(), m.end())));
+            }
+        }
+    }
+    if c.windows(4).any(|w| w[3] == ':' && w[..3].iter().zip("geo".chars()).all(|(a, b)| a.to_ascii_lowercase() == b)) {
+        out.extend(r.geo.find_iter(c).iter().map(|m| (m.start(), link_end(c, m.start(), m.end()))));
+    }
+    if c.iter().filter(|x| uni::is_decimal(**x)).take(10).count() == 10 {
+        for rx in &r.pairs {
+            pairs(rx, c, &mut out);
+        }
+    }
+    if c.iter().any(|x| matches!(x, '\u{b0}' | '\u{ba}')) {
+        out.extend(r.degrees.find_iter(c).iter().map(|m| (m.start(), m.end())));
+    }
+    out
+}
+
+/// `s` with `label` in the place of every shared location, and their number; None when there is none
+pub fn mask(s: &str, label: &str) -> Option<(String, usize)> {
+    if OFF.with(|x| x.get()) {
+        return None;
+    }
+    let c = cv(s);
+    let mut found = RULES.with(|r| places(r, &c));
+    if found.is_empty() {
+        return None;
+    }
+    // places that overlap are one: a link and the coordinates that go on behind its end
+    found.sort();
+    let mut joined: Vec<(usize, usize)> = Vec::new();
+    for (a, b) in found {
+        match joined.last_mut() {
+            Some(x) if a < x.1 => x.1 = x.1.max(b),
+            _ => joined.push((a, b)),
+        }
+    }
+    let (mut out, mut pos) = (String::with_capacity(s.len()), 0);
+    for (a, b) in &joined {
+        out.extend(&c[pos..*a]);
+        out.push_str(label);
+        pos = *b;
+    }
+    out.extend(&c[pos..]);
+    Some((out, joined.len()))
+}
