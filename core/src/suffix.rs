@@ -216,9 +216,10 @@ const COPULA: &[Move] = &[("YDI", "YDI", At::Past), ("YmIŞ", "YmIş", At::Told)
                           ("sInIz", "sInIz", At::End), ("YIz", "YIz", At::End)];
 const QUESTION: &[Move] = &[("mI", "mI", At::Question)];
 /// written onto a case: `'deler` (they are at …), and after a dative, accusative, ablative or instrumental `de` (too): `'yede`.
-/// After the genitive that particle would read as the locative of a possessive (`'ında`).
+/// After the genitive that particle would read as the locative of a possessive (`'ında`). `de mi` (`'yedemi`, `'adamı`: to …
+/// too?) ends the chain: `'adamım` and `'adamlar` are words.
 const PLURAL_COPULA: &[Move] = &[("lAr", "lAr", At::End)];
-const TOO: &[Move] = &[("DA", "DA", At::End)];
+const TOO: &[Move] = &[("DA", "DA", At::End), ("DAmI", "DAmI", At::End)];
 const AFTER_PAST: &[Move] = &[("m", "m", At::End), ("n", "n", At::End), ("k", "k", At::End), ("nIz", "nIz", At::End),
                               ("lAr", "lAr", At::End), ("YsA", "YsA", At::Past)];
 const AFTER_TOLD: &[Move] = &[("YIm", "YIm", At::End), ("sIn", "sIn", At::End), ("YIz", "YIz", At::End),
@@ -255,8 +256,9 @@ fn moves(at: At, glued: bool) -> &'static [&'static [Move]] {
 /// this list stays as it is. Words that are also an ordinary suffix of a name (`de`, `den`, `in`, `ya`) are not on it.
 const WORDS: &[&str] = &[
     "aydın", "ayduk", "aysan", "aytun", "cami", "cici", "cide", "cin", "cindi", "cuda", "cuma", "çami", "deniz", "dik", "diler", "din",
-    "dün", "esin", "ince", "insan", "lice", "müdür", "nadir", "ne", "neyse", "sak", "sam", "san", "sen", "sina", "sizin", "takım", "tim",
-    "tin", "tüm", "tün", "yasin", "yüz", "ünaydın",
+    "dün", "esin", "ince", "insan", "lice", "müdür", "nadir", "ne", "nedir", "nedirler", "neler", "nesin", "nesiniz", "neydi", "neyim",
+    "neyiz", "neyken", "neymiş", "neyse", "sak", "sam", "san", "sen", "sina", "sizin", "takım", "tim", "tin", "tüm", "tün", "yasin", "yüz",
+    "ünaydın",
 ];
 
 /// The places of `s` where a match of the template `t` from `i` can end. A buffer letter stands exactly where the letter
@@ -367,8 +369,10 @@ fn upper(c: char) -> char {
 
 /// Chains that different stems write alike get one form. `'mı` is the question word, or `my …` as an object after a vowel;
 /// `'ımı` is the latter after a consonant, or an accusative with the question word: right after the label all are written as
-/// the question word. Further on `'yımı` is written as the possessive (`'ımı`).
+/// the question word. Further on `'yımı` is written as the possessive (`'ımı`). A third person possessive that the case
+/// after it takes in is written as nothing (an empty template) and goes first: what follows it is read as its neighbour.
 fn settle(chain: &mut Vec<&'static str>) {
+    chain.retain(|t| !t.is_empty());
     if chain.len() > 1 && matches!((chain[0], chain[1]), ("Jm", "YI") | ("YI", "mI")) {
         chain.splice(..2, ["mI"]);
     }
@@ -467,12 +471,13 @@ mod tests {
     fn every_stem_gives_every_chain_the_same_form() {
         let heads: [&[&'static str]; 15] = [&[], &["lAr"], &["Jm"], &["lAr", "Jm"], &["JmIz"], &["JnIz"], &["CIK", "Jm"], &["CI"], &["lI"],
                                     &["sIz"], &["lIK"], &["CI", "lIK"], &["gil"], &["CIm"], &["CAKIz"]];
-        let tails: [&[&'static str]; 36] = [&[], &["YA"], &["YI"], &["NIn"], &["DA"], &["DAn"], &["YlA"], &["CA"], &["DA", "ki"],
+        let tails: [&[&'static str]; 40] = [&[], &["YA"], &["YI"], &["NIn"], &["DA"], &["DAn"], &["YlA"], &["CA"], &["DA", "ki"],
                                     &["NIn", "ki"], &["DA", "ki", "lAr", "DAn"], &["NIn", "ki", "nA"], &["YDI"], &["YmIş"], &["YsA"],
                                     &["Yken"], &["DIr"], &["sIn"], &["sInIz"], &["YIz"], &["YDI", "m"], &["YmIş", "lAr"],
                                     &["DA", "YDI"], &["YlA", "DIr"], &["DA", "YIm"], &["DAn", "YIm"], &["DA", "mI"], &["DAn", "YIz"],
                                     &["DA", "ki", "mI"], &["DA", "lAr"], &["YA", "DA"], &["YI", "DA"], &["DAn", "DA"], &["YlA", "DA"],
-                                    &["YI", "mI"], &["DAn", "lAr"]];
+                                    &["YI", "mI"], &["DAn", "lAr"], &["YA", "DAmI"], &["YI", "DAmI"], &["DAn", "DAmI"],
+                                    &["YlA", "DAmI"]];
         let mut stems = Vec::new();
         for vowel in "aeıioöuü".chars() {
             for (open, hard) in [(true, false), (false, false), (false, true)] {
