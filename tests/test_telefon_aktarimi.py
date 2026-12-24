@@ -573,5 +573,48 @@ class NotReadProperly(Base):
         self.assertIn("nothing was written", err)
 
 
+class DayPartBeforeTheTime(Base):
+    """CLDR tr "hm": "a h:mm" (a Turkish phone on the 12-hour clock). No real export of it was seen."""
+
+    def times(self, text):
+        msgs, unparsed = wa2md.parse(wa2md.decode(text.encode("utf-8")))
+        self.assertEqual(unparsed, [])
+        return [m["dt"].strftime("%d.%m %H:%M") for m in msgs]
+
+    def test_android_and_ios(self):
+        stamps = ("3.11.2026 ÖÖ 12:05", "3.11.2026 ÖÖ 9:05", "3.11.2026 ÖS 12:05", "3.11.2026 ÖS 1:05")
+        want = ["03.11 00:05", "03.11 09:05", "03.11 12:05", "03.11 13:05"]
+        self.assertEqual(self.times(lines(*stamps)), want)
+        self.assertEqual(self.times("".join(f"[{s}:07] Brin Tamsel: x\n" for s in stamps)), want)
+        self.assertEqual(self.times(lines("3.11.2026, öö\u00a09:05", "3.11.2026, ös\u202f1:05")), want[1::2])
+
+    def test_day_comes_first_when_nothing_else_says_so(self):
+        self.assertEqual(self.times(lines("3.11.2026 ÖS 1:05")), ["03.11 13:05"])
+
+    def test_one_shape_per_file(self):
+        text = lines("3.11.2026 ÖÖ 9:05") + "[28.04.2020 ÖS 1:05:00] Odalys Fenwick: pasted\n" + lines("3.11.2026 ÖS 1:05")
+        msgs, _ = wa2md.parse(text)
+        self.assertEqual(len(msgs), 2)
+        self.assertEqual(len(msgs[0]["lines"]), 2)
+
+    def test_the_whole_run(self):
+        inp = self.folder("in", {"WhatsApp Chat with Brin Tamsel.txt": lines("3.11.2026 ÖÖ 9:05", "13.11.2026 ÖS 1:05")})
+        code, out, err, md, _ = self.run_tool(inp)
+        self.assertEqual(code, 0)
+        self.assertIn("2 messages", out)
+        self.assertIn("**Brin Tamsel** 13:05", md)
+
+    def test_a_pasted_line_in_a_24_hour_chat_stays_text_and_masked(self):
+        # as before: a unit of its own would take "wifi password" for the sender and leave the secret without it
+        text = ("14.11.2026 09:00 - Brin Tamsel: note\n"
+                "14.11.2026 ÖS 1:05 - wifi password: Xk92!abQz\n"
+                "14.11.2026 09:05 - Harriet Plimm: ok\n")
+        inp = self.folder("in", {"WhatsApp Chat with Brin Tamsel.txt": text})
+        code, out, err, md, _ = self.run_tool(inp, anon=True)
+        self.assertEqual(code, 0)
+        self.assertNotIn("Xk92", md)
+        self.assertIn("- Message count: 2\n", md)
+
+
 if __name__ == "__main__":
     unittest.main()
