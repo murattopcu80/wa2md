@@ -227,6 +227,31 @@ fn a_long_line_of_links_and_parameters_takes_linear_time() {
     println!("long line with masks: {} characters in {took:?}", text.len());
     assert_eq!(out, "https://a.com/[plaka]?b=1 https://a.com?b=2 ".repeat(1000));
     assert!(took.as_secs() < 5, "{took:?}");
+    // many removals behind a long stretch of characters that stand inside a number, and behind a digit: four times the
+    // text takes about four times the time (sixteen times when each removal looks at the whole line; the best of three)
+    let lines: [(&str, fn(usize) -> String); 2] = [
+        ("behind slashes", |n| format!("https://a.com?b={}{}", "/".repeat(8000 * n), "&igsh=".repeat(1375 * n))),
+        ("behind a digit", |n| format!("https://a.com?b=1{}", "&igsh=".repeat(2625 * n))),
+    ];
+    let mut slow = Vec::new();
+    for (name, line) in lines {
+        let [small, large] = [1, 4].map(|n| {
+            let text = line(n);
+            (0..3).map(|_| {
+                let t = std::time::Instant::now();
+                let out = one(&text);
+                let took = t.elapsed();
+                assert_eq!(out, text.replace("&igsh=", ""), "{name}");
+                took
+            }).min().unwrap()
+        });
+        let times = large.as_secs_f64() / small.as_secs_f64();
+        println!("removals {name}: {} characters in {small:?}, {} in {large:?}, {times:.1} times", line(1).len(), line(4).len());
+        if times >= 8.0 {
+            slow.push(format!("{name}: {small:?}, four times the text {large:?}, {times:.1} times"));
+        }
+    }
+    assert!(slow.is_empty(), "not linear: {slow:?}");
 }
 
 /// Review finding 4
@@ -243,20 +268,93 @@ fn nested_links_odd_values_and_learned_names() {
     assert_eq!(now[1], old[1]);
 }
 
+/// Issue #47: the removal leaves nothing that it would remove from its own output in a second run
+#[test]
+fn a_second_run_finds_nothing_more() {
+    let cases = [
+        // a `?` behind a removed value would open the next query
+        ("https://example.com/s?igsh=abc?fbclid=x", "https://example.com/s"),
+        ("https://example.com/s?fbclid=x'y?igsh=z", "https://example.com/s'y"),
+        ("https://example.com/s?igsh=abc/?fbclid=x?gclid=y bak", "https://example.com/s/ bak"),
+        ("https://example.com/s?igsh=abc'?b=2?fbclid=x", "https://example.com/s'?b=2?fbclid=x"),
+        // a value with other text stays only for a parameter behind it that stays
+        ("https://example.com/s?fbclid=x'y&igsh=z", "https://example.com/s'y"),
+        ("https://example.com/s?igsh=abc?b=2&fbclid=x", "https://example.com/s?b=2"),
+        ("https://example.com/s?fbclid=x'y&gclid=z?b=2", "https://example.com/s'y?b=2"),
+        ("https://example.com/s?fbclid=x'y&igsh=z&b=2", "https://example.com/s?fbclid=x'y&b=2"),
+        // the label of a mask that went on behind the value
+        ("https://youtu.be/x?si=abc-Naime Xandor", "https://youtu.be/x?si=abc-Kişi 1"),
+        ("https://youtu.be/x?si=abc\u{200b}TR33 0006 1005 1978 6457 8413 26", "https://youtu.be/x?si=abc\u{200b}[iban]"),
+        ("https://youtu.be/x?si=abc\u{200b}0532 000 00 00", "https://youtu.be/x?si=abc\u{200b}[telefon]"),
+    ];
+    let both: Vec<(&str, &str)> = cases.iter().flat_map(|(i, want)| [(*i, *want), (*want, *want)]).collect();
+    check(&both);
+}
+
+/// The reply of a masked tab round over these messages, one row each
+fn round(texts: &[String]) -> Value {
+    let rows: Vec<Value> = texts.iter().enumerate().map(|(i, t)| {
+        json!({"id": format!("3EB0{i:012}"), "system": null, "out": false, "stamp": format!("[10:{i:02}, 20.12.2026] Naime Xandor: "),
+               "meta": format!("10:{i:02}"), "author": "Naime Xandor", "text": t, "quote": null, "deleted": false,
+               "forwarded": false, "media": [], "divider": null})
+    }).collect();
+    call(json!({"op": "tab_round", "rows": rows, "chat": "Deneme Grubu", "today": "2026-12-21", "lang": "tr", "packs": ["tr"],
+                "opts": {}, "select": {}}))
+}
+
+fn round_texts(r: &Value) -> Vec<String> {
+    let msgs = r["chat"]["msgs"].as_array().unwrap_or_else(|| panic!("no chat: {r}"));
+    msgs.iter().map(|m| m["parts"][0][1].as_str().unwrap().to_string()).collect()
+}
+
+/// Issue #47: a removal does not bring the digits on its two sides together: they would be one long number, which the tab
+/// round masks. The `?` or `&` of the removed parameter stays between them.
+#[test]
+fn a_removal_brings_no_numbers_together() {
+    let cases = [
+        ("https://example.com/ilan/123456?igsh=abc 10.30", "https://example.com/ilan/123456? 10.30"),
+        ("https://example.com/ilan/123456?igsh=abc&fbclid=x 10.30", "https://example.com/ilan/123456? 10.30"),
+        ("https://example.com/s?a=123456&igsh=abc 10.30", "https://example.com/s?a=123456& 10.30"),
+        ("https://example.com/ilan/123456?igsh=abc(10.30)", "https://example.com/ilan/123456?(10.30)"),
+        ("https://example.com/ilan/123456/?igsh=abc 10.30", "https://example.com/ilan/123456/? 10.30"),
+        // nothing to keep apart
+        ("https://example.com/ilan/123456?igsh=abc", "https://example.com/ilan/123456"),
+        ("https://example.com/ilan/123456?igsh=abc saat 10.30", "https://example.com/ilan/123456 saat 10.30"),
+        ("https://example.com/ilan?igsh=abc 10.30", "https://example.com/ilan 10.30"),
+    ];
+    let texts: Vec<String> = cases.iter().map(|x| x.0.to_string()).collect();
+    let want: Vec<&str> = cases.iter().map(|x| x.1).collect();
+    assert_eq!(round_texts(&round(&texts)), want);
+    let both: Vec<(&str, &str)> = cases.iter().flat_map(|(i, want)| [(*i, *want), (*want, *want)]).collect();
+    check(&both);
+}
+
+/// The numbers of a text: the digits of each stretch of digits, blanks and `().-/`
+fn numbers(s: &str) -> Vec<String> {
+    s.split(|c: char| !(c.is_ascii_digit() || c.is_whitespace() || "().-/\u{200b}\u{2013}".contains(c)))
+        .map(|x| x.chars().filter(char::is_ascii_digit).collect::<String>()).filter(|x| !x.is_empty()).collect()
+}
+
 /// Texts of links, parameters, secrets and separators in random order (env TRACKING_SEED=<n> for another walk): the output
 /// is the one of the masking alone with characters taken out, nothing it masks is readable, and its masks outside the
-/// parameters are all there.
+/// parameters are all there. No ordinary parameter or path is deleted, no number is made of two, a second run removes
+/// nothing more, and a tab round over the same messages masks no number that it would not mask without the removal.
 #[test]
 fn random_texts_are_masked_as_before_outside_the_parameters() {
     let hex = "0a".repeat(16);
     let (long, param) = (format!("?a={TOKEN}"), format!("?gclid={TOKEN}"));
     let links = ["https://example.com/s", "https://example.org/Xandor", "www.example.com/5", "https://youtu.be/x",
-                 "https://a.example.com/?u=https://example.org/", "example.com/7"];
+                 "https://a.example.com/?u=https://example.org/", "example.com/7", "https://example.com/ilan/123456"];
     let params = ["?igsh=abc", "&fbclid=x1", "?a=12&igsh=abc", "&igsh=", param.as_str(), "&si=34", "?igsh=905320000000", "?igsh=Xandor",
                   "&igsh=parola", "?gclid=kod", "?mc_eid=naime@ornek.com", "?fbclid=x'y", "&igsh=Bearer"];
-    let others = ["&b=2", long.as_str(), "?token=abc"];
+    let others = ["&b=2", long.as_str(), "?token=abc", "&page=7"];
     let secrets = ["0532 000 00 00", "TR33 0006 1005 1978 6457 8413 26", "34 ABC 123", TOKEN, "naime@ornek.com", "Xandor",
-                   "Naime Xandor", "\u{15f}ifre: Zorlu61ab", "Bearer aaaabbbbcccc1234", "kod 482913", hex.as_str(), "@Tavro", "482913"];
+                   "Naime Xandor", "\u{15f}ifre: Zorlu61ab", "Bearer aaaabbbbcccc1234", "kod 482913", hex.as_str(), "@Tavro", "482913",
+                   "10.30", "2026 10 30"];
+    // what no tracking parameter is: it stays wherever the masking alone leaves it (a link without a scheme can be glued
+    // to a value, as its letters and dots are those of a value)
+    let ordinary = ["https://example.com/s", "https://example.org/", "https://youtu.be/x", "/ilan/123456", "?u=https://example.org/",
+                    "b=2", "?a=", "token=", "page=7"];
     let seps = [" ", " ", ",", ":", "/", ".", "'", "&", "#", "?", "\u{1f447}", "\u{2013}", "\n", "(", ")", "\u{200b}", "=", "-", "", ""];
     let raw = ["0532 000 00 00", "0006 1005", "34 ABC 123", TOKEN, "naime@ornek.com", "Xandor", "Naime", "Zorlu61ab", "aaaabbbb",
                "482913", hex.as_str(), "Tavro"];
@@ -270,7 +368,7 @@ fn random_texts_are_masked_as_before_outside_the_parameters() {
         seed ^= seed << 17;
         ((seed.wrapping_mul(0x2545_F491_4F6C_DD1D) >> 33) % n as u64) as usize
     };
-    let (mut wrong, mut shorter, mut all) = (Vec::new(), 0, 0);
+    let (mut wrong, mut shorter, mut all, mut rounds, mut again) = (Vec::new(), 0, 0, 0, 0);
     for _ in 0..500 {
         // a text, and how many secrets stand glued to a value, so that they are a part of it
         let made: Vec<(String, usize)> = (0..12).map(|_| {
@@ -290,6 +388,33 @@ fn random_texts_are_masked_as_before_outside_the_parameters() {
         }).collect();
         let texts: Vec<String> = made.iter().map(|x| x.0.clone()).collect();
         let (now, old) = (chat(&texts).0, before(&texts).0);
+        // the removal run again over its own output
+        // (where masking the output again leaves it as it is, so that the removal sees its own output)
+        for (((t, out), a), b) in texts.iter().zip(&now).zip(&chat(&now).0).zip(&before(&now).0) {
+            if out != b {
+                continue;
+            }
+            again += 1;
+            if a != b {
+                wrong.push(format!("a second run removes more: {t:?}\n    masked  {b:?}\n    removed {a:?}"));
+            }
+        }
+        // the tab round, which masks long numbers after the masking: none more than without the removal. A tab round masks a
+        // message line by line, so a line cannot see the number that the next one starts with: one line per message here.
+        let lines: Vec<String> = texts.iter().map(|t| t.replace('\n', " ")).collect();
+        let tab = round(&lines);
+        wa2md_core::engine::tracking::off_for_test(true);
+        let tab_off = round(&lines);
+        wa2md_core::engine::tracking::off_for_test(false);
+        if tab["state"] == "new" && tab_off["state"] == "new" {
+            rounds += 1;
+            for ((t, a), b) in lines.iter().zip(round_texts(&tab)).zip(round_texts(&tab_off)) {
+                let cleared = |s: &str| s.matches("[no]").count() + s.matches("[gizlendi]").count();
+                if cleared(&a) > cleared(&b) {
+                    wrong.push(format!("the tab round masks a number more: {t:?}\n    masked  {b:?}\n    removed {a:?}"));
+                }
+            }
+        }
         for (((t, glued), a), b) in made.iter().zip(&now).zip(&old) {
             all += 1;
             shorter += (a.len() < b.len()) as usize;
@@ -300,13 +425,23 @@ fn random_texts_are_masked_as_before_outside_the_parameters() {
                 "readable"
             } else if labels.iter().any(|(l, from)| count(a, l) + glued + from.iter().map(|p| count(t, p)).sum::<usize>() < count(b, l)) {
                 "a mask outside a parameter is missing"
+            } else if ordinary.iter().any(|x| count(a, x) < count(b, x)) {
+                "an ordinary part is gone"
+            } else if numbers(a).iter().any(|x| numbers(b).iter().all(|y| !y.contains(x.as_str()))) {
+                "two numbers are brought together"
             } else {
                 continue;
             };
             wrong.push(format!("{why}: {t:?}\n    masked  {b:?}\n    removed {a:?}"));
         }
     }
-    println!("random texts: {all}, with a removal {shorter}, wrong {}", wrong.len());
-    assert!(wrong.is_empty(), "{} of {all}:\n{}", wrong.len(), wrong[..wrong.len().min(12)].join("\n"));
+    println!("random texts: {all}, with a removal {shorter}, run again {again}, tab rounds {rounds} of 500, wrong {}", wrong.len());
+    let mut kinds = std::collections::BTreeMap::new();
+    for w in &wrong {
+        *kinds.entry(w.split([':', '\n']).next().unwrap_or("")).or_insert(0) += 1;
+    }
+    assert!(wrong.is_empty(), "{} of {all} {kinds:?}:\n{}", wrong.len(), wrong[..wrong.len().min(12)].join("\n"));
     assert!(shorter * 2 > all, "{shorter} of {all}");
+    assert!(rounds * 2 > 500, "{rounds} tab rounds");
+    assert!(again * 2 > all, "{again} of {all} run again");
 }

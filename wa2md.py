@@ -143,10 +143,43 @@ MSG = {
                        "tr": "'{path}' klasöründe sohbet (.txt) dosyası bulunamadı."},
     "no_chat_in_input": {"en": "no chat (.txt) file found.", "tr": "sohbet (.txt) dosyası bulunamadı."},
     "input_missing": {"en": "Input not found: {path}", "tr": "Girdi bulunamadı: {path}"},
-    "input_not_zip": {"en": "Unsupported file (zip expected): {path}",
-                      "tr": "Desteklenmeyen dosya (zip bekleniyordu): {path}"},
+    "input_not_zip": {"en": "Unsupported file (zip or .json expected): {path}",
+                      "tr": "Desteklenmeyen dosya (zip ya da .json bekleniyordu): {path}"},
     "no_zip_or_dir": {"en": "no zip or chat folder found in '{path}'.",
                       "tr": "'{path}' içinde zip veya sohbet klasörü bulunamadı."},
+    "json_file": {"en": "the JSON file", "tr": "JSON dosyası"},
+    "json_bad_json": {"en": "{path}: not valid JSON.", "tr": "{path}: geçerli bir JSON değil."},
+    "json_telegram": {"en": "{path}: the Telegram format of WhatsApp-Chat-Exporter is not read; export again with --json "
+                            "and without --telegram.",
+                      "tr": "{path}: WhatsApp-Chat-Exporter'ın Telegram biçimi okunmaz; --telegram olmadan, --json ile "
+                            "yeniden dışa aktar."},
+    "json_not_exporter": {"en": "{path}: not the JSON of WhatsApp-Chat-Exporter (--json); no other JSON is read here "
+                                "(wa-bundle-*.json: wa2md-web import).",
+                          "tr": "{path}: WhatsApp-Chat-Exporter'ın JSON'u (--json) değil; burada başka JSON okunmaz "
+                                "(wa-bundle-*.json: wa2md-web import)."},
+    "json_no_messages": {"en": "{path}: no chat in it has a message.", "tr": "{path}: içindeki hiçbir sohbette mesaj yok."},
+    "json_read": {"en": "JSON of WhatsApp-Chat-Exporter: {chats} chat(s), {n} messages; {empty} chat(s) without messages "
+                        "skipped.",
+                  "tr": "WhatsApp-Chat-Exporter JSON'u: {chats} sohbet, {n} mesaj; mesajı olmayan {empty} sohbet atlandı."},
+    "json_unsupported": {"en": "{n} message(s) of kinds that are not read stand in the output as \"unsupported message\" "
+                               "({kinds}).",
+                         "tr": "okunmayan türdeki {n} mesaj çıktıda \"unsupported message\" olarak duruyor ({kinds})."},
+    "json_fields": {"en": "{n} detail(s) of messages in fields this version does not know were left out{names}",
+                    "tr": "mesajların bu sürümün bilmediği alanlardaki {n} ayrıntısı dışarıda bırakıldı{names}"},
+    "json_media_outside": {"en": "{n} media path(s) point outside the export folder: not read.",
+                           "tr": "{n} medya yolu dışa aktarım klasörünün dışını gösteriyor: okunmadı."},
+    "json_damaged": {"en": "{n} message(s) or field(s) of the JSON are damaged: left out.",
+                     "tr": "JSON'daki {n} mesaj ya da alan bozuk: dışarıda bırakıldı."},
+    "json_no_time": {"en": "{n} message(s) have no clock time: shown in UTC.",
+                     "tr": "{n} mesajın saati yok: UTC olarak gösterildi."},
+    "json_beside_chat": {"en": "{n} JSON file(s) of WhatsApp-Chat-Exporter beside the chat were not read. To convert one, "
+                               "give the .json file itself.",
+                         "tr": "sohbetin yanındaki {n} WhatsApp-Chat-Exporter JSON dosyası okunmadı. Dönüştürmek için "
+                               ".json dosyasının kendisini ver."},
+    "chats_unread": {"en": "{n} more file(s) with a chat in this input were not read{names}. To convert one, give it (or its "
+                           "folder) as an input of its own.",
+                     "tr": "bu girdide sohbet içeren {n} dosya daha var, okunmadı{names}. Dönüştürmek için onu (ya da "
+                           "klasörünü) ayrı bir girdi olarak ver."},
     "not_a_zip": {"en": "{who} is not a valid zip file.", "tr": "{who} geçerli bir zip dosyası değil."},
     "unexpected": {"en": "unexpected error ({kind}); for details the user must run with --no-anonymize.",
                    "tr": "beklenmeyen hata ({kind}); ayrıntı için kullanıcı --no-anonim ile çalıştırmalı."},
@@ -190,6 +223,18 @@ MSG = {
                               "tr": "--chat-file ile verilen dosya bu girdide yok."},
     "other_format": {"en": "{n} line(s) in another export format are part of the message they were pasted into.",
                      "tr": "başka bir dışa aktarım biçimindeki {n} satır, içine yapıştırıldığı mesajın parçası sayıldı."},
+    "not_read": {"en": "THE CHAT WAS NOT READ PROPERLY: {n} line(s) in another export format outnumber the {own} "
+                       "line(s) in the format of the first message line, which decides the format of the file; the {n} "
+                       "line(s) are only text inside other messages, and names in them can still be readable. Look at the top of the .txt: if the first message "
+                       "line is a note or a pasted line, remove it in a copy and convert the copy; if two exports stand "
+                       "in one file, convert them one by one.",
+                 "tr": "SOHBET DOĞRU OKUNMADI: başka bir dışa aktarım biçimindeki {n} satır, ilk mesaj satırının "
+                       "biçimindeki {own} satırdan çok. Dosyanın biçimini ilk mesaj satırı belirler; o {n} satır başka "
+                       "mesajların içinde yalnız metin olarak duruyor, içlerindeki adlar okunur kalmış olabilir. .txt dosyasının başına bak: ilk mesaj satırı not "
+                       "ya da yapıştırılmış bir satırsa bir kopyasında onu sil ve kopyayı dönüştür; tek dosyada iki "
+                       "dışa aktarım duruyorsa ayrı ayrı dönüştür."},
+    "no_sender": {"en": "no message with a sender was found: nothing was written.",
+                  "tr": "gönderenli hiçbir mesaj bulunamadı: hiçbir şey yazılmadı."},
     "day_month": {"en": "day/month", "tr": "gün/ay"},
     "month_day": {"en": "month/day", "tr": "ay/gün"},
     "dates_conflict": {"en": "the dates disagree: {dmy} date(s) only work as day/month, {mdy} only as month/day; read "
@@ -204,6 +249,11 @@ MSG = {
                                  "other way round. Check the dates.",
                            "tr": "tarihler {order} olarak okundu, ama mesajlar böyle öteki sıradakinden daha çok geriye "
                                  "gidiyor. Tarihleri denetle."},
+    "jumps_back": {"en": "{n} large jump(s) back in time (more than {days} days), the first to {date}: the .txt may hold "
+                         "pasted older lines, which are read as messages of their own. Check the chat around these dates.",
+                   "tr": "zamanda {n} büyük geri sıçrama ({days} günden fazla), ilki {date} tarihine: .txt içinde "
+                         "yapıştırılmış eski satırlar olabilir, bunlar ayrı mesaj olarak okunur. Bu tarihlerin "
+                         "çevresini denetle."},
     "dates_invalid": {"en": "{n} record(s) with an invalid date.", "tr": "tarihi geçersiz {n} kayıt."},
     "dates_invalid_kept": {"en": "{n} record(s) with an invalid date are not messages of their own: their text is kept "
                                  "in the message before them (at the top when there is none). Check these dates.",
@@ -223,6 +273,8 @@ MSG = {
     # ---- per-chat summary (stdout) ----
     "summary": {"en": "[{shown}] {real} messages, {copied} media copied, {missing} media missing -> {path}",
                 "tr": "[{shown}] {real} mesaj, {copied} medya kopyalandı, {missing} medya eksik -> {path}"},
+    "summary_days": {"en": "   first {first}, last {last}: compare the number of messages and these dates with the phone",
+                     "tr": "   ilk {first}, son {last}: mesaj sayısını ve bu tarihleri telefonla karşılaştır"},
     "packs_auto": {"en": "   Language packs (auto, from the chat text): {codes} - {n} of {total}",
                    "tr": "   Dil paketleri (otomatik, sohbet metninden): {codes} - {total} paketten {n}"},
     "attach_warn": {"en": "   WARNING: attachments: {c} copied, manual check needed ({cd}); {s} not copied ({sd}) -> {path}",
@@ -416,8 +468,10 @@ MSG = {
                          "seçilir) ya da en, tr, en,tr gibi bir liste; ortam değişkeni WA2MD_PACKS"},
     "help_description": {"en": "Converts WhatsApp chat exports to Markdown.",
                          "tr": "WhatsApp sohbet dışa aktarımını Markdown'a çevirir."},
-    "help_inputs": {"en": "zip, extracted folder, or a folder containing zips",
-                    "tr": "zip, çıkarılmış klasör veya zip'lerin bulunduğu klasör"},
+    "help_inputs": {"en": "zip, extracted folder, a folder containing zips, or the JSON of WhatsApp-Chat-Exporter "
+                          "(.json, or a folder or zip with it)",
+                    "tr": "zip, çıkarılmış klasör, zip'lerin bulunduğu klasör ya da WhatsApp-Chat-Exporter JSON'u "
+                          "(.json veya onu içeren klasör ya da zip)"},
     "help_out": {"en": "output folder", "tr": "çıktı klasörü"},
     "help_only": {"en": 'chat name filter, comma-separated: "ali,veli"',
                   "tr": 'sohbet adı filtresi, virgülle: "naime,mehmet"'},
@@ -736,13 +790,21 @@ INVISIBLE = re.compile("[\u200e\u200f\u202a-\u202e\ufeff]")
 DATE = r"(?:(\d{4})[./-](\d{1,2})[./-](\d{1,2})|(\d{1,2})[./-](\d{1,2})[./-](\d{2,4}))"
 
 
+# A message that much older than the one before it is worth a warning: it can be a pasted line of the file's own
+# format, which nothing tells apart from a message. A true export steps back less: a clock change is hours, and
+# WhatsApp keeps a message it cannot deliver for up to 30 days (https://www.whatsapp.com/legal/privacy-policy).
+BACK_LIMIT = dt.timedelta(days=30)
+
+
 def _build_export():
     """Reading an export with the active pack: time markers of a message line, chat-name strip patterns (the words
     are the same in every pack set). Attachment and omitted-media markers are the core's (split_line)."""
     global TIME, ANDROID_RE, IOS_RE, STRIP_NAME, _PM
-    TIME = r"(\d{1,2})[:.](\d{2})(?:[:.](\d{2}))?(?:\s*(" + _P.ampm + "))?"
-    ANDROID_RE = re.compile(r"^" + DATE + r",?\s+" + TIME + r"\s+-\s+(.*)$")
-    IOS_RE = re.compile(r"^\[" + DATE + r",?\s+" + TIME + r"\]\s*(.*)$")
+    # the day part stands after the time ("9:05 PM") or, group ap0, before it (Turkish, CLDR "a h:mm": "ÖS 1:05")
+    TIME = (r"(?:(?P<ap0>" + _P.ampm + r")\s*)?(\d{1,2})[:.](\d{2})(?:[:.](\d{2}))?"
+            r"(?(ap0)|(?:\s*(?P<ap>" + _P.ampm + "))?)")
+    ANDROID_RE = re.compile(r"^" + DATE + r",?\s+" + TIME + r"\s+-\s+(?P<rest>.*)$")
+    IOS_RE = re.compile(r"^\[" + DATE + r",?\s+" + TIME + r"\]\s*(?P<rest>.*)$")
     STRIP_NAME = list(_P.strip_name)
     _PM = re.compile(_P.pm)
 
@@ -780,6 +842,9 @@ class Export:
     def __init__(self, label, txt_name, txt_bytes, files):
         self.label = label          # zip/klasor adi (uzantisiz)
         self.txts = None            # what pick_txt did with the other .txt files of the input
+        self.chat = None            # wa2md_json.Chat: the messages are read already, there is no txt
+        self.jsons = 0              # exporter JSON files of the input that were not read
+        self.read = set()           # the chat file itself (see report_unread)
         self.txt_name = txt_name
         self.txt_bytes = txt_bytes
         self.files = files          # {nfc(basename): (size, opener)}
@@ -806,9 +871,10 @@ def line_shape(m):
     these are the same on every line of a file: Android or iOS, the separators of date and time, the comma, position
     and number of digits of the year, whether there are seconds and AM/PM. Not fixed, because they change with the
     value: one or two digits of day, month and hour, and which of AM and PM."""
-    head = m.string[:m.start(11)]
-    if m.group(10):
-        head = head[:m.start(10)] + "AP" + head[m.end(10):]
+    head = m.string[:m.start("rest")]
+    part = "ap0" if m.group("ap0") else "ap"
+    if m.group(part):
+        head = head[:m.start(part)] + "AP" + head[m.end(part):]
     return re.sub(r"\d+", lambda n: str(max(2, len(n.group()))), " ".join(head.split()))
 
 
@@ -890,72 +956,285 @@ def safe_zip_name(raw):
     return parts[-1]
 
 
-def load_zip(path, chat_file=None):
+def _json_reader():
+    """wa2md_json, loaded only when a JSON turns up. It imports this module: as a script, the running one."""
+    sys.modules.setdefault("wa2md", sys.modules[__name__])
+    import wa2md_json
+    return wa2md_json
+
+
+def find_jsons(entries):
+    """The JSON files of WhatsApp-Chat-Exporter among the files of an input, told by their content -> (those to read,
+    number of those left alone). entries as in split_chats. Where a .txt with message lines lies in the same folder or
+    above, the input is a phone export: a JSON in it is an attachment or stands beside it."""
+    found = [e for e in entries if e[1].lower().endswith(".json") and _json_reader().is_export(e[3])]
+    if not found:
+        return [], 0
+    depth = lambda e: e[0].count("/") + 1 if e[0] else 0
+    top = min(map(depth, found))
+    if any(depth(e) <= top and has_messages(e) for e in entries):
+        return [], len(found)
+    read = [e for e in found if depth(e) == top]
+    return read, len(found) - len(read)
+
+
+def has_messages(entry):
+    """Is this file a .txt with message lines?"""
+    if not entry[1].lower().endswith(".txt"):
+        return False
+    with entry[3]() as fh:
+        return scan_txt(decode(fh.read()))[0] > 0
+
+
+def load_json(path, args, ref, zipped=None):
+    """JSON of WhatsApp-Chat-Exporter -> [Export], one per chat with messages; says what was not read. zipped: see
+    wa2md_json.read_json."""
+    reader, red = _json_reader(), redact_console(args)
+    who = ref if red else os.path.basename(path)
+
+    def refuse(code):
+        text = {"bad_json": lambda p: t("json_bad_json", path=p), "telegram": lambda p: t("json_telegram", path=p),
+                "not_exporter": lambda p: t("json_not_exporter", path=p),
+                "no_messages": lambda p: t("json_no_messages", path=p)}[code]
+        e = ValueError(text(path))
+        e.red = text(t("json_file"))
+        return e
+
+    try:
+        r = reader.read_json(path, anonymize=getattr(args, "anonim", True), zipped=zipped)
+    except reader.JsonInputError as e:
+        raise refuse(e.code) from None
+    if not r.chats:
+        raise refuse("no_messages")
+    print(f"[{who}] " + t("json_read", chats=len(r.chats), n=r.messages, empty=r.skipped_empty))
+    unknown, fields = sum(r.unknown.values()), sum(r.unread_fields.values())
+    for n, text in ((unknown, t("json_unsupported", n=unknown, kinds=", ".join(f"{k}: {v}" for k, v in sorted(r.unknown.items())))),
+                    (fields, t("json_fields", n=fields, names="." if red else ": " + ", ".join(sorted(r.unread_fields)))),
+                    (r.media_outside, t("json_media_outside", n=r.media_outside)),
+                    (r.damaged, t("json_damaged", n=r.damaged)),
+                    (r.no_time, t("json_no_time", n=r.no_time))):
+        if n:
+            print(f"{t('warn')} [{who}]: {text}", file=sys.stderr)
+    for c in r.chats:
+        c.export.chat = c
+        c.export.read = r.read | {path if zipped else nfc(os.path.realpath(path))}
+    return [c.export for c in r.chats]
+
+
+def by_name(entries):
+    """{name: (size, opener)} of the files of one chat; entries as in split_chats. The first file of a name counts, but a
+    .txt without message lines never hides one with them."""
+    files = {}
+    for e in entries:
+        if e[1] not in files or has_messages(e):
+            files[e[1]] = e[2:]
+    return files
+
+
+def report_unread(who, entries, exports, args, root=None):
+    """Names what looks like a chat in an input and was neither converted nor is an attachment of a chat that was:
+    .txt files and JSON of the exporter (that one beside a phone export: see report_input). entries: as in split_chats;
+    root: the folder they lie in, None for a zip."""
+    read = set().union(*(x.read for x in exports), *({f[1] for f in x.files.values()} for x in exports))
+    phone = any(x.chat is None for x in exports)
+    chats, other = [], []
+    for e in entries:
+        name, ext = (e[0] + "/" + e[1]).lstrip("/"), os.path.splitext(e[1])[1].lower()
+        if ext not in (".txt", ".json") or e[1].startswith("._") or e[3] in read:       # "._x": written by macOS
+            continue
+        if (nfc(os.path.realpath(os.path.join(root, name))) if root else name) in read:
+            continue
+        if ext == ".txt":
+            try:
+                chat = has_messages(e)
+            except Exception:  # noqa: BLE001 - damaged or encrypted: it must not stop the chats that were read
+                chat = False
+            (chats if chat else other).append(name)
+        elif not phone and _json_reader().is_export(e[3]):
+            chats.append(name)
+    shown = lambda names: "" if redact_console(args) else ": " + ", ".join(sorted(names))
+    for names, text in ((chats, t("chats_unread", n=len(chats), names=shown(chats))),
+                        (other, t("txt_other", n=len(other), names=shown(other)))):
+        if names:
+            print(f"{t('warn')} [{who}]: {text}", file=sys.stderr)
+
+
+def split_chats(entries):
+    """An input with several chats, each in a folder of its own -> [(folder, its files, files outside the chat
+    folders)], else []. entries: [(folder, name, size, opener)]. A chat folder directly holds a .txt with message
+    lines that no other chat sends as an attachment. Chat folders inside one another are several files of one export as
+    far as anyone can tell: pick_txt then reads one and names the others - unless two of the files have the same name,
+    which one export cannot hold."""
+    txts = [e for e in entries if e[1].lower().endswith(".txt")]
+    if len({e[0] for e in txts}) < 2:
+        return []
+    found, sent = [], set()
+    for folder, name, _, opener in txts:
+        with opener() as fh:
+            count, names = scan_txt(decode(fh.read()))
+        if count:
+            found.append((folder, name.lower()))
+            sent |= names - {name.lower()}
+    found = [(d, n) for d, n in found if n not in sent or _is_plain_name(n)]
+    folders = sorted({d for d, _ in found})
+    inside = lambda d, top: d == top or not top or d.startswith(top + "/")
+    nested = any(a != b and inside(a, b) for a in folders for b in folders)
+    if len(folders) < 2 or (nested and len({n for _, n in found}) == len(found)):
+        return []
+    own = {}
+    for e in entries:
+        own.setdefault(max((f for f in folders if inside(e[0], f)), key=len, default=None), []).append(e)
+    shared = by_name(e for e in own.get(None, []) if not e[1].lower().endswith(".txt") or e[1].lower() in sent)
+    return [(d, by_name(own[d]), shared) for d in folders]
+
+
+def make_exports(label, entries, args, path, missing):
+    """The files of one input -> [Export], one per chat. missing: the error text when there is no .txt."""
+    chat_file = getattr(args, "chat_file", None)
+    parts = split_chats(entries)
+    if parts and chat_file:         # "folder/file" names one of them, a file name all that have it
+        want = nfc(chat_file).replace("\\", "/").strip("/").lower()
+        named = lambda w: [p for p in parts if any(("/%s/%s" % (p[0], n)).lower().endswith("/" + w) for n in p[1])]
+        parts = named(want) or named(want.split("/")[-1])
+    exports = []
+    for folder, own, shared in parts or [("", by_name(entries), {})]:
+        txt, rest = pick_txt(own, chat_file, path)
+        if txt is None:
+            raise ValueError(missing)
+        with own[txt][1]() as fh:
+            data = fh.read()
+        # a sent .txt is an attachment
+        export = Export(folder.split("/")[-1] or label, txt, data, {k: v for k, v in {**shared, **own}.items() if k != txt})
+        export.txts, export.read = rest, {own[txt][1]}
+        exports.append(export)
+    return exports
+
+
+def load_files(label, entries, args, path, missing, load):
+    """The files of a zip or folder -> [Export]. load: load_json for a file of it."""
+    chat_file = getattr(args, "chat_file", None)
+    jsons, left = ([], 0) if chat_file else find_jsons(entries)
+    exports, errors = [], []
+    for e in jsons:         # a damaged one does not cost the others
+        try:
+            exports += load((e[0] + "/" + e[1]).lstrip("/"))
+        except ValueError as err:
+            errors.append((err, e[3]))
+    if errors and not exports:
+        raise errors[0][0]
+    for err, opener in errors:
+        exports[0].read.add(opener)         # reported here, see report_unread
+        print(f"{t('err')}: {getattr(err, 'red', '') if redact_console(args) else err}", file=sys.stderr)
+    if not jsons:
+        exports = make_exports(label, entries, args, path, missing)
+        for x in exports:
+            x.jsons = left
+    return exports
+
+
+def load_zip(path, args, ref):
     label = os.path.splitext(os.path.basename(path))[0]
     zf = zipfile.ZipFile(path)
-    files = {}
+    inner = {}
     for info in zf.infolist():
         base = safe_zip_name(info.filename)
         if base is None:
             continue
-        base = nfc(base)
-        files[base] = (info.file_size, (lambda i=info: zf.open(i)))
-    txt, rest = pick_txt(files, chat_file, path)
-    if txt is None:
-        raise ValueError(t("no_chat_in_zip", path=path))
-    data = files[txt][1]().read()
-    export = Export(label, txt, data, {k: v for k, v in files.items() if k != txt})   # a sent .txt is an attachment
-    export.txts = rest
-    return export
+        folder = re.sub(r"^(?:\./)+|/(?=/)", "", nfc(info.filename).replace("\\", "/").rpartition("/")[0])
+        inner[(folder + "/" + nfc(base)).lstrip("/")] = (folder, nfc(base), info.file_size, (lambda i=info: zf.open(i)))
+    entries = list(inner.values())
+    exports = load_files(label, entries, args, path, t("no_chat_in_zip", path=path),
+                         lambda name: load_json(name, args, ref, {k: e[2:] for k, e in inner.items()}))
+    if not getattr(args, "chat_file", None):
+        report_unread(ref if redact_console(args) else os.path.basename(path), entries, exports, args)
+    return exports
+
+
+def walk_files(path):
+    """Klasordeki tum dosyalar -> [(alt klasor, nfc(basename), size, opener)]."""
+    entries = []
+    for root, _, names in os.walk(path):
+        folder = nfc(os.path.relpath(root, path)).replace(os.sep, "/")
+        for n in names:
+            full = os.path.join(root, n)
+            entries.append(("" if folder == "." else folder, nfc(n), os.path.getsize(full), (lambda f=full: open(f, "rb"))))
+    return entries
 
 
 def scan_files(path):
     """Klasordeki tum dosyalar -> {nfc(basename): (size, opener)} (Export.files bicimi)."""
     files = {}
-    for root, _, names in os.walk(path):
-        for n in names:
-            full = os.path.join(root, n)
-            files.setdefault(nfc(n), (os.path.getsize(full), (lambda f=full: open(f, "rb"))))
+    for _, name, size, opener in walk_files(path):
+        files.setdefault(name, (size, opener))
     return files
 
 
-def load_dir(path, chat_file=None):
-    label = os.path.basename(os.path.normpath(path))
-    files = scan_files(path)
-    txt, rest = pick_txt(files, chat_file, path)
-    if txt is None:
-        raise ValueError(t("no_chat_in_dir", path=path))
-    with files[txt][1]() as fh:
-        data = fh.read()
-    export = Export(label, txt, data, {k: v for k, v in files.items() if k != txt})   # a sent .txt is an attachment
-    export.txts = rest
-    return export
+def load_dir(path, args, ref):
+    label, entries = os.path.basename(os.path.normpath(path)), walk_files(path)
+    exports = load_files(label, entries, args, path, t("no_chat_in_dir", path=path),
+                         lambda name: load_json(os.path.join(path, name), args, ref))
+    if not getattr(args, "chat_file", None):
+        report_unread(ref if redact_console(args) else label, entries, exports, args, path)
+    return exports
+
+
+def report_rest(inputs, items, exports, args):
+    """report_unread for the folders that discover took JSON of the exporter out of: it looks one level deep."""
+    real = [(kind, os.path.realpath(p)) for kind, p in items]
+    under = lambda p, folder: (p + os.sep).startswith(folder.rstrip(os.sep) + os.sep)
+    for path in filter(os.path.isdir, inputs):
+        top = os.path.realpath(path)
+        first = next((n for n, (kind, p) in enumerate(real, 1) if kind == "json" and under(p, top)), None)
+        if first:           # the items themselves are converted or reported already
+            rest = [e for e in walk_files(path) if e[1].lower().endswith((".txt", ".json"))]
+            rest = [e for e in rest if not any(under(os.path.realpath(os.path.join(path, e[0], e[1])), p) for _, p in real)]
+            who = t("ref_input", n=first) if redact_console(args) else os.path.basename(os.path.normpath(path))
+            report_unread(who, rest, [x for x in exports if x.chat], args, path)
+
+
+def load_input(kind, path, args, ref):
+    """One item of discover -> [Export]."""
+    return {"zip": load_zip, "dir": load_dir, "json": load_json}[kind](path, args, ref)
 
 
 def has_txt(path):
     return any(n.lower().endswith(".txt") for n in os.listdir(path))
 
 
+def dir_jsons(path):
+    """The exporter JSON files directly in a folder that is no phone export -> [path]."""
+    entries = [("", n, 0, (lambda f=os.path.join(path, n): open(f, "rb"))) for n in sorted(os.listdir(path))
+               if n.lower().endswith((".json", ".txt")) and os.path.isfile(os.path.join(path, n))]
+    return [os.path.join(path, e[1]) for e in find_jsons(entries)[0]]
+
+
 def discover(inputs):
-    """-> [(kind, path)] ; kind in zip|dir. Hatalar icin ValueError/FileNotFoundError."""
+    """-> [(kind, path)] ; kind in zip|dir|json. Hatalar icin ValueError/FileNotFoundError."""
     found = []
     for inp in inputs:
         if not os.path.exists(inp):
             raise FileNotFoundError(t("input_missing", path=inp))
         if os.path.isfile(inp):
-            if not inp.lower().endswith(".zip"):
+            kind = os.path.splitext(inp)[1].lower()[1:]
+            if kind not in ("zip", "json"):
                 raise ValueError(t("input_not_zip", path=inp))
-            found.append(("zip", inp))
-        elif has_txt(inp):
+            found.append((kind, inp))
+            continue
+        jsons = dir_jsons(inp)
+        if has_txt(inp) and not jsons:
             found.append(("dir", inp))
         else:
-            sub = []
+            sub = [("json", p) for p in jsons]
             for n in sorted(os.listdir(inp)):
                 p = os.path.join(inp, n)
                 if os.path.isfile(p) and n.lower().endswith(".zip"):
                     sub.append(("zip", p))
-                elif os.path.isdir(p) and has_txt(p):
-                    sub.append(("dir", p))
+                elif os.path.isdir(p):
+                    inner = dir_jsons(p)
+                    sub.extend(("json", x) for x in inner)
+                    # beside an exporter JSON lie its own media folders: only a folder with a chat in it counts there
+                    if not inner and has_txt(p) and (not jsons or any(map(has_messages, walk_files(p)))):
+                        sub.append(("dir", p))
             if not sub:
                 raise ValueError(t("no_zip_or_dir", path=inp))
             found.extend(sub)
@@ -973,7 +1252,7 @@ def decode(data):
 
 def _record(m):
     """A matched message line -> (raw, sender or None, the text of the message)."""
-    year, month, day, a, b, y, H, M, S, ap, rest = m.groups()
+    year, month, day, a, b, y, ap0, H, M, S, ap, rest = m.groups()
     if year:
         a, b, y = month, day, year
     sender, body = None, rest
@@ -984,7 +1263,97 @@ def _record(m):
     elif rest.endswith(":"):
         if len(rest) - 1 <= 60:
             sender, body = rest[:-1].strip(), ""
-    return (int(a), int(b), int(y), int(H), int(M), int(S or 0), ap), sender, body
+    return (int(a), int(b), int(y), int(H), int(M), int(S or 0), ap0 or ap), sender, body
+
+
+WEB_OWNER = "You"            # the exporting person in a WhatsApp Web export (English; the Turkish word is not known)
+# Anonymized, own messages get a word no message holds as their sender: a sender is learned as a name and masked
+# wherever it stands in the text, and "You" would take every "you" with it. The output says "Person N" either way.
+OWNER_MASKED = "wa2mdowner"
+
+
+def _web_record(m):
+    """_record for a line of a WhatsApp Web export: "- " in place of the sender marks a system row."""
+    raw, sender, body = _record(m)
+    rest = m.group("rest")
+    return (raw, None, rest[2:]) if rest.startswith("- ") else (raw, sender, body)
+
+
+def is_web_export(own, twin):
+    """Was this file written by "Export chat" of WhatsApp Web / Desktop (issue #16)? own: its message lines.
+    There "[date, time] - text" is a system row; in an iOS export, the only other one with brackets, every line has
+    "sender: ". Such a row as the first line settles it, because the first line is never a pasted one. Further down it
+    could be pasted into a phone chat: then only with twin (web_twin). When unsure: the phone rules, they mask more."""
+    row = lambda m: m.re is IOS_RE and m["rest"].startswith("- ") and not re.search(r": |:$", m["rest"])
+    return bool(own) and (row(own[0]) or (twin and any(map(row, own))))
+
+
+# The words of WhatsApp's own English system rows. Every other word of such a row can be a name (web_row_names).
+WEB_ROW_WORDS = frozenset(
+    "a about account add added admin admins all allow allowed an and and/or anyone approval approve are as be blocked "
+    "business by call calls change changed changes chat code community contact created deleted description "
+    "disappearing encrypted end-to-end for from group group's has have icon in info invite invited is it join joined learn "
+    "left link longer made make member members message messages missed more name new no not now number of off old on only "
+    "out phone photo picture pinned removed request requested reset secured security send settings started subject tap "
+    "that the their them these they this to turned unblocked updated using via video view voice was were who with you "
+    "you're your".split())
+# Some of them are names too ("Link"). As WhatsApp's own word they stand in lower case; these begin a
+# sentence or a button. After a verb with a person (WEB_ROW_PERSON) only the words of WEB_ROW_NOBODY are no name.
+WEB_ROW_CAPITAL = frozenset("Admins All Allow Calls Disappearing Group Learn Messages Missed Only Security Tap The These "
+                            "This Video Voice You You're Your".split())
+WEB_ROW_PERSON = frozenset("added removed invited by with".split())
+WEB_ROW_NOBODY = frozenset("a all an and as from in the them this to using via you your".split())
+# "can" and "will" are no name only right after these words ("Only admins can edit", "New messages will disappear").
+WEB_ROW_PHRASE = {"can": frozenset("admins anyone calls members messages they who you".split()),
+                  "will": frozenset("admins calls members messages they you".split())}
+
+
+def web_row_names(line):
+    """System row of a Web export or an exporter JSON with ": " in it, e.g. "X created group 'Trip: Part 2'". The phone
+    rules take what stands before the colon for a sender and mask all of it; as a system row only the people the engine
+    finds in it are masked. -> what else there may be a name, for the anonymizer: the words in any spelling that are none
+    of WhatsApp's own, one by one and those next to each other; behind the colon only words with a capital letter, because
+    a text can stand there. A number of one to three digits is none."""
+    head, _, tail = line.partition(": ")
+    head = head.rstrip(":")
+    if head == line or len(head) > 60:
+        return []
+    names, run = [who for who, _ in system_people(line)], []
+    capital = lambda w: re.sub(r"^\W+", "", w)[:1].isupper()
+    before = None                               # the word before; None: the row begins, where WhatsApp writes no lower case
+    people = False                              # inside "added X and Y"
+    for word in [*head.split(), "", *(w if capital(w) else "" for w in tail.split()), ""]:
+        opens, bare, closes = re.match(r"(\W*)(.*?)(['\u2019]s|\W*)$", word).groups()
+        own = (bare in WEB_ROW_CAPITAL or word in WEB_ROW_CAPITAL if capital(word) or before is None
+               else bool({bare, word} & WEB_ROW_WORDS) or before.lower() in WEB_ROW_PHRASE.get(word, ()))
+        people = people or before in WEB_ROW_PERSON
+        if people and bare != "and":
+            own = bare in WEB_ROW_NOBODY
+            people = not own                    # "to the group": the people are over
+        name = bare and not own and not re.fullmatch(r"\d{1,3}", bare)
+        if run and (opens or not name):         # a quote or bracket opens something new
+            names.append(" ".join(run))
+            run = []
+        if name:
+            names.append(bare)
+            run.append(bare)
+            if closes:                          # and one closes it; so does "'s"
+                names.append(" ".join(run))
+                run = []
+        before = bare
+    return names
+
+
+def web_twin(export):
+    """Do the files look like a Web export: `chat.txt` with `chat.md` beside it, and no direction mark in the text
+    (an iOS export writes them)."""
+    return (_is_plain_name(export.txt_name) and export.find("chat.md") is not None
+            and "\u200e".encode("utf-8") not in export.txt_bytes)
+
+
+def _is_plain_name(txt_name):
+    """`_chat.txt` (iOS, Web) and `chat.txt` (Web) do not name the chat: the zip or folder does."""
+    return os.path.splitext(txt_name)[0].lower() in ("_chat", "chat")
 
 
 def split_inner(msgs):
@@ -999,27 +1368,30 @@ def split_inner(msgs):
             hit = ANDROID_RE.match(lines[i]) or IOS_RE.match(lines[i])
             _, sender, body = _record(hit)
             units.append({"sender": sender, "lines": [body, *lines[i + 1:end]], "dt": m["dt"],
-                          "tail": (lines[i][:hit.start(11)], sender)})
+                          "tail": (lines[i][:hit.start("rest")], sender)})
     return units
 
 
-def parse(text, notes=None):
+def parse(text, notes=None, twin=False):
     """-> (messages, unparsed_lines). message = dict(raw=(a,b,y,H,M,S,ampm), sender, lines, dt, inner)
     Nothing is dropped: a line of another shape (match_lines) and a record with an invalid date are lines of the
     message they stand in; those and other lines before the first message become one line without a sender at the top.
-    inner: the indexes of such lines that split_inner makes units. notes (dict), when given, gets what the user has to
+    inner: the indexes of such lines that split_inner makes units. twin: see is_web_export. notes (dict), when given, gets what the user has to
     know."""
     notes = {} if notes is None else notes
     lines = text.split("\n")
     hits = match_lines(lines)
     own = [m for m, mine in hits if mine]
+    web = is_web_export(own, twin)
+    record = _web_record if web else _record
     year_first = bool(own and own[0].group(1))
-    mdy = detect_mdy([] if year_first else [_record(m)[0] for m in own], notes) or year_first
+    ap_first = bool(own and own[0].group("ap0"))
+    mdy = detect_mdy([] if year_first else [_record(m)[0] for m in own], notes, not ap_first) or year_first
     msgs, unparsed, invalid, other = [], [], 0, 0
     top = cur = {"sender": None, "lines": []}
     for line, (m, mine) in zip(lines, hits):
         if mine:
-            raw, sender, body = _record(m)
+            raw, sender, body = record(m)
             when = to_datetime(raw, mdy)
             if when is not None:
                 cur = {"raw": raw, "sender": sender, "lines": [body], "dt": when}
@@ -1034,12 +1406,15 @@ def parse(text, notes=None):
             unparsed.append(line)
         # Pasted lines with a year-first date or with "-" in the date stay plain text: "2026-11-20 10:00 - wifi
         # password: ..." is a note or a log more often than a message, and as a unit its secret would lose its keyword.
-        if mine or (m and not m.group(1) and "-" not in line[m.start(4):m.end(6)]):
+        # The same for a day part before the time: it was text before that format was read.
+        if mine or (m and not m.group(1) and not m.group("ap0") and "-" not in line[m.start(4):m.end(6)]):
             cur.setdefault("inner", []).append(len(cur["lines"]))
         cur["lines"].append(line)
+    back = [b["dt"] for a, b in zip(msgs, msgs[1:]) if a["dt"] - b["dt"] > BACK_LIMIT]
     if msgs and top["lines"]:
         msgs.insert(0, dict(top, raw=msgs[0]["raw"], dt=msgs[0]["dt"]))
-    notes.update(ios=bool(own and own[0].re is IOS_RE), other_format=other, invalid=invalid, before=len(unparsed))
+    notes.update(ios=bool(own and own[0].re is IOS_RE and not web), web=web, other_format=other, own=len(own), invalid=invalid, before=len(unparsed),
+                 jumps_back=back)
     return msgs, unparsed
 
 
@@ -1055,10 +1430,11 @@ def _steps_back(raws, mdy):
     return n
 
 
-def detect_mdy(raws, notes=None):
+def detect_mdy(raws, notes=None, us_ampm=True):
     """raws: [(a, b, y, H, M, S, ampm)] -> True ise tarih AA/GG, degilse GG/AA.
     A number above 12 can only be the day: the dates are counted on both sides and the larger count wins. A tie (also
-    none at all): the order in which the dates go back in time less often; still a tie: AM/PM means month/day.
+    none at all): the order in which the dates go back in time less often; still a tie: AM/PM means month/day, unless
+    us_ampm is False (the day part stands before the time: the Turkish order, day first).
     The counts win over the time order, but notes["against_time"] says when it contradicts them (looking only at the
     dates that are valid both ways: the others exist in one order only)."""
     day_first = sum(1 for r in raws if r[0] > 12 >= r[1])
@@ -1071,7 +1447,7 @@ def detect_mdy(raws, notes=None):
     else:
         back = [_steps_back(raws, False), _steps_back(raws, True)]
         by_time = back[0] != back[1]
-        mdy = back[1] < back[0] if by_time else any(r[6] for r in raws)
+        mdy = back[1] < back[0] if by_time else us_ampm and any(r[6] for r in raws)
     if notes is not None:
         notes.update(day_first=day_first, month_first=month_first, mdy=mdy, by_time=by_time, against_time=against)
     return mdy
@@ -1467,7 +1843,11 @@ def report_input(export, notes, who, red, found):
             warn(t("txt_attached", n=len(rest["attached"]), names=names(rest["attached"])))
         if rest["other"]:
             warn(t("txt_other", n=len(rest["other"]), names=names(rest["other"])))
-    if notes["other_format"]:
+    if export.jsons:
+        warn(t("json_beside_chat", n=export.jsons))
+    if notes["other_format"] > notes["own"]:
+        warn(t("not_read", n=notes["other_format"], own=notes["own"]))
+    elif notes["other_format"]:
         warn(t("other_format", n=notes["other_format"]))
     order = t("month_day") if notes["mdy"] else t("day_month")
     if notes["day_first"] and notes["month_first"]:
@@ -1476,36 +1856,35 @@ def report_input(export, notes, who, red, found):
         warn(t("dates_by_time", order=order))
     if notes["against_time"]:
         warn(t("dates_against_time", order=order))
+    if notes["jumps_back"]:
+        warn(t("jumps_back", n=len(notes["jumps_back"]), days=BACK_LIMIT.days, date=f"{notes['jumps_back'][0]:%Y-%m-%d}"))
     if notes["invalid"]:
         warn(t("dates_invalid_kept", n=notes["invalid"]) if found else t("dates_invalid", n=notes["invalid"]))
     if notes["before"] and found:
         warn(t("lines_before", n=notes["before"]))
 
 
-def process(export, out_dir, args, chat_no=1, ref=None):
-    ref = ref or t("ref_input", n=1)
-    txt_stem = os.path.splitext(export.txt_name)[0]
-    base = export.label if txt_stem.lower() == "_chat" else txt_stem
-    chat = args.name or derive_name(base) or derive_name(export.label)
-    if args.only:
-        needles = [x.strip().lower() for x in args.only.split(",") if x.strip()]
-        if not any(n in chat.lower() for n in needles):
-            return None
+COPY_MARK = re.compile(r"\s*\(\d+\)$")      # "WhatsApp Chat with X (1).zip": the second download of a file
+
+
+def read_messages(export, chat, who, args, real):
+    """The chat file of a phone or Web export -> (msgs, group, names to mask besides the senders, the group's name when
+    the lines say another one than `chat`), or None when it holds no message (reported). real: the chat name of the
+    export, which --name (`chat`) hides from the engine."""
     red = redact_console(args)
-    who = ref if red else chat
     notes = {}
-    msgs, unparsed = parse(decode(export.txt_bytes), notes)
+    msgs, unparsed = parse(decode(export.txt_bytes), notes, web_twin(export))
     report_input(export, notes, who, red, bool(msgs))
     if not msgs:
         if red:  # yalniz sayi; ayrintili tani icin --no-anonim
             print(f"{t('err')} [{who}]: " + t("no_messages_count", n=len(unparsed)), file=sys.stderr)
-            return False
+            return None
         print(f"{t('err')} [{who}]: " + t("no_messages_lines"), file=sys.stderr)
         for l in unparsed[:3]:
             print(f"   > {l}", file=sys.stderr)
         if not unparsed and not notes["invalid"]:
             print(t("file_empty"), file=sys.stderr)
-        return False
+        return None
     msgs = split_inner(msgs)
     own = [m for m in msgs if "tail" not in m]      # pasted lines say nothing about the kind of this chat
     named = pasted_people(msgs)
@@ -1517,8 +1896,53 @@ def process(export, out_dir, args, chat_no=1, ref=None):
         for m, x in zip(msgs, mark_system_lines(name or chat, msgs, True)):     # people of its event lines stay masked
             if m["sender"] and x["sender"] is None:
                 named.extend(who for who, _ in system_people(" ".join(m["lines"])))
+    other = COPY_MARK.sub("", real)     # in a chat of two the other person, who may never have written
+    if other != chat and not (group if real == chat else is_group(own, name or real)):
+        named.append(other)
     marked = iter(mark_system_lines(name or chat, own, group))
     msgs = [m if "tail" in m else next(marked) for m in msgs]
+    if notes["web"] and red:
+        named.extend(x for m in own if m["sender"] is None for x in web_row_names(m["lines"][0]))
+        msgs = [dict(m, sender=OWNER_MASKED) if m["sender"] == WEB_OWNER and "tail" not in m else m for m in msgs]
+        for m in msgs:                  # behind the colon of a system row can stand the only text in a language: it
+            if m["sender"] is None and "tail" not in m and ": " in m["lines"][0]:       # counts for the packs (process)
+                m["said"] = m["lines"][0].partition(": ")[2]
+    if notes["other_format"] and not any(m["sender"] and "tail" not in m for m in msgs):    # only a stray line was read
+        print(f"{t('err')} [{who}]: " + t("no_sender"), file=sys.stderr)
+        return None
+    return msgs, group, named, name
+
+
+# Only the Turkish pack reads these letters as one. The packs follow the messages, so in an English chat the engine does
+# not know "YILDIRIMX" for the name "Y\u0131ld\u0131r\u0131mx".
+DOTLESS = str.maketrans("\u0131\u0130\u015f\u015e\u011f\u011e", "iIsSgG")
+
+
+def process(export, out_dir, args, chat_no=1, ref=None, taken=None):
+    ref = ref or t("ref_input", n=1)
+    given = export.chat         # read from a JSON: the messages and the name are there
+    base = export.label if _is_plain_name(export.txt_name) else os.path.splitext(export.txt_name)[0]
+    real = given.name if given else derive_name(base) or derive_name(export.label)
+    chat = args.name or real
+    if args.only:
+        needles = [x.strip().lower() for x in args.only.split(",") if x.strip()]
+        if not any(n in chat.lower() for n in needles):
+            return None
+    red = redact_console(args)
+    who = ref if red else chat
+    if given:
+        msgs, name = given.msgs, given.name if args.name else None
+        group = is_group(msgs, given.name) if given.group is None else given.group      # before the date filter
+        named = given.extra_names + ([name] if name else [])        # --name hides the name of the chat from the engine
+        named += [m["sender"] for m in msgs if m["sender"]]         # a sender outside --from/--to stays a known name
+        named += [x for m in msgs if not m["sender"] for _, v in m["parts"] if v for x in web_row_names(v)]
+    else:
+        read = read_messages(export, chat, who, args, real)
+        if read is None:
+            return False
+        msgs, group, named, name = read
+    known = [*named, *(m["sender"] for m in msgs if m["sender"]), *([] if group else [chat])]
+    named = [*named, *(x.translate(DOTLESS) for x in known if x.translate(DOTLESS) != x)]
     if args.date_from:
         msgs = [m for m in msgs if m["dt"].date() >= args.date_from]
     if args.date_to:
@@ -1527,11 +1951,23 @@ def process(export, out_dir, args, chat_no=1, ref=None):
         print(f"{t('warn')} [{who}]: " + t("empty_range"), file=sys.stderr)
         return False
     extra = (getattr(args, "extra_names", None) or []) + list(dict.fromkeys(named))
-    write_chat(chat, msgs, export, out_dir, anonim=getattr(args, "anonim", True), chat_no=chat_no,
-               label=args.name, no_media=getattr(args, "no_media", False),
-               copy_docs=getattr(args, "copy_docs", False), extra_names=extra or None,
-               group=group, review_dir=getattr(args, "review_dir", None), no_dict=getattr(args, "no_dict", False),
-               group_name=name)
+    said = [dict(m, sender="-", lines=[m["said"]]) for m in msgs if "said" in m]
+    packs = _PACKS[0]
+    if said and current_packs() == "auto" and not _PINNED[0]:
+        select_packs(msgs + said)
+        codes = _P.code.split("+")
+        _PACKS[0] = _norm_packs(",".join(codes))        # for this chat; the engine would choose again without `said`
+        print(t("packs_auto", codes=", ".join(codes), n=len(codes), total=len(wa2md_lang.PACKS)))
+    try:
+        write_chat(chat, msgs, export, out_dir, anonim=getattr(args, "anonim", True), chat_no=chat_no,
+                   label=args.name, no_media=getattr(args, "no_media", False),
+                   copy_docs=getattr(args, "copy_docs", False), extra_names=extra or None,
+                   group=group, review_dir=getattr(args, "review_dir", None), no_dict=getattr(args, "no_dict", False),
+                   group_name=name, taken=taken)
+    finally:
+        _PACKS[0] = packs
+    days = [m["dt"].date().isoformat() for m in msgs]
+    print(t("summary_days", first=min(days), last=max(days)))
     return True
 
 
@@ -1665,13 +2101,27 @@ def write_review(review_dir, shown, review):
     return path
 
 
+def free_name(name, taken):
+    """The folder name of a chat -> one that no other chat of this run has: "X", "X (2)", ... taken (a set, filled
+    here): the names given out so far. None: the caller writes one chat only."""
+    first, n = sanitize(name), 1
+    folder = first
+    while taken is not None and nfc(folder).casefold() in taken:
+        n += 1
+        folder = "%s (%d)" % (first, n)
+    if taken is not None:
+        taken.add(nfc(folder).casefold())
+    return folder
+
+
 def write_chat(chat, msgs, export, out_dir, anonim=False, chat_no=1, label=None, no_media=False, copy_docs=False,
-               extra_names=None, group=None, review_dir=None, no_dict=False, group_name=None):
+               extra_names=None, group=None, review_dir=None, no_dict=False, group_name=None, taken=None):
     """Tek Markdown yazici: <out>/<chat>/<chat>.md + media/ + ekler.md. Telefon ve web yolu burayi kullanir.
     anonim=True: Anonymizer uygulanir, klasor/dosya 'Sohbet-<chat_no>' (label verilirse o); CLI'lar varsayilan True verir.
     Anonim modda gercek ad<->etiket iliskisi hicbir yere (dosya, konsol, log) yazilmaz; anonimlestirilemeyen belge
     turleri (COPY_KINDS disi) copy_docs olmadan kopyalanmaz; supheli kalan sozcukler review_dir'e (varsayilan:
     kullanici durum klasoru, cikti klasorunun disi) yazilir. Ad sozlugu (adlar/) yoksa no_dict olmadan hata.
+    taken: the folder names of this run (free_name): two chats of one name never overwrite each other.
     group: grup sohbeti mi (None: msgs'ten). -> (md_path, mesaj_sayisi, kopyalanan_medya, eksik_medya)"""
     msgs = mark_system_lines(group_name or chat, msgs, group)
     select_packs(msgs)
@@ -1679,12 +2129,14 @@ def write_chat(chat, msgs, export, out_dir, anonim=False, chat_no=1, label=None,
         raise RuntimeError(t("dict_missing_exc"))
     anon = Anonymizer(chat, msgs, chat_no, label, extra=extra_names, group=group) if anonim else None
     shown = anon.code if anon else chat
-    folder = os.path.join(out_dir, sanitize(shown))
+    name = free_name(shown, taken)
+    shown += name[len(sanitize(shown)):]        # the " (2)" of the folder
+    folder = os.path.join(out_dir, name)
     os.makedirs(folder, exist_ok=True)
     manifest = {}
     md, used, missing = render(chat, msgs, export, anon=anon, no_media=no_media, copy_docs=copy_docs, manifest=manifest)
     copied = copy_media(export, used, os.path.join(folder, "media"), anon.media_name if anon else None) if used else 0
-    md_path = os.path.join(folder, sanitize(shown) + ".md")
+    md_path = os.path.join(folder, name + ".md")
     with open(md_path, "w", encoding="utf-8", newline="\n") as f:
         f.write(md)
     real = sum(1 for m in msgs if m["sender"] and "tail" not in m)
@@ -1787,32 +2239,38 @@ def _main(argv):
         print(f"{t('err')}: {e}", file=sys.stderr)
         return 2
     done = failed = 0
+    taken, read = set(), []
     red = redact_console(args)
-    for idx, (kind, path) in enumerate(items, 1):
-        ref = t("ref_input", n=idx)
+
+    def guarded(ref, path, step, *a):
+        """One step on one input -> its result; an error is reported and gives False."""
         try:
-            chat_file = getattr(args, "chat_file", None)
-            export = load_zip(path, chat_file) if kind == "zip" else load_dir(path, chat_file)
-            r = process(export, args.out, args, done + 1, ref)
+            return step(*a)
         except zipfile.BadZipFile:
             print(f"{t('err')}: " + t("not_a_zip", who=ref if red else repr(path)), file=sys.stderr)
-            failed += 1
-            continue
         except ValueError as e:
             why = ref + ": " + getattr(e, "red", t("no_chat_in_input")) if red else e
             print(f"{t('err')}: {why}", file=sys.stderr)
-            failed += 1
-            continue
         except Exception as e:  # noqa: BLE001 - anonimde iz/yol (ad icerir) yerine yalniz tur
             if not red:
                 raise
             print(f"{t('err')} [{ref}]: " + t("unexpected", kind=type(e).__name__), file=sys.stderr)
+        return False
+
+    for idx, (kind, path) in enumerate(items, 1):
+        ref = t("ref_input", n=idx)
+        exports = guarded(ref, path, load_input, kind, path, args, ref)
+        if exports is False:
             failed += 1
             continue
-        if r is True:
-            done += 1
-        elif r is False:
-            failed += 1
+        read += exports
+        for export in exports:      # one input can hold several chats
+            r = guarded(ref, path, process, export, args.out, args, done + 1, ref, taken)
+            if r is True:
+                done += 1
+            elif r is False:
+                failed += 1
+    report_rest(args.inputs, items, read, args)
     if done == 0 and failed == 0:
         print(t("no_match"), file=sys.stderr)
         return 1
