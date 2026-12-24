@@ -100,10 +100,13 @@ impl LeakRx {
 /// `150`, `180` on three lines were one number of nine digits. A column is read as amounts only when nothing speaks for
 /// one number: every line the run covers holds one number of at most four ASCII digits without a leading zero and
 /// nothing else (no sign, no dot, no second group; empty lines do not count), and
-/// - under ten digits in all: the pieces are not a local phone number (3-2-2 or 3-4);
+/// - under ten digits in all: no pieces next to each other anywhere in the column are those of a short number
+///   (`SPLIT_SHAPES`: 3-2-2, 3-4, 3-1-3, 3-2-4);
 /// - ten digits or more (a phone, identity or card number has that many): every piece has three digits, there are at
-///   least three of them, and the column does not start with the country code 90. No phone or card number is written
-///   in threes only; pieces of different length with ten digits or more stay one number.
+///   least three of them, and no piece starts with the country code 90. Pieces of different length with ten digits or
+///   more stay one number.
+/// Cost, accepted for the amounts: a number of eight or nine digits in other pieces (4-4, 3-3-3) and a number of
+/// twelve digits or more written in threes only without a plus sign (another country code than 90) read as amounts.
 /// The time of a message stands directly above its text in what the check reads (`leak_text`, `clear_texts`): the
 /// minutes of a line that is only `HH:MM` are no piece of the column. Whatever is not such a column is one run as before.
 fn amounts(c: &[char], a: usize, b: usize) -> bool {
@@ -126,19 +129,23 @@ fn amounts(c: &[char], a: usize, b: usize) -> bool {
     if a > s && c[a - 1] == ':' && time(&lines[0]) {
         lines.remove(0);
     }
-    let (mut widths, mut first) = (Vec::new(), None);
+    let (mut widths, mut code) = (Vec::new(), false);
     for l in lines.iter().filter(|l| !l.is_empty()) {
         if l.len() > 4 || l[0] == '0' || !l.iter().all(|x| x.is_ascii_digit()) {
             return false;
         }
-        first.get_or_insert_with(|| l.clone());
+        code |= l.starts_with(&['9', '0']);
         widths.push(l.len());
     }
     if widths.iter().sum::<usize>() < 10 {
-        return widths != [3, 2, 2] && widths != [3, 4];
+        // a short number in its usual pieces anywhere in the column (a line above or below it changes nothing)
+        return !SPLIT_SHAPES.iter().any(|s| widths.windows(s.len()).any(|w| w == *s));
     }
-    widths.len() >= 3 && widths.iter().all(|w| *w == 3) && !first.map_or(false, |f| f.starts_with(&['9', '0']))
+    widths.len() >= 3 && widths.iter().all(|w| *w == 3) && !code
 }
+
+/// Pieces a short number is written in: a local phone number (3-2-2, 3-4, 3-1-3) and the nine digits of 3-2-4.
+const SPLIT_SHAPES: [&[usize]; 4] = [&[3, 2, 2], &[3, 4], &[3, 1, 3], &[3, 2, 4]];
 
 /// What must not appear in the output: names, e-mails, handles (tokens) and digit runs taken from the RAW rows
 pub struct LeakInput {
