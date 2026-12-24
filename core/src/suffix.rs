@@ -367,8 +367,10 @@ fn upper(c: char) -> char {
 
 /// Chains that different stems write alike get one form. `'mı` is the question word, or `my …` as an object after a vowel;
 /// `'ımı` is the latter after a consonant, or an accusative with the question word: right after the label all are written as
-/// the question word. Further on `'yımı` is written as the possessive (`'ımı`).
+/// the question word. Further on `'yımı` is written as the possessive (`'ımı`). A third person possessive that the case
+/// after it takes in is written as nothing (an empty template) and goes first: what follows it is read as its neighbour.
 fn settle(chain: &mut Vec<&'static str>) {
+    chain.retain(|t| !t.is_empty());
     if chain.len() > 1 && matches!((chain[0], chain[1]), ("Jm", "YI") | ("YI", "mI")) {
         chain.splice(..2, ["mI"]);
     }
