@@ -380,9 +380,9 @@ beside `Çelik`, `gonderdim` beside `Önder`, `baskın` beside `Aşkın`), as th
 on main. Miss: a short bare name on its own or inside a longer run of letters (`gul`, `xayse`) in a text without a
 mark. NOT changed: the file path (`mask_chat` has no such check): there `demiroglu_a` and `demiroğlu_a` stay readable
 as before, by the word boundary of the engine's name pattern (issue #66). `tab::spelled_names_off_for_test` is the
-check as it was (tests/only_adds.rs `spelled_names_63` compares both); tests/spelled_names.rs holds the rows of the
-issue and the words that stay. None of the recorded rounds has such a word (tab parity is unchanged;
-`tools/reader_ref.py` does not know the reading, a new record with one would differ).
+check as it was: tests/spelled_names.rs compares both and holds the rows of the issue and the words that stay; the
+shared comparison of issue #61 has the line `spelled_names_63` for it. None of the recorded rounds has such a word
+(tab parity is unchanged; `tools/reader_ref.py` does not know the reading, a new record with one would differ).
 
 ### A column of amounts is no number (issue #54; deliberate difference from the reader)
 The digit pattern of the check crosses line breaks, so that a number split over lines is one run. Three amounts under each

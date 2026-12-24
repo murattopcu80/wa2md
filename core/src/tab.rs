@@ -250,7 +250,7 @@ thread_local! {
 }
 
 /// Test hook (not reachable through `api::call` or the C ABI): the leak check without the reading of issue #63
-/// (`LeakInput::spelled`), that is the check as it was before: tests/only_adds.rs compares both.
+/// (`LeakInput::spelled`), that is the check as it was before: tests/spelled_names.rs compares both.
 pub fn spelled_names_off_for_test(off: bool) {
     SPELLED_OFF.with(|x| x.set(off));
 }

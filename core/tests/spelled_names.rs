@@ -1,8 +1,8 @@
 //! Issue #63: the name of a participant typed without its marks (`Demiroğlu` -> `demiroglu`) and glued to other text goes
 //! out readable in a web round. The leak check of the round (tab.rs) knew a name by its bare letters only in a text with
-//! a combining mark (`Form::Bare`); now it reads them in every text (`LeakInput::spelled`). Invented names only.
-//! The comparison of the check with and without this reading on generated chats is in tests/only_adds.rs
-//! (`spelled_names_63`).
+//! a combining mark (`Form::Bare`); now it reads them in the text of every message (`LeakInput::spelled`). Invented names
+//! only. The check with and without this reading is compared here (`as_before`: the test hook of the reading), also on
+//! generated chats; the shared comparison of issue #61 has a line for it as well (`spelled_names_63`).
 
 mod common;
 
