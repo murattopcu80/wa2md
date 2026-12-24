@@ -273,7 +273,7 @@ fn through(case: &Case, off: &Out, on: &Out, filter: Filter) -> (Vec<String>, us
 
 /// Each named filter leaves out the shape of its issue (the case of the issue) and nothing that only looks like it: a
 /// leak of the same look (digits in the web round, letters of a name in capitals, anything in a sent round) is reported
-/// with all four filters active.
+/// with all five filters active.
 #[test]
 fn a_filter_leaves_out_the_shape_of_its_issue_and_nothing_else() {
     let mut plain = one(&["x"], &[], &[], true);

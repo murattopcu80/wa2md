@@ -312,6 +312,8 @@ stood before everything). What counts as a label: see "What a label is" above.
   out by a filter. The one exception is the e-mail label in the filter of #68, whose issue is that label;
 - a text in square brackets whose letters the engine CHANGED: it is no text of the message any more, so the call fails
   with `unknown label` instead of comparing it (a false red, never a silent pass);
+- an unknown text in square brackets that is not made of letters, blanks and hyphens only, or is longer than 24
+  characters: the check for `unknown label` does not see it, so an undeclared label like `[t.c.]` passes;
 - speed, the module (this is a native test), the browser, the Python hosts.
 
 **Known findings on main** (left out by a named filter in the call, each with its issue; remove the filter with the
@@ -340,6 +342,10 @@ them: run once, look at every NEW line, pin the printed list. On main b435afe:
 tests/only_adds.rs holds for each filter the shape of its issue and look-alikes that must be reported with every
 filter active (`a_filter_leaves_out_the_shape_of_its_issue_and_nothing_else`, `the_filter_of_..._reports_what_only_looks_like_its_issue`).
 A filter leaves out findings, not chats: every other finding of the same chat still counts.
+Two filters are wider than the shape of their issue. The filter of #67 does not check that fewer than seven digits of
+the run are left. The filter of #68 also takes a case of the fixed part of #62 (another label took a part of the run)
+when an e-mail label stands for a digit of the same run. Anything extra they match is not in the asserted list and
+fails as NEW, so a green result stays honest.
 
 ## Surnames as they are typed (issue #58)
 `Anonymizer::typed_surnames` is the last step of `text_as`, on the masked text: a surname directly after a person label goes
