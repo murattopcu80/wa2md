@@ -15,10 +15,10 @@ fn call(q: Value) -> Value {
 
 /// Word lists that a language pack got after the corpus was recorded: a recorded custom pack has them empty (the rule
 /// is off, as it was at the recording).
-const FIELDS_ADDED_SINCE: [&str; 14] = ["unit_names", "unit_subjects", "unit_after", "unit_before", "firm_category",
+const FIELDS_ADDED_SINCE: [&str; 15] = ["unit_names", "unit_subjects", "unit_after", "unit_before", "firm_category",
                                        "honorific_name_stop", "honorific_name_lookalike", "honorific_name_soft",
                                        "honorific_name_unit", "name_line_stop", "letter_words", "name_ask_stop",
-                                       "name_verbs", "name_verbs_unsure"];
+                                       "name_verbs", "name_verbs_unsure", "firm_descriptive"];
 /// The same for regex fields: they never match
 const RULES_ADDED_SINCE: [&str; 7] = ["honorific_name", "honorific_name_ending", "honorific_name_verb",
                                       "honorific_name_unsure", "name_ask", "name_after", "name_join"];
@@ -71,6 +71,7 @@ fn the_later_name_rules_only_add_masks() {
                     let kind = match word.chars().next() {
                         Some('#') => "renumbered",
                         Some('+') => "rest of a name",
+                        Some('<') => "ordinary words the company label gives back",
                         Some(c) if c.is_uppercase() => "capitalised",
                         _ => "lower case",
                     };
@@ -102,6 +103,11 @@ fn a_word_that_the_record_masks_and_is_readable_now_is_no_new_mask() {
     assert!(new_masks("Zelvo Kişi 4 yarın gelecek", "Kişi 5 Karakoç yarın gelecek").is_none());
     assert!(new_masks("dün Zelvo Kişi 4'e sor", "dün Kişi 5 Karakoç'e sor").is_none());
     assert!(new_masks("Zelvo Kişi 4 yarın gelecek", "Kişi 5 Kişi 4 yarın gelecek").is_some());
+    // the company label may cover more words, and give back words in lower case only
+    assert!(new_masks("from [company] Haulage Ltd", "from [company] Ltd").is_some());
+    assert!(new_masks("the [company] Haulage Ltd", "the invoice from [company] Ltd").is_some());
+    assert!(new_masks("the [company] Haulage Ltd", "the Quillfield [company] Ltd").is_none());
+    assert!(new_masks("the [company] Ltd", "the Quillfield Ltd").is_none());
 }
 
 /// The end of the person label that begins at `j`
@@ -144,8 +150,19 @@ fn walk(a: &[char], b: &[char], mut i: usize, mut j: usize) -> Option<Vec<(Strin
             i -= 1;
             j -= 1;
         }
+        // the company label began too early: 'the [company] Haulage Ltd' is 'the invoice from [company] Ltd' now (issue #5)
+        let company: Vec<char> = "[company]".chars().collect();
+        if a[i..].starts_with(&company) {
+            let given = b[j..].iter().take_while(|c| c.is_lowercase() || **c == ' ').count();
+            if given == 0 || !b[j + given..].starts_with(&company) {
+                return None;
+            }
+            found.push((format!("<{}", b[j..j + given].iter().collect::<String>()), String::new()));
+            j += given;
+            continue;
+        }
         // a label that covers the words after it now
-        let ends_label = |at: usize| (at.saturating_sub(12)..at).any(|x| label(b, x) == Some(at));
+        let ends_label = |at: usize| (at.saturating_sub(12)..at).any(|x| label(b, x) == Some(at)) || b[..at].ends_with(&company);
         if label(b, j).is_none() && i > 0 && j > 0 && a[i - 1] == ' ' && b[j - 1] == ' ' && ends_label(j - 1) {
             i -= 1;
             j -= 1;

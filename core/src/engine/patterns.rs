@@ -400,6 +400,8 @@ pub struct Active {
     pub firm_func: HashSet<String>,
     pub firm_stop: HashSet<String>,
     pub firm_category: HashSet<String>,
+    /// words between a trade name and its legal form that the company label covers (issue #5)
+    pub firm_descriptive: HashSet<String>,
     pub hon_base: HashSet<String>,
     pub hon_sg: Rx,
     pub addr_adj: HashSet<String>,
@@ -904,6 +906,7 @@ impl Active {
             firm_func,
             firm_stop,
             firm_category: keyset("firm_category"),
+            firm_descriptive: keyset("firm_descriptive"),
             hon_base: keyset("hon_base"),
             hon_sg: Rx::new(p.s("hon_singular"))?,
             addr_adj: keyset("address_adjectives"),

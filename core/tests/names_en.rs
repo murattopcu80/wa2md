@@ -111,6 +111,38 @@ fn the_turkish_word_stays() {
                   "ben said he would", "Ana kapıdan gir", "Ben de geliyorum"]);
 }
 
+// ---- the company label
+
+#[test]
+fn the_company_label_covers_the_trade_name_up_to_its_legal_form() {
+    let cases = [
+        ("send it to Quillfield Haulage Ltd", "send it to [company] Ltd"),
+        ("send it to Quillfield Ltd", "send it to [company] Ltd"),
+        ("we got the contract with Redwood Holdings Inc. today", "we got the contract with [company] Inc. today"),
+        ("Blue Fern Freight Services Limited called", "[company] Limited called"),
+        ("we work for Quillfield Trading Co. Ltd now", "we work for [company] Ltd now"),
+        // without a legal form as before
+        ("Ordway Freight called", "[company] Freight called"),
+    ];
+    check(EN, &cases);
+    check(MIXED, &cases);
+}
+
+#[test]
+fn lower_case_words_of_a_trade_name_stay_masked() {
+    // a lower-case trade name in a chat of both languages, and a word that is in no list
+    check(MIXED, &[
+        ("send it to quillfield Haulage Ltd", "[company] Ltd"),
+        ("zorvelt Quillfield Haulage Ltd", "[company] Ltd"),
+    ]);
+    check(EN, &[("the invoice from Quillfield Haulage Ltd is here", "the invoice from [company] Ltd is here")]);
+    // the Turkish pack alone: as before
+    assert!(call(json!({"op": "config", "lang": "tr", "packs": ["tr"], "pinned": null, "missing": []}))["error"].is_null());
+    let r = call(json!({"op": "mask_chat", "chat": "Deneme Grubu", "msgs": [{"s": "Velko Darsun", "p": [["text", "yarın Zelvo Nakliyat Ltd gelecek"]]}],
+                        "chat_no": 1, "code": null, "extra": null, "group": true, "no_media": true}));
+    assert!(r["msgs"][0]["parts"][0][1].as_str().unwrap().ends_with("[firma] Nakliyat Ltd gelecek"), "{r}");
+}
+
 // ---- a surname alone after words that ask for a person
 
 #[test]
