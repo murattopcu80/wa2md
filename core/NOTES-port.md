@@ -367,6 +367,19 @@ readers use; a parameter with a mask over one of its ends stays. Labels inside a
 statistics (`count_label`); the review words are not. Message hashes, boundaries and `raw` renders read the raw text and
 do not change. Test hook: `tracking::off_for_test` (tests/tracking.rs compares random texts with the masking alone).
 
+Issue #47, two things the removal keeps true. A second run over its result removes nothing: `drop_tracking` runs the one
+pass (`drop_once`) again on its own result until nothing more goes, at most 8 times (`AGAIN`; nine passes in all, so a
+line that nests more than that keeps the rest: the bound keeps the time linear). What shows only then: a `?` behind
+a removed value opens the next query, a value with other text goes once the parameters behind it have gone, and a label
+with a blank ends the link. A label that starts in a value and goes on behind it (the mask of the first pass) keeps the
+parameter as the mask did. And a cut never makes one number of two: where a digit would follow a digit across it (with
+only what a digit run of the leak check crosses in between), the `?` or `&` of the parameter stays, else `clear_leaks`
+of the tab round masks both. A line break is one of the characters crossed: an export masks a message as a whole, so the
+sign also stays before a number on the next line. Open: a tab round masks line by line, so there the pass cannot see a
+number that the next line starts with. The check is one pass over the text from each side (the digit before is carried
+along, the digit behind each cut is computed from right to left), not a scan per cut. The random test checks both things,
+that no ordinary parameter or path is deleted, and runs the same texts through `tab_round`.
+
 ### Order and state (kept as in Python)
 `config(lang, packs)` (= `init_lang`) -> `build_messages`, hashes, cut, `is_group`, `mark_system_lines` on the pack
 state the previous round left (`active_pack()`) -> `select_packs` inside `mask_chat` -> labels of the new state for

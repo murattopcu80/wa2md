@@ -27,7 +27,7 @@ python wa2md.py "C:\Users\kullanici\Downloads\WhatsApp Chat with Ali Veli.zip" -
 ## Girdi yolları
 
 1. **WhatsApp Web (önerilen):** telefonda dışa aktarma adımı yok. Giriş yapılmış WhatsApp Web sekmesinde bir JavaScript toplayıcı (`wa_collect.js`) çalışır; sonucu `wa_web.py import` Markdown'a çevirir. Kurulum, adımlar, sınırlar ve okundu bilgisi notu: [docs/tr/whatsapp-web.md](docs/tr/whatsapp-web.md).
-2. **Telefon dışa aktarması (alternatif):** WhatsApp'ın "Sohbeti dışa aktar" zip'ini ya da klasörünü `wa2md.py` ile çevirir. Ayrıntılar: [docs/tr/phone-export.md](docs/tr/phone-export.md).
+2. **Telefon dışa aktarması (alternatif):** WhatsApp'ın "Sohbeti dışa aktar" zip'ini ya da klasörünü `wa2md.py` ile çevirir. WhatsApp Web'in kendi "Sohbeti dışa aktar" zip'ini ve [WhatsApp-Chat-Exporter](https://github.com/KnugiHK/WhatsApp-Chat-Exporter) JSON'unu da okur (ikisi de gerçek bir dışa aktarımla henüz denenmedi). Ayrıntılar: [docs/tr/phone-export.md](docs/tr/phone-export.md).
 
 ## Anonimleştirme
 

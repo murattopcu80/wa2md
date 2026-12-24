@@ -3,7 +3,9 @@
 //! the masking hides can come back, and the masking itself sees the text as it was written (names it learns, passwords it
 //! expects on the next line). The places are found in the text as written and carried over to the masked text (`plain::
 //! changes`). A parameter stays as the masking left it when a mask covers a part of it together with other text, or when
-//! its value is not one of these values.
+//! its value is not one of these values. A second run over the result removes nothing more (but for a line built to need
+//! more than the passes of `AGAIN`), and where a removal would bring the digits on its two sides together into one number,
+//! its `?` or `&` stays between them (issue #47).
 
 use super::patterns::Active;
 use crate::plain::{self, Change, LabelShapes};
@@ -120,17 +122,56 @@ fn carried(changes: &[Change], a: usize, b: usize, len: usize, masked_len: usize
     Some((from, to))
 }
 
+/// Is the first character of `text` that does not stand inside a number a digit? None without such a character. Inside a
+/// number stand the characters of a digit run of the tab round's leak check (`crate::tab`, `LeakRx::digits`), dashes and
+/// what shows nothing.
+fn digit_first<'a>(mut text: impl Iterator<Item = &'a char>) -> Option<bool> {
+    let inside = |x: char| uni::is_space(x) || "().-/\u{ff08}\u{ff09}\u{ff0d}\u{ff0e}\u{ff0f}".contains(x)
+        || ('\u{2010}'..='\u{2015}').contains(&x) || plain::is_hidden(x) || plain::is_mark(x);
+    text.find(|x| !inside(**x)).map(|x| uni::is_decimal(*x))
+}
+
+/// Does a label start in `a..=b` and go on behind `b`? In the output of a run that is a mask that went on behind a value,
+/// and it keeps the parameter as the mask did.
+fn label_behind(c: &[char], a: usize, b: usize, shapes: &LabelShapes) -> bool {
+    let digit = |x: &char| uni::is_decimal(*x) || *x == '?';
+    (a..=b.min(c.len().saturating_sub(1))).any(|i| {
+        shapes.marks.iter().any(|m| i + m.len() > b && c[i..].starts_with(m))
+            // `Kişi 1`, `Chat-2`
+            || shapes.words.iter().any(|w| !w.is_empty() && c[i..].starts_with(w) && i + w.len() + 1 >= b
+                && matches!(c.get(i + w.len()), Some(' ' | '-')) && c.get(i + w.len() + 1).map_or(false, digit))
+    })
+}
+
+/// How often a result is run again at most: the bound for a line built to nest what a removal uncovers
+const AGAIN: usize = 8;
+
 impl Active {
     /// `masked`, the masked form of `s`, without the tracking parameters of the links of `s`; and the replacements that
-    /// went with them
+    /// went with them. The result is run again until nothing more goes, at most `AGAIN` times (issue #47): what a removal
+    /// uncovers (a `?` behind a removed value, a value with other text whose followers went) and what a mask changed (a
+    /// label with a blank ends the link) shows only there.
     pub fn drop_tracking(&self, s: &str, masked: String, shapes: &LabelShapes) -> (String, Vec<Vec<char>>) {
+        let (mut out, gone) = self.drop_once(s, masked, shapes);
+        for _ in 0..AGAIN {
+            let next = self.drop_once(&out, out.clone(), shapes).0;
+            if next == out {
+                break;
+            }
+            out = next;
+        }
+        (out, gone)
+    }
+
+    fn drop_once(&self, s: &str, masked: String, shapes: &LabelShapes) -> (String, Vec<Vec<char>>) {
         if !s.contains(['?', '\u{ff1f}', '\u{fe56}']) || OFF.with(|x| x.get()) {
             return (masked, Vec::new());
         }
         let o: Vec<char> = s.chars().collect();
         // a link with characters that show nothing is read as a person reads it (issue #37)
         let p = plain::plain(&o, plain::Form::Composed);
-        let mut queries = self.queries(p.as_ref().map_or(&o, |p| &p.c));
+        let c = p.as_ref().map_or(&o, |p| &p.c);
+        let mut queries = self.queries(c);
         if queries.iter().all(|q| q.params.iter().all(|x| x.gone.is_none())) {
             return (masked, Vec::new());
         }
@@ -143,14 +184,33 @@ impl Active {
         let mut cuts = Vec::new();
         for q in &mut queries {
             for x in &mut q.params {
-                x.gone = x.gone.filter(|end| place(x.start, *end).is_some());
+                x.gone = x.gone.filter(|end| place(x.start, *end).is_some() && !label_behind(c, x.start, *end, shapes));
             }
             q.cuts(&mut cuts);
         }
         let (mut out, mut pos, mut gone) = (String::with_capacity(masked.len()), 0, Vec::new());
-        for (a, b, (from, to)) in cuts.into_iter().filter_map(|(a, b)| place(a, b)) {
-            out.extend(&m[pos..from.max(pos)]);
+        let cuts: Vec<_> = cuts.into_iter().filter_map(|(a, b)| place(a, b)).collect();
+        // does a number go on behind each cut, in the text without the later cuts? From right to left, so that every
+        // character is looked at once however many cuts there are
+        let (mut after, mut next, mut end) = (vec![false; cuts.len()], false, m.len());
+        for (n, &(_, _, (from, to))) in cuts.iter().enumerate().rev() {
+            next = digit_first(m[to.min(end)..end].iter()).unwrap_or(next);
+            after[n] = next;
+            end = from;
+        }
+        // does `out` end inside a number or with a digit?
+        let mut before = false;
+        for (&(a, b, (from, to)), after) in cuts.iter().zip(after) {
+            let kept = &m[pos..from.max(pos)];
+            out.extend(kept);
+            before = digit_first(kept.iter().rev()).unwrap_or(before);
             pos = to.max(pos);
+            // a removal that would bring two numbers together leaves its `?` or `&` between them (issue #47)
+            if before && after {
+                let sign = &m[from..(from + 1).min(m.len())];
+                out.extend(sign);
+                before = digit_first(sign.iter()).unwrap_or(before);
+            }
             gone.extend(changes[changes.partition_point(|x| x.st < a)..].iter().take_while(|x| x.en <= b).filter(|x| x.en > x.st)
                 .map(|x| m[x.to_st..x.to_en].to_vec()));
         }
