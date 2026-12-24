@@ -83,11 +83,69 @@ impl LeakRx {
                     user: Rx::new(r"@[\w.]{3,}")?, digits: Rx::new(r"(?<![\d])(?:\+?\d[\d\s().\-/]{6,}\d)")? })
     }
 
+    /// The places (start, end) of the digit runs of a text: every match of `digits` that is not a column of amounts.
+    /// The ONE reading of a digit run: the raw rows, the count and the clearing step all take their runs from here.
+    fn finds(&self, c: &[char]) -> Vec<(usize, usize)> {
+        self.digits.find_iter(c).iter().map(|m| (m.start(), m.end())).filter(|&(a, b)| !amounts(c, a, b)).collect()
+    }
+
     /// digit runs of a text: `re.sub(r'\D', '', m.group(0))` of every match
     fn runs(&self, c: &[char]) -> BTreeSet<String> {
-        self.digits.find_iter(c).iter().map(|m| c[m.start()..m.end()].iter().filter(|x| uni::is_decimal(**x)).collect()).collect()
+        self.finds(c).into_iter().map(|(a, b)| c[a..b].iter().filter(|x| uni::is_decimal(**x)).collect()).collect()
     }
 }
+
+/// Issue #54 (deliberate difference from the reader): is the digit run `c[a..b]` a column of amounts, that is short
+/// numbers under each other and not one number split over lines? The pattern lets a run cross line breaks, so `120`,
+/// `150`, `180` on three lines were one number of nine digits. A column is read as amounts only when nothing speaks for
+/// one number: every line the run covers holds one number of at most four ASCII digits without a leading zero and
+/// nothing else (no sign, no dot, no second group; empty lines do not count), and
+/// - under ten digits in all: no pieces next to each other anywhere in the column are those of a short number
+///   (`SPLIT_SHAPES`: 3-2-2, 3-4, 3-1-3, 3-2-4);
+/// - ten digits or more (a phone, identity or card number has that many): every piece has three digits, there are at
+///   least three of them, and no piece starts with the country code 90. Pieces of different length with ten digits or
+///   more stay one number.
+/// Cost, accepted for the amounts: a number of seven to nine digits in other pieces (4-4, 3-3-3) and a number of
+/// twelve digits or more written in threes only without a plus sign (another country code than 90) read as amounts.
+/// The time of a message stands directly above its text in what the check reads (`leak_text`, `clear_texts`): the
+/// minutes of a line that is only `HH:MM` are no piece of the column. Whatever is not such a column is one run as before.
+fn amounts(c: &[char], a: usize, b: usize) -> bool {
+    if !c[a..b].contains(&'\n') {
+        return false;
+    }
+    let (mut s, mut e) = (a, b);
+    while s > 0 && c[s - 1] != '\n' {
+        s -= 1;
+    }
+    while e < c.len() && c[e] != '\n' {
+        e += 1;
+    }
+    let trim = |l: &[char]| -> Vec<char> { l.iter().collect::<String>().trim().chars().collect() };
+    let mut lines: Vec<Vec<char>> = c[s..e].split(|x| *x == '\n').map(trim).collect();
+    let time = |l: &[char]| {
+        let p: Vec<&[char]> = l.split(|x| *x == ':').collect();
+        p.len() == 2 && (1..=2).contains(&p[0].len()) && p[1].len() == 2 && p.iter().all(|x| x.iter().all(|d| d.is_ascii_digit()))
+    };
+    if a > s && c[a - 1] == ':' && time(&lines[0]) {
+        lines.remove(0);
+    }
+    let (mut widths, mut code) = (Vec::new(), false);
+    for l in lines.iter().filter(|l| !l.is_empty()) {
+        if l.len() > 4 || l[0] == '0' || !l.iter().all(|x| x.is_ascii_digit()) {
+            return false;
+        }
+        code |= l.starts_with(&['9', '0']);
+        widths.push(l.len());
+    }
+    if widths.iter().sum::<usize>() < 10 {
+        // a short number in its usual pieces anywhere in the column (a line above or below it changes nothing)
+        return !SPLIT_SHAPES.iter().any(|s| widths.windows(s.len()).any(|w| w == *s));
+    }
+    widths.len() >= 3 && widths.iter().all(|w| *w == 3) && !code
+}
+
+/// Pieces a short number is written in: a local phone number (3-2-2, 3-4, 3-1-3) and the nine digits of 3-2-4.
+const SPLIT_SHAPES: [&[usize]; 4] = [&[3, 2, 2], &[3, 4], &[3, 1, 3], &[3, 2, 4]];
 
 /// What must not appear in the output: names, e-mails, handles (tokens) and digit runs taken from the RAW rows
 pub struct LeakInput {
@@ -262,11 +320,11 @@ fn word(x: char) -> bool {
 /// The finds of the leak check in a text: (start, end, label)
 fn leak_spans<'a>(rx: &LeakRx, c: &[char], input: &LeakInput, form: Option<Form>, l: &ClearLabels<'a>) -> Vec<(usize, usize, &'a str)> {
     let mut spans: Vec<(usize, usize, &'a str)> = rx.email.find_iter(c).iter().map(|m| (m.start(), m.end(), l.email)).collect();
-    for m in rx.digits.find_iter(c) {
-        let d: String = c[m.start()..m.end()].iter().filter(|x| uni::is_decimal(**x)).collect();
+    for (a, b) in rx.finds(c) {
+        let d: String = c[a..b].iter().filter(|x| uni::is_decimal(**x)).collect();
         let n = d.chars().count();
         if n >= 10 || (n >= 7 && input.digits.iter().any(|x| d.contains(x.as_str()) || x.contains(d.as_str()))) {
-            spans.push((m.start(), m.end(), l.number));
+            spans.push((a, b, l.number));
         }
     }
     // `norm` can make several characters of one: `at[i]` = the character of the text that gave character i of its norm
