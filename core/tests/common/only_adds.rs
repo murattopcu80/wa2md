@@ -111,9 +111,10 @@ pub fn tail_of_a_name_behind_a_removed_parameter(case: &Case, f: &Finding) -> bo
 }
 
 /// The exclusion of issue #62: in the web round, digits that the leak check cleared as one run with the rule off are
-/// readable with it on, because a label or a removal of the rule ends or shortens the run (`opened`, digits only). On main
-/// 35325ae: 164 findings (`phone_rest` 126, tracking 25, plain forms 13); on c73706a, before the second reading of the
-/// digit runs (`unnumbered` in src/tab.rs, #58), 168 (127, 25, 16).
+/// readable with it on, because a removal of the rule ends or shortens the run (`opened`, digits only). Left in the call
+/// for the tracking removal only: 25 findings (text is taken out, no label stands there). The other two calls are closed
+/// by the label list of the leak check (`tab::digit_labels`) and run without it: on main 35325ae they had 126
+/// (`phone_rest`) and 13 (plain forms) findings.
 pub fn digits_of_a_run_in_the_web_round(_: &Case, f: &Finding) -> bool {
     f.kind == "opened" && f.path == "web round" && !f.opened.is_empty() && f.opened.chars().all(|c| c.is_ascii_digit())
 }
