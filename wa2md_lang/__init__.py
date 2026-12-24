@@ -217,6 +217,9 @@ class LanguagePack:
     phone_national: Callable        # f(b) -> list of regex alternatives; b: engine building blocks (wa2md_core.phone_blocks)
     phone_mobile: Callable          # f(b) -> regex alternatives of the national MOBILE shapes; active with every pack
     #                                 selection (a Turkish mobile in an English chat), so each carries its own guards
+    phone_rest: Callable            # f(b) -> regex alternatives of the national mobile shapes WITHOUT a guard on what
+    #                                 follows; active with every pack selection, read only in the text that every other
+    #                                 rule left, so such a shape never takes the first digits of another phone
     phone_extension: str            # regex: extension suffix that belongs to a phone (" ext. 204"; NEVER: none)
     iban: str                       # regex: IBAN of the country
     national_id: str                # regex: national identity number
@@ -271,7 +274,7 @@ def split_alternatives(rx):
 
 def _merge_value(name, values):
     first = values[0]
-    if name in ("phone_national", "phone_mobile"):
+    if name in ("phone_national", "phone_mobile", "phone_rest"):
         fns = list(dict.fromkeys(values))
         return first if len(fns) == 1 else (lambda b: [x for f in fns for x in f(b)])
     if name in _PLAIN:

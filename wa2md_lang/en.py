@@ -13,6 +13,7 @@ _PHONE_WORDS = ("call", "phone", "tel", "tel.", "telephone", "mobile", "mob", "m
                 "text", "ring", "number", "fax", "contact", "reach")
 _PHONE_LINKS = (" ", ": ", ":", " - ", ". ", " on ", " at ", " on: ", " me on ", " me at ", " me ", " us on ", " us at ",
                 " us ", " is ", " is: ", " no ", " no. ", " no: ", " #", " me back on ")
+_UK_SEP = r"[ \-\u00a0\u2010-\u2015\u2212]"     # between the digit groups of a UK or US number
 
 
 def _national_phones(b):
@@ -20,7 +21,7 @@ def _national_phones(b):
     pattern; the engine adds '+<country> ...' and '00 <country> ...'). Grouped shapes stand alone; ungrouped digit
     strings (and the space-only US shape, which also fits three plain numbers) only right after a phone word.
     Never inside a word, a link or a decimal, never followed by a further digit group or a unit."""
-    D, S = b.DG, r"[ \-\u00a0\u2010-\u2015\u2212]"
+    D, S = b.DG, _UK_SEP
     area = lambda n: rf"(?:\(0[1-9]{D}{{{n}}}\){S}?|0[1-9]{D}{{{n}}}{S})"     # '0161 ', '(0161) ', '(020)'
     us_area = rf"(?:1[ \-.]?)?\([2-9]{D}{{2}}\){S}?"
     head = r"(?<![\w/=&?#%@.\-$£€])"
@@ -43,10 +44,18 @@ def _national_phones(b):
 
 
 def _mobile_phones(b):
-    """No English shape is masked outside an English selection: a UK mobile (07700 900123) also fits digit strings that
-    the Turkish pack has always left as text, and the Turkish pack's output must stay byte-identical. A UK mobile in a
-    chat that selects only the Turkish pack is a documented miss (docs/language-support.md, known limits)."""
-    return []
+    """UK mobile numbers (07 and nine more digits: 07700 900123, 07700 900 123, 0770 090 0123, (07700) 900123,
+    07700900123), masked with every pack selection (issue #6): the groupings of _national_phones for such a number.
+    Never inside a word, a link or a decimal. No guard on what follows: a Turkish chat writes 'mi' (the unit 'miles'
+    for _national_phones), a time or a count right after a number. So it is a `phone_rest` shape: read after every other
+    rule, it cannot take the first digits of the next phone ('071 0049 1512 3456789'). US numbers have no mobile shape
+    of their own."""
+    D, S = b.DG, _UK_SEP
+    start = b.dl(0) + b.dl(7)
+    area = lambda n: rf"(?:\({start}{D}{{{n}}}\){S}?|{start}{D}{{{n}}}{S})"   # '07700 ', '(07700) ', '0770 ', '077 '
+    shapes = [rf"{area(3)}{D}{{3}}{S}?{D}{{3}}", rf"{area(2)}{D}{{3}}{S}?{D}{{4}}",
+              rf"{area(1)}{D}{{4}}{S}?{D}{{4}}", rf"{start}{D}{{9}}"]
+    return [rf"(?<![\w/=&?#%@.\-$£€])(?<!\d[.,])(?:{'|'.join(shapes)})"]
 
 
 LABELS = Labels(
@@ -271,7 +280,8 @@ PACK = LanguagePack(
     # ---- phones and identifiers (US and UK identity numbers have no shape of their own: only after their keyword)
     phone_glued_words="tel ph mob cell phone whatsapp".split(),
     phone_national=_national_phones,
-    phone_mobile=_mobile_phones,
+    phone_mobile=lambda b: [],
+    phone_rest=_mobile_phones,
     phone_extension=r"[ \t]*,?[ \t]*(?i:ext\.?|extn\.?|extension)[ \t]*:?[ \t]*\d{1,5}(?!\d)|[ \t]?[xX]\d{1,5}(?!\d)",
     iban=r"(?<![\w])(?:GB|IE)\d{2} ?[A-Z]{4}(?: ?\d{4}){3} ?\d{2}(?!\d)",     # UK and Irish IBAN
     national_id=NEVER,

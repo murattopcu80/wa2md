@@ -1147,6 +1147,23 @@ impl Anonymizer {
         plain::put(c, one)
     }
 
+    /// The phone shapes of `Active::rest` in a text that all other patterns have masked
+    fn rest_sub(&mut self, s: String) -> String {
+        let a = self.a.clone();
+        let c = cv(&s);
+        let Some(rest) = a.rest().filter(|_| a.k.phone_q.has(&c)) else { return s };
+        let tel = cv(&a.tel);
+        let mut n = 0;
+        let out = rest.sub(&c, |_| {
+            n += 1;
+            tel.clone()
+        });
+        if self.counting && n > 0 {
+            self.bump("phone", n);
+        }
+        st(&out)
+    }
+
     /// `_web`
     fn web(&mut self, m: &M, s: &[char]) -> Vec<char> {
         let a = self.a.clone();
@@ -1649,10 +1666,12 @@ impl Anonymizer {
                 self.bump("username", n);
             }
         }
-        // the pattern of the chat as without the number rules of issue #57, then its finds and theirs united
+        // the pattern of the chat as without the number rules of issue #57, then its finds and theirs united. A number
+        // takes the whole digit run it stands in, so it never leaves the tail of a phone that `rest_sub` would find.
         let c = cv(&joined);
         let found = self.rx_finds(&rx, &c);
         let masked = st(&self.with_numbers(&c, found));
+        let masked = self.rest_sub(masked);
         let mut res = self.ctx(&masked, Some(&joined));
         if (res.contains(a.person_word.as_str()) || res.contains(a.firma.as_str()) || res.contains(self.code.as_str()))
             && a.k.url_q.has_s(&res)
