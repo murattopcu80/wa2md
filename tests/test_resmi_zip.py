@@ -12,7 +12,7 @@ WhatsApp Web (no line format is published by WhatsApp; the form below is the one
 
 Phone zips: Android `WhatsApp Chat with <name>.txt` plus media, iOS `_chat.txt` plus media (docs/phone-export.md).
 
-A test marked expectedFailure names a fault of the present reader; its docstring says what is wrong.
+The class Faults holds the faults the reader had; the docstring of a test says what was wrong.
 """
 import io
 import os
@@ -99,12 +99,13 @@ class Base(unittest.TestCase):
             f.write(self.zip_bytes(entries))
         return path
 
-    def run_main(self, path, anonymize=False):
+    def run_main(self, path, anonymize=False, *argv):
         """-> (exit code, stderr, {chat folder: Markdown})"""
         o, e = io.StringIO(), io.StringIO()
         extra = ["--review-dir", os.path.join(self.tmp, "review")] if anonymize else ["--no-anonymize"]
         with redirect_stdout(o), redirect_stderr(e):
-            code = wa2md.main([path, "--out", self.out, "--lang", "en", "--packs", "en", *extra])
+            code = wa2md.main([*([path] if isinstance(path, str) else path), "--out", self.out, "--lang", "en", "--packs", "en",
+                               *extra, *argv])
         mds = {}
         if os.path.isdir(self.out):
             for d in os.listdir(self.out):
@@ -190,7 +191,7 @@ class Readable(Base):
 
 
 class Faults(Base):
-    """Present faults (issue #16). Each one passes on a wrong or silently shortened chat today."""
+    """Faults found in issue #16: a wrong or silently shortened chat. The docstrings say what was wrong."""
 
     def web(self, name, lines):
         return self.make(name, {"chat.txt": txt(lines), "chat.md": MD_TWIN})
@@ -227,6 +228,26 @@ class Faults(Base):
         """The sender "You" is learned as a person: every "you" in the text becomes "Person N"."""
         _, md = self.one(self.web("Velko Darsun.zip", WEB), anonymize=True)
         self.assertIn("are you there?", md)
+
+    def same_name(self, *argv, anonymize=False):
+        """Three chats of one name in one run -> (folders, messages in all of them, review files)."""
+        paths = []
+        for n in (1, 2, 3):
+            os.makedirs(os.path.join(self.src, str(n)))
+            paths.append(self.make("%d/WhatsApp Chat - Orvan Keld.zip" % n, {"_chat.txt": txt(ios_lines("Orvan Keld", n))}))
+        code, err, mds = self.run_main(paths, anonymize, *argv)
+        self.assertEqual(code, 0, err)
+        review = os.path.join(self.tmp, "review")
+        return sorted(mds), sum(count_out(md) for md in mds.values()), os.listdir(review) if os.path.isdir(review) else []
+
+    def test_chats_of_one_name_never_overwrite_each_other(self):
+        """All were written to one folder; the last one stayed."""
+        self.assertEqual(self.same_name()[:2], (["Orvan Keld", "Orvan Keld (2)", "Orvan Keld (3)"], 6))
+
+    def test_name_given_by_hand_never_overwrites(self):
+        """--name gives every input of the run the same label, also when anonymizing."""
+        folders, messages, _ = self.same_name("--name", "Pier", anonymize=True)
+        self.assertEqual((folders, messages), (["Pier", "Pier (2)", "Pier (3)"], 6))
 
     def all_or_error(self, path, total):
         code, err, mds = self.run_main(path)

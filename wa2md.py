@@ -1479,7 +1479,7 @@ def report_input(export, notes, who, red, found):
         warn(t("lines_before", n=notes["before"]))
 
 
-def process(export, out_dir, args, chat_no=1, ref=None):
+def process(export, out_dir, args, chat_no=1, ref=None, taken=None):
     ref = ref or t("ref_input", n=1)
     txt_stem = os.path.splitext(export.txt_name)[0]
     base = export.label if txt_stem.lower() == "_chat" else txt_stem
@@ -1528,7 +1528,7 @@ def process(export, out_dir, args, chat_no=1, ref=None):
                label=args.name, no_media=getattr(args, "no_media", False),
                copy_docs=getattr(args, "copy_docs", False), extra_names=extra or None,
                group=group, review_dir=getattr(args, "review_dir", None), no_dict=getattr(args, "no_dict", False),
-               group_name=name)
+               group_name=name, taken=taken)
     return True
 
 
@@ -1662,13 +1662,27 @@ def write_review(review_dir, shown, review):
     return path
 
 
+def free_name(name, taken):
+    """The folder name of a chat -> one that no other chat of this run has: "X", "X (2)", ... taken (a set, filled
+    here): the names given out so far. None: the caller writes one chat only."""
+    first, n = sanitize(name), 1
+    folder = first
+    while taken is not None and nfc(folder).casefold() in taken:
+        n += 1
+        folder = "%s (%d)" % (first, n)
+    if taken is not None:
+        taken.add(nfc(folder).casefold())
+    return folder
+
+
 def write_chat(chat, msgs, export, out_dir, anonim=False, chat_no=1, label=None, no_media=False, copy_docs=False,
-               extra_names=None, group=None, review_dir=None, no_dict=False, group_name=None):
+               extra_names=None, group=None, review_dir=None, no_dict=False, group_name=None, taken=None):
     """Tek Markdown yazici: <out>/<chat>/<chat>.md + media/ + ekler.md. Telefon ve web yolu burayi kullanir.
     anonim=True: Anonymizer uygulanir, klasor/dosya 'Sohbet-<chat_no>' (label verilirse o); CLI'lar varsayilan True verir.
     Anonim modda gercek ad<->etiket iliskisi hicbir yere (dosya, konsol, log) yazilmaz; anonimlestirilemeyen belge
     turleri (COPY_KINDS disi) copy_docs olmadan kopyalanmaz; supheli kalan sozcukler review_dir'e (varsayilan:
     kullanici durum klasoru, cikti klasorunun disi) yazilir. Ad sozlugu (adlar/) yoksa no_dict olmadan hata.
+    taken: the folder names of this run (free_name): two chats of one name never overwrite each other.
     group: grup sohbeti mi (None: msgs'ten). -> (md_path, mesaj_sayisi, kopyalanan_medya, eksik_medya)"""
     msgs = mark_system_lines(group_name or chat, msgs, group)
     select_packs(msgs)
@@ -1676,12 +1690,14 @@ def write_chat(chat, msgs, export, out_dir, anonim=False, chat_no=1, label=None,
         raise RuntimeError(t("dict_missing_exc"))
     anon = Anonymizer(chat, msgs, chat_no, label, extra=extra_names, group=group) if anonim else None
     shown = anon.code if anon else chat
-    folder = os.path.join(out_dir, sanitize(shown))
+    name = free_name(shown, taken)
+    shown += name[len(sanitize(shown)):]        # the " (2)" of the folder
+    folder = os.path.join(out_dir, name)
     os.makedirs(folder, exist_ok=True)
     manifest = {}
     md, used, missing = render(chat, msgs, export, anon=anon, no_media=no_media, copy_docs=copy_docs, manifest=manifest)
     copied = copy_media(export, used, os.path.join(folder, "media"), anon.media_name if anon else None) if used else 0
-    md_path = os.path.join(folder, sanitize(shown) + ".md")
+    md_path = os.path.join(folder, name + ".md")
     with open(md_path, "w", encoding="utf-8", newline="\n") as f:
         f.write(md)
     real = sum(1 for m in msgs if m["sender"] and "tail" not in m)
@@ -1784,13 +1800,14 @@ def _main(argv):
         print(f"{t('err')}: {e}", file=sys.stderr)
         return 2
     done = failed = 0
+    taken = set()
     red = redact_console(args)
     for idx, (kind, path) in enumerate(items, 1):
         ref = t("ref_input", n=idx)
         try:
             chat_file = getattr(args, "chat_file", None)
             export = load_zip(path, chat_file) if kind == "zip" else load_dir(path, chat_file)
-            r = process(export, args.out, args, done + 1, ref)
+            r = process(export, args.out, args, done + 1, ref, taken)
         except zipfile.BadZipFile:
             print(f"{t('err')}: " + t("not_a_zip", who=ref if red else repr(path)), file=sys.stderr)
             failed += 1
