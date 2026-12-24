@@ -254,8 +254,9 @@ fn moves(at: At, glued: bool) -> &'static [&'static [Move]] {
 /// this list stays as it is. Words that are also an ordinary suffix of a name (`de`, `den`, `in`, `ya`) are not on it.
 const WORDS: &[&str] = &[
     "aydın", "ayduk", "aysan", "aytun", "cami", "cici", "cide", "cin", "cindi", "cuda", "cuma", "çami", "deniz", "dik", "diler", "din",
-    "dün", "esin", "ince", "insan", "lice", "müdür", "nadir", "ne", "neyse", "sak", "sam", "san", "sen", "sina", "sizin", "takım", "tim",
-    "tin", "tüm", "tün", "yasin", "yüz", "ünaydın",
+    "dün", "esin", "ince", "insan", "lice", "müdür", "nadir", "ne", "nedir", "nedirler", "neler", "nesin", "nesiniz", "neydi", "neyim",
+    "neyiz", "neyken", "neymiş", "neyse", "sak", "sam", "san", "sen", "sina", "sizin", "takım", "tim", "tin", "tüm", "tün", "yasin", "yüz",
+    "ünaydın",
 ];
 
 /// The places of `s` where a match of the template `t` from `i` can end. A buffer letter stands exactly where the letter
