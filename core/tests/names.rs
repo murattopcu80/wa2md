@@ -9,8 +9,12 @@ fn call(q: Value) -> Value {
 
 /// A group chat of three senders (labels 1 to 3) and then these texts, masked
 fn chat(texts: &[&str]) -> Vec<String> {
+    chat_of(["Velko Darsun", "Brin Tamsel", "Korvin Zeld"], texts)
+}
+
+/// The same with these three senders
+fn chat_of(who: [&str; 3], texts: &[&str]) -> Vec<String> {
     assert!(call(json!({"op": "config", "lang": "tr", "packs": ["tr"], "pinned": null, "missing": []}))["error"].is_null());
-    let who = ["Velko Darsun", "Brin Tamsel", "Korvin Zeld"];
     let msgs: Vec<Value> = who.iter().map(|s| (*s, "selam")).chain(texts.iter().enumerate().map(|(i, t)| (who[i % 3], *t)))
         .map(|(s, t)| json!({"s": s, "p": [["text", t]]})).collect();
     let r = call(json!({"op": "mask_chat", "chat": "Deneme Grubu", "msgs": msgs, "chat_no": 1, "code": null, "extra": null,
@@ -211,16 +215,21 @@ fn words_of(s: &str) -> Vec<String> {
 /// The invariant of the rule of full names alone in a line: no word of the chat is readable more often with the rule than
 /// without it (the same engine with `name_lines_off_for_test`). Returns the words that are, with both results.
 fn opened_by_name_lines(texts: &[&str]) -> Vec<String> {
+    opened_of(["Velko Darsun", "Brin Tamsel", "Korvin Zeld"], texts)
+}
+
+/// The same with these three senders
+fn opened_of(who: [&str; 3], texts: &[&str]) -> Vec<String> {
     wa2md_core::engine::patterns::name_lines_off_for_test(true);
-    let without = chat(texts);
+    let without = chat_of(who, texts);
     wa2md_core::engine::patterns::name_lines_off_for_test(false);
-    let with = chat(texts);
+    let with = chat_of(who, texts);
     let count = |out: &[String], w: &str| out.iter().flat_map(|t| words_of(t)).filter(|x| x == w).count();
     let mut all: Vec<String> = texts.iter().flat_map(|t| words_of(t)).collect();
     all.sort();
     all.dedup();
     all.into_iter().filter(|w| count(&with, w) > count(&without, w))
-        .map(|w| format!("{w:?} of {texts:?}\n    without {without:?}\n    with    {with:?}")).collect()
+        .map(|w| format!("{w:?} of {texts:?} (senders {who:?})\n    without {without:?}\n    with    {with:?}")).collect()
 }
 
 fn upper_tr(s: &str) -> String {
@@ -278,6 +287,82 @@ fn a_name_line_opens_nothing_that_was_masked_without_it() {
              lines.len() * tails.len() * (frames.len() + 2));
     assert!(masked >= 100, "{masked}");
     assert!(wrong.is_empty(), "{} words readable only with the rule:\n{}", wrong.len(), wrong[..wrong.len().min(20)].join("\n"));
+}
+
+#[test]
+fn a_name_line_inside_a_capital_only_name_leaves_the_rest_masked() {
+    // second review: 'Tarvo' is a name of every form (the title), 'Tarvo Dortel' one of capitalised forms only (the contact line);
+    // going on from the line name 'Zelvo Tarvo' the short one was taken and the surname stayed readable
+    let texts = ["Tarvo Dortel 0500 000 12 34", "dün Tarvo abi aradı", "1- Zelvo Tarvo", "Zelvo Tarvo Dortel yarın gelecek"];
+    let out = chat(&texts);
+    assert!(!out.join("\n").contains("Dortel"), "{out:?}");
+    assert_eq!(opened_by_name_lines(&texts), Vec::<String>::new());
+}
+
+#[test]
+fn a_name_line_opens_nothing_of_a_name_learned_elsewhere() {
+    // the longer name is known from another message: a contact line, a signature, a title, a participant, or the dictionary
+    // alone; the line name is its start, its end or its middle, of two or three words, capitalised or in upper case, with and
+    // without a list number, before and after the other messages
+    let longs = ["Zelvo Tarvo Dortel", "Zelvo Rasim Karakoç", "Selvi Nur Dortel", "Tarvo Umut Yıldırım", "Belgin Deniz Narvik",
+                 "Zelvo Tarvo Dortel Narvik", "Selvi Nur Rasim Karakoç", "Tarvo Umut Zelvo Nur"];
+    let base = ["Velko Darsun", "Brin Tamsel", "Korvin Zeld"];
+    let (mut wrong, mut chats) = (Vec::new(), 0);
+    let mut by_source = std::collections::BTreeMap::new();
+    for long in longs {
+        let w: Vec<&str> = long.split(' ').collect();
+        let n = w.len();
+        let last2 = w[n - 2..].join(" ");
+        // (source, senders, the messages that teach the longer name)
+        let mut sources: Vec<(&str, [&str; 3], Vec<String>)> = vec![
+            ("contact", base, vec![format!("{long} 0500 000 12 34")]),
+            ("contact", base, vec![format!("yetkili\n{long}\n0500 000 12 35")]),
+            ("contact", base, vec![format!("{last2} 0500 000 12 34"), format!("dün {} abi aradı", w[n - 2])]),
+            ("contact", base, vec![format!("{last2} 0500 000 12 34"), format!("dün {} abi aradı", w[1])]),
+            ("signature", base, vec![format!("yarın görüşürüz\nSaygılarımla\n{long}")]),
+            ("signature", base, vec![format!("iyi çalışmalar\n{last2}"), format!("dün {} aradı", w[n - 2])]),
+            ("title", base, vec![format!("dün {long} Bey aradı")]),
+            ("title", base, vec![format!("{last2} Hanım geldi"), format!("{} bey aradı", w[1].to_lowercase())]),
+            ("title", base, vec![format!("{} müdüre sor", w[n - 2].to_lowercase()), format!("{} müdür geldi", w[n - 1].to_lowercase())]),
+            ("title", base, vec![format!("Sayın {long}"), format!("dün {} abi aradı", w[n - 1])]),
+            ("participant", [long, base[1], base[2]], vec![]),
+            ("participant", [base[0], last2.as_str(), base[2]], vec![format!("dün {} aradı", w[0])]),
+            ("dictionary", base, vec![]),
+            ("dictionary", base, vec![format!("dün {last2} geldi"), format!("{} gelmedi", w[n - 2])]),
+        ];
+        // every run of two or three words of the longer name that is not all of it
+        let mut parts: Vec<String> = Vec::new();
+        for len in 2..=3usize.min(n - 1) {
+            for at in 0..=n - len {
+                parts.push(w[at..at + len].join(" "));
+            }
+        }
+        let uses = [format!("{long} yarın gelecek"), format!("dün {long}'e sordum"), format!("{} çıktı", upper_tr(long)),
+                    format!("tamam. {long}\n0500 000 12 36")];
+        for (source, who, teach) in sources.drain(..) {
+            for part in &parts {
+                for line in [part.clone(), format!("1- {part}"), upper_tr(part), format!("2) {}", upper_tr(part))] {
+                    for used in &uses {
+                        let mut first: Vec<&str> = vec![line.as_str()];
+                        first.extend(teach.iter().map(|t| t.as_str()));
+                        first.push(used.as_str());
+                        let mut then: Vec<&str> = teach.iter().map(|t| t.as_str()).collect();
+                        then.push(used.as_str());
+                        then.push(line.as_str());
+                        for texts in [first, then] {
+                            chats += 1;
+                            let found = opened_of(who, &texts);
+                            *by_source.entry(source).or_insert(0) += found.len();
+                            wrong.extend(found);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    println!("name lines next to a name learned elsewhere: {chats} generated chats, words readable only with the rule: {by_source:?}");
+    assert!(chats > 5000, "{chats}");
+    assert!(wrong.is_empty(), "{} words readable only with the rule ({by_source:?}):\n{}", wrong.len(), wrong[..wrong.len().min(25)].join("\n"));
 }
 
 // ---- an office of two words before 'müdür' (review of issue #49)
