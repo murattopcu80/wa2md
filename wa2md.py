@@ -226,6 +226,8 @@ MSG = {
                         "tr": "WhatsApp Web {n} mesajı çizdi ama mesaj okunamadı (wa2md'nin okumadığı bir tür, örneğin anket, ya da kimden geldiği belli olmayan mesaj): çıktıda YOK."},
     "web_rows_cut": {"en": "{n} long messages were not opened to their end by WhatsApp Web: the end of their text is MISSING in the output.",
                      "tr": "WhatsApp Web {n} uzun mesajı sonuna kadar açmadı: metinlerinin sonu çıktıda EKSİK."},
+    "web_days_unsure": {"en": "{n} messages have no date of their own on the page: they are in the output, their DAY is not certain.",
+                        "tr": "{n} mesajın sayfada kendi tarihi yok: mesajlar çıktıda, GÜNLERİ kesin değil."},
     "web_start_unsure": {"en": "it is not certain that the chat was read back to the asked start ({why}; read back to: {oldest}): "
                                "older messages may be missing. Run it again (what the word means: docs/whatsapp-web.md).",
                          "tr": "sohbetin istenen başlangıca kadar okunduğu kesin değil ({why}; geriye doğru okunan gün: {oldest}): "

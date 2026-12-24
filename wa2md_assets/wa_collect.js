@@ -788,7 +788,7 @@
         if (body.rows) { // the rows never leave: the core masks them here and only its reply goes into the part
           const rowCount = body.rows.length;
           this_reply = complete(maskFn(body.rows, body.gaps || 0));
-          const facts = factsFn ? factsFn(body.rows, this_reply) : { unreadRows: 0, cutRows: 0 };   // after the round: the core has its language then
+          const facts = factsFn ? factsFn(body.rows, this_reply) : { unreadRows: 0, cutRows: 0, unsureDays: 0 };   // after the round: the core has its language then
           delete body.rows;
           body = Object.assign(body, { masked: true, rowCount, round: this_reply }, facts);
         }
@@ -1346,7 +1346,7 @@
   async function collectChat(title, opts, bundler, ask) {
     let sc = document.querySelector(SEL.msg_scroller[0]);
     if (!sc) throw ownErr(T("err_scroller"));
-    const st = { order: [], segs: [], rows: new Map(), pending: new Map(), divBefore: new Map(), saved: new Set(), tries: new Map(), olderPrompt: false, seq: 0, end: null };
+    const st = { order: [], segs: [], rows: new Map(), pending: new Map(), divBefore: new Map(), divFar: new Map(), saved: new Set(), tries: new Map(), olderPrompt: false, seq: 0, end: null };
     const fromNum = isoNum(opts.from);
     let mdy = false;
     let lookUntil = Infinity;   // the end of the second look's time budget (or of its present part)
@@ -1415,7 +1415,7 @@
 
     const snapshot = async () => {
       const ids = [];
-      let cur = null, n = 0;
+      let cur = null, n = 0, far = 0;      // far: rows since the heading `cur`
       const nodes = [...sc.querySelectorAll(SEL.row[0] + ", span")];
       for (const el of nodes) {
         if (++n % 200 === 0) { beat(); await yieldNow(); } // uzun senkron dongu olay dongusunu (ve sekmeyi) kilitlemesin
@@ -1424,11 +1424,13 @@
           if (!idEl) continue;
           const id = idEl.getAttribute(SEL.row_id_attr);
           ids.push(id);
-          if (cur && !st.divBefore.has(id) && isDrawn(el)) st.divBefore.set(id, cur);
+          // the heading nearest above a row counts: one that is drawn late replaces the one further up (issue #55)
+          if (cur && isDrawn(el) && !(st.divFar.get(id) <= far)) { st.divBefore.set(id, cur); st.divFar.set(id, far); }
+          far += 1;
           await handleRow(el);
         } else if (el.children.length === 0 && !el.closest(SEL.row[0])) {
           const t = (el.textContent || "").trim();
-          if (t && t.length < 40 && DIVIDER_RE.test(t)) cur = t;
+          if (t && t.length < 40 && DIVIDER_RE.test(t)) { cur = t; far = 0; }
         }
       }
       mergeSegments(st.segs, ids);
@@ -1701,8 +1703,11 @@
   // unclear counts: no day, or no time on the day of a limit, or the minute of the limit. The rows are those of the
   // messages: with a boundary the ones after it (before until_iso), from / to / max do not apply then; without one from / to,
   // and with a binding max none older than the oldest message returned. (`import` has the same rule: wa_web.unread_in_range.)
+  // mark "day" (issue #55): messages whose day the page did not prove, by the oldest and the newest day they can stand
+  // on (the core's unsure_days): one that was given the wrong one of them must not fall out of the count for that.
   function countMarked(mark, core, rows, today, reply, boundary, opts) {
-    if (!rows.some((r) => r[mark])) return 0;
+    const days = mark === "day" ? core.call({ op: "web", f: "unsure_days", a: [rows, today] }).r : null;
+    if (!(days || rows.map((r) => r[mark])).some(Boolean)) return 0;
     const when = core.call({ op: "web", f: "resolve_when", a: [rows, today] }).r;
     const kept = ((reply && reply.chat && reply.chat.msgs) || []).filter((m) => m.s).map((m) => m.dt).sort();
     const low = boundary ? null : opts.from, high = boundary ? null : opts.to;
@@ -1710,12 +1715,12 @@
     const until = boundary && boundary.until_iso;
     const two = (n) => String(n).padStart(2, "0");
     return when.filter(([day, hm], i) => {
-      if (!rows[i][mark]) return false;
+      if (!(days ? days[i] : rows[i][mark])) return false;
       if (!day) return true;
-      const at = hm ? day + "T" + two(hm[0]) + ":" + two(hm[1]) : null;
-      if (floor && (at ? at < floor : day < floor.slice(0, 10))) return false;
-      if (until && (at ? at >= until : day > until.slice(0, 10))) return false;
-      return !(low && day < low) && !(high && day > high);
+      const [first, last] = days ? days[i] : [day, day], at = hm && first === last ? day + "T" + two(hm[0]) + ":" + two(hm[1]) : null;
+      if (floor && (at ? at < floor : last < floor.slice(0, 10))) return false;
+      if (until && (at ? at >= until : first > until.slice(0, 10))) return false;
+      return !(low && last < low) && !(high && first > high);
     }).length;
   }
   /** The minute of every row as the core dates it ('YYYY-MM-DDTHH:MM'; without a time the end of its day) | null. */
@@ -1765,7 +1770,8 @@
     const facts = (rows, reply, end) => startFacts(run.core, rows, today(), reply, opts.mask.boundary, opts, end);
     let st = null;
     const factsFn = maskFn ? (rows, reply) => Object.assign({ unreadRows: countMarked("unread", run.core, rows, today(), reply, opts.mask.boundary, opts),
-      cutRows: countMarked("cut", run.core, rows, today(), reply, opts.mask.boundary, opts) },
+      cutRows: countMarked("cut", run.core, rows, today(), reply, opts.mask.boundary, opts),
+      unsureDays: countMarked("day", run.core, rows, today(), reply, opts.mask.boundary, opts) },
       facts(rows, reply, st && st.end)) : null;
     // asked once, before the long wait at the top of a chat; an error of the core shows at the final reply
     const startShown = maskFn && opts.mask.boundary ? (s) => {
