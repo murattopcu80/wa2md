@@ -289,6 +289,14 @@ impl Anonymizer {
                 } else {
                     break;
                 }
+                // in a chat of several languages lower-case words join a trade name, but an ordinary English word before its
+                // capitalised word does not ('send it to Quillfield Haulage Ltd', issue #5)
+                if kind == 'd' && legal && hon && a.lcc && a.cap_rules() && !first_upper(&base) && a.lists.c.contains(&bk)
+                    && !a.lists.g.contains(&bk) && !a.lists.f.contains(&bk)
+                    && el.iter().any(|e| e.2 == 'd' && line.get(e.0).map_or(false, |c| crate::uni::is_upper(*c)))
+                {
+                    break;
+                }
                 if kind == 'd' && a.hon_sg.full_s(&bk) {
                     if let Some(pw) = k.firm_prev.search_in(line, ws.saturating_sub(64), ws) {
                         let (pa, pb) = pw.span(1).unwrap_or((0, 0));
@@ -327,7 +335,14 @@ impl Anonymizer {
             }
             if el.iter().any(|e| e.2 == 'd') || (fam && el.iter().any(|e| e.2 != 'l')) {
                 let s = el[0].0;
+                // the words between the name and the legal form belong to it: 'Quillfield Haulage' of 'Quillfield Haulage Ltd'
                 let mut e = m.start();
+                if legal && a.cap_rules() {
+                    let words = k.letters.find_iter(chain);
+                    let key = |w: &super::rx::M| a.key_c(&chain[w.start()..w.end()]);
+                    let form = words.iter().position(|w| a.legal_form.contains(&key(w))).unwrap_or(0);
+                    e += words[..form].iter().take_while(|w| a.firm_descriptive.contains(&key(*w))).last().map_or(0, |w| w.end());
+                }
                 while e > 0 && (line[e - 1] == ' ' || line[e - 1] == '\t' || DASH_CH.contains(line[e - 1])) {
                     e -= 1;
                 }

@@ -179,6 +179,10 @@ PACK = LanguagePack(
     kin="sons son brothers bros daughters and &".split(),
     kin_join=("and", "&"),
     firm_category=(),
+    firm_descriptive=("logistics logistic freight haulage hauliers haulier trucking forwarding forwarders movers removals "
+                      "courier couriers transport transports transportation shipping cargo carrier carriers services service "
+                      "solutions group holdings holding enterprises industries trading partners associates company co "
+                      "corporation").split(),
     firm_func=(
         "the a an of for to in on at by with from all every any some our your my his her their this that these those "
         "one two three four five six seven eight nine ten hundred thousand first second new old other same own "

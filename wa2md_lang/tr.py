@@ -549,6 +549,7 @@ PACK = LanguagePack(
     name_join=NEVER,
     name_verbs=(),
     name_verbs_unsure=(),
+    firm_descriptive=(),
     letter_words=(),
     # ilan sozlugu: il adlarinin gayriresmi bicimleri, yuk merkezi semtleri, ulke/bolge, arac/dorse, birim, sik ilan sozcukleri.
     # Bunlar kisi ya da firma adi sayilmaz. Il ve ilce adlarinin TEK kaynagi yer listesidir (adlar/tr-yerler.txt, places());

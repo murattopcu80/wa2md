@@ -134,6 +134,9 @@ class LanguagePack:
     firm_stop: Sequence[str]        # generic qualifiers: not distinctive (with firm_func)
     firm_category: Sequence[str]    # words for the kind of carrier or owner ("şahıs"): no trade name on their own; with any
     #                                 other distinctive word in the chain the whole chain is masked
+    firm_descriptive: Sequence[str]  # sector and service words that the company label covers when they stand between the
+    #                                 trade name and its legal form ("Quillfield Haulage Ltd" -> "[company] Ltd"); read by
+    #                                 packs without lower_case_context
     hon_base: Sequence[str]         # bare honorifics that may be a trade name ("ABLA NAKLİYAT")
     hon_singular: str               # regex, key form: honorific + singular possessive ("Dayım")
     address_adjectives: Sequence[str]   # address adjectives ("Sayın", "Değerli")
