@@ -482,7 +482,7 @@ replays it with the rule on as well and allows the location label only. tests/lo
 lines that stay and the comparison of rule off and on.
 
 #### The labels the leak check reads as digits (issue #62; `tab::digit_labels`)
-ONE list, read by `LeakRx::beside` and by nothing else: `digit_labels(pack)` gives the labels of the pack's `masks` that
+ONE list, read by `LeakRx::beside` (and by the tracking removal, below): `digit_labels(pack)` gives the labels of the pack's `masks` that
 a rule writes over digits and so over a PART of a raw digit run. A message that holds one goes through `clear_texts`
 like a message with a hit, and the digits of a run of `finds` outside the label are cleared with the number label.
 
