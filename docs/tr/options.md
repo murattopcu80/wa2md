@@ -23,7 +23,7 @@ Zaten İngilizce olanlar değişmedi: `--out`, `--only`, `--from`, `--to`, `--na
 `--ek-adlar` girdisi `company:` imiyle başlamıyorsa bir kişi adıdır; im her dilde aynı sözcüktür: `--ek-adlar "company:Vexlund Lojistik,Ad Soyad"`. `@dosya` içinde im kendi satırında yazılır. Böyle bir ad kişi numarası yerine firma etiketini alır (`[firma]`, İngilizce `[company]`) ve kişiler arasında listelenmez.
 
 - Adın tamamı büyük/küçük harf fark etmeden, ardındaki Türkçe eklerle ve bitişik yazılmış haliyle de (`VexlundLojistik`, `vexlund.lojistik`) maskelenir.
-- Adın tek bir sözcüğü, yalnız bir kişi adında da tek başına maskelenecekse ve aracın listelerine göre sektör, hukuki biçim ya da gündelik sözcük değilse maskelenir: `Vexlund` maskelenir, `Lojistik` ve `Ltd` maskelenmez. Bu listelerin hiçbirinde olmayan genel bir sözcük de maskelenir.
+- Adın tek bir sözcüğü, yalnız bir kişi adında da tek başına maskelenecekse ve aracın listelerine göre sektör, hukuki biçim ya da gündelik sözcük değilse maskelenir: `Vexlund` maskelenir, `Lojistik` ve `Ltd` maskelenmez. Bu listelerin hiçbirinde olmayan genel bir sözcük de, içinde işaret olan bir sözcük de (`Vex-lund`, `V&X`) yazıldığı gibi maskelenir.
 - Bir gönderenin, bir sistem satırındaki kişinin ya da imsiz bir girdinin adı veya ad parçası o kişinin etiketiyle kalır. Aracın yalnız mesaj metninde bulduğu ve işletmeyle ayırt edici bir sözcüğü ortak olan kişi, o sözcükte firma etiketiyle görünür.
 - Bilinmeyen bir im (`:` öncesindeki başka herhangi bir tek sözcük) ve adı olmayan im, çalışmayı argüman hatasıyla durdurur.
 

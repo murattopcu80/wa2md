@@ -23,7 +23,7 @@ These were already English and did not change: `--out`, `--only`, `--from`, `--t
 An entry of `--extra-names` is a person's name unless it starts with the marker `company:` (the same word in every language), for example `--extra-names "company:Vexlund Lojistik,First Last"`; in an `@file` the marker stands on its line. Such a name gets the company label (`[company]`, Turkish `[firma]`) instead of a person number, and it is not listed among the people.
 
 - The whole name is masked, in any case, with Turkish endings after it, and written as one word (`VexlundLojistik`, `vexlund.lojistik`).
-- A single word of the name is masked on its own only if it would be for a person and is no sector, legal or everyday word of the tool's lists: `Vexlund` is, `Lojistik` and `Ltd` are not. A generic word that is in none of these lists is masked too.
+- A single word of the name is masked on its own only if it would be for a person and is no sector, legal or everyday word of the tool's lists: `Vexlund` is, `Lojistik` and `Ltd` are not. A generic word that is in none of these lists is masked too, and so is a word with a sign in it (`Vex-lund`, `V&X`), as it is written.
 - A name or name part that a sender, a person of a system line or an entry without the marker has stays that person's label. Someone the tool only finds in the message text, and who shares a distinctive word with the business, is shown with the company label at that word.
 - An unknown marker (any other single word before `:`) and a marker without a name stop the run with an argument error.
 
