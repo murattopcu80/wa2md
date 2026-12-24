@@ -1,6 +1,8 @@
 //! Shared by the parity replays of the tab path: the JSON call, the recorded-file reader and the pack configuration.
 #![allow(dead_code)]
 
+pub mod only_adds;
+
 use flate2::read::GzDecoder;
 use serde_json::{json, Value};
 use std::collections::HashMap;
