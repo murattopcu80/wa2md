@@ -312,10 +312,8 @@ struct ClearLabels<'a> {
     message: &'a str,
 }
 
-/// combining marks and invisible characters belong to the word they stand in
-fn word(x: char) -> bool {
-    uni::is_alnum(x) || x == '_' || (!x.is_ascii() && uni::is_case_ignorable(x) && !matches!(x, '\u{2018}' | '\u{2019}' | '\u{b7}'))
-}
+// combining marks and invisible characters belong to the word they stand in: the one definition, shared with the engine
+use crate::plain::word;
 
 /// The finds of the leak check in a text: (start, end, label)
 fn leak_spans<'a>(rx: &LeakRx, c: &[char], input: &LeakInput, form: Option<Form>, l: &ClearLabels<'a>) -> Vec<(usize, usize, &'a str)> {

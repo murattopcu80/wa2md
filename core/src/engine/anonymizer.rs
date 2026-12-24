@@ -63,6 +63,8 @@ pub struct Anonymizer {
     pub counting: bool,
     cur: Option<usize>,
     pend: u8,
+    /// a piece of a word is being masked (`glued`): the rule for typed surnames, which needs the line, is off
+    piece: bool,
     secrets: Sink,
     cand: HashMap<usize, u32>,
     own: HashMap<usize, HashSet<String>>,
@@ -293,7 +295,7 @@ impl Anonymizer {
             labels: IndexMap::new(), found: IndexMap::new(), found_cap: IndexMap::new(), ctx_labels: IndexMap::new(),
             label_counts: HashMap::new(), origin: HashMap::new(), by_key: HashMap::new(), people: HashSet::new(),
             single: HashSet::new(), media: IndexMap::new(), stats: IndexMap::new(), review: IndexMap::new(),
-            counting: false, cur: None, pend: 0, secrets: BTreeSet::new(), cand: HashMap::new(), own: HashMap::new(),
+            counting: false, cur: None, pend: 0, piece: false, secrets: BTreeSet::new(), cand: HashMap::new(), own: HashMap::new(),
             cand_code: HashSet::new(), route_keys: HashSet::new(), mstart: HashSet::new(), compiled: false,
             lazy: HashSet::new(), quiet: HashSet::new(), pkeys: HashSet::new(), capk: HashSet::new(), title_only: HashSet::new(),
             capparts: HashMap::new(), contact_keys: HashSet::new(), adctx: HashMap::new(), sigs: HashMap::new(),
@@ -1429,7 +1431,9 @@ impl Anonymizer {
                         continue;
                     }
                     let (pend, cur) = (self.pend, self.cur);
+                    self.piece = true;
                     let masked = cv(&self.text_as(&one, None, title, false, false));
+                    self.piece = false;
                     (self.pend, self.cur) = (pend, cur);
                     out.extend(plain::subs(&p.c[x..y], &masked, shapes).into_iter().map(|d| Sub { st: x + d.st, en: x + d.en, to: d.to }));
                 }
@@ -1580,8 +1584,8 @@ impl Anonymizer {
             let c = cv(&res);
             res = st(&self.url_rx.sub(&c, |mm| self.url_rest(mm, &c)));
         }
-        if a.typed_surnames() {
-            res = self.typed_surnames(&res);
+        if a.typed_surnames() && !self.piece {
+            res = self.typed_surnames(&res, s);
         }
         self.counting = false;
         res
@@ -1590,16 +1594,38 @@ impl Anonymizer {
     /// Surnames as they are typed in a chat (issue #58): one directly after the label of a person goes with the label
     /// (`Kişi 2 demiroğluna` -> `Kişi 2'na`), a family form alone gets a label of its own. This runs on the finished text of
     /// the pass and teaches the engine nothing (`ctx_label` names this family only), so whatever is masked without the rule
-    /// is masked with it: words are only taken out.
-    fn typed_surnames(&mut self, text: &str) -> String {
+    /// is masked with it: words are only taken out. Three things keep that true:
+    /// - the WHOLE word goes (`plain::word_around`, the word of the tab round's leak check): what is glued to the surname by
+    ///   `_`, a digit, a mark, a hidden character or a look-alike letter goes with it, so no label ends before a digit and
+    ///   the leak check, which no longer sees the name, has nothing left to clear; a word that starts before the surname
+    ///   stays as it is;
+    /// - a line of `src` (the text of this pass as it came in) that holds a link stays as it is: a mask that reaches a
+    ///   tracking value, or a label with its blank inside a link, would keep what `crate::engine::tracking` removes;
+    /// - a piece of a word (`glued`) is not looked at.
+    fn typed_surnames(&mut self, text: &str, src: &str) -> String {
         let a = self.a.clone();
         let c = cv(text);
         let person = cv(&a.person_prefix);
+        let unknown = cv(&a.p.labels.unknown_mark);
         let letters = |i: usize| c[i.min(c.len())..].iter().take_while(|x| uni::is_alpha(**x)).count();
+        let breaks: Vec<usize> = c.iter().enumerate().filter(|x| *x.1 == '\n').map(|x| x.0).collect();
+        // the lines of `src` with a link, and the plain forms of the text: made when the first surname is found
+        let mut seen: Option<(Vec<bool>, Vec<Plain>)> = None;
+        // Where the word ends that starts at `st` with a surname of `len` letters; None when the surname is left alone
+        let mut whole = |st: usize, len: usize| -> Option<usize> {
+            let (links, forms) = seen.get_or_insert_with(|| {
+                (a.link_lines(src), plain::FORMS.iter().filter_map(|f| plain::plain(&c, *f)).collect())
+            });
+            if links.len() != breaks.len() + 1 || links[breaks.partition_point(|x| *x < st)] {
+                return None;
+            }
+            let (x, y) = plain::word_around(&c, forms, st, st + len);
+            (x == st).then_some(y)
+        };
         let mut out: Vec<char> = Vec::with_capacity(c.len());
         let (mut i, mut changed) = (0, false);
         while i < c.len() {
-            if i > 0 && uni::is_word(c[i - 1]) {
+            if i > 0 && plain::word(c[i - 1]) {
                 out.push(c[i]);
                 i += 1;
                 continue;
@@ -1607,28 +1633,27 @@ impl Anonymizer {
             if c[i..].starts_with(&person) {
                 let n = i + person.len();
                 let end = n + c[n..].iter().take_while(|x| uni::is_decimal(**x)).count();
-                let end = if end == n && c[n..].starts_with(&cv(&a.p.labels.unknown_mark)) { n + clen(&a.p.labels.unknown_mark) } else { end };
+                let end = if end == n && c[n..].starts_with(&unknown) { n + unknown.len() } else { end };
                 if end > n {
-                    let query = in_query(&c, i);
                     out.extend_from_slice(&c[i..end]);
-                    let label = &c[i..end];
                     i = end;
-                    // at most three words, until one has a suffix
+                    // at most three words, until one has a suffix or other text glued to it
                     for _ in 0..3 {
-                        let gap = c[i..].iter().take_while(|x| **x == ' ' || **x == '\t').count();
-                        let w = &c[i + gap..i + gap + letters(i + gap)];
+                        let gap = c[i..].iter().take_while(|x| matches!(**x, ' ' | '\t' | '\u{a0}' | '\u{202f}')).count();
+                        let st_w = i + gap;
+                        let n = letters(st_w);
+                        let w = &c[st_w..st_w + n];
                         let Some(len) = (if gap > 0 { a.typed_surname(w, true) } else { None }) else { break };
-                        if first_upper(&st(w)) && a.landmark(&c, i + gap, i + gap + len, None) == Lm::Yes {
+                        if first_upper(&st(w)) && a.landmark(&c, st_w, st_w + len, None) == Lm::Yes {
                             break;
                         }
+                        let Some(en) = whole(st_w, len) else { break };
                         changed = true;
-                        if query {
-                            // inside a link both words keep a mask of their own (crate::engine::tracking reads their places)
-                            out.extend_from_slice(&c[i..i + gap]);
-                            out.extend_from_slice(label);
+                        i = en;
+                        if en != st_w + n {
+                            break;
                         }
-                        i += gap + w.len();
-                        if w.len() > len {
+                        if n > len {
                             push_suffix(&mut out, &w[len..]);
                             break;
                         }
@@ -1639,10 +1664,9 @@ impl Anonymizer {
             let n = letters(i);
             // `oğulları` and a stem
             let family = if n >= 10 { a.typed_surname(&c[i..i + n], false) } else { None };
-            match family {
-                Some(len) if !in_query(&c, i)
-                    && !(uni::is_upper(c[i]) && a.landmark(&c, i, i + len, None) == Lm::Yes) =>
-                {
+            let family = family.filter(|len| !(uni::is_upper(c[i]) && a.landmark(&c, i, i + len, None) == Lm::Yes));
+            match family.and_then(|len| whole(i, len).map(|en| (len, en))) {
+                Some((len, en)) => {
                     let name = st(&c[i..i + len]);
                     let lab = self.ctx_label(&a.key(&name), "dictionary", None);
                     if self.counting {
@@ -1650,12 +1674,17 @@ impl Anonymizer {
                         self.bump(&cat, 1);
                     }
                     out.extend(lab.chars());
-                    push_suffix(&mut out, &c[i + len..i + n]);
+                    if en == i + n {
+                        push_suffix(&mut out, &c[i + len..i + n]);
+                    }
                     changed = true;
+                    i = en;
                 }
-                _ => out.extend_from_slice(&c[i..i + n.max(1)]),
+                None => {
+                    out.extend_from_slice(&c[i..i + n.max(1)]);
+                    i += n.max(1);
+                }
             }
-            i += n.max(1);
         }
         if changed { st(&out) } else { text.to_string() }
     }
@@ -1690,13 +1719,6 @@ fn push_suffix(out: &mut Vec<char>, w: &[char]) {
         out.push('\'');
         out.extend_from_slice(w);
     }
-}
-
-/// Does the place `i` stand in the query of a link? A mask that goes beyond a tracking value would keep the whole parameter.
-fn in_query(c: &[char], i: usize) -> bool {
-    let run: Vec<char> = c[..i].iter().rev().take_while(|x| !uni::is_space(**x)).copied().collect();
-    // backwards: an `=` and further left a `?` or `&`
-    run.iter().position(|x| *x == '=').map_or(false, |n| run[n..].iter().any(|x| *x == '?' || *x == '&'))
 }
 
 /// `_iban_valid`
