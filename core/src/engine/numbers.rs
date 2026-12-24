@@ -190,8 +190,8 @@ impl Active {
             }
         }
         if s.iter().filter(|c| uni::is_decimal(**c)).take(5).count() == 5 {
-            finds.extend(n.iban_rx.find_iter(s).iter().map(|m| (m.start(), m.end(), KINDS[0])));
-            finds.extend(n.card_rx.find_iter(s).iter().map(|m| (m.start(), m.end(), KINDS[1])));
+            // the order decides between two finds of the same place (`plain::united` keeps the first): the number a
+            // keyword names, then an IBAN, then a card ('iban 33 0006 ... 26' is no card)
             let blank = |c: &[char]| !c.iter().any(|x| uni::is_alnum(*x));
             if let Some(k) = n.word.find_iter(above).iter().filter(|m| blank(&above[m.end()..])).find_map(|m| n.kind(m)) {
                 finds.extend(self.value_after(k, s, 0).filter(|v| blank(&s[..v.0])).map(|v| (v.0, v.1, KINDS[k])));
@@ -201,6 +201,8 @@ impl Active {
                     finds.extend(self.value_after(k, s, m.end()).map(|v| (v.0, v.1, KINDS[k])));
                 }
             }
+            finds.extend(n.iban_rx.find_iter(s).iter().map(|m| (m.start(), m.end(), KINDS[0])));
+            finds.extend(n.card_rx.find_iter(s).iter().map(|m| (m.start(), m.end(), KINDS[1])));
         }
         finds.retain(|f| f.0 < f.1 && f.1 <= s.len());
         for f in finds.iter_mut() {
