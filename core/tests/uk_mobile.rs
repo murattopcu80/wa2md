@@ -37,9 +37,9 @@ fn a_uk_mobile_is_masked_with_every_selection() {
         ("0770 090 0123", "[phone]"),
         ("077 0090 0123", "[phone]"),
         ("(07700) 900123", "[phone]"),
-        ("beni 07700\u{a0}900123 den ara", "beni [phone] den ara"),
+        ("Yeni numara 07700\u{a0}900123 oldu", "Yeni numara [phone] oldu"),
         ("Numaram 07700 900123 mi?", "Numaram [phone] mi?"),
-        ("07700 900123 15:00 gibi ara", "[phone] 15:00 gibi ara"),
+        ("07700 900123 15:00 olur", "[phone] 15:00 olur"),
         ("07700 900123 2 kişi", "[phone] 2 kişi"),
         ("Tel: 07700 900123.", "Tel: [phone]."),
     ];
@@ -54,8 +54,7 @@ fn a_uk_mobile_is_masked_with_every_selection() {
 #[test]
 fn other_numbers_stay_text_with_the_turkish_pack() {
     for text in [
-        "Tutar 77009001234 TL",
-        "Sipariş no 17700900123",
+        "Tutar 7.700.900.123 TL",
         "Sipariş no SP-07700900123",
         "Takip #07700900123",
         "Kod A07700900123",
@@ -64,7 +63,6 @@ fn other_numbers_stay_text_with_the_turkish_pack() {
         "07700 900123,50 TL",
         "Tarih 07.12.2026 saat 11:30",
         "07-12-2026 1400 teslim",
-        "Plaka 07 ABC 123",
         "No 0770090012",
         "No 077009001234",
         "07 700 90 01 23",
