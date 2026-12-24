@@ -113,7 +113,7 @@ class MaskedRound(unittest.TestCase):
             finally:
                 real("""() => { window.fakeTexts = window.fakeBurst = window.fakeRows = window.fakeOnThumb = window.fakeOnLook = null;
                     window.fakeOnVisit = window.fakeIdPrefix = window.fakeSwitched = window.fakeTop = window.fakeNoMenu = window.fakeCloseMs = null;
-                    window.fakeWhen = window.fakeMenuMs = null; }""")
+                    window.fakeWhen = window.fakeMenuMs = window.fakeLateDay = null; }""")
 
     def round(self, page, **kw):
         kw.setdefault("lang", "en")
@@ -582,6 +582,16 @@ class MaskedRound(unittest.TestCase):
         self.assertEqual(notes, [0, 1], "forwarded is read as on other rows")
         self.assertTrue(any(k == "text" and v.endswith("numaram [phone]") for k, v in msgs[35]["parts"]), msgs[35]["parts"])
         self.assertEqual((p["collect"]["emptyRows"], p["collect"]["unreadRows"]), (0, 0))
+
+    def test_a_day_heading_drawn_late_replaces_the_one_further_above(self):
+        """Issue #55: 20 and 21 are pictures without a stamp, the first messages of 14.11. The text of their heading comes
+        after rows of 13.11 with theirs were seen above them."""
+        def go(page):
+            page.evaluate("() => { window.fakeLateDay = {at: 20, until: 40}; }")
+            return self.round(page, boundary=ALL_NEW, no_media=True)
+        p = self.flow(go, rows={20: {"kind": "photo"}, 21: {"kind": "photo"}})
+        self.assertEqual((p["state"], p["n_new"]), ("new", 40))
+        self.assertEqual([m["dt"][:10] for m in p["chat"]["msgs"][18:23]], ["2026-11-13"] * 2 + ["2026-11-14"] * 3)
 
     # 36, 37: a kind the collector does not read, without and with msg-container; 39: a picture whose side does not show
     UNREAD = {36: {"kind": "poll", "bare": True, "separator": True}, 37: {"kind": "poll"},

@@ -116,6 +116,31 @@ class Dividers(unittest.TestCase):
         self.assertEqual(m["dt"], dt.datetime(2026, 11, 14, 14, 5))
 
 
+class LastRowsWithoutStamp(unittest.TestCase):
+    """Issue #55: the last rows of a chat have no dated row below them. TODAY is 16 Nov 2026."""
+    VIDEO = [{"kind": "video", "key": None, "label": ""}]
+
+    def days(self, *rows):
+        return [m["dt"] for m in wa_web.messages_from_rows(list(rows), "G", TODAY, no_media=True)]
+
+    def test_the_clock_went_back_so_the_day_changed(self):
+        got = self.days(synth(1, stamp="[17:31, 15.11.2026] Naime: ", text="a"), synth(2, meta="09:23", media=self.VIDEO),
+                        synth(3, meta="09:23", media=self.VIDEO))
+        self.assertEqual(got[1:], [dt.datetime(2026, 11, 16, 9, 23)] * 2)
+
+    def test_the_clock_is_compared_with_the_row_above_also_when_that_has_no_stamp(self):
+        got = self.days(synth(1, stamp="[17:31, 15.11.2026] Naime: ", text="a"), synth(2, meta="23:10", media=self.VIDEO),
+                        synth(3, meta="19:02", media=self.VIDEO))
+        self.assertEqual(got[1:], [dt.datetime(2026, 11, 15, 23, 10), dt.datetime(2026, 11, 16, 19, 2)])
+
+    def test_never_later_than_today_and_a_day_heading_wins(self):
+        late = self.days(synth(1, stamp="[09:23, 16.11.2026] Naime: ", text="a"), synth(2, meta="09:20", media=self.VIDEO))
+        self.assertEqual(late[1], dt.datetime(2026, 11, 16, 9, 20), "a message that came late, on the day itself")
+        for heading, day in (("BUGÜN", 16), ("Dün", 15)):
+            got = self.days(synth(1, stamp="[17:31, 15.11.2026] Naime: ", text="a"), synth(2, meta="09:23", divider=heading, media=self.VIDEO))
+            self.assertEqual(got[1], dt.datetime(2026, 11, day, 9, 23))
+
+
 class Build(unittest.TestCase):
     def test_sender_rules(self):
         rows = [synth(1, stamp="[14:05, 14.11.2026] Naime: ", text="a"),
