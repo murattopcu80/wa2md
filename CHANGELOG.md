@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- `tab_round` with `attachments`: a file you downloaded by hand in the same tab while the collector waited for a voice message, a video or a document without a name could be saved in its place. A file whose type does not fit is now refused and the wait goes on (`collect.failed.wrong_kind` when nothing else comes) ([#39](../../issues/39)).
 - WhatsApp Web collector: very long messages were saved without their end. They are now opened step by step, and those that stay cut are counted (`collect.cutRows`) and reported ([#53](../../issues/53)).
 - WhatsApp Web collector: of a picture that had just arrived, the rough preview was saved and counted as fetched. The collector now takes the picture itself, and one that does not get beyond its preview counts as missing ([#52](../../issues/52)).
 - `tab_round` with `attachments`: files that did not arrive ended the attempts for all kinds of attachments, now only for their own kind; and with `until_iso` files of newer messages, which the round does not return, are no longer fetched.
