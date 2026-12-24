@@ -387,6 +387,40 @@ class Bundles(unittest.TestCase):
                 self.assertEqual(wa_web._export_masked(None, "Some Chat", args, 1, 1), (1, False))
             self.assertEqual([l.split(": ", 1)[1] for l in e.getvalue().splitlines()], want)
 
+    def test_the_kinds_of_unread_rows_are_reported_by_their_names(self):
+        """Issue #50, `import` and a masked round: a line after the unread one, in the language of the run, only names and numbers."""
+        tail, poll = "msg-container,msg-meta,tail-in", "msg-container,msg-meta,poll-bubble,tail-out"
+        rows = [synth(1, stamp="[14:05, 14.11.2026] A: ", text="x"), synth(2, meta="14:06", unread=True, kinds=tail),
+                synth(3, meta="14:07", unread=True, kinds=tail), synth(4, meta="14:08", unread=True, kinds=poll),
+                synth(5, meta="14:09", unread=True, kinds=""), synth(6, meta="14:10", unread=True, kinds="Gizli anket")]
+        said = "2 x msg-container,msg-meta,tail-in; 1 x -; 1 x msg-container,msg-meta,poll-bubble,tail-out"   # the row of no plain name is not tallied
+        for lang in ("en", "tr"):
+            with mock.patch.dict(os.environ, {"WA2MD_LANG": lang}):
+                res, _, err = self.run_import(self.part(1, True, rows, [], version=2, mediaParts=[], emptyRows=0))
+                self.assertEqual(res, (1, 0), err)
+                self.assertIn(wa2md.t("web_rows_unread", n=5), err)
+                self.assertIn(wa2md.t("web_rows_unread_kinds", kinds=said), err)
+            self.assertNotIn("Gizli", err)
+            shutil.rmtree(self.out, ignore_errors=True)
+        # a row of an older bundle has no `kinds`: no line
+        older = [rows[0], synth(2, meta="14:06", unread=True)]
+        err = self.run_import(self.part(1, True, older, [], version=2, mediaParts=[], emptyRows=0))[2]
+        self.assertEqual(len(err.splitlines()), 1, err)
+        # the range counts for the kinds too
+        shutil.rmtree(self.out, ignore_errors=True)
+        far = [synth(1, stamp="[09:00, 13.11.2026] A: ", text="a"), synth(2, meta="10:00", unread=True, kinds=tail),
+               synth(3, stamp="[11:00, 14.11.2026] A: ", text="b"), synth(4, meta="11:05", unread=True, kinds=poll)]
+        err = self.run_import(self.part(1, True, far, [], version=2, mediaParts=[], emptyRows=0), date_from=dt.date(2026, 11, 14))[2]
+        self.assertIn(wa2md.t("web_rows_unread_kinds", kinds="1 x " + poll), err)
+        # from the counts of a masked round (they are cleaned by tab_round)
+        payload = {"state": "new", "collect": {"unreadRows": 3, "unreadKinds": {tail: 2, "-": 1}}}
+        args = argparse.Namespace(out=self.out, no_media=False, date_from=None, date_to=None, max_messages=None)
+        with mock.patch.object(wa_web, "tab_round", return_value=payload), mock.patch.object(wa_web, "write_masked"), \
+                redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()) as e:
+            wa_web._export_masked(None, "Some Chat", args, 1, 1)
+        self.assertEqual([l.split(": ", 1)[1] for l in e.getvalue().splitlines()],
+                         [wa2md.t("web_rows_unread", n=3), wa2md.t("web_rows_unread_kinds", kinds="2 x %s; 1 x -" % tail)])
+
     def test_unsafe_media_key_ignored(self):
         evil = self.img("../evil")
         p = self.part(1, final=True, media=[evil], rows=[synth(1, stamp="[14:05, 14.11.2026] A: ", text="x")])
@@ -1009,6 +1043,32 @@ class CollectorDom(unittest.TestCase):
         }""")
         # the minute of the boundary, no day and no time of day are unclear places: counted
         self.assertEqual(got, [5, 4, 5, 6, 2, 4, 7])
+
+    def test_a_row_that_is_not_read_says_its_kind_by_names_only(self):
+        """Issue #50: the signature of a row is the sorted data-testid / data-icon names found in it: no text, no value that is not
+        a plain name (a capital or a digit makes it an id or a label), at most 8 names of at most 40 characters."""
+        self.page.set_content('<body><div id="list"></div></body>')
+        self.page.evaluate(wa_web.read_collector())
+        got = self.page.evaluate("""() => {
+            const list = document.querySelector('#list'), kinds = (html) => { list.innerHTML = '<div role="row"><div data-id="AC41" data-testid="conv-msg-AC41">' + html + '</div></div>';
+                const r = __waCollect.parseRow(list.querySelector('[role=row]'), list); return r.row.kinds; };
+            const tail = '<span data-testid="tail-in" data-icon="tail-in"></span>', meta = '<div data-testid="msg-meta">14:30</div>';
+            const many = "abcdefghijk".split("").map((c) => '<i data-testid="name-' + c.repeat(2) + '"></i>').join("");
+            return [kinds('<div data-testid="msg-container">' + tail + '<div data-testid="poll-bubble" aria-label="Gizli anket">Gizli soru</div>' + meta + '</div>'),
+                    kinds('<div data-testid="msg-container">' + tail + meta + '</div>'),
+                    kinds('<div data-testid="msg-container" data-icon="Gizli-Ad"><i data-testid="conv-msg-9"></i><i data-testid="Gizli"></i><i data-testid="ptt_audio_body image-caption"></i>' +
+                          '<i data-testid="' + "x".repeat(41) + '"></i>' + meta + '</div>'),
+                    kinds('<div data-testid="msg-container">' + many + meta + '</div>')]; }""")
+        self.assertEqual(got, ["msg-container,msg-meta,poll-bubble,tail-in", "msg-container,msg-meta,tail-in",
+                               "image-caption,msg-container,msg-meta,ptt_audio_body",
+                               "msg-container,msg-meta,name-aa,name-bb,name-cc,name-dd,name-ee,name-ff"])
+
+    def test_the_kinds_of_unread_rows_are_tallied_with_a_fixed_cap(self):
+        got = self.page.evaluate("""() => { const sigs = [];
+            for (let i = 0; i < 13; i++) for (let k = 0; k <= i; k++) sigs.push("kind-" + String.fromCharCode(97 + i));
+            return [__waCollect.kindCounts(["b", "a", "b", "", "a", "b"]), Object.keys(__waCollect.kindCounts(sigs)).length, __waCollect.kindCounts(sigs)["+"]]; }""")
+        # 13 kinds, of 1 to 13 rows: the ten biggest are named, the other three (1 + 2 + 3 rows) are one entry
+        self.assertEqual(got, [{"b": 3, "a": 2, "-": 1}, 11, 6])
 
     def test_the_start_of_a_round_is_shown_by_a_known_message_an_older_row_or_the_first_line(self):
         """Issue #46, startFacts with a stand-in core."""

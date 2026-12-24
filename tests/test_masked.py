@@ -394,6 +394,16 @@ class TabRoundWithScriptedPage(unittest.TestCase):
         p = wa_web.tab_round(page, "Some Chat", lang="en", poll_ms=1, core=b"x")
         self.assertEqual((p["collect"]["unreadRows"], p["collect"]["cutRows"]), (4, 2))
 
+    def test_the_kinds_of_unread_rows_pass_only_as_names_and_numbers(self):
+        """Issue #50: collect.unreadKinds is {signature: rows}; what is not a plain signature or a positive whole number is dropped."""
+        good = {"msg-container,msg-meta,tail-in": 35, "ptt_audio_body,ptt-message-waveform": 2, "-": 1, "+": 3}
+        bad = {"Gizli anket": 1, "a@b.example": 2, "x" * 400: 1, "msg-meta": "3", "poll-bubble": -1, "tail-in": 0, "tail-out": True, "": 4}
+        for sent, want in ((dict(good, **bad), good), ({}, None), (None, None), ("msg-meta", None), ([["msg-meta", 1]], None),
+                            ({"k-%s" % chr(97 + i): i + 1 for i in range(13)}, {"k-%s" % chr(97 + i): i + 1 for i in range(2, 13)})):
+            page = ScriptedPage([part(1, final=True, masked=True, rowCount=3, round=self.reply(), unreadRows=37, unreadKinds=sent)], DONE)
+            c = wa_web.tab_round(page, "Some Chat", lang="en", poll_ms=1, core=b"x")["collect"]
+            self.assertEqual(c.get("unreadKinds"), want, sent)
+
     def test_all_attachments_are_asked_for_and_stored_under_neutral_names(self):
         media = os.path.join(self.tmp, "m")
         reply = {k: v for k, v in with_attachments().items() if k not in ("lang", "packs", "media_files")}
