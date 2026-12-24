@@ -395,12 +395,14 @@ fn the_entry_only_adds_masks() {
             pairs += 1;
             let (n, p, stay) = (shown(src, &without[i]), shown(src, &person[i]), may_stay(src));
             let more: Vec<String> = shown(src, &with[i]).into_iter()
-                .filter(|w| !(n.contains(w) && p.contains(w)) && !stay.contains(&fold(w))).collect();
+                .filter(|w| !(n.contains(w) && p.contains(w)) && !stay.contains(&fold(w)))
+                // the ending that the label itself takes (`D.R.dan` -> `[firma]'dan`) is not the one that was typed
+                .filter(|w| !(w == "dan" && with[i].contains("[firma]'dan"))).collect();
             if !more.is_empty() {
                 bad += 1;
                 of_name += 1;
-                // two lines of a name are enough to see its shape
-                if of_name <= 2 {
+                // a few lines of a name are enough to see its shape
+                if of_name <= 6 {
                     wrong.push(format!("{name:?}: {src:?}: {:?} shows {more:?}, a person entry gives {:?}", with[i], person[i]));
                 }
             }

@@ -1366,8 +1366,8 @@ impl Anonymizer {
 
     /// In the reader of the company names: its places `found` in the text `c`, as a company entry masks them. This is
     /// all a company entry does besides the person rules. The words of a name that the person rules mask one by one
-    /// are one place (`Kargo Lojistikten`). A dot ends the name: an ending that the person rules took after it stays in
-    /// the text (the host of a link), and an apostrophe without its ending goes. A place of sector, legal and everyday
+    /// are one place (`Kargo Lojistikten`). In the host of a link a dot ends the name: what the person rules took after
+    /// it as an ending stays in the text; and an apostrophe without its ending goes. A place of sector, legal and everyday
     /// words alone is none (crate::engine::extra::alone): the only thing that a person entry masks and this does not.
     fn firm_places(&self, c: &[char], found: Vec<Sub>) -> Vec<Sub> {
         let mut out: Vec<Sub> = Vec::with_capacity(found.len());
@@ -1401,7 +1401,10 @@ impl Anonymizer {
             if !ending || self.firm_label(&x.to).is_none() {
                 continue;
             }
-            if x.en > x.st + 1 && c[x.en - 1] == '.' {
+            // `vexlund.dan.com`: what follows the dot is the next part of a host, not an ending
+            let word = c[x.en..].iter().take_while(|ch| uni::is_alnum(**ch)).count();
+            let host = word > 0 && c.get(x.en + word) == Some(&'.') && c.get(x.en + word + 1).is_some_and(|ch| uni::is_alnum(*ch));
+            if x.en > x.st + 1 && c[x.en - 1] == '.' && host {
                 x.en -= 1;
                 x.to.pop();
             } else if !c.get(x.en).is_some_and(|ch| uni::is_alnum(*ch)) {
