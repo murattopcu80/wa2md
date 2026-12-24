@@ -162,3 +162,55 @@ fn ibans_are_masked_in_any_writing() {
         ("tr", "iban\nnl91-abna-0417-1643-00 1500 TL", "iban\n[iban] 1500 TL"),
     ]);
 }
+
+#[test]
+fn numbers_after_their_keyword_are_masked() {
+    check(&[
+        ("en", "SSN: 536-22-8145", "SSN: [national-id]"),
+        ("en", "EIN: 12-3456789", "EIN: [number]"),
+        ("en", "ITIN: 912-70-1234", "ITIN: [number]"),
+        ("en", "UTR: 2234567890", "UTR: [number]"),
+        ("en", "VAT number: GB 123 4567 27", "VAT number: [number]"),
+        ("en", "VAT number: DE136695976", "VAT number: [number]"),
+        ("en", "Vergi no: 1234567890", "Vergi no: [number]"),
+        ("en", "ID number: 10000000078", "ID number: [national-id]"),
+        ("en", "TC kimlik no: 100 000 000 78", "TC kimlik no: [national-id]"),
+        ("en", "National Insurance number: AB 12 34 56 C", "National Insurance number: [national-id]"),
+        ("en", "Sort code: 12-34-56", "Sort code: [number]"),
+        ("en", "Account number: 41270863", "Account number: [number]"),
+        ("en", "my ssn is 536 22 8145 ok", "my ssn is [national-id] ok"),
+        ("en", "ni number ab123456c", "ni number [national-id]"),
+        ("en", "my account number for the rent is 41270863 thanks", "my account number for the rent is [number] thanks"),
+        ("en", "account number 41270863 1500 GBP", "account number [number] 1500 GBP"),
+        ("en", "tax id 12-3456789, passport no U12345678", "tax id [number], passport no [national-id]"),
+        ("en", "Account number:\n41270863", "Account number:\n[number]"),
+        ("tr", "SSN: 536-22-8145", "SSN: [tckn]"),
+        ("tr", "Vergi no: 1234567890", "Vergi no: [no]"),
+        ("tr", "TC kimlik no: 100 000 000 78", "TC kimlik no: [tckn]"),
+        ("tr", "T.C. KİMLİK NO 100-000-000-78", "T.C. KİMLİK NO [tckn]"),
+        ("tr", "tc 100 000 000 78 kayıt", "tc [tckn] kayıt"),
+        ("tr", "vergi numaramız 123 456 7890", "vergi numaramız [no]"),
+        ("tr", "VKN 1234567890'dan kes", "VKN [no]'dan kes"),
+        ("tr", "vergi no 1234567890 34 ABC 123 plaka", "vergi no [no] [plaka] plaka"),
+        ("tr", "hesap no 12345678 1500 TL yatır", "hesap no [no] 1500 TL yatır"),
+        ("tr", "Hesap numarası: 1234-5678901", "Hesap numarası: [no]"),
+        ("tr", "hesap no 41270863numaralı", "hesap no [no]numaralı"),
+        ("tr", "pasaport no: U 12345678", "pasaport no: [tckn]"),
+        ("tr", "Sort code: 12-34-56", "Sort code: [no]"),
+    ]);
+}
+
+/// The number goes, what stands around it is masked by its own rule as before: a phone, an e-mail address, a name between
+/// the keyword and the number.
+#[test]
+fn the_neighbours_of_a_number_keep_their_masks() {
+    check(&[
+        ("en", "account number 41270863, call 07700 900123", "account number [number], call [phone]"),
+        ("en", "account no 12ab@example.com", "account no [email]"),
+        ("en", "id number 1234567.brin@example.com", "id number [email]"),
+        ("tr", "hesap no 12345678 0532 111 22 33", "hesap no [no]"),
+        ("tr", "hesap no 0532 111 22 33", "hesap no [telefon]"),
+        ("tr", "hesap no TR33 0006 1005 1978 6457 8413 26", "hesap no [iban]"),
+        ("tr", "hesap no Naime Xandor 12345678", "hesap no Kişi 1 [no]"),
+    ]);
+}
