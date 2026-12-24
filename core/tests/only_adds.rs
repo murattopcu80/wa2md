@@ -6,7 +6,7 @@
 mod common;
 
 use common::only_adds::{bare_surname_glued_by_underscore, check, digits_of_a_run_in_the_web_round, judge, only_adds, opened, read, shown,
-                        Case, Msg, Out, Seeds, HIDDEN, MAP, PHONE07, SUFFIX, TITLE, TRACK};
+                        tail_of_a_name_behind_a_removed_parameter, Case, Msg, Out, Seeds, HIDDEN, MAP, PHONE07, SUFFIX, TITLE, TRACK};
 
 // ---------------------------------------------------------------- one line per rule
 /// Map links and pairs of coordinates (issue #56)
@@ -39,7 +39,8 @@ fn tracking_47() {
         "instagram.com/p/x/?igsh=abc12", "https://example.com/s/5?igsh=abc,{}", "https://example.com/{}?igsh=abc12",
         "https://example.com/s?igsh={}", "https://example.com/s?igsh=abc12&n={}", "https://example.com/s?n={}&gclid=abc12",
         "https://example.com/s?igsh=abc12&fbclid=abc34 {}", "{} https://example.com/s?gclid=12",
-    ], TRACK).except(62, "web round: the rest of a digit run beside a removed parameter", digits_of_a_run_in_the_web_round));
+    ], TRACK).except(62, "web round: the rest of a digit run beside a removed parameter", digits_of_a_run_in_the_web_round)
+        .except(64, "web round: the rest of a name in capitals glued to a removed value", tail_of_a_name_behind_a_removed_parameter));
 }
 
 /// The name that only a title shows: a word of no list before `Bey` / `Hanım` (issue #40)

@@ -102,6 +102,14 @@ pub fn bare_surname_glued_by_underscore(case: &Case, f: &Finding) -> bool {
     f.kind == "sent" && f.path == "web round" && case.what.contains("bare surname glued by _")
 }
 
+/// The exclusion of issue #64: the tracking removal takes the ASCII head of a name in capitals that is glued to a
+/// parameter value; the rest of the name stays, and the leak check of the web round does not know it (`opened`,
+/// letters only)
+pub fn tail_of_a_name_behind_a_removed_parameter(case: &Case, f: &Finding) -> bool {
+    f.kind == "opened" && f.path == "web round" && !f.opened.is_empty() && f.opened.chars().all(|c| c.is_alphabetic())
+        && case.what.contains("name upper case")
+}
+
 /// The exclusion of issue #62: in the web round, digits that the leak check cleared as one run with the rule off are
 /// readable with it on, because a label or a removal of the rule ends or shortens the run (`opened`, digits only)
 pub fn digits_of_a_run_in_the_web_round(_: &Case, f: &Finding) -> bool {
@@ -1053,6 +1061,9 @@ fn build(dice: &mut Dice, all: &[Piece], n: &Piece, shape: Option<&str>) -> Case
         }
     };
     let mut what = vec![n.kind.to_string()];
+    if used.len() > 1 {
+        what.push(format!("with {}", other.kind));
+    }
     let mut n_text = n.text.clone();
     if n.tags & NUMBER != 0 && !n_text.contains('\n') && dice.roll(4) == 0 {
         let lines = 2 + dice.roll(2);

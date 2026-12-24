@@ -250,8 +250,10 @@ that each is reported.
 
 **Known findings on main** (left out by a named filter in the call, each with its issue; remove the filter with the
 fix): #62 (web round: the rest of a digit run that the leak check cleared as one number is readable once `phone_rest`,
-the tracking removal or a plain form takes a part of the run; `digits_of_a_run_in_the_web_round`) and #63 (a
-participant's surname in ASCII letters glued by `_` goes out readable in any chat; `bare_surname_glued_by_underscore`).
+the tracking removal or a plain form takes a part of the run; `digits_of_a_run_in_the_web_round`), #63 (a
+participant's surname in ASCII letters glued by `_` goes out readable in any chat; `bare_surname_glued_by_underscore`)
+and #64 (web round: the tracking removal takes the ASCII head of a name in capitals glued to a parameter value, the
+rest stays; `tail_of_a_name_behind_a_removed_parameter`).
 A filter leaves out findings, not chats: every other finding of the same chat still counts.
 
 ## `// py set order` spots (Python iterates a set; here: code point order, then stable by length)
