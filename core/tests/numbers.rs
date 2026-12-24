@@ -1,0 +1,107 @@
+//! Issue #57: payment cards, IBANs in any writing, and identity, tax and account numbers after their keyword, on the path of
+//! a phone export (`mask_chat`). The web path: tests/tab_options.rs. Invented numbers and public test numbers only.
+
+use serde_json::{json, Value};
+
+fn call(q: Value) -> Value {
+    serde_json::from_str(&wa2md_core::api::call(&q.to_string())).expect("reply is JSON")
+}
+
+/// One message alone with the packs and the labels of one language
+fn one(lang: &str, text: &str) -> String {
+    assert!(call(json!({"op": "config", "lang": lang, "packs": [lang], "pinned": null, "missing": []}))["error"].is_null());
+    let r = call(json!({"op": "mask_chat", "chat": "Deneme Grubu", "msgs": [{"s": "Naime Xandor", "l": text.split('\n').collect::<Vec<_>>()}],
+                        "chat_no": 1, "code": null, "extra": null, "group": true, "no_media": true}));
+    assert!(r["error"].is_null(), "{r}");
+    r["msgs"][0]["parts"].as_array().unwrap().iter().filter_map(|p| p[1].as_str()).collect::<Vec<_>>().join("\n")
+}
+
+fn check(cases: &[(&str, &str, &str)]) {
+    let wrong: Vec<String> = cases.iter().map(|(l, i, want)| (l, i, want, one(l, i))).filter(|(_, _, want, got)| **want != got)
+        .map(|(l, i, want, got)| format!("{l} {i:?}\n    want {want:?}\n    got  {got:?}")).collect();
+    assert!(wrong.is_empty(), "{} of {}:\n{}", wrong.len(), cases.len(), wrong.join("\n"));
+}
+
+/// The guard, written before the rules: ordinary lines without a card, IBAN, identity, tax or account word, or with such a
+/// word and an amount, are the same with and without them.
+#[test]
+fn ordinary_numbers_stay() {
+    let en = [
+        "order number 1234567890123456",
+        "order #20261114 shipped",
+        "order 41270863 is late",
+        "barcode 5012345678900",
+        "barcode 8691234567890 on the box",
+        "tracking 1Z999AA10123456784",
+        "tracking 123456789012345678",
+        "tracking number 1234 5678 9012",
+        "parcel 0034 5678 is here",
+        "invoice INV-2026-004512",
+        "invoice 2026-1204, 41 pallets",
+        "price £1,250 or 1 250 000",
+        "loads 250 300 1500 kg today, 200 300 4000 boxes",
+        "1500 1600 1700 1800 for the four of them",
+        "the years 2023 2024 2025 2026",
+        "0800 123 4567 1234 is the account",
+        "at 202 555 0147 kg",
+        "version 10.4.1234 is out, build 2.14.1033",
+        "coordinates 51.5074, -0.1278",
+        "the 2026-11-14 date, 14:30 on 12/11/2026, 12.11.2026",
+        "flight BA 2490 lands at 9:41",
+        "VAT 20% on 1234567",
+        "VAT is 1250 on 6250",
+        "the account shows 1250 today",
+        "the card costs 12 GBP",
+        "account 2026 budget",
+        "sort the 12-34-56 boxes",
+        "tin 12345 boxes",
+        "https://example.com/p/4111111111111111",
+        "https://example.com/item?id=12345678901234567",
+        "timestamp 1766582400000",
+        "serial 356938035643809",
+        "no12 vans here for us",
+        "it is 2.5 km away, 60 mph",
+        "room 214, floor 3, gate 41270863",
+    ];
+    let tr = [
+        "sipariş no 412345678",
+        "sipariş no 1234567890123456",
+        "sipariş numarası 2026-1204-77",
+        "barkod 8691234567890",
+        "barkod 5012345678900 kutuda",
+        "takip no 123456789012345678",
+        "kargo takip 7340012345678",
+        "fatura no ABC2026000001204",
+        "irsaliye 41270863 geldi",
+        "fiyat 1.250.000 TL",
+        "1.250,50 TL ödendi",
+        "1500 1600 1700 1800 olarak dört ödeme",
+        "2023 2024 2025 2026 yılları",
+        "14.11.2026 saat 14:30",
+        "12/11/2026 ile 15/11/2026 arası",
+        "05,10,15,20,25 ton",
+        "45.000 TL, 24 ton yük",
+        "hesap 1250000 TL",
+        "hesap: 1.250.000",
+        "toplam hesap 12500",
+        "vergi 12500 TL",
+        "kart ile 1250 TL ödedim 14.11.2026",
+        "karton 8690123456789",
+        "kimlik kartı 2 adet",
+        "hesap 12 gün sonra kapanıyor",
+        "parti 20261114 hazır",
+        "3 palet, 2500 kg, 41 koli",
+        "https://www.example.com/urun/4111111111111111",
+        "https://www.example.com/p-41234567",
+        "seri 356938035643809",
+        "no12 araç geldi ya",
+        "iban atar mısın",
+        "2.14.1033 sürümü",
+        "ilan 1234567890 yayında",
+        "dorse 13,60 metre 2026 model",
+    ];
+    for (lang, lines) in [("en", &en[..]), ("tr", &tr[..])] {
+        assert!(lines.len() >= 25);
+        check(&lines.iter().map(|t| (lang, *t, *t)).collect::<Vec<_>>());
+    }
+}
