@@ -306,3 +306,32 @@ fn no_suffix_is_left_over() {
         ("Kişi 1'adamlar", "Kişi 1'adamlar"),
     ]);
 }
+
+/// Words that stay as typed after `Kişi 1` and `Kişi 6`
+fn stay(words: &[&str]) {
+    let table: Vec<String> = words.iter().flat_map(|w| [6, 1].map(|n| format!("Kişi {n}'{w} bak"))).collect();
+    check(&table.iter().map(|x| (x.as_str(), x.as_str())).collect::<Vec<_>>());
+}
+
+/// Issue #45: the particle of `de mi` is never `te` or `ta`, so a word glued to the apostrophe that only looks like it stays
+#[test]
+fn words_that_only_look_like_de_mi_stay() {
+    stay(&["sitemi", "atamı", "matemi", "ATAMI"]);
+}
+
+/// Issue #45: the question word `ne` with whatever is written onto it
+#[test]
+fn the_word_ne_with_its_endings_stays() {
+    stay(&["nede", "nemi", "neydin", "neydiler", "neymişler", "neysek", "neymis", "nemiydi", "NEYDİN"]);
+    // what else begins with `n` is a suffix of a name that ends in a vowel
+    check(&[
+        ("Kişi 1'nde", "Kişi 1'de"),
+        ("Kişi 6'nden", "Kişi 6'dan"),
+        ("Kişi 6'ndeki", "Kişi 6'daki"),
+        ("Kişi 6'nin", "Kişi 6'nın"),
+        ("Kişi 6'nce", "Kişi 6'ca"),
+        ("Kişi 1'na", "Kişi 1'e"),
+        ("Kişi 1'nada", "Kişi 1'ede"),
+        ("Kişi 1'naydı", "Kişi 1'eydi"),
+    ]);
+}

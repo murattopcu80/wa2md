@@ -170,6 +170,20 @@ fn a_rewritten_word_is_no_suffix_difference() {
     }
 }
 
+/// Issue #45: a listed form that does not fit the label's number is no difference in a suffix either
+#[test]
+fn a_form_of_another_number_is_no_suffix_difference() {
+    for (was, now) in [("Kişi 6'ye sor", "Kişi 6'ya sor"), ("Kişi 1'ya sor", "Kişi 1'e sor"), ("Kişi 2'a sor", "Kişi 2'ye sor"),
+                       ("Kişi 3'dan sor", "Kişi 3'ten sor"), ("Pers 40'e sor", "Pers 40'a sor"), ("Kişi 10'in", "Kişi 10'un"),
+                       ("Kişi ?'ya", "Kişi ?'e"), ("[telefon]'den", "[telefon]'dan")] {
+        assert!(only_suffixes(was, now), "{was:?} -> {now:?} is a suffix difference");
+    }
+    for (was, now) in [("Kişi 6'ye sor", "Kişi 6'a sor"), ("Kişi 1'ya sor", "Kişi 1'ye sor"), ("Kişi 3'dan sor", "Kişi 3'den sor"),
+                       ("Pers 40'e sor", "Pers 40'ye sor"), ("Kişi 10'in", "Kişi 10'ün"), ("[telefon]'den", "[telefon]'ten")] {
+        assert!(!only_suffixes(was, now), "{was:?} -> {now:?} passes as a suffix difference");
+    }
+}
+
 /// The two texts are equal except for runs of letters right after a label (and its apostrophe): those runs, as
 /// (recorded, now). None: the texts differ in something else.
 fn suffix_changes(was: &str, now: &str) -> Option<Vec<(String, String)>> {
