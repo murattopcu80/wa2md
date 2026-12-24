@@ -243,20 +243,26 @@ pub fn bare_surname_glued_by_underscore(case: &Case, f: &Finding) -> bool {
 
 // ==================== issue #64: ONE block (its filter and its asserted findings) ====================
 /// The findings that the filter of #64 leaves out, per call (see `EXCLUDED_63`)
-pub const EXCLUDED_64: &[(&str, &[&str])] = &[("tracking (#10, #47)", &[])];
+pub const EXCLUDED_64: &[(&str, &[&str])] = &[("tracking (#10, #47)", &[
+    "tr / web round / chat 475 / message 2 / opened şe",
+    "en / web round / chat 475 / message 2 / opened şe",
+    "tr+en / web round / chat 475 / message 2 / opened şe",
+    "en / web round / chat 506 / message 2 / opened İZ",
+])];
 
-/// The exclusion of issue #64, in the shape the issue gives: a PARTICIPANT's name in CAPITALS with a letter outside ASCII
-/// is glued to the value of a tracking parameter; the removal takes the parameter and, with its value, the ASCII HEAD of
-/// the name, and stops at the first letter outside ASCII (`?igsh=AYŞE`: `?igsh=AY` goes, `ŞE` stays); the leak check of
-/// the web round does not know the rest. Required, all of it:
+/// The exclusion of issue #64, in the shape the issue gives ("What happens"): a PARTICIPANT's name with a letter outside
+/// ASCII is glued to the value of a tracking parameter; the removal takes the parameter and, with its value, the ASCII
+/// HEAD of the name, and stops at the first letter outside ASCII (`?igsh=AYŞE`: `?igsh=AY` goes, `ŞE` stays); the leak
+/// check of the web round does not know the rest. Required, all of it:
 /// - every opened character is a letter of ONE word, and the first of them is no ASCII letter (where the removal stopped);
 /// - the word has a head before it: at least one letter, ASCII letters only, each TAKEN OUT by the rule (`taken`: gone,
 ///   not put under a label);
-/// - the word is in capitals and is, by its bare letters, a part of a participant's name;
+/// - the word is, by its bare letters, a part of a participant's name (the rows of the issue are in capitals; main also
+///   has it as typed, `?gclid=12_Ayşe`, so the case is not asked);
 /// - the head stands in the value of a query parameter that the rule took out from its `?` / `&` on
 ///   (`in_a_removed_value`).
 /// A whole name that stays behind a removed parameter (`?igsh=Zorvan` -> `Zorvan`: no head is gone), a name that is no
-/// participant's, a name in lower case and a head that a label took are no findings of this issue.
+/// participant's and a head that a label took are no findings of this issue.
 pub fn tail_of_a_name_behind_a_removed_parameter(case: &Case, f: &Finding) -> bool {
     let a = &f.input;
     if !opened_in_the_web_round(f, |i| a[i].is_alphabetic()) {
@@ -279,20 +285,42 @@ pub fn tail_of_a_name_behind_a_removed_parameter(case: &Case, f: &Finding) -> bo
         return false;
     }
     let word: String = a[s..e].iter().collect();
-    let capitals = a[s..e].iter().filter(|c| c.is_alphabetic()).all(|c| c.is_uppercase());
     let of_a_participant = case.people.iter().flat_map(|p| p.split(' ')).any(|part| bare(part).chars().count() >= 3 && bare(part) == bare(&word));
-    capitals && of_a_participant && in_a_removed_value(f, first - 1).is_some()
+    of_a_participant && in_a_removed_value(f, first - 1).is_some()
 }
 // ==================== end of issue #64 ====================
 
-// ==================== issue #62 (the part of it that is open): ONE block ====================
-/// The findings that the filter of this block leaves out, per call (see `EXCLUDED_63`)
-pub const EXCLUDED_62: &[(&str, &[&str])] = &[("tracking (#10, #47)", &[])];
+// ==================== issue #67 (the part of #62 that its fix left open): ONE block ====================
+/// The findings that the filter of #67 leaves out, per call (see `EXCLUDED_63`): seven chats, each with the three pack
+/// selections
+pub const EXCLUDED_67: &[(&str, &[&str])] = &[("tracking (#10, #47)", &[
+    "tr / web round / chat 17 / message 3 / opened 000",
+    "en / web round / chat 17 / message 3 / opened 000",
+    "tr+en / web round / chat 17 / message 3 / opened 000",
+    "tr / web round / chat 22 / message 1 / opened 25000",
+    "en / web round / chat 22 / message 1 / opened 25000",
+    "tr+en / web round / chat 22 / message 1 / opened 25000",
+    "tr / web round / chat 161 / message 2 / opened 900123",
+    "en / web round / chat 161 / message 2 / opened 900123",
+    "tr+en / web round / chat 161 / message 2 / opened 900123",
+    "tr / web round / chat 195 / message 1 / opened 07700",
+    "en / web round / chat 195 / message 1 / opened 07700",
+    "tr+en / web round / chat 195 / message 1 / opened 07700",
+    "tr / web round / chat 256 / message 2 / opened 112233",
+    "en / web round / chat 256 / message 2 / opened 112233",
+    "tr+en / web round / chat 256 / message 2 / opened 112233",
+    "tr / web round / chat 611 / message 1 / opened 900123",
+    "en / web round / chat 611 / message 1 / opened 900123",
+    "tr+en / web round / chat 611 / message 1 / opened 900123",
+    "tr / web round / chat 873 / message 3 / opened 07700",
+    "en / web round / chat 873 / message 3 / opened 07700",
+    "tr+en / web round / chat 873 / message 3 / opened 07700",
+])];
 
-/// The exclusion of what is left of issue #62 after its fix on main (the leak check now reads the labels that stand for
-/// digits as digits, `LeakRx::beside`): the TRACKING REMOVAL takes the head of a digit run that the leak check of the
+/// The exclusion of issue #67, what is left of #62 after its fix on main (the leak check now reads the labels that stand
+/// for digits as digits, `LeakRx::beside`): the TRACKING REMOVAL takes the head of a digit run that the leak check of the
 /// web round cleared as one number, and the rest of the run, shorter than a number now, is readable
-/// (`?igsh=12 34567` -> ` 34567`; `&fbclid=abc34 07700 900` -> ` 07700 900`). No label is involved. Required, all of it:
+/// (`?igsh=12 34567` -> ` 34567`; `&fbclid=abc34 07700·900` -> ` 07700·900`). No label is involved. Required, all of it:
 /// - every opened character is an ASCII digit whose own cover with the rule off was the cleared-number label of the leak
 ///   check (`[no]`, `[number]`): `Opened::off_cleared`, which is false as soon as a mask of another rule (`[telefon]`,
 ///   `[iban]`, ...) stands in the same stretch of labels, because the output does not say which of two neighbouring
@@ -312,7 +340,55 @@ pub fn digits_of_a_run_in_the_web_round(_: &Case, f: &Finding) -> bool {
         (lo..i).any(|k| a[k].is_ascii_digit() && f.off_cleared[k] && in_a_removed_value(f, k).is_some())
     })
 }
-// ==================== end of issue #62 ====================
+// ==================== end of issue #67 ====================
+
+// ==================== issue #68: ONE block (its filter and its asserted findings) ====================
+/// The findings that the filter of #68 leaves out, per call (see `EXCLUDED_63`): two chats in the call for the plain
+/// forms and one in the call for the tracking removal, each with the three pack selections
+pub const EXCLUDED_68: &[(&str, &[&str])] = &[
+    ("plain forms (#37)", &[
+        "tr / web round / chat 400 / message 1 / opened 202555",
+        "en / web round / chat 400 / message 1 / opened 202555",
+        "tr+en / web round / chat 400 / message 1 / opened 202555",
+        "tr / web round / chat 417 / message 3 / opened 2233",
+        "en / web round / chat 417 / message 3 / opened 2233",
+        "tr+en / web round / chat 417 / message 3 / opened 2233",
+    ]),
+    ("tracking (#10, #47)", &[
+        "tr / web round / chat 813 / message 1 / opened 07700",
+        "en / web round / chat 813 / message 1 / opened 07700",
+        "tr+en / web round / chat 813 / message 1 / opened 07700",
+    ]),
+];
+
+/// The exclusion of issue #68, the class of #62 beside the one label its fix left out: an E-MAIL address takes digits at
+/// its edge that belong to a longer run; the leak check of the web round does not read the e-mail label as digits
+/// (`DIGIT_RUN_MASKS` in src/tab.rs), so the rest of the run, shorter than a number, is readable beside the label
+/// (`0532<U+200B>111 22 33` behind an address -> `[e-posta] 22 33`). Required, all of it:
+/// - every opened character is an ASCII digit that stood under a label with the rule off, in a stretch of labels
+///   (`Finding::off_stretch`) that holds the cleared-number label and no other mask than the e-mail label (with the mask
+///   of any other rule in the stretch, or without the cleared-number label, it is no finding of this issue);
+/// - with the rule ON, the e-mail label stands for a digit of the same raw run of digits.
+/// Where the e-mail label and the cleared-number label stand next to each other with the rule off, the output does not
+/// say which of them stood for a digit; both are what this issue is about, so both are accepted here and nowhere else.
+pub fn digits_of_a_run_beside_an_email_label(_: &Case, f: &Finding) -> bool {
+    let a = &f.input;
+    let v = vocab_of(&f.pack);
+    let is_email = |t: &Vec<char>| v.email.contains(t);
+    let is_cleared = |t: &Vec<char>| v.cleared.iter().any(|m| t.ends_with(m));
+    opened_in_the_web_round(f, |i| {
+        if !a[i].is_ascii_digit() {
+            return false;
+        }
+        let stretch = f.off_stretch(i);
+        if !stretch.iter().any(|t| is_cleared(t)) || !stretch.iter().all(|t| is_cleared(t) || is_email(t)) {
+            return false;
+        }
+        let (lo, hi) = run_of(a, i);
+        (lo..hi).any(|k| a[k].is_ascii_digit() && f.on_label[k].map_or(false, |l| is_email(&label_text(&f.out, l))))
+    })
+}
+// ==================== end of issue #68 ====================
 
 // ==================== issue #65: ONE block (its filter and its asserted findings) ====================
 /// The findings that the filter of #65 leaves out, per call (see `EXCLUDED_63`)
@@ -325,7 +401,7 @@ const SURNAME_FORMS_58: &[&str] = &["ogullari", "oglu", "yilmaz", "ozturk"];
 /// (`zorvanoğulları12 34567` -> `Kişi 3 34567`); in the web round the rest of the run that the leak check cleared stays
 /// readable. Required, all of it:
 /// - every opened character is an ASCII digit whose own cover with the rule off was the cleared-number label
-///   (`Opened::off_cleared`, see the block of #62);
+///   (`Opened::off_cleared`, see the block of #67);
 /// - the first digit of its raw run of digits is glued (no blank) to a word that holds a surname form of #58;
 /// - with the rule on, ONE person label stands for that word and for the first digit of the run, and no other label
 ///   stands anywhere in the word or the run: the engine wrote no phone label (or any other mask) there.
@@ -356,10 +432,11 @@ pub fn digits_behind_a_surname_with_glued_digits(_: &Case, f: &Finding) -> bool 
 /// line here)
 pub fn asserted(issue: u32, name: &str) -> Option<&'static [&'static str]> {
     let table: &[(&str, &[&str])] = match issue {
-        62 => EXCLUDED_62,
         63 => EXCLUDED_63,
         64 => EXCLUDED_64,
         65 => EXCLUDED_65,
+        67 => EXCLUDED_67,
+        68 => EXCLUDED_68,
         _ => &[],
     };
     table.iter().find(|(call, _)| *call == name).map(|(_, list)| *list)
@@ -470,6 +547,8 @@ struct Vocab {
     seps: Vec<char>,
     /// of the active packs: `[no]`, `[number]`: what the leak check of the web round puts where it cleared a number
     cleared: Vec<Vec<char>>,
+    /// of the active packs: the label of an e-mail address (`[e-posta]`, `[email]`): the filter of #68 asks for it
+    email: Vec<Vec<char>>,
 }
 
 fn chars(s: &str) -> Vec<char> {
@@ -495,7 +574,7 @@ fn vocab() -> &'static Vocab {
 fn read_vocab(selection: &str) -> Vocab {
     let data: Value = serde_json::from_str(include_str!("../../data/packs.json")).expect("packs.json");
     let active: Vec<&str> = selection.split('+').collect();
-    let (mut marks, mut words, mut seps, mut cleared) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+    let (mut marks, mut words, mut seps, mut cleared, mut email) = (Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new());
     let mut found = 0;
     for (name, pack) in data["packs"].as_object().expect("packs") {
         for field in ["phone_mobile", "phone_national", "phone_rest"] {
@@ -524,6 +603,7 @@ fn read_vocab(selection: &str) -> Vocab {
             marks.push(chars(l[k].as_str().expect(k)));
         }
         cleared.push(chars(l["cleared_number"].as_str().expect("cleared_number")));
+        email.push(chars(l["masks"]["email"].as_str().expect("masks.email")));
         words.push(chars(&format!("{}{}", l["person_word"].as_str().expect("person_word"), l["person_sep"].as_str().expect("person_sep"))));
         // inside an address or a handle the engine writes the label without a blank: `Kişi-2`
         words.push(chars(&format!("{}-", l["person_word"].as_str().expect("person_word"))));
@@ -538,7 +618,7 @@ fn read_vocab(selection: &str) -> Vocab {
     assert!(seps.contains(&' ') && seps.contains(&'-') && seps.contains(&'\u{2013}') && seps.contains(&'\u{a0}'),
             "the phone patterns of core/data/packs.json are read for their separators: none of blank, hyphen, en dash and \
              no-break space may be missing ({seps:?}); the patterns changed their form, adapt `separators`");
-    Vocab { marks, words, seps, cleared }
+    Vocab { marks, words, seps, cleared, email }
 }
 
 /// The separators of a phone pattern: the characters of every character class that holds a blank or a hyphen and no
@@ -1117,9 +1197,34 @@ impl Finding {
 
     /// Is the label `l` of the output with the rule on (`out`) a label with a number: a person or chat label?
     fn is_numbered_label(&self, l: (usize, usize)) -> bool {
-        let text: Vec<char> = self.out.chars().skip(l.0).take(l.1 - l.0).collect();
+        let text = label_text(&self.out, l);
         vocab_of(&self.pack).words.iter().any(|w| text.starts_with(w))
     }
+
+    /// The labels (their texts) of the stretch of labels that character `i` of the message stands under with the rule
+    /// off: the labels with nothing but characters of a digit run between them (the stretch of `Opened::off_cleared`).
+    /// Empty when the character stands under no label.
+    fn off_stretch(&self, i: usize) -> Vec<Vec<char>> {
+        let a = &self.input;
+        if self.off_label[i].is_none() {
+            return Vec::new();
+        }
+        let (mut lo, mut hi) = (i, i + 1);
+        while lo > 0 && (self.off_label[lo - 1].is_some() || in_run(a[lo - 1])) {
+            lo -= 1;
+        }
+        while hi < a.len() && (self.off_label[hi].is_some() || in_run(a[hi])) {
+            hi += 1;
+        }
+        let mut all: Vec<(usize, usize)> = (lo..hi).filter_map(|k| self.off_label[k]).collect();
+        all.dedup();
+        all.into_iter().map(|l| label_text(&self.before, l)).collect()
+    }
+}
+
+/// The text of the label at `l` (start and end, in characters) of an output
+fn label_text(out: &str, l: (usize, usize)) -> Vec<char> {
+    out.chars().skip(l.0).take(l.1 - l.0).collect()
 }
 
 fn show(case: &Case, pack: &str, off: &Out, on: &Out, what: String) -> String {

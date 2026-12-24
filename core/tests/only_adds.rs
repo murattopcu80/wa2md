@@ -6,7 +6,7 @@
 mod common;
 
 use common::only_adds::{bare_surname_glued_by_underscore, cases, check, digits_behind_a_surname_with_glued_digits,
-                        digits_of_a_run_in_the_web_round, judge, only_adds, opened, read, shown,
+                        digits_of_a_run_beside_an_email_label, digits_of_a_run_in_the_web_round, judge, only_adds, opened, read, shown,
                         tail_of_a_name_behind_a_removed_parameter, transcript_at, Case, Finding, Msg, Out, Seeds, HIDDEN, MAP, NAME, PHONE07,
                         SUFFIX, TITLE, TRACK};
 
@@ -41,8 +41,9 @@ fn tracking_47() {
         "instagram.com/p/x/?igsh=abc12", "https://example.com/s/5?igsh=abc,{}", "https://example.com/{}?igsh=abc12",
         "https://example.com/s?igsh={}", "https://example.com/s?igsh=abc12&n={}", "https://example.com/s?n={}&gclid=abc12",
         "https://example.com/s?igsh=abc12&fbclid=abc34 {}", "{} https://example.com/s?gclid=12",
-    ], TRACK).except(62, "web round: the rest of a digit run whose head went with a removed parameter", digits_of_a_run_in_the_web_round)
-        .except(64, "web round: the rest of a name in capitals glued to a removed value", tail_of_a_name_behind_a_removed_parameter));
+    ], TRACK).except(67, "web round: the rest of a digit run whose head went with a removed parameter", digits_of_a_run_in_the_web_round)
+        .except(64, "web round: the rest of a participant's name whose ASCII head went with a removed value", tail_of_a_name_behind_a_removed_parameter)
+        .except(68, "web round: the rest of a digit run beside an e-mail label that took a part of it", digits_of_a_run_beside_an_email_label));
 }
 
 /// The name that only a title shows: a word of no list before `Bey` / `Hanım` (issue #40)
@@ -70,7 +71,8 @@ fn plain_forms_37() {
         "Zor\u{200b}van Quell", "0532\u{200b}111 22 33", "Que\u{301}ll", "tavro\u{ad}.kaplo@example.com", "Z\u{200c}orvan",
         "0\u{200e}532 111\u{200b}22 33", "{}\u{200b}", "\u{200e}{}", "Zor\u{200b}van {}", "{} Que\u{301}ll", "\u{ff10}532 111 22 33",
         "Zorvan\u{a0}Quell {}", "Zo\u{34f}rvan {}",
-    ], HIDDEN).except(63, "a participant's ASCII surname glued by _ or a digit is readable on main in any chat", bare_surname_glued_by_underscore));
+    ], HIDDEN).except(63, "a participant's ASCII surname glued by _ or a digit is readable on main in any chat", bare_surname_glued_by_underscore)
+        .except(68, "web round: the rest of a digit run beside an e-mail label that took a part of it", digits_of_a_run_beside_an_email_label));
 }
 
 /// Surnames as they are typed: a listed surname in lower case or one in `-oğlu` directly after a first name, and the
@@ -84,15 +86,6 @@ fn typed_surnames_58() {
         "Selin yılmaz {}", "Ayşe demiroğlu {}", "{} yılmaz", "{} zorvanoğlu", "zorvanoğulları {}", "{} zorvanoğullarından",
         "Selin yılmaz 12345678 {}", "https://example.com/s?igsh=abc-Selin yılmaz {}",
     ], NAME).except(65, "web round: the rest of a digit run whose start was glued to a surname", digits_behind_a_surname_with_glued_digits));
-}
-
-/// [wip] the learn run: both sides for the smallest inputs of what is open of #62 (taken out again with the pinned lists)
-#[test]
-fn wip_both_sides_of_the_rows_of_the_tracking_issue() {
-    for text in ["https://example.com/a?igsh=12 34567", "https://example.com/s?igsh=07700/900/123", "https://example.com/s?igsh=abc12&fbclid=abc34 07700 900",
-                 "https://example.com/a?igsh=12\n34567"] {
-        common::only_adds::show_both("tracking", wa2md_core::engine::tracking::off_for_test, &[(None, text)]);
-    }
 }
 
 // ---------------------------------------------------------------- the comparison can fail (without this it proves nothing)
@@ -268,10 +261,10 @@ fn a_rule_that_takes_a_mask_away_fails_the_comparison() {
 // ---------------------------------------------------------------- the fix round after review round 1 of #61
 type Filter = fn(&Case, &Finding) -> bool;
 
-const FILTERS: [(u32, Filter); 4] = [(62, digits_of_a_run_in_the_web_round), (63, bare_surname_glued_by_underscore),
+const FILTERS: [(u32, Filter); 5] = [(67, digits_of_a_run_in_the_web_round), (68, digits_of_a_run_beside_an_email_label), (63, bare_surname_glued_by_underscore),
                                      (64, tail_of_a_name_behind_a_removed_parameter), (65, digits_behind_a_surname_with_glued_digits)];
 
-/// The findings of a hand-built web round that all four filters together still report, and those that `filter` leaves out
+/// The findings of a hand-built web round that all five filters together still report, and those that `filter` leaves out
 fn through(case: &Case, off: &Out, on: &Out, filter: Filter) -> (Vec<String>, usize) {
     let found = judge(case, "tr", off, on);
     let left = found.iter().filter(|f| filter(case, f)).count();
@@ -284,8 +277,8 @@ fn through(case: &Case, off: &Out, on: &Out, filter: Filter) -> (Vec<String>, us
 #[test]
 fn a_filter_leaves_out_the_shape_of_its_issue_and_nothing_else() {
     let mut plain = one(&["x"], &[], &[], true);
-    // what is open of #62: the leak check cleared the run with the rule off; the tracking removal takes its head with a
-    // parameter (the part of #62 in which a LABEL took a part of the run is fixed on main: it is a look-alike now, see
+    // #67, what the fix of #62 left open: the leak check cleared the run with the rule off; the tracking removal takes its
+    // head with a parameter (the part of #62 in which a LABEL took a part of the run is fixed on main: a look-alike now, see
     // `the_filter_of_the_digit_run_reports_what_only_looks_like_its_issue`)
     plain.msgs[0].text = "https://example.com/a?igsh=12 34567".to_string();
     let (told, left) = through(&plain, &out("new", &["https://example.com/a?igsh=[no]"]), &out("new", &["https://example.com/a 34567"]),
@@ -295,7 +288,7 @@ fn a_filter_leaves_out_the_shape_of_its_issue_and_nothing_else() {
     let (told, left) = through(&plain, &out("new", &["https://example.com/s?igsh=abc12&fbclid=abc[no]\u{30fb}900\u{30fb}123"]),
                                &out("new", &["https://example.com/s 07700\u{30fb}900\u{30fb}123"]), digits_of_a_run_in_the_web_round);
     assert!(told.is_empty() && left == 1, "the digit run behind a removed parameter, the end of a value: {told:?} {left}");
-    // the look of #62 and #65 (digits only, web round, a letter before a digit in the chat), not their shape: the digits
+    // the look of #67 and #65 (digits only, web round, a letter before a digit in the chat), not their shape: the digits
     // stood under the label of a RULE, and a rule shows their tail
     plain.msgs[0].text = "abc12 ara 0532 111 22 33".to_string();
     for filter in [digits_of_a_run_in_the_web_round as Filter, digits_behind_a_surname_with_glued_digits] {
@@ -372,8 +365,8 @@ fn a_text_in_square_brackets_that_no_pack_names_is_no_label() {
     assert!(kinds(&typed, &out("new", &["[not] ara [telefon]"]), &out("new", &["[not] ara [iban]"])).is_empty());
 }
 
-/// Review round 2, finding 2, the filter of the digit run behind a removed parameter (what is open of #62): a leak that
-/// only looks like its issue is reported with all four filters active.
+/// Review round 2, finding 2, the filter of the digit run behind a removed parameter (#67, what is open of #62): a leak that
+/// only looks like its issue is reported with all five filters active.
 #[test]
 fn the_filter_of_the_digit_run_reports_what_only_looks_like_its_issue() {
     let mut case = one(&["0532 111 22 33 12345678"], &[], &[], true);
@@ -397,7 +390,8 @@ fn the_filter_of_the_digit_run_reports_what_only_looks_like_its_issue() {
 }
 
 /// Review round 2, finding 2, the filter of #64: a WHOLE name that stays behind a removed parameter (no head of it is
-/// gone), also in capitals, is reported; so is the tail of a name that is no participant's.
+/// gone), also in capitals, is reported; so is the tail of a name that is no participant's, and a tail whose head a
+/// label took. The same shape as typed, not in capitals, is the issue too (main has it: `?gclid=12_Ayşe`).
 #[test]
 fn the_filter_of_64_reports_what_only_looks_like_its_issue() {
     let mut case = one(&["https://example.com/s?igsh=Zorvan geldi"], &[], &[], true);
@@ -411,11 +405,16 @@ fn the_filter_of_64_reports_what_only_looks_like_its_issue() {
     let (told, left) = through(&case, &out("new", &["https://example.com/s?igsh=[ad] geldi"]), &out("new", &["https://example.com/sAYŞE geldi"]),
                                tail_of_a_name_behind_a_removed_parameter);
     assert!(told.len() == 1 && told[0].contains("\"AYŞE\"") && left == 0, "a whole name in capitals behind a removed parameter: {told:?} {left}");
-    // the shape of the issue, but the name in lower case (the issue: a name in capitals)
-    case.msgs[0].text = "https://example.com/s?igsh=ayşe geldi".to_string();
-    let (told, left) = through(&case, &out("new", &["https://example.com/s?igsh=[ad] geldi"]), &out("new", &["https://example.com/sşe geldi"]),
+    // the head of the name is not gone: a label took it, and the parameter stays
+    case.msgs[0].text = "https://example.com/s?igsh=AYŞE geldi".to_string();
+    let (told, left) = through(&case, &out("new", &["https://example.com/s?igsh=[ad] geldi"]), &out("new", &["https://example.com/s?igsh=[kod]ŞE geldi"]),
                                tail_of_a_name_behind_a_removed_parameter);
-    assert!(told.len() == 1 && told[0].contains("\"şe\"") && left == 0, "the tail of a name in lower case: {told:?} {left}");
+    assert!(told.len() == 1 && told[0].contains("\"ŞE\"") && left == 0, "the tail of a name behind a label: {told:?} {left}");
+    // the shape of the issue with the name as typed (a hidden character in it), as main has it
+    case.msgs[0].text = "https://example.com/s?gclid=12_Ayş\u{ad}e geldi".to_string();
+    let (told, left) = through(&case, &out("new", &["https://example.com/s?gclid=[ad] geldi"]), &out("new", &["https://example.com/sş\u{ad}e geldi"]),
+                               tail_of_a_name_behind_a_removed_parameter);
+    assert!(told.is_empty() && left == 1, "#64, the name as typed: {told:?} {left}");
     // the shape of the issue, but the name of somebody who is no participant
     case.msgs[0].text = "https://example.com/s?igsh=GÜLŞEN geldi".to_string();
     let (told, left) = through(&case, &out("new", &["https://example.com/s?igsh=[ad] geldi"]), &out("new", &["https://example.com/sÜLŞEN geldi"]),
@@ -457,6 +456,25 @@ fn the_filter_of_65_reports_what_only_looks_like_its_issue() {
     assert!(told.is_empty() && left == 1, "#65, the first row of the issue: {told:?} {left}");
 }
 
+/// The filter of #68 (found on the merged main in this fix round): digits beside an e-mail label that took a part of
+/// their run are its shape; the tail of a phone beside the address, and digits that open where the e-mail label took
+/// nothing of their run, are reported.
+#[test]
+fn the_filter_of_68_reports_what_only_looks_like_its_issue() {
+    let mut case = one(&["solen.demiroglu@example.com-0532\u{200b}111 22 33"], &[], &[], true);
+    // the shape of the issue: its second row
+    let (told, left) = through(&case, &out("new", &["[e-posta]\u{200b}[no]"]), &out("new", &["[e-posta] 22 33"]), digits_of_a_run_beside_an_email_label);
+    assert!(told.is_empty() && left == 1, "#68, the second row of the issue: {told:?} {left}");
+    // the tail of a phone beside an address: its own cover with the rule off was the label of a rule
+    case.msgs[0].text = "0532 111 22 334tavro.kaplo@example.com".to_string();
+    let (told, left) = through(&case, &out("new", &["[telefon][e-posta]"]), &out("new", &["0532 111 22 [e-posta]"]), digits_of_a_run_beside_an_email_label);
+    assert!(told.len() == 1 && told[0].contains("\"053211122\"") && left == 0, "the head of a phone beside an address: {told:?} {left}");
+    // cleared digits open, and an address stands in the message, but its label took no digit of their run
+    case.msgs[0].text = "12 34567 x tavro.kaplo@example.com".to_string();
+    let (told, left) = through(&case, &out("new", &["[no] x [e-posta]"]), &out("new", &["12 [iban] x [e-posta]"]), digits_of_a_run_beside_an_email_label);
+    assert!(told.len() == 1 && told[0].contains("\"12\"") && left == 0, "digits beside another label, an address elsewhere: {told:?} {left}");
+}
+
 /// A test-only "rule" that leaks ONLY in the web round: behind the label of a phone that ends a message, the last four
 /// digits of the message stand again on a line of their own (a label that hides them from the leak check across a line
 /// break). The file path is untouched. It also acts on a message that holds a cleared-number label (`[no]`,
@@ -476,11 +494,12 @@ fn leaks_digits_in_the_web_round(case: &Case, on: &mut Out) {
     }
 }
 
-/// Through the engine with all four filters active: the rule that leaks only in the web round is reported there (digits
-/// only: the look of #62 and #65), no filter leaves any of it out, and the file path has no finding.
+/// Through the engine with all five filters active: the rule that leaks only in the web round is reported there (digits
+/// only: the look of #67, #68 and #65), no filter leaves any of it out, and the file path has no finding.
 #[test]
 fn a_leak_only_in_the_web_round_is_reported_with_the_filters_active() {
-    let seeds = self_seeds().except(62, "the filter of #62", digits_of_a_run_in_the_web_round)
+    let seeds = self_seeds().except(67, "the filter of #67", digits_of_a_run_in_the_web_round)
+        .except(68, "the filter of #68", digits_of_a_run_beside_an_email_label)
         .except(63, "the filter of #63", bare_surname_glued_by_underscore)
         .except(64, "the filter of #64", tail_of_a_name_behind_a_removed_parameter)
         .except(65, "the filter of #65", digits_behind_a_surname_with_glued_digits);
@@ -489,7 +508,7 @@ fn a_leak_only_in_the_web_round_is_reported_with_the_filters_active() {
     let said = r.verdict().expect_err("a leak in the web round alone fails the comparison");
     assert!(r.findings.iter().any(|f| f.kind == "opened" && f.path == "web round" && f.opened.chars().all(|c| c.is_ascii_digit())), "{said}");
     assert!(r.findings.iter().all(|f| f.path == "web round"), "{said}");
-    assert!(r.excluded.len() == 4 && r.excluded.iter().all(|e| e.contains(": 0 findings (")), "a filter left a part of the leak out: {:?}", r.excluded);
+    assert!(r.excluded.len() == 5 && r.excluded.iter().all(|e| e.contains(": 0 findings (")), "a filter left a part of the leak out: {:?}", r.excluded);
     // the fake rule did act beside a cleared-number label, and that leak is among the findings
     let beside_cleared = r.findings.iter().filter(|f| f.kind == "opened" && (f.text.contains("[no]") || f.text.contains("[number]"))).count();
     assert!(beside_cleared > 0, "no chat of the run has the leak in a message with a cleared-number label: {}", r.summary());
