@@ -27,7 +27,7 @@ python wa2md.py "C:\Users\user\Downloads\WhatsApp Chat with Ali Veli.zip" --out 
 ## Input paths
 
 1. **WhatsApp Web (recommended):** no export step on the phone. A JavaScript collector (`wa_collect.js`) runs in a logged-in WhatsApp Web tab; `wa_web.py import` turns its result into Markdown. Setup, steps, limits and the read-receipt note: [docs/whatsapp-web.md](https://github.com/murattopcu80/wa2md/blob/main/docs/whatsapp-web.md).
-2. **Phone export (alternative):** converts WhatsApp's own "Export chat" zip or folder with `wa2md.py`. Details: [docs/phone-export.md](https://github.com/murattopcu80/wa2md/blob/main/docs/phone-export.md).
+2. **Phone export (alternative):** converts WhatsApp's own "Export chat" zip or folder with `wa2md.py`. It also reads the zip of WhatsApp Web's own "Export chat" and the JSON of [WhatsApp-Chat-Exporter](https://github.com/KnugiHK/WhatsApp-Chat-Exporter) (neither tried on a real export yet). Details: [docs/phone-export.md](https://github.com/murattopcu80/wa2md/blob/main/docs/phone-export.md).
 
 ## Anonymization
 
