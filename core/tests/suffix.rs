@@ -294,5 +294,15 @@ fn no_suffix_is_left_over() {
         ("Kişi 3'talar", "Kişi 3'teler"),
         ("Kişi 6'yede", "Kişi 6'yada"),
         ("Kişi 1'ada", "Kişi 1'ede"),
+        // issue #45: ... too? After a vowel `'yedemi`, after a consonant `'adamı`
+        ("Kişi 6'yedemi", "Kişi 6'yadamı"),
+        ("Kişi 1'adamı", "Kişi 1'edemi"),
+        ("Kişi 3'ıdamı", "Kişi 3'üdemi"),
+        ("Kişi 6'dendemi", "Kişi 6'dandamı"),
+        ("Kişi 1'ADAMI", "Kişi 1'EDEMİ"),
+        // words that only begin like it
+        ("Kişi 1'adam", "Kişi 1'adam"),
+        ("Kişi 1'adamım", "Kişi 1'adamım"),
+        ("Kişi 1'adamlar", "Kişi 1'adamlar"),
     ]);
 }
