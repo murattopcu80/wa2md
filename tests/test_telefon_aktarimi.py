@@ -429,6 +429,20 @@ class GroupNameFromTheLines(Base):
                 "[11/14/26, 9:01:00 AM] Harriet Plimm: hello\n")
         self.stays(text, "Odalys Fenwick")
 
+    def test_a_person_with_the_encryption_notice_is_not_the_group(self):
+        notice = "Messages and calls are end-to-end encrypted."
+        for mark in (LRM, ""):
+            for third in ("", "[11/14/26, 9:03:00 AM] Zorbek Tuvaq: hi\n")[:2 if mark else 1]:
+                with self.subTest(mark=ascii(mark), third=third):
+                    text = (f"[11/14/26, 9:00:00 AM] Odalys Fenwick: {mark}{notice}\n"
+                            "[11/14/26, 9:01:00 AM] Harriet Plimm: hello\n"
+                            "[11/14/26, 9:02:00 AM] Odalys Fenwick: Brin added Velko\n" + third)
+                    inp = self.zip("WhatsApp Chat - Archive.zip", {"_chat.txt": text})
+                    code, out, err, md, _ = self.run_tool(inp)
+                    self.assertEqual(code, 0)
+                    self.assertIn("- Participants: Odalys Fenwick, Harriet Plimm", md)
+                    self.assertIn("**Odalys Fenwick** 09:02\nBrin added Velko", md)
+
     def test_one_to_one_chat_is_untouched(self):
         text = ("[11/14/26, 9:00:00 AM] Odalys Fenwick: Messages and calls are end-to-end encrypted.\n"
                 "[11/14/26, 9:01:00 AM] Harriet Plimm: hello\n"

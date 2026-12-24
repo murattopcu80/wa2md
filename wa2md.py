@@ -1149,11 +1149,11 @@ def mark_system_lines(chat, msgs, group=None):
     return [dict(m, sender=None) if h else m for m, h in zip(msgs, hit)] if any(hit) else msgs
 
 
-def marked_senders(data):
+def marked_senders(text):
     """iOS export: the senders whose every line carries WhatsApp's direction mark right after the colon. System lines
-    do; text a person typed does not (decode() removes the mark, so this reads the bytes)."""
+    do; text a person typed does not. text: the export before decode() removes the marks."""
     marked = {}
-    lines = re.split("\r\n|\r|\n", data.decode("utf-8-sig", errors="replace"))
+    lines = re.split("\r\n|\r|\n", text)
     for line, (m, own) in zip(lines, match_lines([INVISIBLE.sub("", x) for x in lines])):
         sender = _record(m)[1] if own else None
         if sender:
@@ -1165,20 +1165,22 @@ def marked_senders(data):
 def group_sender(chat, msgs, data):
     """iOS group export: system lines carry the group's name in place of a sender. -> that name when the lines show
     it and the title taken from the file name (`chat`) does not, else None. To be taken for the group, a sender needs
-    an event only a group has, and either WhatsApp's mark on every line, or: it wrote the first line of the file, more
-    than one line, and every line of it is system-shaped. Two such senders: none is taken."""
+    an event only a group has and WhatsApp's mark on every line. Only in a file without any mark, with at least two
+    other senders: it wrote the first line, more than one line, and every line of it is system-shaped."""
     own = {}
     for m in msgs:
         if m["sender"]:
             own.setdefault(m["sender"], []).append(m)
-    if len(own) < 2:
+    text = data.decode("utf-8-sig", errors="replace")
+    first = msgs[0]["sender"]
+    if "\u200e" in text:
+        like = marked_senders(text)
+    elif len(own) > 2 and len(own.get(first, ())) > 1:
+        like = {first} if all(x["sender"] is None for x in mark_system_lines(first, own[first], True)) else set()
+    else:
         return None
-    marked = marked_senders(data)
-    found = [s for s, mine in own.items()
-             if (s in marked or (msgs[0]["sender"] == s and len(mine) > 1
-                                 and all(x["sender"] is None for x in mark_system_lines(s, mine, True))))
-             and is_group(mine, s)]
-    if len(found) != 1 or any(x["sender"] is None for x in mark_system_lines(chat, own[found[0]], True)):
+    found = [s for s, mine in own.items() if s in like and is_group(mine, s)]
+    if len(own) < 2 or len(found) != 1 or any(x["sender"] is None for x in mark_system_lines(chat, own[found[0]], True)):
         return None
     return found[0]
 
