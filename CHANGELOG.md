@@ -8,6 +8,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- Two chats of one name in a run (also through `--name`, and in `wa2md-web import --no-anonymize`) overwrote each other without a word; the second one is now written to `Name (2)` ([#16](../../issues/16)).
+- Two chats in folders of one zip: one `_chat.txt` replaced the other without a word. Every chat folder is now converted, with its own attachments ([#16](../../issues/16)).
 - Phone export with several `.txt` files: a small `_chat.txt` was read instead of the full chat, without a word. The file with the most message lines is read, the console names what was read and skipped, `--chat-file` picks one; a sent `.txt` document is an attachment again instead of missing ([#25](../../issues/25)).
 - Phone export: a pasted line of the other format became a message of its own and one such line could turn day and month around for the whole file, after which records with invalid dates were dropped silently. The first message line decides the format of the file, the date order by counts on both sides and by time order, and nothing is dropped: invalid dates are counted and their text is kept. Dates with `-` and year-first dates are read ([#25](../../issues/25)).
 - iOS group export whose file name differs from the group name: the group was counted as a participant and system lines were written as its messages ([#7](../../issues/7)).
@@ -24,6 +26,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- `wa2md` reads the JSON of WhatsApp-Chat-Exporter (`--json`): the `.json` file, or a folder or zip that holds it; messages of unsupported kinds are counted. Written from the exporter's source, not tried on a real export ([#14](../../issues/14)).
+- `wa2md` reads the zip of WhatsApp Web's own "Export chat": the chat is named after the zip, system rows are system lines, `You` is the exporting person and not a name to mask. No real export was seen, and the wording of a Turkish WhatsApp Web is not known ([#16](../../issues/16)).
 - `tab_round` with `attachments`: the reason `viewer_stuck` for the rest of an album whose viewer does not move.
 - `tab_round` with `attachments`: `collect.failed` counts the attachments that failed by the step at which they ended.
 - `wa_web.tab_round(attachments=...)` also reads documents, voice messages, audio, video and stickers; files get neutral names (`media-<n>.<ext>`), the original name never leaves the tab, and every message says why an attachment was not saved. Text taken from an attachment goes back in with `transcripts=` and is masked and checked like the message itself. Off by default; the files themselves are not anonymized ([#34](../../issues/34)).

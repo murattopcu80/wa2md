@@ -15,7 +15,7 @@ python wa2md.py <girdi> [<girdi>...] --out <klasör> [--only "ad1,ad2"] [--sohbe
                [--inceleme-dizini KLASÖR] [--sozluksuz] [--no-anonim] [--lang tr|en]
 ```
 
-Girdi: zip dosyası, açılmış klasör veya birden çok zip içeren klasör. Sadece Python 3 gerekir (ek paket yok).
+Girdi: zip dosyası, açılmış klasör, birden çok zip içeren klasör, WhatsApp Web'in kendi **Sohbeti dışa aktar** zip'i ya da WhatsApp-Chat-Exporter JSON'u (ikisi de aşağıda). Sadece Python 3 gerekir (ek paket yok).
 
 ```
 python wa2md.py "C:\Users\kullanici\Downloads\WhatsApp Chat with Ali Veli.zip" --out C:\Users\kullanici\wa-out
@@ -27,7 +27,32 @@ Girdi dosyalarına dokunulmaz; tekrar çalıştırınca sadece kendi `.md` dosya
 ## Dışa aktarımdan ne okunur
 
 - **Birden çok `.txt`:** sohbet, mesaj satırı en çok olan dosyadır (eşitse büyüğü). Sohbetin ek olarak gönderdiği `.txt` sohbet sayılmaz; her ek gibi işlenir. Konsol hangi dosyanın okunduğunu, hangilerinin atlandığını yazar (anonim modda yalnız satır sayısı ve boyut). `--sohbet-dosyasi AD` dosyayı elle seçer.
+- **Tek zip ya da klasörün içinde, ayrı klasörlerde birden çok sohbet:** içinde sohbet dosyası olan her klasör kendi ekleriyle ayrı bir sohbet olarak dönüştürülür. `--sohbet-dosyasi "Klasör/_chat.txt"` yalnız birini okur. Aynı klasörde yan yana duran sohbet dosyaları ayrılmaz (eklerin hangisine ait olduğu bilinemez, biri gönderilmiş bir dosya olabilir): yukarıdaki kural geçerlidir.
+- **Aynı adlı iki sohbet** bir çalıştırmada iki klasöre yazılır: `Ad`, `Ad (2)`. Yeni bir çalıştırma yine aynı klasörlere yazar.
 - **Dosya başına tek satır biçimi:** dışa aktarım bütün mesaj satırlarını aynı biçimde yazar; bu yüzden ilk mesaj satırı belirler: Android (`tarih, saat - `) ya da iOS (`[tarih, saat] `), ayırıcılar, yılın yeri ve basamak sayısı, saniye, ÖÖ/ÖS (AM/PM) ve virgül. Başka biçimdeki bir satır (örneğin başka sohbetten yapıştırılmış) içinde durduğu mesajın parçası kalır; içindeki maskeleme azalmaz. Konsol bu satırların sayısını yazar. Tek dosyaya yapıştırılmış iki dışa aktarım bu yüzden iki sohbet sayılmaz: sayı yüksekse ikincisi mesaj olarak okunmamıştır; onu ayrı dönüştür.
 - **Gün ve ay:** 12'den büyük sayı yalnız gün olabilir. Bu tarihler iki yönde sayılır, çok olan kazanır (çelişki ve mesajların zaman sırasına ters düşen sonuç konsola yazılır). Eşitlikte ya da 12'den büyük sayı yokken mesajların zamanda ileri gittiği sıra alınır (bu da yazılır); o da bir şey söylemezse: ÖÖ/ÖS (AM/PM) varsa ay/gün, yoksa gün/ay. `.`, `/` ya da `-` ile ayrılmış ve yıl başta (yıl, ay, gün) tarihler okunur.
 - **Geçersiz tarih atılmaz:** tarihi olmayan bir güne denk gelen kayıt ayrı mesaj sayılmaz; metni önceki mesajın içinde durur (yoksa en üstte). Konsol sayısını yazar. Bu bir uyarıdır, çıkış kodu 0 kalır; hiçbir kaydın tarihi geçerli değilse bir şey yazılmaz ve çıkış kodu 1 olur. İlk mesajdan önceki satırlar da aynı biçimde en üstte durur.
 - **iOS grupları:** sistem satırlarında gönderen yerinde grup adı yazar. Dosya adı bu adı söylemiyorsa satırlardan bulunur; böylece bu satırlar yine sistem satırı olarak yazılır ve grup katılımcı sayılmaz.
+
+## WhatsApp Web / Masaüstü zip'i ("Sohbeti dışa aktar")
+
+[whatsapp-web.md](whatsapp-web.md) sayfasındaki toplayıcı değil, WhatsApp Web'in kendi dışa aktarması ([WhatsApp yardım](https://faq.whatsapp.com/1180414079177245/?cms_platform=web)): sohbetin adını taşıyan, içinde `chat.txt` ve `chat.md` olan medyasız bir zip. Telefon dışa aktarımı gibi `wa2md.py`'ye verilir; `chat.txt` okunur.
+
+- Dosya adı sohbeti söylemediği için sohbet adı zip'ten (ya da klasörden) alınır.
+- Gönderen yerinde `- ` olan satırlar sistem satırıdır. `You` dışa aktaran kişidir; anonim modda metinlerdeki "you" sözcüğü yerinde kalır.
+- Bu kurallar yalnız ilk mesaj satırı böyle bir sistem satırıysa ya da daha aşağıda bir tane varsa ve yön işareti taşımayan metnin yanında `chat.md` duruyorsa uygulanır. Yoksa dosya telefon dışa aktarımı gibi okunur; o yol daha çok maskeler.
+- **Doğrulanmadı:** bu dışa aktarımın gerçek bir dosyasını görmedik. Biçim, gerçek dosya okuyan başkalarının anlattığından alındı ([kaynak](https://github.com/AxiomLC/relate-comms-graph/blob/80ac197f325827d66464a4a9dd6737ce66c54fce/relate_comms/adapters/whatsapp.py)). Türkçe (ya da başka dildeki) WhatsApp Web'in `You` ve öteki sabit sözcükler yerine ne yazdığı bilinmiyor; orada kendi adın herhangi bir ad gibi işlenir. Mesaj sayısını sohbetle karşılaştır.
+
+## WhatsApp-Chat-Exporter JSON'u
+
+[WhatsApp-Chat-Exporter](https://github.com/KnugiHK/WhatsApp-Chat-Exporter), telefonun ya da yedeğin WhatsApp veritabanını okuyan ayrı bir programdır. wa2md onun `--json` ile yazdığı dosyayı dönüştürür (tek dosya ya da sohbet başına bir dosya):
+
+```
+python wa2md.py result.json --out <klasör>
+```
+
+- Girdi: `.json` dosyası ya da onu içeren klasör veya zip. Klasörde ve zip'te içeriğinden tanınır; başka `.json` dosyaları orada yok sayılır. Yanında bir sohbet `.txt`'si varsa `.txt` okunur ve konsol bunu yazar. Medya, JSON'un yanında exporter'ın klasör düzeninde duruyorsa kopyalanır; o klasörün dışından hiçbir şey alınmaz.
+- Mesajı olan her sohbet dönüştürülür; `--only` seçer. Mesajı olmayan sohbetler (adres defteri) atlanır ve sayılır; adları bir metinde geçerse maskelenir.
+- Okunmayan türdeki mesajlar çıktıda "unsupported message" olarak durur; konsol sayısını yazar. `--telegram` biçimi okunmaz.
+- Kendi mesajlarının göndereni `Me` olur. Saatler exporter'ın yazdığı saatlerdir. Anonim modda paylaşılan konumun koordinatları yazılmaz.
+- **Doğrulanmadı:** exporter'ın kaynak koduna göre yazıldı ve uydurma JSON ile sınandı, gerçek bir telefonun dışa aktarımıyla değil.
