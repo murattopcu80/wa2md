@@ -984,6 +984,65 @@ def _record(m):
     return (int(a), int(b), int(y), int(H), int(M), int(S or 0), ap), sender, body
 
 
+WEB_OWNER = "You"            # the exporting person in a WhatsApp Web export (English; the Turkish word is not known)
+# Anonymized, own messages get a word no message holds as their sender: a sender is learned as a name and masked
+# wherever it stands in the text, and "You" would take every "you" with it. The output says "Person N" either way.
+OWNER_MASKED = "wa2mdowner"
+
+
+def _web_record(m):
+    """_record for a line of a WhatsApp Web export: "- " in place of the sender marks a system row."""
+    raw, sender, body = _record(m)
+    rest = m.group(11)
+    return (raw, None, rest[2:]) if rest.startswith("- ") else (raw, sender, body)
+
+
+def is_web_export(own, twin):
+    """Was this file written by "Export chat" of WhatsApp Web / Desktop (issue #16)? own: its message lines.
+    There "[date, time] - text" is a system row; in an iOS export, the only other one with brackets, every line has
+    "sender: ". Such a row as the first line settles it, because the first line is never a pasted one. Further down it
+    could be pasted into a phone chat: then only with twin (web_twin). When unsure: the phone rules, they mask more."""
+    row = lambda m: m.re is IOS_RE and m.group(11).startswith("- ") and not re.search(r": |:$", m.group(11))
+    return bool(own) and (row(own[0]) or (twin and any(map(row, own))))
+
+
+def web_row_names(chat, line):
+    """System row of a Web export with ": " in it, e.g. "X created group 'Trip: Part 2'". The phone rules take what
+    stands before the colon for a sender and mask all of it; as a system row only the people the engine finds in it are
+    masked. -> what else there may be a name, for the anonymizer: a quoted title, words with a capital letter next to
+    each other, and the whole when that and the engine find nothing."""
+    head = line.split(": ", 1)[0]
+    if head == line or len(head) > 60:
+        return []
+    people = [who for who, _ in system_people(line)]
+    rest = re.sub("^" + WEB_OWNER + r"\b", " ", head)
+    known = people or rest != head
+    for who in people:
+        rest = rest.replace(who, " | ")
+    rest, _, title = re.sub("(?:^|(?<=\\s))['\"\u2018\u201c\u00ab]", "\0", rest, count=1).partition("\0")
+    names, run = [title.strip()], []
+    for word in [*rest.split(), "|"]:
+        if word[0].isupper():
+            run.append(re.sub("['\u2019]\\w*$", "", word))
+        elif run:
+            names.append(" ".join(run))
+            run = []
+    names = [x for x in names if len(x) > 1 and x.casefold() != chat.casefold()]
+    return names or ([] if known or title else [head])
+
+
+def web_twin(export):
+    """Do the files look like a Web export: `chat.txt` with `chat.md` beside it, and no direction mark in the text
+    (an iOS export writes them)."""
+    return (_is_plain_name(export.txt_name) and export.find("chat.md") is not None
+            and "\u200e".encode("utf-8") not in export.txt_bytes)
+
+
+def _is_plain_name(txt_name):
+    """`_chat.txt` (iOS, Web) and `chat.txt` (Web) do not name the chat: the zip or folder does."""
+    return os.path.splitext(txt_name)[0].lower() in ("_chat", "chat")
+
+
 def split_inner(msgs):
     """Messages -> what the anonymizer reads: every message line that stands inside a message (m["inner"]) is a unit
     of its own with its sender, so that its sender is masked like one and the rules that look at neighbouring messages
@@ -1000,23 +1059,25 @@ def split_inner(msgs):
     return units
 
 
-def parse(text, notes=None):
+def parse(text, notes=None, twin=False):
     """-> (messages, unparsed_lines). message = dict(raw=(a,b,y,H,M,S,ampm), sender, lines, dt, inner)
     Nothing is dropped: a line of another shape (match_lines) and a record with an invalid date are lines of the
     message they stand in; those and other lines before the first message become one line without a sender at the top.
-    inner: the indexes of such lines that split_inner makes units. notes (dict), when given, gets what the user has to
+    inner: the indexes of such lines that split_inner makes units. twin: see is_web_export. notes (dict), when given, gets what the user has to
     know."""
     notes = {} if notes is None else notes
     lines = text.split("\n")
     hits = match_lines(lines)
     own = [m for m, mine in hits if mine]
+    web = is_web_export(own, twin)
+    record = _web_record if web else _record
     year_first = bool(own and own[0].group(1))
     mdy = detect_mdy([] if year_first else [_record(m)[0] for m in own], notes) or year_first
     msgs, unparsed, invalid, other = [], [], 0, 0
     top = cur = {"sender": None, "lines": []}
     for line, (m, mine) in zip(lines, hits):
         if mine:
-            raw, sender, body = _record(m)
+            raw, sender, body = record(m)
             when = to_datetime(raw, mdy)
             if when is not None:
                 cur = {"raw": raw, "sender": sender, "lines": [body], "dt": when}
@@ -1036,7 +1097,7 @@ def parse(text, notes=None):
         cur["lines"].append(line)
     if msgs and top["lines"]:
         msgs.insert(0, dict(top, raw=msgs[0]["raw"], dt=msgs[0]["dt"]))
-    notes.update(ios=bool(own and own[0].re is IOS_RE), other_format=other, invalid=invalid, before=len(unparsed))
+    notes.update(ios=bool(own and own[0].re is IOS_RE and not web), web=web, other_format=other, invalid=invalid, before=len(unparsed))
     return msgs, unparsed
 
 
@@ -1481,8 +1542,7 @@ def report_input(export, notes, who, red, found):
 
 def process(export, out_dir, args, chat_no=1, ref=None, taken=None):
     ref = ref or t("ref_input", n=1)
-    txt_stem = os.path.splitext(export.txt_name)[0]
-    base = export.label if txt_stem.lower() == "_chat" else txt_stem
+    base = export.label if _is_plain_name(export.txt_name) else os.path.splitext(export.txt_name)[0]
     chat = args.name or derive_name(base) or derive_name(export.label)
     if args.only:
         needles = [x.strip().lower() for x in args.only.split(",") if x.strip()]
@@ -1491,7 +1551,7 @@ def process(export, out_dir, args, chat_no=1, ref=None, taken=None):
     red = redact_console(args)
     who = ref if red else chat
     notes = {}
-    msgs, unparsed = parse(decode(export.txt_bytes), notes)
+    msgs, unparsed = parse(decode(export.txt_bytes), notes, web_twin(export))
     report_input(export, notes, who, red, bool(msgs))
     if not msgs:
         if red:  # yalniz sayi; ayrintili tani icin --no-anonim
@@ -1516,6 +1576,9 @@ def process(export, out_dir, args, chat_no=1, ref=None, taken=None):
                 named.extend(who for who, _ in system_people(" ".join(m["lines"])))
     marked = iter(mark_system_lines(name or chat, own, group))
     msgs = [m if "tail" in m else next(marked) for m in msgs]
+    if notes["web"] and red:
+        named.extend(x for m in own if m["sender"] is None for x in web_row_names(chat, m["lines"][0]))
+        msgs = [dict(m, sender=OWNER_MASKED) if m["sender"] == WEB_OWNER and "tail" not in m else m for m in msgs]
     if args.date_from:
         msgs = [m for m in msgs if m["dt"].date() >= args.date_from]
     if args.date_to:

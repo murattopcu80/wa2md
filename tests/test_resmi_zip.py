@@ -229,6 +229,38 @@ class Faults(Base):
         _, md = self.one(self.web("Velko Darsun.zip", WEB), anonymize=True)
         self.assertIn("are you there?", md)
 
+    def test_web_message_before_the_notice(self):
+        """The first row of a real file can be a message: then `chat.md` beside the file settles the form."""
+        lines = [WEB[1], WEB[0], *WEB[2:]]
+        _, md = self.one(self.web("Velko Darsun.zip", lines), anonymize=True)
+        self.assertIn("are you there?", md)
+        self.assertIn("_09:02 \u2013 Messages and calls", md)
+
+    def test_web_system_rows_with_a_colon_hide_what_the_phone_rules_hid(self):
+        """As a "sender" the text before the colon was masked whole; as a system row its names must stay hidden."""
+        rows = ["Zerrin Uvak's security code changed: tap to learn more", "Missed voice call from Halvor Prenk: tap",
+                "Velko Darsun changed the group name from 'Selmin Dorvak: old' to 'Trip: Part 2'",
+                "You changed the group name from 'Quendra: old' to 'Trip: Part 2'"]
+        lines = WEB_GROUP + ["[11/14/26, 9:1%d:00 AM] - %s" % x for x in enumerate(rows)]
+        _, md = self.one(self.web("Trip.zip", lines), anonymize=True)
+        self.assertEqual(count_out(md), count_in(lines))
+        self.assertIn("- Message count: 2\n", md)
+        for hidden in ("Zerrin", "Uvak", "Halvor", "Prenk", "Velko", "Darsun", "Selmin", "Dorvak", "Quendra", "Brin"):
+            self.assertNotIn(hidden, md)
+
+    def test_phone_group_is_never_read_by_the_web_rules(self):
+        """A member called "You", one whose name starts with a dash, pasted Web rows and a sent chat.md."""
+        lines = ["[11/14/26, 9:00:00 AM] Crew: " + LRM + "Velko Darsun created this group",
+                 "[11/14/26, 9:01:00 AM] You: hello", "[11/14/26, 9:02:00 AM] - Orvan: here",
+                 "[11/14/26, 9:03:00 AM] - Velko Darsun left", "[11/14/26, 9:04:00 AM] Brin Tamsel: are you there"]
+        bare = [x.replace(LRM, "") for x in lines]
+        for entries in ({"_chat.txt": txt(lines)}, {"_chat.txt": txt(lines), "chat.md": "x"}, {"_chat.txt": txt(bare)}):
+            with self.subTest(entries=sorted(entries)):
+                shutil.rmtree(self.out, ignore_errors=True)
+                _, md = self.one(self.make("WhatsApp Chat - Crew.zip", entries), anonymize=True)
+                self.assertNotIn("are you there", md)       # "You" is a person of this chat
+                self.assertIn("- Message count: 3\n", md)      # "- Orvan" is a sender
+
     def same_name(self, *argv, anonymize=False):
         """Three chats of one name in one run -> (folders, messages in all of them, review files)."""
         paths = []
