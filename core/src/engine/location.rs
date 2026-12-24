@@ -156,16 +156,12 @@ fn places(r: &Rules, c: &[char]) -> Vec<(usize, usize)> {
     out
 }
 
-/// `s` with `label` in the place of every shared location, and their number; None when there is none
-pub fn mask(s: &str, label: &str) -> Option<(String, usize)> {
+/// The shared locations of `c`, in the order of the text
+pub fn spans(c: &[char]) -> Vec<(usize, usize)> {
     if OFF.with(|x| x.get()) {
-        return None;
+        return Vec::new();
     }
-    let c = cv(s);
-    let mut found = RULES.with(|r| places(r, &c));
-    if found.is_empty() {
-        return None;
-    }
+    let mut found = RULES.with(|r| places(r, c));
     // places that overlap are one: a link and the coordinates that go on behind its end
     found.sort();
     let mut joined: Vec<(usize, usize)> = Vec::new();
@@ -174,6 +170,16 @@ pub fn mask(s: &str, label: &str) -> Option<(String, usize)> {
             Some(x) if a < x.1 => x.1 = x.1.max(b),
             _ => joined.push((a, b)),
         }
+    }
+    joined
+}
+
+/// `s` with `label` in the place of every shared location, and their number; None when there is none
+pub fn mask(s: &str, label: &str) -> Option<(String, usize)> {
+    let c = cv(s);
+    let joined = spans(&c);
+    if joined.is_empty() {
+        return None;
     }
     let (mut out, mut pos) = (String::with_capacity(s.len()), 0);
     for (a, b) in &joined {

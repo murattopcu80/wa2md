@@ -43,6 +43,9 @@ const LINKS: &[(&str, &str)] = &[
     ("https://maps.apple.com/?ll=12.345678,65.432109", "{}"),
     ("http://maps.apple.com/?q=Dropped%20Pin&ll=12.3456,65.4321", "{}"),
     ("https://maps.apple.com/?q=Zorlu+Sokak", "{}"),
+    // a word of the address is a name for the name rules: the link is still one label
+    ("https://maps.google.com/?q=Zorlu+Sokak+No+5", "{}"),
+    ("konum: https://maps.apple.com/?q=Zorlu+Sokak&ll=12.345678,65.432109", "konum: {}"),
     ("https://maps.apple/p/U8rE9v8n8iVZjr", "{}"),
     ("https://yandex.com.tr/maps/?ll=65.432109%2C12.345678&z=17", "{}"),
     ("https://yandex.com.tr/harita/11508/istanbul/?ll=65.432109%2C12.345678&z=17", "{}"),

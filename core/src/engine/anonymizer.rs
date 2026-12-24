@@ -944,6 +944,10 @@ impl Anonymizer {
             };
             hit = true;
             let line = cv(&ls[i]);
+            // a decision inside a shared location goes: its label would cut the link that `location::mask` takes as a
+            // whole (issue #56)
+            let places = location::spans(&line);
+            let dec: Vec<Dec> = dec.into_iter().filter(|d| !places.iter().any(|(a, b)| *a <= d.st && d.en <= *b)).collect();
             let mut spans: Vec<(usize, usize)> = Vec::new();
             for mm in rx.find_iter(&line) {
                 for (g1, gn) in [("name", "nm"), ("nsfx", "nn")] {
