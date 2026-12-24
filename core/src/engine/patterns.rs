@@ -119,6 +119,8 @@ pub struct Statics {
     pub initial_before: Rx,
     /// a bare number between two words
     pub number_gap: Rx,
+    /// a line that is nothing but two or three words, with or without a list number (issue #49)
+    pub name_line: Rx,
     pub handle: Rx,
     pub url_q: Rx,
     /// a link without a scheme, at the start of its path (crate::engine::tracking)
@@ -170,6 +172,9 @@ impl Statics {
             compound_surname: Rx::new(r" ((?:[^\W\d_]{1,12}['’\-])+[^\W\d_]{2,})(?![\w'’\-])")?,
             initial_before: Rx::new(r"(?<![\w.])([A-Z])\.[ \t]?\Z")?,
             number_gap: Rx::new(r"[ \t]+[0-9]{1,4}[ \t]+")?,
+            name_line: Rx::new(concat!(
+                "(?:[^\\w@#]|_)*(?:[0-9]{1,3}[ \\t]*[.)\\-\u{2013}\u{2014}:/\u{fe0f}\u{20e3}](?:[^\\w@#]|_)*)?",
+                r"([^\W\d_]{2,}(?:-[^\W\d_]{2,})?(?:[ \t]{1,3}[^\W\d_]{2,}(?:-[^\W\d_]{2,})?){1,2})(?:[^\w?!@#]|_)*"))?,
             handle: Rx::new(r"@(?<![\w.+\-@/]@)(?=[\w.]*(?:\.\w|_))\w[\w.]*\w")?,
             url_q: Rx::new(r"\.[A-Za-z]{2,6}[/?#]")?,
             link_bare: Rx::new(&format!(r"(?<![\w\-.@])(?:(?i:www)\.[\w\-]+(?:\.[\w\-]+)*|(?:[\w\-]+\.)+(?i:{URL_TLD}))(?::\d+)?(?=/|$)"))?,
@@ -240,6 +245,12 @@ impl Statics {
 
 thread_local! {
     static BARE_OFF: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    static LINES_OFF: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Test hook like `title_names_off_for_test`: the engine without the rule of full names alone in a line (issue #49).
+pub fn name_lines_off_for_test(off: bool) {
+    LINES_OFF.with(|x| x.set(off));
 }
 
 /// Test hook (not reachable through `api::call` or the C ABI): the engine without the title rule of issue #40, as the
@@ -331,6 +342,9 @@ pub struct Active {
     /// words before an office title ('satış müdürü'), as keys and as the pack writes them
     pub hon_name_unit: HashSet<String>,
     hon_unit_stem: HashSet<String>,
+    /// words that make a line of capitalised words a heading (issue #49), as keys and as the pack writes them
+    line_stop: HashSet<String>,
+    line_stop_stem: HashSet<String>,
     pub hon_name_look: HashSet<String>,
     pub hon_name_ending: Rx,
     pub hon_name_soft: Vec<(char, char)>,
@@ -821,6 +835,8 @@ impl Active {
             hon_name_stem: p.list("honorific_name_stop").iter().map(|w| st(&written(w))).collect(),
             hon_name_unit: keyset("honorific_name_unit"),
             hon_unit_stem: p.list("honorific_name_unit").iter().map(|w| st(&written(w))).collect(),
+            line_stop: keyset("name_line_stop"),
+            line_stop_stem: p.list("name_line_stop").iter().map(|w| st(&written(w))).collect(),
             hon_name_look: keyset("honorific_name_lookalike"),
             hon_name_ending: Rx::new(p.s("honorific_name_ending"))?,
             hon_name_soft: p.list("honorific_name_soft").iter()
@@ -1073,6 +1089,48 @@ impl Active {
                 _ => false,
             }
         })
+    }
+
+    /// Are these words, alone in a line, a full name (issue #49)? `person`: is this key a name part of a participant? Yes when
+    /// none is an everyday word, and one is a known name or all are in no list. An everyday word of the closed lists, also
+    /// with an ending, makes the line a heading. A name that is a word too ('Nur', 'Kaya') is neither proof nor obstacle next to
+    /// a known name; without one it counts as a name when it is a given name and on none of the lists of everyday words.
+    /// `sure`: only a line with a known name counts (a chat in several languages).
+    pub fn name_line(&self, words: &[String], sure: bool, person: &dyn Fn(&str) -> bool) -> bool {
+        if LINES_OFF.with(|x| x.get()) || self.line_stop.is_empty() || !words.iter().all(|w| first_upper(w)) {
+            return false;
+        }
+        let (g, f, al) = (&self.lists.g, &self.lists.f, &self.lists.a);
+        let (mut known, mut unknown, mut word, mut soft) = (false, false, false, false);
+        for (i, w) in words.iter().enumerate() {
+            let k = self.key(w);
+            let c = written(w);
+            let listed = g.contains(&k) || f.contains(&k);
+            let everyday = self.ordinary_word(&k) || self.hon_name_stop.contains(&k) || self.hon_name_unit.contains(&k) || self.line_stop.contains(&k);
+            if person(&k) {
+                // 'Velko Tarvo' belongs to the participant Velko: the join rule masks it
+                if words.len() == 2 {
+                    return false;
+                }
+                known = true;
+            } else if al.contains(&k) {
+                word |= everyday || !g.contains(&k);
+            } else if listed && !self.ordinary_word(&k) {
+                // 'Çoban', 'Terzi': a surname and a job
+                if everyday { word = true } else { known = true }
+            } else if self.hon_name_look.contains(&k) {
+                unknown = true;
+            } else if everyday || self.hon_name_verb.fullmatch(&c).is_some()
+                || [&self.hon_name_stem, &self.hon_unit_stem, &self.line_stop_stem].iter().any(|s| self.inflected(&c, s))
+            {
+                return false;
+            } else {
+                unknown = true;
+                // only the ending says that it is no name: a surname after a given name may have it
+                soft |= self.ordinary(&k) && !(i > 0 && g.contains(&self.key(&words[0])) && !al.contains(&self.key(&words[0])));
+            }
+        }
+        !soft && (known || (!sure && unknown && !word))
     }
 
     /// `_ordinary`

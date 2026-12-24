@@ -208,6 +208,7 @@ PACK = LanguagePack(
     honorific_name_verb=NEVER,
     honorific_name_unsure=NEVER,
     honorific_name_unit=(),
+    name_line_stop=(),
     title_before=frozenset({"mr", "mrs", "ms", "miss", "mx", "dr", "doctor", "prof", "professor", "sir", "dame", "lord",
                             "lady", "madam", "rev", "revd", "reverend", "fr", "sr", "hon", "capt", "captain", "col",
                             "colonel", "sgt", "sergeant", "lt", "lieutenant", "insp", "inspector", "det", "detective",

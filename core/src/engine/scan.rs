@@ -2,7 +2,7 @@
 //! The nested closures of the Python methods are methods here; their shared locals live in `Sc` / `Sp`.
 
 use super::anonymizer::Anonymizer;
-use super::names::{dec, Dec, Lm, Tok, TITLE_BARE};
+use super::names::{dec, Dec, Lm, Tok, NAME_LINE, TITLE_BARE};
 use super::patterns::DASH_CH;
 use crate::pystr::*;
 use std::collections::HashSet;
@@ -664,6 +664,29 @@ impl Anonymizer {
         }
     }
 
+    /// The full name that is all of the line, with or without a list number (issue #49)
+    fn name_line(&self, sc: &Sc) -> Option<Dec> {
+        let a = &self.a;
+        // the rule belongs to the packs whose lower case can be a name; in a chat of another language it is off
+        if !a.lcc || sc.line.len() > 120 || self.dom.as_ref().map_or(false, |d| !a.lists.lcc.contains(d))
+            || !sc.line.iter().find(|c| crate::uni::is_alpha(**c)).map_or(false, |c| crate::uni::is_upper(*c))
+        {
+            return None;
+        }
+        let m = a.k.name_line.fullmatch(sc.line)?;
+        let (s, e) = m.span(1)?;
+        let disp = join_ws_c(&sc.line[s..e]);
+        let k = a.key(&disp);
+        if self.by_key.contains_key(&k) || (0..sc.n).any(|j| self.pfull(sc, j, false)) {
+            return None;
+        }
+        let sure = self.dom.is_none() && a.p.code().contains('+');
+        if !a.name_line(&split_ws(&disp), sure, &|p: &str| self.pkeys.contains(p)) {
+            return None;
+        }
+        Some(dec(s, e, &k, &disp, "rx", NAME_LINE))
+    }
+
     /// `_scan` -> decisions of one line
     pub fn scan(&mut self, line: &[char]) -> Vec<Dec> {
         let a = self.a.clone();
@@ -675,7 +698,7 @@ impl Anonymizer {
         let keys: Vec<String> = bases.iter().map(|b| a.key(b)).collect();
         let n = toks.len();
         let mut sc = Sc { line, toks, bases, keys, n, out: Vec::new(), sec: None, tcl: None };
-        let spec = self.special(&sc);
+        let mut spec = self.special(&sc);
         let cal = |k: &str| a.takvim.contains(k) || a.capword.contains(k);
 
         let mut mo: Option<(usize, usize)> = None;
@@ -867,6 +890,9 @@ impl Anonymizer {
             } else {
                 self.emit(&mut sc, s, s + blen, &k, &base, "review", "dictionary");
             }
+        }
+        if spec.is_empty() {
+            spec.extend(self.name_line(&sc));
         }
         if spec.is_empty() { sc.out } else { a.merge(line, &spec, &sc.out) }
     }

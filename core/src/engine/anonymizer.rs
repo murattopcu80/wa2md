@@ -1,7 +1,7 @@
 //! `class Anonymizer` of wa2md.py: construction (people, first scan, patterns), learning, masking (`text`, `sender`,
 //! `media_name`). Message identity (`id(m)`) is the message index; texts without a message use the key `S(text)`.
 
-use super::names::{Dec, Lm, TITLE_BARE};
+use super::names::{Dec, Lm, NAME_LINE, TITLE_BARE};
 use super::patterns::*;
 use super::rx::{Rx, M};
 use super::secrets::Sink;
@@ -639,14 +639,15 @@ impl Anonymizer {
         let a = self.a.clone();
         let k = a.key(disp);
         let weak = why == TITLE_BARE;
-        let why = if weak { "honorific" } else { why };
+        let line = why == NAME_LINE;
+        let why = if weak { "honorific" } else if line { "dictionary" } else { why };
         let by_contact = why == "contact" || why == "signature";
         let known = self.by_key.contains_key(&k);
         if weak && known {
             return self.by_key[&k].clone();
         }
         let parts = split_ws(disp);
-        let k0: Option<String> = if parts.len() == 2 { Some(a.key(&parts[0])) } else { None };
+        let k0: Option<String> = if parts.len() == 2 || (line && parts.len() == 3) { Some(a.key(&parts[0])) } else { None };
         let strong_why = why == "mention" || why == "honorific";
         if known && !by_contact && !self.contact_keys.contains(&k)
             && !(k0.as_ref().map_or(false, |x| strong_why && self.contact_keys.contains(x)))
@@ -659,7 +660,7 @@ impl Anonymizer {
         let lower_word = if a.lcc { &a.lists.lw } else { &a.lists.c };
         cap = cap || (!lower_word.is_empty() && parts.len() == 1 && lower_word.contains(&k));
         cap = cap || (strong_why && parts.len() == 1 && al.contains(&k) && !g.contains(&k));
-        cap = cap || weak;
+        cap = cap || weak || (line && !parts.iter().map(|p| a.key(p)).any(|p| (g.contains(&p) || f.contains(&p)) && !al.contains(&p)));
         let lab;
         if known {
             lab = self.by_key[&k].clone();
@@ -672,7 +673,9 @@ impl Anonymizer {
                 _ => None,
             };
             lab = match first {
-                Some(fl) if !self.people.contains(&fl) && fl != self.code && fl != a.unknown => fl,
+                // in a list of names two people can share the given name: the first full name keeps its label
+                Some(fl) if !self.people.contains(&fl) && fl != self.code && fl != a.unknown
+                    && !(line && self.found.iter().chain(&self.found_cap).any(|(n, l)| *l == fl && count_ws(n) > 1)) => fl,
                 _ => match self.ctx_labels.get(&k).or_else(|| self.capparts.get(&k)).cloned() {
                     Some(l) => l,
                     None => self.new_label(if why == "signature" { "contact" } else { why }),

@@ -504,6 +504,46 @@ PACK = LanguagePack(
         "vekil sorumlu icra koordinasyon organizasyon etkinlik fuar kongre denetim risk uyum kontrol tahsilat hazine "
         "yatırım portföy emlak gayrimenkul kiralama filo araç yedek parça montaj paketleme dağıtım bayi acente saha "
         "hesap özel resmi eş ortak kurucu kıdemli kısım birim bölüm departman daire vardiya gece").split(),
+    # Issue #49: two or three capitalised words alone in a line are a full name ('1- Selvi Nur Tarvo') unless one is an everyday
+    # word: of the lists above (honorific_stop, honorific_name_stop, honorific_name_unit, ordinary_words, listing words,
+    # places, institutions), of this list, or one of them with an ending. A used given name stays off the list.
+    name_line_stop=(
+        # headings, forms, papers
+        "liste not notlar gündem tutanak özet taslak duyuru ilan katalog broşür menü tarife şartname tablo grafik başlık madde "
+        "bölüm sayfa ek örnek deneme test sonuç rapor belge tarih tarihi ölçü miktar tutar toplam adet beden renk model seri "
+        "sezon stok kod kodu numarası bilgiler durumu listesi planı programı takvim hedef görev görevler ihtiyaç ihtiyaçlar "
+        "eksikler malzemeler katılımcılar üyeler gelenler gelmeyenler kişiler isimler adlar adaylar ekip sorular cevaplar "
+        "kurallar şartlar koşullar öneriler kararlar konular maddeler giderler gelirler ödemeler borçlar alacaklar "
+        "açılış kapanış konuşma görüşme buluşma etkinlik kutlama tören davet yarışma turnuva maç kupa lig final "
+        "indirim kampanya fırsat hediye çekiliş kayıt başvuru ücretsiz bedava yeni eski genel özel son güncel "
+        # goods and food
+        "su çay kahve süt ekmek peynir zeytin yağ yağı tuz un pirinç makarna çorba salata pilav kebap döner köfte tavuk "
+        "balık et sebze meyve domates biber patates soğan elma armut üzüm muz limon portakal salça bal reçel yumurta yoğurt "
+        "tereyağı çikolata bisküvi kek pasta tatlı içecek ayran kola meyve kuruyemiş baharat sirke mercimek nohut fasulye "
+        "sabun şampuan deterjan krem kağıt havlu peçete mendil bez poşet pil ampul kablo priz boya fırça vida çivi tahta "
+        "çimento cam kapı pencere masa sandalye koltuk dolap yatak halı perde lamba telefon tablet bilgisayar ekran klavye "
+        "yazıcı kamera kulaklık şarj klima kombi soba buzdolabı fırın lastik akü motor filtre "
+        "ayakkabı gömlek pantolon ceket mont elbise çorap çanta saat gözlük takım set paket koli kutu şişe palet çuval "
+        # rooms, services, everyday life
+        "oda mutfak banyo salon balkon bahçe daire ev konut villa arsa tarla kiralık satılık sahibinden eşyalı "
+        "temizlik bakım onarım tamir montaj tadilat nakliye taşıma kurye servis hizmet destek danışmanlık "
+        "kira fatura elektrik doğalgaz internet aidat vergi sigorta kredi maaş para banka hesap "
+        "okul sınıf ders sınav ödev kurs kitap defter kalem öğrenci öğretmen matematik fizik kimya biyoloji tarih coğrafya "
+        "edebiyat türkçe ingilizce almanca fransızca müzik resim beden eğitim kültür bilim sanat tiyatro sinema konser film "
+        "doktor hastane eczane ilaç aşı muayene randevu tahlil diyet spor yüzme koşu futbol basketbol voleybol yoga "
+        "tatil tur gezi otel uçak otobüs tren bilet yol trafik araba araç park durak "
+        # places
+        "göl dağ ova yayla adası körfez koy sahil plaj orman vadi köy şehir ülke dünya kıta yarımada bölge "
+        "almanya fransa ingiltere italya ispanya hollanda belçika avusturya isviçre polonya portekiz isveç norveç danimarka "
+        "finlandiya macaristan sırbistan bosna hersek arnavutluk makedonya kosova hırvatistan slovenya kıbrıs ermenistan "
+        "kazakistan özbekistan türkmenistan kırgızistan afganistan pakistan hindistan çin japonya kore rusya amerika kanada "
+        "meksika brezilya arjantin mısır libya tunus cezayir fas katar kuveyt umman ürdün lübnan filistin israil "
+        "arabistan londra paris berlin roma madrid viyana moskova atina brüksel amsterdam dubai "
+        # greetings and exclamations
+        "günaydın selam merhaba akşamlar geceler günler sabahlar cumalar bayramlar kandiller yıllar haftalar tatiller "
+        "yolculuklar dersler işler olsun olsunlar razı hayırlı kutlu mutlu tebrikler başsağlığı geçmiş kolay gelsin afiyet "
+        "teşekkür teşekkürler ederim ederiz canım arkadaşlar arkadaşım kanka kankam dostlar komşular millet beyler bayanlar "
+        "hanımlar gençler çocuklar tamam evet hayır olur olmaz peki aynen süper harika bravo").split(),
     title_before=frozenset({"sayin", "sn"}),
     title_not_name_suffix=r"(?:imiz|umuz|miz|muz|lar|ler|larimiz|lerimiz)$",
     title_stop=(

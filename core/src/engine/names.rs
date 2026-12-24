@@ -32,6 +32,10 @@ pub fn dec(st: usize, en: usize, k: &str, disp: &str, act: &'static str, why: &s
 /// forms only, and the first scan learns it after all other evidence, so no other label changes
 pub const TITLE_BARE: &str = "honorific_bare";
 
+/// `why` of a full name alone in a line (issue #49; counted as "dictionary"): without a known name in it, it spreads in its
+/// capitalised forms only
+pub const NAME_LINE: &str = "name_line";
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Lm {
     Yes,

@@ -73,3 +73,66 @@ fn ordinary_sentences_before_mudur_measured() {
     let wrong: Vec<&String> = lines.iter().filter(|l| chat(&[l.as_str()])[0] != **l).collect();
     println!("issue 49 measurement: {} of 40 ordinary sentences with 'müdür' falsely masked: {wrong:?}", wrong.len());
 }
+
+// ---- a full name alone in a line (issue #49, point 2)
+
+#[test]
+fn a_full_name_alone_in_a_line_is_masked_as_a_whole() {
+    check(&[
+        ("1- Selvi Nur Tarvo", "1- Kişi 4"),
+        ("Belgin Sönmezer Tarvo", "Kişi 4"),
+        ("12. Belgin Sönmezer Tarvo", "12. Kişi 4"),
+        ("3) Zelvo Narvik", "3) Kişi 4"),
+        ("4-Zelvo Narvik", "4-Kişi 4"),
+        ("- Zelvo Narvik", "- Kişi 4"),
+        ("*Zelvo Narvik*", "*Kişi 4*"),
+        ("Deniz Tarvo", "Kişi 4"),
+        ("ZELVO NARVİK", "Kişi 4"),
+        ("Liste:\n1- Selvi Nur Tarvo\n2- Zelvo Narvik\nbu kadar", "Liste:\n1- Kişi 4\n2- Kişi 5\nbu kadar"),
+        // a participant's first name and one more word: the join rule gives it to the participant, as before
+        ("Velko Tarvo", "Kişi 1"),
+        ("Velko Nur Tarvo", "Kişi 4"),
+        ("Velko Darsun", "Kişi 1"),
+    ]);
+}
+
+#[test]
+fn a_name_found_in_a_line_is_known_in_the_chat() {
+    assert_eq!(chat(&["1- Selvi Nur Tarvo", "Selvi Nur Tarvo yarın gelecek", "dün Zelvo Narvik'e sordum", "Zelvo Narvik"]),
+               ["1- Kişi 4", "Kişi 4 yarın gelecek", "dün Kişi 5'e sordum", "Kişi 5"]);
+    // two people of a list who share the given name are two people
+    assert_eq!(chat(&["1- Belgin Tarvo\n2- Belgin Narvik"]), ["1- Kişi 4\n2- Kişi 5"]);
+    // the given name alone is still masked, with its suffixes, under the same label
+    assert_eq!(chat(&["Belgin Sönmezer Tarvo", "Belgin geldi", "belginle konuştum"]), ["Kişi 4", "Kişi 4 geldi", "Kişi 4'le konuştum"]);
+}
+
+#[test]
+fn places_products_headings_and_greetings_stay() {
+    stay(&["Üç Palet Su", "Yeni Fiyat Listesi", "1- Üç Palet Su", "2. Yeni Fiyat Listesi", "Kırmızı Biber", "Ankara İstanbul",
+           "Atatürk Caddesi", "Mimar Sinan Üniversitesi", "İyi Bayramlar", "Teşekkür Ederim", "Toplantı Saati", "Satış Raporu",
+           "Evet Tamam", "GELDİM ŞİMDİ", "Yarın Sabah", "Türk Lirası", "Temel Satranç Eğitimi", "Sipariş Listesi", "Güzel Haber"]);
+}
+
+#[test]
+fn only_a_line_of_its_own_counts() {
+    stay(&["Zelvo Narvik nerede kaldı", "Zelvo", "zelvo narvik", "Zelvo narvik", "Zelvo Narvik Torsu Mirdan Pirun", "Zelvo Narvik?",
+           "3 Zelvo Narvik"]);
+}
+
+#[test]
+fn full_names_alone_in_a_line_measured() {
+    let lines = measure("olcum-ad-satirlari.txt");
+    assert_eq!(lines.len(), 25);
+    let words = |s: &str| s.split(|c: char| !c.is_alphabetic()).filter(|w| w.chars().count() > 1).map(|w| w.to_string()).collect::<Vec<_>>();
+    let open: Vec<&String> = lines.iter().filter(|l| words(&chat(&[l.as_str()])[0]) != ["Kişi"]).collect();
+    println!("issue 49 measurement: {} of 25 full names masked as a whole", 25 - open.len());
+    assert!(open.is_empty(), "{open:?}");
+}
+
+#[test]
+fn ordinary_lines_measured() {
+    let lines = measure("olcum-satirlar.txt");
+    assert_eq!(lines.len(), 80);
+    let wrong: Vec<&String> = lines.iter().filter(|l| chat(&[l.as_str()])[0] != **l).collect();
+    println!("issue 49 measurement: {} of 80 ordinary lines falsely masked: {wrong:?}", wrong.len());
+}

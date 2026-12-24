@@ -15,9 +15,9 @@ fn call(q: Value) -> Value {
 
 /// Word lists that a language pack got after the corpus was recorded: a recorded custom pack has them empty (the rule
 /// is off, as it was at the recording).
-const FIELDS_ADDED_SINCE: [&str; 9] = ["unit_names", "unit_subjects", "unit_after", "unit_before", "firm_category",
+const FIELDS_ADDED_SINCE: [&str; 10] = ["unit_names", "unit_subjects", "unit_after", "unit_before", "firm_category",
                                        "honorific_name_stop", "honorific_name_lookalike", "honorific_name_soft",
-                                       "honorific_name_unit"];
+                                       "honorific_name_unit", "name_line_stop"];
 /// The same for regex fields: they never match
 const RULES_ADDED_SINCE: [&str; 4] = ["honorific_name", "honorific_name_ending", "honorific_name_verb",
                                       "honorific_name_unsure"];
@@ -55,10 +55,11 @@ fn parity() {
     replay(false, false);
 }
 
-/// Issue #40: with the title rule, the replay of the whole corpus differs from the record only where a word is a person
-/// label now (or a later label has a new number); prints every newly masked word of the invented corpus, by kind.
+/// Issues #40 and #49: with the name rules made after the recording, the replay of the whole corpus differs from the record
+/// only where a name is a person label now (or a later label has a new number, or a label covers the capitalised words after
+/// it too); prints every newly masked name of the invented corpus, by kind.
 #[test]
-fn the_title_rule_only_adds_masks() {
+fn the_later_name_rules_only_add_masks() {
     let changed = replay(false, true);
     let mut kinds: std::collections::BTreeMap<(&str, String), usize> = Default::default();
     let mut wrong = Vec::new();
@@ -68,6 +69,7 @@ fn the_title_rule_only_adds_masks() {
                 for (word, title) in found {
                     let kind = match word.chars().next() {
                         Some('#') => "renumbered",
+                        Some('+') => "rest of a name",
                         Some(c) if c.is_uppercase() => "capitalised",
                         _ => "lower case",
                     };
@@ -77,30 +79,33 @@ fn the_title_rule_only_adds_masks() {
             None => wrong.push((was, now)),
         }
     }
-    println!("title rule: {} recorded texts differ", changed.len());
+    println!("later name rules: {} recorded texts differ", changed.len());
     for ((kind, what), n) in &kinds {
-        println!("title rule new mask: {kind} | {what} | {n}");
+        println!("later name rules, new mask: {kind} | {what} | {n}");
     }
     assert!(wrong.is_empty(), "more than a new label differs ({}): {:#?}", wrong.len(), &wrong[..wrong.len().min(20)]);
 }
 
-/// The words of `was` that are person labels in `now`, each with the word that follows; `#` for a changed label number.
-/// None: the texts differ in something else.
+/// The names of `was` (one to three words) that are person labels in `now`, each with the word that follows; `#` for a changed
+/// label number, `+` before capitalised words that the label before them covers now. None: the texts differ in something else.
 fn new_masks(was: &str, now: &str) -> Option<Vec<(String, String)>> {
     let (a, b): (Vec<char>, Vec<char>) = (was.chars().collect(), now.chars().collect());
-    let label = |j: usize| -> Option<usize> {
-        for w in ["Kişi ", "Kişi-", "Person ", "Person-"] {
-            let w: Vec<char> = w.chars().collect();
-            if b[j..].starts_with(&w) {
-                let digits = b[j + w.len()..].iter().take_while(|c| c.is_ascii_digit() || **c == '?').count();
-                if digits > 0 {
-                    return Some(j + w.len() + digits);
-                }
-            }
-        }
-        None
-    };
-    let (mut i, mut j, mut found) = (0, 0, Vec::new());
+    walk(&a, &b, 0, 0)
+}
+
+/// The end of the person label that begins at `j`
+fn label(b: &[char], j: usize) -> Option<usize> {
+    ["Kişi ", "Kişi-", "Person ", "Person-"].iter().find_map(|w| {
+        let w: Vec<char> = w.chars().collect();
+        let digits = b[j..].strip_prefix(&w[..])?.iter().take_while(|c| c.is_ascii_digit() || **c == '?').count();
+        (digits > 0).then_some(j + w.len() + digits)
+    })
+}
+
+fn walk(a: &[char], b: &[char], mut i: usize, mut j: usize) -> Option<Vec<(String, String)>> {
+    // the end of the word or person label that begins there
+    let word = |from: usize| label(a, from).unwrap_or(from + a[from..].iter().take_while(|c| c.is_alphabetic()).count());
+    let mut found = Vec::new();
     loop {
         while i < a.len() && j < b.len() && a[i] == b[j] {
             i += 1;
@@ -116,19 +121,47 @@ fn new_masks(was: &str, now: &str) -> Option<Vec<(String, String)>> {
             found.push(("#".to_string(), String::new()));
             continue;
         }
+        // a label that covers the capitalised words after it now
+        let after_label = (j.saturating_sub(12)..j).any(|x| label(b, x) == Some(j));
+        if after_label && a.get(i) == Some(&' ') {
+            let mut end = i;
+            for _ in 0..2 {
+                let next = word((end + 1).min(a.len()));
+                if a.get(end) != Some(&' ') || next == end + 1 || !a[end + 1].is_uppercase() {
+                    break;
+                }
+                end = next;
+                if let Some(rest) = walk(a, b, end, j) {
+                    found.push((format!("+{}", a[i..end].iter().collect::<String>()), String::new()));
+                    found.extend(rest);
+                    return Some(found);
+                }
+            }
+            return None;
+        }
         // back to the start of the word
         while i > 0 && j > 0 && a[i - 1].is_alphabetic() && a[i - 1] == b[j - 1] {
             i -= 1;
             j -= 1;
         }
-        let end = i + a[i.min(a.len())..].iter().take_while(|c| c.is_alphabetic()).count();
-        let after = label(j)?;
+        let after = label(b, j)?;
+        let mut end = word(i);
         if end == i {
             return None;
         }
-        let title: String = a[end..].iter().skip_while(|c| **c == ' ').take_while(|c| c.is_alphabetic()).collect();
-        found.push((a[i..end].iter().collect(), title));
-        (i, j) = (end, after);
+        for _ in 0..3 {
+            if let Some(rest) = walk(a, b, end, after) {
+                let next: String = a[end..].iter().skip_while(|c| **c == ' ').take_while(|c| c.is_alphabetic()).collect();
+                found.push((a[i..end].iter().collect(), next));
+                found.extend(rest);
+                return Some(found);
+            }
+            if a.get(end) != Some(&' ') || word(end + 1) == end + 1 {
+                break;
+            }
+            end = word(end + 1);
+        }
+        return None;
     }
 }
 
@@ -184,12 +217,13 @@ fn only_suffixes(was: &str, now: &str) -> bool {
     }
 }
 
-/// Replay the corpus. `titles`: with the title rule of issue #40, returned like `fit` (its stats and review words are not
+/// Replay the corpus. `later`: with the name rules made since (issues #40, #49), returned like `fit` (its stats and review words are not
 /// compared). `fit`: with the suffix rewrite (issue #38), which the recorded engine did not have; the texts that
 /// then differ from the record are returned as (recorded, now) instead of counted as mismatches.
-fn replay(fit: bool, titles: bool) -> Vec<(String, String)> {
+fn replay(fit: bool, later: bool) -> Vec<(String, String)> {
     wa2md_core::suffix::off_for_test(!fit);
-    wa2md_core::engine::patterns::title_names_off_for_test(!titles);
+    wa2md_core::engine::patterns::title_names_off_for_test(!later);
+    wa2md_core::engine::patterns::name_lines_off_for_test(!later);
     let mut changed = Vec::new();
     let path = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/corpus.jsonl.gz");
     let rd = BufReader::new(GzDecoder::new(std::fs::File::open(path).expect("corpus")));
@@ -287,16 +321,18 @@ fn replay(fit: bool, titles: bool) -> Vec<(String, String)> {
                                c["count"], r["cfg"]);
             if !got["error"].is_null() {
                 run.diff(idx, &what, &c["r"], &got);
-            } else if let (true, "text", Some(was), Some(now)) = (fit || titles, f, c["r"].as_str(), got["r"].as_str()) {
+            } else if let (true, "text", Some(was), Some(now)) = (fit || later, f, c["r"].as_str(), got["r"].as_str()) {
                 if was != now {
                     changed.push((was.to_string(), now.to_string()));
                 }
+            } else if later && f == "media_name" && got["r"].as_str().map_or(false, |x| x.starts_with("medya-") || x.starts_with("media-")) {
+                // a file named like a line with a name gets a neutral name now, and the next ones count on from it
             } else {
                 run.diff(idx, &what, &c["r"], &got["r"]);
             }
         }
         let s = call(json!({"op": "anon_state", "id": id}));
-        if !titles {
+        if !later {
             run.diff(idx, "stats", &r["stats"], &s["stats"]);
             run.diff(idx, "review", &r["review"], &s["review"]);
         }

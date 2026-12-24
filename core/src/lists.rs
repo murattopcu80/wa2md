@@ -29,6 +29,8 @@ pub struct Lists {
     pub lw: HashSet<String>,
     pub xo: HashMap<String, HashSet<String>>,
     pub gcap: HashSet<String>,
+    /// codes of the packs whose lower case can be a name (`lower_case_context`)
+    pub lcc: HashSet<String>,
     pub ilan: HashSet<String>,
     pub pure: HashSet<String>,
     pub missing: Vec<String>,
@@ -83,6 +85,9 @@ impl Lists {
         }
         l.missing = missing;
         let codes: Vec<&str> = p.code().split('+').collect();
+        if codes.len() == 1 && p.b("lower_case_context") {
+            l.lcc.insert(codes[0].to_string());
+        }
         if codes.len() > 1 {
             let mut per: HashMap<&str, [HashSet<String>; 2]> = HashMap::new();
             let mut lcc: HashMap<&str, bool> = HashMap::new();
@@ -129,6 +134,7 @@ impl Lists {
                 }
             }
             l.gcap = up.difference(&low).cloned().collect();
+            l.lcc = codes.iter().filter(|c| lcc[*c]).map(|c| c.to_string()).collect();
         }
         let region: HashSet<&str> = p.s("place_region_kind").split('|').collect();
         l.ilan = ilan.clone();

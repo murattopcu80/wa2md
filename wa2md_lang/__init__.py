@@ -164,6 +164,9 @@ class LanguagePack:
     #                                 only a name that is known otherwise counts before it
     honorific_name_unit: Sequence[str]  # words that are no names before an office title ("satış müdürü"), also with an ending:
     #                                 an office title is one that only honorific_name has, not honorific_after
+    name_line_stop: Sequence[str]   # words of headings, goods, places and greetings: a line of two or three capitalised words
+    #                                 with one of them (also with an ending) is no full name; the everyday words of the other
+    #                                 lists count as well (empty: no rule for such lines)
     title_before: frozenset         # key form: titles before a name ("sayin", "sn")
     title_not_name_suffix: str      # regex, key form: plural/possessive ending after a title: not a name
     title_stop: Sequence[str]       # words after a title that are no names
