@@ -1088,6 +1088,52 @@ class CollectorDom(unittest.TestCase):
         }""")
         self.assertEqual(out, [True, 0, True, 0, 1, True])
 
+    def test_a_downloaded_file_fits_the_kind_that_is_waited_for(self):
+        """Issue #39: fitsKind(kind, type the page shows for a document, mime, first bytes). Invented bytes."""
+        pdf, jpeg, png = b"%PDF-1.7", b"\xff\xd8\xff\xe0", b"\x89PNG\r\n\x1a\n"
+        ogg, mp3, frame, aac, amr = b"OggS\0\x02", b"ID3\x04\0", b"\xff\xfb\x90\x64", b"\xff\xf1\x50\x80", b"#!AMR\n"
+        mp4, m4a, mov = b"\0\0\0\x18ftypisom", b"\0\0\0\x20ftypM4A ", b"\0\0\0\x08wide\0\0\0\0mdat"
+        heic, webm, gif = b"\0\0\0\x18ftypheic", b"\x1a\x45\xdf\xa3\x01", b"GIF89a"
+        webp, wav, avi = b"RIFF\x10\0\0\0WEBPVP8 ", b"RIFF\x10\0\0\0WAVEfmt ", b"RIFF\x10\0\0\0AVI LIST"
+        zipped, ole, rar = b"PK\x03\x04\x14\0", b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1", b"Rar!\x1a\x07"
+        text, utf16, none = b"uydurma metin", b"\xff\xfeu\0y\0", "application/octet-stream"
+        voice = "audio/ogg; codecs=opus"
+        yes = [
+            # voice / audio: the bytes of an audio file, whatever the declared type says
+            ("audio", "", voice, ogg), ("audio", "", none, ogg), ("audio", "", "", ogg), ("audio", "", "audio/mp4", mp4),
+            ("audio", "", "video/mp4", m4a), ("audio", "", "audio/mpeg", mp3), ("audio", "", none, frame), ("audio", "", "audio/aac", aac),
+            ("audio", "", "audio/amr", amr), ("audio", "", "audio/wav", wav), ("audio", "", "audio/webm", webm), ("audio", "", "audio/x-ms-wma", text),
+            ("video", "", "video/mp4", mp4), ("video", "", none, mp4), ("video", "", "video/quicktime", mov), ("video", "", "video/webm", webm),
+            ("video", "", "video/x-msvideo", avi), ("video", "", "video/x-flv", text),
+            ("gif", "", "video/mp4", mp4), ("gif", "", "image/gif", gif), ("gif", "", none, mp4),
+            ("image", "", "image/jpeg", jpeg), ("image", "", none, png), ("image", "", "image/webp", webp), ("image", "", "image/heic", heic),
+            ("sticker", "", "image/webp", webp), ("sticker", "", "", png),
+            # a document whose type the page does not show: nothing to compare with
+            ("document", "", "application/pdf", pdf), ("document", "", none, text), ("document", "", "video/mp4", mp4), ("document", "", voice, ogg),
+            # a document of a known type, also a picture, a video or a sound sent "as document"
+            ("document", "pdf", "application/pdf", pdf), ("document", "pdf", none, text), ("document", "mp4", "video/mp4", mp4),
+            ("document", "mp3", "audio/mpeg", mp3), ("document", "m4a", "audio/mp4", mp4), ("document", "jpg", "image/jpeg", png),
+            ("document", "docx", none, zipped), ("document", "xlsx", none, ole), ("document", "xls", "application/vnd.ms-excel", ole),
+            ("document", "zip", none, zipped), ("document", "rar", none, rar), ("document", "txt", "text/plain", text),
+            ("document", "csv", "text/csv", utf16), ("document", "naime", none, pdf),
+        ]
+        no = [
+            ("audio", "", "application/pdf", pdf), ("audio", "", voice, pdf), ("audio", "", "video/mp4", mp4), ("audio", "", none, jpeg),
+            ("audio", "", none, zipped), ("audio", "", none, text), ("audio", "", "", text), ("audio", "", "application/pdf", text),
+            ("video", "", "application/pdf", pdf), ("video", "", voice, ogg), ("video", "", "audio/mp4", mp4), ("video", "", none, m4a),
+            ("video", "", "image/jpeg", jpeg), ("video", "", none, text),
+            ("gif", "", voice, ogg), ("gif", "", "application/pdf", pdf), ("gif", "", "", text),
+            ("image", "", "image/jpeg", pdf), ("image", "", "video/mp4", mp4), ("image", "", none, text),
+            ("sticker", "", none, pdf), ("sticker", "", "", text),
+            ("document", "pdf", "video/mp4", mp4), ("document", "pdf", voice, ogg), ("document", "pdf", "application/pdf", jpeg),
+            ("document", "xlsx", "application/pdf", pdf), ("document", "mp3", "application/pdf", pdf), ("document", "jpg", none, zipped),
+            ("document", "txt", "application/pdf", pdf),
+        ]
+        rows = [[k, t, m, list(b), ok] for ok, group in ((True, yes), (False, no)) for k, t, m, b in group]
+        wrong = self.page.evaluate("""(rows) => rows.filter(([k, t, m, b, ok]) => __waCollect.fitsKind(k, t, m, new Uint8Array(b)) !== ok)
+            .map(([k, t, m, b, ok]) => [k, t, m, String.fromCharCode(...b.slice(0, 8)), ok])""", rows)
+        self.assertEqual(wrong, [])
+
     def test_part_blob_equals_json_stringify(self):
         out = self.page.evaluate("""async () => {
             const part = {format: 'wa-web-bundle', version: 1, part: 2, final: false, skip: undefined,

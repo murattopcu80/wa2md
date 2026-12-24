@@ -113,7 +113,7 @@ class MaskedRound(unittest.TestCase):
             finally:
                 real("""() => { window.fakeTexts = window.fakeBurst = window.fakeRows = window.fakeOnThumb = window.fakeOnLook = null;
                     window.fakeOnVisit = window.fakeIdPrefix = window.fakeSwitched = window.fakeTop = window.fakeNoMenu = window.fakeCloseMs = null;
-                    window.fakeWhen = window.fakeMenuMs = null; }""")
+                    window.fakeWhen = window.fakeMenuMs = window.fakeStray = window.fakeNameless = null; }""")
 
     def round(self, page, **kw):
         kw.setdefault("lang", "en")
@@ -721,7 +721,7 @@ class MaskedRound(unittest.TestCase):
         with open(os.path.join(media, p["media_files"][msgs[1]["mf"][0]]), "rb") as f:
             self.assertEqual(f.read(), b"uydurma-1")        # the bytes of this message, not of its neighbour
         with open(os.path.join(media, p["media_files"][msgs[8]["mf"][0]]), "rb") as f:
-            self.assertEqual(f.read(), b"uydurma-8")        # a video that needed its download button first
+            self.assertEqual(f.read(), b"\0\0\0\x18ftypisomuydurma-8")        # a video that needed its download button first
         # six downloads offered, none by the browser itself; nothing deleted, played or opened
         self.assertEqual(counters, [6, 0, 0, 0, 0])
         self.assertTrue(own_click)                          # the page's own click is back in place
@@ -752,6 +752,55 @@ class MaskedRound(unittest.TestCase):
                 self.assertTrue(f.read().startswith(b"uydurma-%d" % i))
         self.assertEqual(counters, [3, 0, 0, 0, 0])
         self.assert_nothing_raw_crossed()
+
+    def stray(self, how, wait):
+        """A round for the voice message (message 2) while a PDF is downloaded by hand -> (payload, the saved files)"""
+        media = os.path.join(self.tmp, "media-in")
+
+        def go(page):
+            page.evaluate(self.ZERO)
+            page.evaluate("(how) => { window.fakeStray = {2: how}; window.fakeLate = {2: 1500}; }", how)
+            try:
+                p = self.round(page, chat="Ekler Grubu", boundary=ALL_NEW, media_dir=media,
+                               attachments={"kinds": ["audio"], "wait_seconds": wait})
+                return p, page.evaluate(self.COUNTERS)
+            finally:       # else the page keeps holding files back for 10 minutes
+                page.evaluate("() => { window.fakeLate = null; if (window.__waHeldFiles) window.__waHeldFiles.owed = []; }")
+        p, counters = self.flow(go)
+        self.assertEqual(counters, [1, 0, 0, 0, 0])     # neither file reached the disk by the browser
+        self.assert_nothing_raw_crossed()
+        saved = []
+        for name in sorted(os.listdir(media) if os.path.isdir(media) else []):
+            with open(os.path.join(media, name), "rb") as f:
+                saved.append((os.path.splitext(name)[1], f.read()))
+        return p, saved
+
+    def test_a_pdf_that_arrives_while_a_voice_message_is_waited_for_is_not_taken(self):
+        p, saved = self.stray("only", 3)
+        self.assertEqual(saved, [])
+        self.assertEqual((p["chat"]["msgs"][2]["mr"], p["collect"]["failed"]), (["failed"], {"wrong_kind": 1}))
+
+    def test_the_voice_message_that_arrives_after_a_pdf_is_still_taken(self):
+        p, saved = self.stray("first", 10)
+        self.assertEqual(saved, [(".ogg", b"OggSuydurma-2")])
+        self.assertEqual(p["chat"]["msgs"][2]["mr"], [None])
+
+    def test_a_document_without_a_name_is_told_by_the_type_the_page_shows(self):
+        media = os.path.join(self.tmp, "media-in")
+
+        def go(page):
+            page.evaluate("""() => { window.fakeNameless = {1: 'XLS'}; window.fakeStray = {1: 'first'}; window.fakeLate = {1: 1500};
+                document.querySelector('[data-testid=conversation-info-header-chat-title]').textContent = ''; }""")
+            try:
+                return self.round(page, chat="Ekler Grubu", boundary={"last5": [], "last_iso": "2026-11-14T10:59", "until_iso": "2026-11-14T11:10"},
+                                  media_dir=media, attachments={"kinds": ["document"], "wait_seconds": 10})
+            finally:
+                page.evaluate("() => { window.fakeLate = null; if (window.__waHeldFiles) window.__waHeldFiles.owed = []; }")
+        p = self.flow(go)
+        self.assertEqual([m["mr"] for m in p["chat"]["msgs"]], [[], [None]])
+        name, = os.listdir(media)
+        with open(os.path.join(media, name), "rb") as f:
+            self.assertEqual(f.read(), b"uydurma-1")
 
     def test_the_second_look_saves_pictures_and_reads_each_attachment_once(self):
         # message 0 is a picture that arrives after the first look's wait; document 7 has no content until the second look
