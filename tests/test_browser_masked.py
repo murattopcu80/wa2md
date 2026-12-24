@@ -113,7 +113,7 @@ class MaskedRound(unittest.TestCase):
             finally:
                 real("""() => { window.fakeTexts = window.fakeBurst = window.fakeRows = window.fakeOnThumb = window.fakeOnLook = null;
                     window.fakeOnVisit = window.fakeIdPrefix = window.fakeSwitched = window.fakeTop = window.fakeNoMenu = window.fakeCloseMs = null;
-                    window.fakeWhen = window.fakeMenuMs = null; }""")
+                    window.fakeWhen = window.fakeMenuMs = window.fakeLateDay = null; }""")
 
     def round(self, page, **kw):
         kw.setdefault("lang", "en")
@@ -582,6 +582,34 @@ class MaskedRound(unittest.TestCase):
         self.assertEqual(notes, [0, 1], "forwarded is read as on other rows")
         self.assertTrue(any(k == "text" and v.endswith("numaram [phone]") for k, v in msgs[35]["parts"]), msgs[35]["parts"])
         self.assertEqual((p["collect"]["emptyRows"], p["collect"]["unreadRows"]), (0, 0))
+
+    def test_a_day_heading_drawn_late_replaces_the_one_further_above(self):
+        """Issue #55: 20 and 21 are pictures without a stamp, the first messages of 14.11. The text of their heading comes
+        after rows of 13.11 with theirs were seen above them."""
+        def go(page):
+            page.evaluate("() => { window.fakeLateDay = {at: 20, until: 40}; }")
+            return self.round(page, boundary=ALL_NEW)
+        p = self.flow(go, rows={20: {"kind": "photo"}, 21: {"kind": "photo"}})
+        self.assertEqual((p["state"], p["n_new"]), ("new", 40))
+        self.assertEqual([m["dt"][:10] for m in p["chat"]["msgs"][18:23]], ["2026-11-13"] * 2 + ["2026-11-14"] * 3)
+        self.assertEqual(p["collect"]["unsureDays"], 0)
+
+    def test_messages_without_stamp_and_heading_at_the_end_are_counted(self):
+        """Issue #55: 38 and 39 (14.11., the newest) have no stamp and the heading of their day never shows its text."""
+        def go(page):
+            page.evaluate("() => { window.fakeLateDay = {at: 30, until: 99}; }")
+            return self.round(page, boundary={"last5": [], "last_iso": "2026-11-14T16:00"}, max_messages=5)
+        p = self.flow(go, rows={38: {"kind": "photo"}, 39: {"kind": "photo"}})
+        self.assertEqual((p["state"], p["collect"]["unsureDays"]), ("new", 2))
+
+    def test_an_uncertain_day_is_counted_by_the_oldest_day_it_can_be(self):
+        """38 and 39 as above, but the clock went back: dated today, they leave a round that ends the day after 14.11. and are counted."""
+        def go(page):
+            page.evaluate("() => { window.fakeLateDay = {at: 30, until: 99}; window.fakeWhen = {37: ['14.11.2026', '23:50']}; }")
+            return self.round(page, boundary={"last5": [], "last_iso": "2026-11-14T12:00", "until_iso": "2026-11-15T00:00"}, max_messages=5)
+        p = self.flow(go, rows={38: {"kind": "photo"}, 39: {"kind": "photo"}})
+        self.assertEqual({m["dt"][:10] for m in p["chat"]["msgs"]}, {"2026-11-14"})
+        self.assertEqual((p["chat"]["msgs"][-1]["dt"], p["collect"]["unsureDays"]), ("2026-11-14T23:50", 2))
 
     # 36, 37: a kind the collector does not read, without and with msg-container; 39: a picture whose side does not show
     UNREAD = {36: {"kind": "poll", "bare": True, "separator": True}, 37: {"kind": "poll"},

@@ -167,7 +167,9 @@ line in tests/suffix.rs. Words must not change: the apostrophe stands directly a
 a name label inside a token (`moves(_, true)`, a smaller grammar), and `WORDS` lists the chains that are everyday words (add one there when a
 word is found to change). The recorded corpus and tab rounds are older than the rule and replay with
 `suffix::off_for_test`; `tests/parity.rs` replays the corpus with the rule on as well and allows a difference in
-suffixes after labels only.
+suffixes after labels only, and only the runs listed in its `SUFFIX_RUNS` (a new one is a new suffix or a rewritten
+word). `settle` drops empty templates (the third person possessive) first: what stands around them is read as
+neighbours, so a stem with a buffer (`'sinimi`) and one without (`'inimi`) give one form.
 
 ## The name only a title shows (issue #40)
 `patterns.rs` `name_before_title` (pack fields `honorific_name*`): a word of no list directly before `Bey` / `Hanım`.
@@ -208,9 +210,11 @@ labels and prints each. The recorded tab rounds have no such number.
   pattern: the combined pattern of all names, phones and links entered each alternative at each character. With the
   prefilters `mask_chat` on 50,000 invented lines takes 192 million steps instead of 531 (Turkish) and 345 instead of
   1,036 (English); tests/api.rs `ordinary_text_stays_cheap` holds the steps per byte.
+- `resolve_when` differs from the port below the last dated row (issue #55): the clock is compared with the row above, and one that went back means today; `unsure_days` names the messages whose day is not proved.
 - Two short date functions exist on both sides: `wa2md.detect_mdy` / `to_datetime` read the dates of a phone export
   (`parse`), `web.rs` has the same rules for the rows of the tab. The phone export is parsed in Python and never
   reaches `web.rs`; not unified in this fix.
+- Since #25 `wa2md.detect_mdy` counts both sides and then uses the time order; `web.rs` `detect_mdy` keeps "first number above 12 wins" (tab stamps have no pasted lines), and the year-first and `-` dates are phone-export only.
 
 ## Tab round (issue #26, step R5a)
 
