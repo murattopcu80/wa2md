@@ -248,6 +248,16 @@ pub fn title_names_off_for_test(off: bool) {
     BARE_OFF.with(|x| x.set(off));
 }
 
+thread_local! {
+    static TYPED_OFF: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Test hook (not reachable through `api::call` or the C ABI): the engine without the rule for surnames as they are typed
+/// (issue #58), as the frozen corpus of tests/parity.rs recorded it.
+pub fn typed_surnames_off_for_test(off: bool) {
+    TYPED_OFF.with(|x| x.set(off));
+}
+
 /// Everything derived from the active pack set (and its dictionaries).
 pub struct Active {
     pub k: Rc<Statics>,
@@ -339,6 +349,11 @@ pub struct Active {
     pub inst_cap_k: HashSet<String>,
     pub lm_hz: Rx,
     pub surname_sfx: Rx,
+    pub surname_typed: Rx,
+    pub surname_family: Rx,
+    pub surname_everyday: HashSet<String>,
+    /// one of the two patterns above can match
+    pub typed_rule: bool,
     pub family: HashSet<String>,
     pub title_stop: HashSet<String>,
     pub sayin: HashSet<String>,
@@ -828,6 +843,10 @@ impl Active {
             inst_any_k,
             lm_hz: Rx::new(p.s("landmark_before"))?,
             surname_sfx: Rx::new(p.s("surname_suffix"))?,
+            surname_typed: Rx::new(p.s("surname_typed"))?,
+            surname_family: Rx::new(p.s("surname_family"))?,
+            surname_everyday: keyset("surname_everyday"),
+            typed_rule: p.s("surname_typed") != never || p.s("surname_family") != never,
             family: keyset("family_words"),
             title_stop: keyset("chat_title_stop"),
             sayin: p.set("title_before"),
@@ -1056,6 +1075,52 @@ impl Active {
                 _ => false,
             }
         })
+    }
+
+    /// Does the rule of issue #58 run?
+    pub fn typed_surnames(&self) -> bool {
+        self.typed_rule && !TYPED_OFF.with(|x| x.get())
+    }
+
+    /// The length of the surname that the letters `w` begin with; what follows it in `w` is its suffix. `after_name`: the
+    /// word stands directly after a masked name. There '-oğlu' counts and, in lower case, a surname of the list that is no
+    /// everyday word; the family form ('zorvanoğulları') counts anywhere.
+    pub fn typed_surname(&self, w: &[char], after_name: bool) -> Option<usize> {
+        let k = self.key_c(w);
+        // the keys have one character per letter but for a few foreign letters: the longest beginning is tried first
+        if k.contains("ogul") || k.contains("oglu") {
+            for n in (6..=w.len()).rev() {
+                let b = self.key_c(&w[..n]);
+                let listed = self.lists.f_low.contains(&b);
+                if b.ends_with("ogullari") {
+                    let stem = b.trim_end_matches("ogullari");
+                    if self.surname_family.full_s(&b) || listed || self.lists.f_low.contains(&format!("{stem}oglu"))
+                        || (self.lists.f_low.contains(stem) && !self.everyday(stem))
+                    {
+                        return Some(n);
+                    }
+                } else if after_name && b.ends_with("oglu") && (listed || self.surname_typed.full_s(&b)) {
+                    return Some(n);
+                }
+            }
+        }
+        if !after_name || w.len() < 3 || uni::is_upper(w[0]) || self.everyday(&k) {
+            return None;
+        }
+        let low = |b: &str| self.lists.f_low.contains(b) && !self.everyday(b);
+        if low(&k) {
+            return Some(w.len());
+        }
+        // with a suffix only a longer surname, and no word with the ending of an ordinary one
+        if self.ordinary(&k) {
+            return None;
+        }
+        (4..w.len()).rev().find(|n| low(&self.key_c(&w[..*n])) && crate::suffix::is_suffix(&w[*n..]))
+    }
+
+    /// Is the word an everyday one directly after a name?
+    fn everyday(&self, k: &str) -> bool {
+        self.surname_everyday.contains(k) || self.hon_name_stop.contains(k) || self.ordinary_word(k)
     }
 
     /// `_ordinary`

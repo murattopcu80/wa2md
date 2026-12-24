@@ -1580,8 +1580,84 @@ impl Anonymizer {
             let c = cv(&res);
             res = st(&self.url_rx.sub(&c, |mm| self.url_rest(mm, &c)));
         }
+        if a.typed_surnames() {
+            res = self.typed_surnames(&res);
+        }
         self.counting = false;
         res
+    }
+
+    /// Surnames as they are typed in a chat (issue #58): one directly after the label of a person goes with the label
+    /// (`Kişi 2 demiroğluna` -> `Kişi 2'na`), a family form alone gets a label of its own. This runs on the finished text of
+    /// the pass and teaches the engine nothing (`ctx_label` names this family only), so whatever is masked without the rule
+    /// is masked with it: words are only taken out.
+    fn typed_surnames(&mut self, text: &str) -> String {
+        let a = self.a.clone();
+        let c = cv(text);
+        let person = cv(&a.person_prefix);
+        let letters = |i: usize| c[i.min(c.len())..].iter().take_while(|x| uni::is_alpha(**x)).count();
+        let mut out: Vec<char> = Vec::with_capacity(c.len());
+        let (mut i, mut changed) = (0, false);
+        while i < c.len() {
+            if i > 0 && uni::is_word(c[i - 1]) {
+                out.push(c[i]);
+                i += 1;
+                continue;
+            }
+            if c[i..].starts_with(&person) {
+                let n = i + person.len();
+                let end = n + c[n..].iter().take_while(|x| uni::is_decimal(**x)).count();
+                let end = if end == n && c[n..].starts_with(&cv(&a.p.labels.unknown_mark)) { n + clen(&a.p.labels.unknown_mark) } else { end };
+                if end > n {
+                    let query = in_query(&c, i);
+                    out.extend_from_slice(&c[i..end]);
+                    let label = &c[i..end];
+                    i = end;
+                    // at most three words, until one has a suffix
+                    for _ in 0..3 {
+                        let gap = c[i..].iter().take_while(|x| **x == ' ' || **x == '\t').count();
+                        let w = &c[i + gap..i + gap + letters(i + gap)];
+                        let Some(len) = (if gap > 0 { a.typed_surname(w, true) } else { None }) else { break };
+                        if first_upper(&st(w)) && a.landmark(&c, i + gap, i + gap + len, None) == Lm::Yes {
+                            break;
+                        }
+                        changed = true;
+                        if query {
+                            // inside a link both words keep a mask of their own (crate::engine::tracking reads their places)
+                            out.extend_from_slice(&c[i..i + gap]);
+                            out.extend_from_slice(label);
+                        }
+                        i += gap + w.len();
+                        if w.len() > len {
+                            push_suffix(&mut out, &w[len..]);
+                            break;
+                        }
+                    }
+                    continue;
+                }
+            }
+            let n = letters(i);
+            // `oğulları` and a stem
+            let family = if n >= 10 { a.typed_surname(&c[i..i + n], false) } else { None };
+            match family {
+                Some(len) if !in_query(&c, i)
+                    && !(uni::is_upper(c[i]) && a.landmark(&c, i, i + len, None) == Lm::Yes) =>
+                {
+                    let name = st(&c[i..i + len]);
+                    let lab = self.ctx_label(&a.key(&name), "dictionary", None);
+                    if self.counting {
+                        let cat = self.cat(&lab);
+                        self.bump(&cat, 1);
+                    }
+                    out.extend(lab.chars());
+                    push_suffix(&mut out, &c[i + len..i + n]);
+                    changed = true;
+                }
+                _ => out.extend_from_slice(&c[i..i + n.max(1)]),
+            }
+            i += n.max(1);
+        }
+        if changed { st(&out) } else { text.to_string() }
     }
 
     /// `Anonymizer.sender`
@@ -1606,6 +1682,21 @@ impl Anonymizer {
         self.media.insert(real.to_string(), name.clone());
         name
     }
+}
+
+/// The letters behind a surname that a label replaced: a suffix stays, with an apostrophe; anything else goes with the name.
+fn push_suffix(out: &mut Vec<char>, w: &[char]) {
+    if suffix::is_suffix(w) {
+        out.push('\'');
+        out.extend_from_slice(w);
+    }
+}
+
+/// Does the place `i` stand in the query of a link? A mask that goes beyond a tracking value would keep the whole parameter.
+fn in_query(c: &[char], i: usize) -> bool {
+    let run: Vec<char> = c[..i].iter().rev().take_while(|x| !uni::is_space(**x)).copied().collect();
+    // backwards: an `=` and further left a `?` or `&`
+    run.iter().position(|x| *x == '=').map_or(false, |n| run[n..].iter().any(|x| *x == '?' || *x == '&'))
 }
 
 /// `_iban_valid`

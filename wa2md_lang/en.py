@@ -219,6 +219,9 @@ PACK = LanguagePack(
     chat_title_stop="our my your the best happy new old big little family team".split(),
     family_words="family fam".split(),
     surname_suffix=r"..(?:son|sen|ton|ford|field|ley|worth|wood|man)$",
+    surname_typed=NEVER,
+    surname_family=NEVER,
+    surname_everyday=(),
     landmark_before=NEVER,
     institution_any=("university college hospital school academy institute museum library station airport stadium "
                      "cathedral church").split(),

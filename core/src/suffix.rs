@@ -382,6 +382,12 @@ fn settle(chain: &mut Vec<&'static str>) {
     }
 }
 
+/// Are these letters a suffix that a name can take (without its apostrophe)?
+pub fn is_suffix(typed: &[char]) -> bool {
+    let low: Vec<char> = typed.iter().map(|c| lower(*c)).collect();
+    !low.is_empty() && low.len() <= MAX_SUFFIX && parse(&low, 0, At::Stem, false, &mut [0; MAX_SUFFIX + 1], &mut Vec::new())
+}
+
 /// The suffix `typed` as it stands after a label with `sound`, in the case of the typed letters; None when it is no suffix
 /// (also a word of `WORDS`, or one in mixed case as a glued `Aradı`)
 fn refit(typed: &[char], sound: Sound, glued: bool) -> Option<Vec<char>> {

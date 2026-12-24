@@ -168,6 +168,11 @@ class LanguagePack:
     chat_title_stop: Sequence[str]  # words of a group chat title that are no names (possessives, adjectives)
     family_words: Sequence[str]     # family words ("Ailesi"): the capitalized word before is a surname
     surname_suffix: str             # regex, key form: typical surname endings
+    surname_typed: str              # regex, key form: a word that is a surname directly after a masked name, in lower case too,
+    #                                 though no list has it ("zorvanoğlu"; NEVER: no such rule)
+    surname_family: str             # regex, key form: a word that names a family, also alone ("zorvanoğulları"; its case
+    #                                 suffixes are read by the engine)
+    surname_everyday: Sequence[str]     # surnames of the list that are everyday words: in lower case after a name they stay
     landmark_before: str            # regex: a name after this is part of a landmark ("Hz.")
     institution_any: Sequence[str]  # institution words, prefix match, any case ("Üniversitesi")
     institution_cap: Sequence[str]  # institution words, whole word, capitalized chain only ("Caddesi")
@@ -368,7 +373,8 @@ def check_pack(p):
           p.group_weak, p.name_suffix_strip, p.web_system_skip, p.web_tld, p.web_tld_quick, p.legal_glued,
           p.legal_special, p.hon_singular, p.honorific_after, p.honorific_org, p.honorific_name, p.honorific_name_ending,
           p.honorific_name_verb, p.honorific_name_unsure, p.title_not_name_suffix,
-          p.surname_suffix, p.landmark_before, p.org_unit, p.ordinary_suffix, p.route_from, p.route_to, p.otp_extra,
+          p.surname_suffix, p.surname_typed, p.surname_family, p.landmark_before, p.org_unit, p.ordinary_suffix,
+          p.route_from, p.route_to, p.otp_extra,
           p.otp_short, p.otp_units, p.units, p.code_context, p.iban, p.national_id, p.plate, p.secret_link, p.phone_extension, p.closing_phrases]
     rx.append(r"^(?P<s>.+?),? (?:" + p.group_weak + r")\.?$")
     for r in rx:

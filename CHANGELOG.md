@@ -12,6 +12,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- Turkish pack: a surname typed in lower case directly after a masked name (`Ayşe zorvanoğlu aradı`) and the family form (`zorvanoğullarından biri`) stayed readable; so did a capitalised `-oğlu` with a suffix (`Ayşe Zorvanoğluna`). They are masked now, so the output of Turkish chats changes on purpose. Everyday words after a name stay ([#58](../../issues/58)).
 - Tracking parameters in a link: a second run over the result could remove more (`?igsh=abc?fbclid=x`, `?fbclid=x'y&igsh=z`). The removal is now repeated until nothing more goes, up to nine passes in all, and a label glued to a value keeps the parameter as the mask did ([#47](../../issues/47)).
 - Tracking parameters in a link: the removal could bring a number of the link and the digits behind it together (`…/123456?igsh=abc 10.30`), and the masked round of the WhatsApp Web tab then masked both as one long number. The `?` or `&` of the removed parameter now stays between them (`…/123456? 10.30`) ([#47](../../issues/47)).
 - Two chats of one name in a run (also through `--name`) overwrote each other without a word; the second one is now written to `Name (2)` ([#16](../../issues/16)).

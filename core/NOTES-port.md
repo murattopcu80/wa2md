@@ -183,6 +183,18 @@ Turkish lower case, not the key: in the key 'maçı' + 'de' is 'macide'. `honori
 first.
 `honorific_name_unsure` (title + next word, 'beyin ameliyatı'): only a name with other evidence counts there.
 
+## Surnames as they are typed (issue #58)
+`Anonymizer::typed_surnames` is the last step of `text_as`, on the masked text: a surname directly after a person label goes
+with the label, a family form (`-oğulları`) gets a label (`ctx_label`: named for this place, nothing is learned). It is not a
+rule of `scan` on purpose. There a finding goes through `learn` and `merge`, so it changes what the first scan knows about
+other words, and a label that covers the head of something else opens its tail; here words are only taken out of the text
+that the engine shows without the rule. `Active::typed_surname` decides by the pack fields `surname_typed`, `surname_family`,
+`surname_everyday` and the surname list of the packs with `lower_case_context` (`Lists::f_low`); `suffix::is_suffix` tells a
+suffix from other letters, which go with the name. In the query of a link a family form stays and a surname gets a label of
+its own: a mask over the end of a tracking value would keep the parameter.
+The corpus is older than the rule and replays with `typed_surnames_off_for_test`; `tests/parity.rs` replays it with the rule
+on as well, allows only such words to be gone and prints them. tests/surname_only_adds.rs compares generated chats on / off.
+
 ## `// py set order` spots (Python iterates a set; here: code point order, then stable by length)
 - `patterns.rs` `sorted_len_desc`: `_alt`, sector keys, `_WEB_KEYS` (also the replace order in `_web_distinct`).
 - `anonymizer.rs`: `sfx_names`, `names` / `cats` / `caps` in `_compile` (order of trie siblings of equal depth and of
