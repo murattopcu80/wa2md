@@ -159,7 +159,7 @@ fn label_behind(c: &[char], a: usize, b: usize, shapes: &LabelShapes) -> bool {
     (a..=b.min(c.len().saturating_sub(1))).any(|i| {
         shapes.marks.iter().any(|m| i + m.len() > b && c[i..].starts_with(m))
             // `Kişi 1`, `Chat-2`
-            || shapes.words.iter().any(|w| c[i..].starts_with(w) && i + w.len() + 1 >= b
+            || shapes.words.iter().any(|w| !w.is_empty() && c[i..].starts_with(w) && i + w.len() + 1 >= b
                 && matches!(c.get(i + w.len()), Some(' ' | '-')) && c.get(i + w.len() + 1).map_or(false, digit))
     })
 }
@@ -199,7 +199,7 @@ impl Active {
             let starts = std::iter::once(to).chain(cuts[n + 1..].iter().map(|x| x.2 .1));
             let ends = cuts[n + 1..].iter().map(|x| x.2 .0).chain([m.len()]);
             let after = starts.zip(ends).flat_map(|(x, y)| m[x.min(y)..y].iter().copied());
-            if digit_first(after) && digit_first(out.chars().rev()) {
+            if digit_first(out.chars().rev()) && digit_first(after) {
                 out.extend(m.get(from));
             }
             gone.extend(changes[changes.partition_point(|x| x.st < a)..].iter().take_while(|x| x.en <= b).filter(|x| x.en > x.st)
