@@ -1023,10 +1023,11 @@ def report_unread(who, entries, exports, args, root=None):
             (chats if chat else other).append(name)
         elif not phone and _json_reader().is_export(e[3]):
             chats.append(name)
-    for key, names in (("chats_unread", chats), ("txt_other", other)):
+    shown = lambda names: "" if redact_console(args) else ": " + ", ".join(sorted(names))
+    for names, text in ((chats, t("chats_unread", n=len(chats), names=shown(chats))),
+                        (other, t("txt_other", n=len(other), names=shown(other)))):
         if names:
-            shown = "" if redact_console(args) else ": " + ", ".join(sorted(names))
-            print(f"{t('warn')} [{who}]: " + t(key, n=len(names), names=shown), file=sys.stderr)
+            print(f"{t('warn')} [{who}]: {text}", file=sys.stderr)
 
 
 def split_chats(entries):
