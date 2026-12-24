@@ -97,23 +97,33 @@ pub struct Except {
 }
 
 /// The exclusion of issue #63: a participant's surname in ASCII letters glued by `_` goes out readable on main in any
-/// chat; the comparison sees it where a round goes out only with the rule (`sent`)
+/// chat; the comparison sees it where a round goes out only with the rule (`sent`). On main 35325ae: 2 findings.
 pub fn bare_surname_glued_by_underscore(case: &Case, f: &Finding) -> bool {
     f.kind == "sent" && f.path == "web round" && case.what.contains("bare surname glued by _")
 }
 
 /// The exclusion of issue #64: the tracking removal takes the ASCII head of a name in capitals that is glued to a
 /// parameter value; the rest of the name stays, and the leak check of the web round does not know it (`opened`,
-/// letters only)
+/// letters only). On main 35325ae: 4 findings.
 pub fn tail_of_a_name_behind_a_removed_parameter(case: &Case, f: &Finding) -> bool {
     f.kind == "opened" && f.path == "web round" && !f.opened.is_empty() && f.opened.chars().all(|c| c.is_alphabetic())
         && case.what.contains("name upper case")
 }
 
 /// The exclusion of issue #62: in the web round, digits that the leak check cleared as one run with the rule off are
-/// readable with it on, because a label or a removal of the rule ends or shortens the run (`opened`, digits only)
+/// readable with it on, because a label or a removal of the rule ends or shortens the run (`opened`, digits only). On main
+/// 35325ae: 164 findings (`phone_rest` 126, tracking 25, plain forms 13); on c73706a, before the second reading of the
+/// digit runs (`unnumbered` in src/tab.rs, #58), 168 (127, 25, 16).
 pub fn digits_of_a_run_in_the_web_round(_: &Case, f: &Finding) -> bool {
     f.kind == "opened" && f.path == "web round" && !f.opened.is_empty() && f.opened.chars().all(|c| c.is_ascii_digit())
+}
+
+/// The exclusion of issue #65: the surname rule takes the digits glued to a surname (`zorvanoğulları12 34567`); in the web
+/// round the rest of the run that the leak check cleared stays readable (`opened`, digits only, a digit directly behind a
+/// letter or `_` in the chat). On main 35325ae: 2 findings.
+pub fn digits_behind_a_surname_with_glued_digits(case: &Case, f: &Finding) -> bool {
+    f.kind == "opened" && f.path == "web round" && !f.opened.is_empty() && f.opened.chars().all(|c| c.is_ascii_digit())
+        && case.msgs.iter().any(|m| chars(&m.input()).windows(2).any(|w| (w[0].is_alphabetic() || w[0] == '_') && w[1].is_ascii_digit()))
 }
 
 /// What a rule gives: its shapes and where else it acts
