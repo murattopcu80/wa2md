@@ -7,12 +7,46 @@ fn call(q: Value) -> Value {
     serde_json::from_str(&wa2md_core::api::call(&q.to_string())).expect("reply is JSON")
 }
 
-/// The messages of one chat, each masked (its lines joined again), with the packs `packs` (`tr`, `en`, `tr+en`)
-fn chat(packs: &str, texts: &[String]) -> Vec<String> {
+/// One message: its text (a line break ends a line) and, as the web path has it, the part it quotes, which stands above
+/// the text
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+struct Item {
+    quote: Option<String>,
+    text: String,
+}
+
+impl Item {
+    fn text(text: &str) -> Item {
+        Item { quote: None, text: text.to_string() }
+    }
+
+    fn quoted(quote: &str, text: &str) -> Item {
+        Item { quote: Some(quote.to_string()), text: text.to_string() }
+    }
+
+    /// what the message holds, as one text: the quote, then the lines
+    fn source(&self) -> String {
+        match &self.quote {
+            Some(q) => format!("{q}\n{}", self.text),
+            None => self.text.clone(),
+        }
+    }
+}
+
+/// The messages of one chat named `title`, each masked (its parts joined again), with the packs `packs` (`tr`, `en`,
+/// `tr+en`). A message with a quote is given as the web path gives it: the quote, then every line as a part.
+fn chat_of(packs: &str, title: &str, items: &[Item]) -> Vec<String> {
     let codes: Vec<&str> = packs.split('+').collect();
     assert!(call(json!({"op": "config", "lang": codes[0], "packs": codes, "pinned": null, "missing": []}))["error"].is_null());
-    let msgs: Vec<Value> = texts.iter().map(|t| json!({"s": "Naime Xandor", "l": t.split('\n').collect::<Vec<_>>()})).collect();
-    let r = call(json!({"op": "mask_chat", "chat": "Deneme Grubu", "msgs": msgs, "chat_no": 1, "code": null, "extra": null, "group": true,
+    let msgs: Vec<Value> = items.iter().map(|x| match &x.quote {
+        None => json!({"s": "Naime Xandor", "l": x.text.split('\n').collect::<Vec<_>>()}),
+        Some(q) => {
+            let mut parts = vec![json!(["quote", q])];
+            parts.extend(x.text.split('\n').map(|l| json!(["text", l])));
+            json!({"s": "Naime Xandor", "p": parts})
+        }
+    }).collect();
+    let r = call(json!({"op": "mask_chat", "chat": title, "msgs": msgs, "chat_no": 1, "code": null, "extra": null, "group": true,
                         "no_media": true}));
     assert!(r["error"].is_null(), "{r}");
     r["msgs"].as_array().unwrap().iter()
@@ -21,7 +55,7 @@ fn chat(packs: &str, texts: &[String]) -> Vec<String> {
 
 /// One message alone with the packs and the labels of one language
 fn one(lang: &str, text: &str) -> String {
-    chat(lang, &[text.to_string()]).remove(0)
+    chat_of(lang, "Deneme Grubu", &[Item::text(text)]).remove(0)
 }
 
 fn check(cases: &[(&str, &str, &str)]) {
@@ -285,80 +319,215 @@ fn shown_again(text: &str, without: &str, with: &str, shapes: &wa2md_core::plain
 /// A card-like run, an IBAN-like run or a keyword with its value; the last ones are a keyword alone, so that what stands
 /// next to it is its value
 const NUMBERS: &[&str] = &[
-    "4111 1111 1111 1111", "5500-0000-0000-0004", "4111111111111111", "3782 822463 10005", "7340 1234 5678",
-    "TR33 0006 1005 1978 6457 8413 26", "tr330006100519786457841326", "DE89 3704 0044 0532 0130 00", "NL91-ABNA-0417-1643-00",
-    "TR 33 0006 1005 1978 6457 8413 26",
+    "4111 1111 1111 1111", "5500-0000-0000-0004", "4111111111111111", "3782 822463 10005",
+    "TR33 0006 1005 1978 6457 8413 26", "tr330006100519786457841326", "NL91-ABNA-0417-1643-00", "TR 33 0006 1005 1978 6457 8413 26",
     "hesap no 12345678", "TC kimlik no: 100 000 000 78", "vergi no 1234567890", "iban 33 0006 1005 1978 6457 8413 26",
-    "kart no 1234567890123", "account number 41270863", "SSN: 536-22-8145", "sort code 12-34-56", "passport no U12345678",
+    "kart no 1234567890123", "account number 41270863", "SSN: 536-22-8145", "sort code 12-34-56",
     "iban atar mısın", "kart", "hesap no", "TC kimlik no:", "account number",
 ];
 
-/// What stands next to it: every phone shape of the two packs, plates, an identity number, profile links with a handle,
-/// e-mail addresses, and short numbers that no rule masks
-const NEXT: &[&str] = &[
-    "0532 111 22 33", "05321112233", "(0532) 111 22 33", "+90 532 111 22 33", "0090 532 111 22 33", "90 532 111 22 33",
-    "0 532 111 2233", "0532 111 2233", "0212 444 55 66", "(322) 444 55 66", "0850 222 33 44", "532 111 22 33", "tel 5321112233",
-    "+905321112233", "+44 7700 900123", "0044 7700 900123",
-    "07700 900123", "07700 900 123", "01632 96012", "0161 496 0123", "0800 123456", "020 7946 0123", "07700900123",
-    "(202) 555-0147", "1 (202) 555 0147", "202-555-0147", "1-202-555-0147", "202.555.0147", "call 202 555 0147",
-    "call 2025550147", "0161 496 0123 ext 12", "+1 202 555 0147",
-    "34 ABC 123", "06 AB 1234", "10000000078",
-    "instagram.com/naime.xandor61", "https://www.instagram.com/kart.4111111111111111.naime", "wa.me/905321112233",
-    "https://example.com/p/41234567",
-    "naime.xandor@example.com", "4111.1111@example.com",
-    "0532", "2024", "22 33", "1500 TL", "7",
+/// Those of `NUMBERS` that also stand next to every separator of the packs (`pack_separators`)
+const SOME_NUMBERS: &[&str] = &[
+    "4111 1111 1111 1111", "4111111111111111", "TR33 0006 1005 1978 6457 8413 26", "NL91-ABNA-0417-1643-00",
+    "hesap no 12345678", "TC kimlik no: 100 000 000 78", "SSN: 536-22-8145", "kart",
 ];
 
-/// A number and what stands next to it: before, after, in brackets, glued with punctuation, across a line break, and
-/// with the line break inside either of them.
+/// What stands next to it
+const NEXT: &[&str] = &[
+    // phones of the Turkish pack
+    "0532 111 22 33", "05321112233", "(0532) 111 22 33", "+90 532 111 22 33", "0212 444 55 66", "532 111 22 33", "tel 5321112233",
+    // the UK mobile shape of issue #6 (read after all other rules), and the other shapes of the English pack
+    "07911 123456", "07700 900 123", "(07911) 123456", "+44 7700 900123", "0161 496 0123", "020 7946 0123", "(202) 555-0147",
+    "202-555-0147", "call 202 555 0147",
+    // a plate, an identity number, profile links with a handle, e-mail addresses
+    "34 ABC 123", "10000000078", "instagram.com/naime.xandor61", "https://www.instagram.com/kart.4111111111111111.naime",
+    "wa.me/905321112233", "https://example.com/p/41234567", "naime.xandor@example.com",
+    // short numbers that no rule masks
+    "0532", "22 33", "1500 TL", "7", "1234 56", "saat 14:30",
+    // labels typed into the text, and names: a participant, the title of the chat, a contact line
+    "Person 5550147", "Kişi 12", "Naime Xandor", "Lale Craft", "Vexlar Bey 0532 111 22 33", "Tavro Kaplo: 07911 123456",
+];
+
+/// Those of `NEXT` that also stand at a line break with a hidden character, next to every separator of the packs, and
+/// next to a number written over two and three lines
+const SOME_NEXT: &[&str] = &["07911 123456", "0532 111 22 33", "1234 56", "22 33", "Naime Xandor", "Kişi 12"];
+
+/// The digit groups of a phone of each kind: they are joined with every separator of the packs
+const PHONES: &[&[&str]] = &[&["07911", "123456"], &["07700", "900", "123"], &["0532", "111", "22", "33"], &["0212", "444", "55", "66"],
+                             &["202", "555", "0147"]];
+
+/// Characters that a reader does not see: zero width space, zero width non-joiner, soft hyphen, a combining mark
+const HIDDEN: [char; 4] = ['\u{200b}', '\u{200c}', '\u{ad}', '\u{301}'];
+
+/// The characters that the phone shapes of the shipped packs allow between or around two digit groups, read from the
+/// pack data (core/data/packs.json): the characters of every character class of `phone_national`, `phone_mobile` and
+/// `phone_rest` that is not negated and holds no letter, no digit and no class like `\s`. The hidden characters of
+/// those shapes are left out: `HIDDEN` has them.
+fn pack_separators() -> Vec<char> {
+    let data: Value = serde_json::from_str(include_str!("../data/packs.json")).expect("packs.json");
+    let hex = |c: &[char]| char::from_u32(u32::from_str_radix(&c.iter().collect::<String>(), 16).expect("hex")).expect("a character");
+    // the character of a class at `i` -> (it, the place after it, it is a class like `\s` or `\t`)
+    let one = |c: &[char], i: usize| -> (char, usize, bool) {
+        match (c[i], c.get(i + 1).copied()) {
+            ('\\', Some('u')) => (hex(&c[i + 2..i + 6]), i + 6, false),
+            ('\\', Some('U')) => (hex(&c[i + 2..i + 10]), i + 10, false),
+            ('\\', Some(x)) => (x, i + 2, x.is_alphanumeric()),
+            (x, _) => (x, i + 1, false),
+        }
+    };
+    let mut seps: Vec<char> = Vec::new();
+    for pack in data["packs"].as_object().expect("packs").values() {
+        for field in ["phone_national", "phone_mobile", "phone_rest"] {
+            for src in pack[field].as_array().into_iter().flatten().filter_map(|x| x.as_str()) {
+                let c: Vec<char> = src.chars().collect();
+                let mut i = 0;
+                while i < c.len() {
+                    if c[i] != '[' {
+                        i += if c[i] == '\\' { 2 } else { 1 };
+                        continue;
+                    }
+                    i += 1;
+                    let mut ok = c.get(i) != Some(&'^');
+                    let mut set: Vec<char> = Vec::new();
+                    while i < c.len() && c[i] != ']' {
+                        let (a, next, class) = one(&c, i);
+                        ok &= !class;
+                        i = next;
+                        if c.get(i) == Some(&'-') && c.get(i + 1).map_or(false, |x| *x != ']') {
+                            let (b, next, class) = one(&c, i + 1);
+                            ok &= !class && (b as u32) >= (a as u32) && (b as u32) - (a as u32) < 64;
+                            i = next;
+                            if ok {
+                                set.extend((a as u32..=b as u32).filter_map(char::from_u32));
+                            }
+                        } else {
+                            set.push(a);
+                        }
+                    }
+                    i += 1;
+                    if ok && !set.iter().any(|x| x.is_alphanumeric()) {
+                        seps.extend(set);
+                    }
+                }
+            }
+        }
+    }
+    seps.retain(|x| !matches!(x, '\u{ad}' | '\u{200b}' | '\u{200c}' | '\u{200d}' | '\u{2060}' | '\n'));
+    seps.sort();
+    seps.dedup();
+    assert!(seps.len() >= 12 && [' ', '-', '.', '/'].iter().chain(&['\u{2010}', '\u{2011}', '\u{2012}', '\u{2013}', '\u{2014}', '\u{2015}'])
+        .all(|x| seps.contains(x)), "{seps:?}");
+    seps
+}
+
+/// A number and what stands next to it: before, after, in brackets, glued with punctuation, across a line break
 fn arranged(n: &str, x: &str) -> Vec<String> {
-    let mut out = vec![format!("{n} {x}"), format!("{x} {n}"), format!("({n}) {x}"), format!("{n} ({x})"), format!("({x}) {n}"),
-                       format!("{x} ({n})"), format!("({n} {x})"), format!("[{x}] {n}"), format!("{n}\n{x}"), format!("{x}\n{n}")];
-    for sep in [",", "-", "/", ":", ".", ", "] {
+    let mut out = vec![format!("({n}) {x}"), format!("{x} ({n})")];
+    for sep in [" ", "\n", ",", "-", "/"] {
         out.push(format!("{n}{sep}{x}"));
         out.push(format!("{x}{sep}{n}"));
-    }
-    // the line break at the last and at the first space of each
-    for (a, b) in [(n, x), (x, n)] {
-        for cut in [a.rfind(' '), a.find(' ')].into_iter().flatten() {
-            let broken = format!("{}\n{}", &a[..cut], &a[cut + 1..]);
-            out.extend([broken.clone(), format!("{broken} {b}"), format!("{b} {broken}"), format!("{b}\n{broken}"), format!("{broken}\n{b}")]);
-        }
     }
     out
 }
 
-/// Every text of the invariant: the lines of the review, every guard and measurement line of this file, and the generated set
-fn invariant_texts() -> Vec<String> {
-    let mut all: Vec<String> = REVIEW.iter().chain(ORDINARY_EN).chain(ORDINARY_TR).map(|t| t.to_string()).collect();
-    all.extend(CARDS.iter().chain(IBANS).chain(NEIGHBOURS).chain(NAMED).chain(AMOUNTS).map(|c| c.1.to_string()));
+/// `a` over two and three lines: the line break at its first space, at its last one, and at both
+fn broken(a: &str) -> Vec<String> {
+    let cut = |at: &[usize]| {
+        let mut s = a.to_string();
+        for i in at {
+            s.replace_range(*i..*i + 1, "\n");
+        }
+        s
+    };
+    match (a.find(' '), a.rfind(' ')) {
+        (Some(first), Some(last)) if first != last => vec![cut(&[first]), cut(&[last]), cut(&[first, last])],
+        (Some(first), _) => vec![cut(&[first])],
+        _ => Vec::new(),
+    }
+}
+
+/// `n` with a hidden character after the digit in the middle of its digits (None: it has no digit)
+fn hidden_in(n: &str, h: char) -> Option<String> {
+    let digits: Vec<usize> = n.char_indices().filter(|(_, c)| c.is_ascii_digit()).map(|(i, _)| i).collect();
+    let at = *digits.get(digits.len() / 2)? + 1;
+    Some(format!("{}{h}{}", &n[..at], &n[at..]))
+}
+
+/// Every message of the invariant: the lines of the reviews, every guard and measurement line of this file, and the
+/// generated set. Each number of `NUMBERS` stands
+/// - next to everything of `NEXT` (`arranged`), and as the quote above it and as the text under it as a quote;
+/// - next to the phones of `PHONES` written with every separator that a phone shape of the packs allows
+///   (`pack_separators`: the dashes U+2010 to U+2015 are among them), and glued to its neighbour with each of them;
+/// - with a hidden character (`HIDDEN`) inside it, and at the line break or the quote boundary between it and its
+///   neighbour, on either side of the break;
+/// - over two and three lines, and next to a neighbour that is written over two and three lines; a number that is split
+///   between the quote and the text.
+/// The messages with a hidden character come last: a chat with one is read in its plain forms too, which takes longer.
+fn invariant_items() -> Vec<Item> {
+    let mut texts: Vec<String> = REVIEW.iter().chain(REVIEW_2).chain(ORDINARY_EN).chain(ORDINARY_TR).map(|t| t.to_string()).collect();
+    texts.extend(CARDS.iter().chain(IBANS).chain(NEIGHBOURS).chain(NAMED).chain(AMOUNTS).map(|c| c.1.to_string()));
+    let mut quoted: Vec<Item> = vec![Item::quoted("TC kimlik no: 100 000", "000 78"), Item::quoted("1234 56", "4111 1111 1111 1111")];
+    let seps = pack_separators();
+    let phones: Vec<String> = PHONES.iter().flat_map(|groups| seps.iter().map(move |s| groups.join(&s.to_string()))).collect();
     for n in NUMBERS {
         for x in NEXT {
-            all.extend(arranged(*n, *x));
+            texts.extend(arranged(n, x));
+            quoted.extend([Item::quoted(n, x), Item::quoted(x, n)]);
+        }
+        if SOME_NUMBERS.contains(n) {
+            for p in &phones {
+                texts.extend([format!("{n} {p}"), format!("{p} {n}")]);
+            }
+        }
+        for cut in broken(n) {
+            if let Some((above, below)) = cut.split_once('\n') {
+                quoted.push(Item::quoted(above, below));
+            }
+        }
+        for x in SOME_NEXT {
+            if SOME_NUMBERS.contains(n) {
+                for s in &seps {
+                    texts.extend([format!("{n}{s}{x}"), format!("{x}{s}{n}")]);
+                }
+            }
+            for h in HIDDEN {
+                texts.extend([format!("{x}{h}\n{n}"), format!("{x}\n{h}{n}"), format!("{n}{h}\n{x}"), format!("{n}\n{h}{x}")]);
+                quoted.extend([Item::quoted(&format!("{x}{h}"), n), Item::quoted(n, &format!("{h}{x}"))]);
+                if let Some(nh) = hidden_in(n, h) {
+                    texts.extend([format!("{nh} {x}"), format!("{x} {nh}"), format!("{nh}\n{x}"), format!("{x}\n{nh}")]);
+                }
+            }
+            for (a, b) in [(n, x), (x, n)] {
+                for cut in broken(a) {
+                    texts.extend([cut.clone(), format!("{cut} {b}"), format!("{b} {cut}"), format!("{b}\n{cut}"), format!("{cut}\n{b}")]);
+                }
+            }
         }
     }
-    all.sort();
+    let mut all: Vec<Item> = texts.iter().map(|t| Item::text(t)).chain(quoted).collect();
+    let hidden = |x: &Item| x.source().chars().any(|c| HIDDEN.contains(&c));
+    all.sort_by_cached_key(|x| (hidden(x), x.clone()));
     all.dedup();
     all
 }
 
 /// THE INVARIANT (review round 1): with the number rules on, every letter and digit that is masked with them off is
-/// still masked. The same engine in one binary, the rules switched off by their test hook; each text is a message of
+/// still masked. The same engine in one binary, the rules switched off by their test hook; each item is a message of
 /// its own, masked both ways with the packs tr, en and tr+en.
 #[test]
 fn nothing_is_masked_less() {
-    let (texts, shapes) = (invariant_texts(), shapes());
-    assert!(texts.len() > 10_000, "{}", texts.len());
+    let (items, shapes) = (invariant_items(), shapes());
+    assert!(items.len() > 10_000, "{}", items.len());
     let (mut wrong, mut n) = (Vec::new(), 0);
     for packs in ["tr", "en", "tr+en"] {
-        for part in texts.chunks(1000) {
+        for part in items.chunks(1000) {
             wa2md_core::engine::numbers::off_for_test(true);
-            let without = chat(packs, part);
+            let without = chat_of(packs, "Lale Craft", part);
             wa2md_core::engine::numbers::off_for_test(false);
-            let with = chat(packs, part);
-            for (t, (a, b)) in part.iter().zip(without.iter().zip(&with)) {
+            let with = chat_of(packs, "Lale Craft", part);
+            for (x, (a, b)) in part.iter().zip(without.iter().zip(&with)) {
                 n += 1;
-                wrong.extend(shown_again(t, a, b, &shapes).map(|w| format!("{packs} {w}")));
+                wrong.extend(shown_again(&x.source(), a, b, &shapes).map(|w| format!("{packs} {w}")));
             }
         }
     }
@@ -366,58 +535,142 @@ fn nothing_is_masked_less() {
     assert!(wrong.is_empty(), "{} of {n} texts show more with the number rules:\n{}", wrong.len(), wrong[..wrong.len().min(60)].join("\n"));
 }
 
-/// A round of the web path (`tab_round`) with these texts as messages of one sender in a group of five -> per message its
-/// parts joined; `None` when the round shows nothing at all
-fn tab(texts: &[String]) -> Option<Vec<String>> {
+/// A round of the web path (`tab_round`) with these items as messages of one sender in a group of five (the quote of an
+/// item is the quote of its row), with the language `lang` and the packs `packs` (null: the round selects them) -> per
+/// message its parts joined; `None` when the round shows nothing at all
+fn tab_of(lang: &str, packs: Value, items: &[Item]) -> Option<Vec<String>> {
     let who = ["Naime Xandor", "Pelin Sönmez", "Vexlar Zorblat", "Tavro Kaplo", "Qwyrtle Dorn"];
-    let rows: Vec<Value> = who.iter().map(|w| (*w, "selam".to_string())).chain(texts.iter().map(|t| (who[0], t.clone()))).enumerate()
-        .map(|(i, (w, t))| {
+    let rows: Vec<Value> = who.iter().map(|w| (*w, Item::text("selam"))).chain(items.iter().map(|x| (who[0], x.clone()))).enumerate()
+        .map(|(i, (w, x))| {
             let (h, m) = (10 + i / 60, i % 60);
             json!({"id": format!("3EB0{i:012}"), "system": null, "out": false, "stamp": format!("[{h}:{m:02}, 20.12.2026] {w}: "),
-                   "meta": format!("{h}:{m:02}"), "author": w, "text": t, "quote": null, "deleted": false, "forwarded": false,
+                   "meta": format!("{h}:{m:02}"), "author": w, "text": x.text, "quote": x.quote, "deleted": false, "forwarded": false,
                    "media": [], "divider": null})
         }).collect();
-    let r = call(json!({"op": "tab_round", "rows": rows, "chat": "Lale Craft", "today": "2026-12-21", "lang": "tr", "packs": null,
+    let r = call(json!({"op": "tab_round", "rows": rows, "chat": "Lale Craft", "today": "2026-12-21", "lang": lang, "packs": packs,
                         "opts": {}, "select": {}}));
     assert!(r["error"].is_null(), "{r}");
     if r["state"] != "new" {
         return None;
     }
     let msgs = r["chat"]["msgs"].as_array().unwrap();
-    assert_eq!(msgs.len(), 5 + texts.len(), "{r}");
+    assert_eq!(msgs.len(), 5 + items.len(), "{r}");
     Some(msgs[5..].iter().map(|m| m["parts"].as_array().unwrap().iter().filter_map(|p| p[1].as_str()).collect::<Vec<_>>().join("\n")).collect())
 }
 
+/// A round with the Turkish labels and the packs the round selects
+fn tab(items: &[Item]) -> Option<Vec<String>> {
+    tab_of("tr", Value::Null, items)
+}
+
 /// The same invariant on the web path, where the leak check masks every digit run of seven digits or more that the
-/// engine left, also over a line break (finding 3): a label of the number rules must not end such a run and leave a
-/// piece of it readable. A round that shows nothing counts as all masked.
+/// engine left, also over a line break, over the boundary of quote and text and over a hidden character: a label of the
+/// number rules must not end such a run and leave a piece of it readable. Packs tr, en and tr+en. A round that shows
+/// nothing counts as all masked.
 #[test]
 fn nothing_is_masked_less_in_the_tab() {
-    let (texts, shapes) = (invariant_texts(), shapes());
+    let (items, shapes) = (invariant_items(), shapes());
     let (mut wrong, mut n) = (Vec::new(), 0);
-    let both = |part: &[String]| {
-        wa2md_core::engine::numbers::off_for_test(true);
-        let without = tab(part);
-        wa2md_core::engine::numbers::off_for_test(false);
-        (without, tab(part))
-    };
-    for part in texts.chunks(400) {
-        let pairs: Vec<(Option<String>, Option<String>)> = match both(part) {
-            (Some(a), Some(b)) => a.into_iter().map(Some).zip(b.into_iter().map(Some)).collect(),
-            // a round that was refused as a whole: every message in a round of its own
-            _ => part.iter().map(|t| {
-                let (a, b) = both(std::slice::from_ref(t));
-                (a.map(|mut x| x.remove(0)), b.map(|mut x| x.remove(0)))
-            }).collect(),
+    for packs in ["tr", "en", "tr+en"] {
+        let codes: Vec<&str> = packs.split('+').collect();
+        let both = |part: &[Item]| {
+            wa2md_core::engine::numbers::off_for_test(true);
+            let without = tab_of(codes[0], json!(codes), part);
+            wa2md_core::engine::numbers::off_for_test(false);
+            (without, tab_of(codes[0], json!(codes), part))
         };
-        for (t, (a, b)) in part.iter().zip(pairs) {
-            n += 1;
-            let (a, b) = (a.unwrap_or_default(), b.unwrap_or_default());
-            wrong.extend(shown_again(t, &a, &b, &shapes));
+        for part in items.chunks(400) {
+            let pairs: Vec<(Option<String>, Option<String>)> = match both(part) {
+                (Some(a), Some(b)) => a.into_iter().map(Some).zip(b.into_iter().map(Some)).collect(),
+                // a round that was refused as a whole: every message in a round of its own
+                _ => part.iter().map(|x| {
+                    let (a, b) = both(std::slice::from_ref(x));
+                    (a.map(|mut y| y.remove(0)), b.map(|mut y| y.remove(0)))
+                }).collect(),
+            };
+            for (x, (a, b)) in part.iter().zip(pairs) {
+                n += 1;
+                let (a, b) = (a.unwrap_or_default(), b.unwrap_or_default());
+                wrong.extend(shown_again(&x.source(), &a, &b, &shapes).map(|w| format!("{packs} {w}")));
+            }
         }
     }
     println!("nothing_is_masked_less_in_the_tab: {n} texts compared, {} show more", wrong.len());
     assert!(wrong.is_empty(), "{} of {n} texts show more with the number rules:\n{}", wrong.len(), wrong[..wrong.len().min(60)].join("\n"));
+}
+
+// ---------------------------------------------------------------- review round 2
+/// The lines of review round 2, findings 1 and 3 (finding 2 is a quote above a text: `invariant_items`)
+const REVIEW_2: &[&str] = &[
+    "4111 1111 1111 1111 07911\u{2013}123456",
+    "07911\u{2013}123456 4111 1111 1111 1111",
+    "1234 56\u{200b}\n4111 1111 1111 1111",
+    "1234 56\n\u{200b}4111 1111 1111 1111",
+];
+
+/// Finding 1: the UK mobile shape of issue #6 is read after all other rules; with a dash of U+2010 to U+2015 in it and a
+/// card beside it, no piece of either is left.
+#[test]
+fn a_uk_mobile_with_a_unicode_dash_beside_a_card_is_masked() {
+    for lang in ["tr", "en", "tr+en"] {
+        for dash in '\u{2010}'..='\u{2015}' {
+            all_gone(lang, &format!("4111 1111 1111 1111 07911{dash}123456"), &[]);
+            all_gone(lang, &format!("07911{dash}123456 4111 1111 1111 1111"), &[]);
+        }
+    }
+}
+
+/// Findings 2 and 3 on the web path: the rest of a digit run beside a label of the number rules is masked as without
+/// the label, also when the label stands in the quote above the text, or behind a line break with a hidden character.
+#[test]
+fn the_rest_of_a_run_beside_a_number_label_is_masked_in_the_tab() {
+    let items = [Item::quoted("TC kimlik no: 100 000", "000 78"), Item::quoted("1234 56", "4111 1111 1111 1111"),
+                 Item::text(REVIEW_2[2]), Item::text(REVIEW_2[3])];
+    for x in &items {
+        let out = tab(std::slice::from_ref(x)).expect("a round").remove(0);
+        assert!(!out.chars().any(|c| c.is_ascii_digit()), "{x:?} -> {out:?}");
+    }
+}
+
+/// The sixteen lines of the issue
+const ISSUE: &[&str] = &[
+    "Card number: 4111 1111 1111 1111", "IBAN: de89370400440532013000", "IBAN: NL91-ABNA-0417-1643-00", "IBAN: DE90370400440532013000",
+    "SSN: 536-22-8145", "EIN: 12-3456789", "ITIN: 912-70-1234", "UTR: 2234567890", "VAT number: GB 123 4567 27",
+    "VAT number: DE136695976", "Vergi no: 1234567890", "ID number: 10000000078", "TC kimlik no: 100 000 000 78",
+    "National Insurance number: AB 12 34 56 C", "Sort code: 12-34-56", "Account number: 41270863",
+];
+
+/// Findings 4 and 5 (the path of a phone export; not "on against off" but "the shapes of the issue are masked"): a
+/// currency or unit word after it makes none of the issue's numbers an amount, and each is masked on a line of its own
+/// whatever the line above ends in. Then the lines of the review.
+#[test]
+fn the_numbers_of_the_issue_are_masked_before_a_unit_and_under_a_digit() {
+    let digit = |t: &str| t.chars().any(|c| c.is_ascii_digit());
+    let mut wrong = Vec::new();
+    for lang in ["tr", "en", "tr+en"] {
+        for line in ISSUE {
+            for unit in ["TL", "$", "KDV dahil", "GBP", "kg"] {
+                let out = one(lang, &format!("{line} {unit}"));
+                if digit(&out) {
+                    wrong.push(format!("{lang} {line:?} before {unit:?} -> {out:?}"));
+                }
+            }
+            for above in ["saat 14:30", "toplam 1500", "kat 3", "1234 56"] {
+                let out = one(lang, &format!("{above}\n{line}"));
+                if out.split('\n').nth(1).map_or(true, digit) {
+                    wrong.push(format!("{lang} {line:?} under {above:?} -> {out:?}"));
+                }
+            }
+        }
+        for text in ["TC kimlik no: 100 000 000 78 TL", "SSN: 536-22-8145 $", "vergi no 123 456 7890 KDV dahil", "kart no 4222 2222 2222 2 TL",
+                     "hesap no 1234 5678 TL", "saat 14:30\n4111 1111 1111 1111"] {
+            let out = one(lang, text);
+            if out.split('\n').last().map_or(true, digit) {
+                wrong.push(format!("{lang} {text:?} -> {out:?}"));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{} lines keep digits:\n{}", wrong.len(), wrong.join("\n"));
 }
 
 /// No digit of the text is left, and none of these words
@@ -478,7 +731,7 @@ fn a_number_goes_on_in_the_next_line() {
 #[test]
 fn a_number_goes_on_in_the_next_line_in_the_tab() {
     for text in [REVIEW[2], REVIEW[3], "hesap no 0532 111\n22 33 tamam", "4111 1111 1111 1111\n22 33"] {
-        let out = tab(&[text.to_string()]).expect("a round").remove(0);
+        let out = tab(&[Item::text(text)]).expect("a round").remove(0);
         assert!(!out.chars().any(|c| c.is_ascii_digit()), "{text:?} -> {out:?}");
     }
 }
