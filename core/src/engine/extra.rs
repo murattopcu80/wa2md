@@ -5,7 +5,7 @@
 
 use super::patterns::{part_combos, sorted_len_desc, Active};
 use super::rx::Rx;
-use crate::plain::Sub;
+use crate::plain::{self, Sub};
 use crate::pystr::*;
 use crate::uni;
 use std::collections::{BTreeSet, HashSet};
@@ -42,16 +42,22 @@ pub enum Entry {
     Company(String),
 }
 
-/// One word before the first `:` is a kind marker; an entry without one is a person's name.
+/// `s` as a person reads it: the plain forms (crate::plain) in which the readers of a chat get the entry
+fn read(s: &str) -> String {
+    plain::FORMS.iter().fold(s.to_string(), |s, f| plain::plain_str(&s, *f).unwrap_or(s))
+}
+
+/// One word before the first `:` is a kind marker; an entry without one is a person's name. Marker and colon are judged
+/// as they are read (`firma：X` with a full-width colon), so an entry that passes here passes in the readers too.
 pub fn parse(entry: &str) -> Result<Entry, Bad> {
     let e = nfc(entry);
-    match e.split_once(':') {
-        Some((kind, name)) if is_alpha(strip(kind)) => {
-            if strip(kind) != COMPANY {
+    match e.split_once(|c: char| c == ':' || read(&c.to_string()) == ":") {
+        Some((kind, name)) if is_alpha(strip(&read(kind))) => {
+            if strip(&read(kind)) != COMPANY {
                 return Err(Bad::Kind);
             }
             let name = join_ws(name);
-            if !name.chars().any(uni::is_alnum) {
+            if ![&name, &read(&name)].iter().all(|n| n.chars().any(uni::is_alnum)) {
                 return Err(Bad::NoName);
             }
             Ok(Entry::Company(name))

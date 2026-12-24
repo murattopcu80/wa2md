@@ -170,7 +170,10 @@ fn a_bad_entry_is_an_error() {
     config(&["tr"], "tr");
     for (bad, want) in [("şirket:Mertoğlu Lojistik", "unknown kind marker"), ("Company:Mertoğlu", "unknown kind marker"),
                         ("sirket :Mertoğlu", "unknown kind marker"), ("company:", "no name after"),
-                        ("company:  - ", "no name after")] {
+                        ("company:  - ", "no name after"),
+                        // a colon and a marker that only read like one
+                        ("firma：Mertoğlu", "unknown kind marker"), ("fir\u{200b}ma:Mertoğlu", "unknown kind marker"),
+                        ("company：", "no name after")] {
         let r = chat(&[SENDER], &["merhaba"], &[bad]);
         let got = r["error"].as_str().unwrap_or_default();
         assert!(got.contains(want), "{bad:?}: {r}");
@@ -178,7 +181,7 @@ fn a_bad_entry_is_an_error() {
         let u = call(json!({"op": "unit", "f": "extra_entry", "a": [bad]}));
         assert!(u["r"].is_string(), "{bad:?}: {u}");
     }
-    for good in ["company:Mertoğlu", "company: Mertoğlu Lojistik", "Mertoğlu Lojistik", "Ahmet", "09:30 vardiyası"] {
+    for good in ["company:Mertoğlu", "company: Mertoğlu Lojistik", "Mertoğlu Lojistik", "Ahmet", "09:30 vardiyası", "company：Mertoğlu"] {
         let u = call(json!({"op": "unit", "f": "extra_entry", "a": [good]}));
         assert!(u["error"].is_null() && u["r"].is_null(), "{good:?}: {u}");
     }

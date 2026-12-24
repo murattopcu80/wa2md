@@ -381,7 +381,8 @@ class ExtraNamesAndReview(unittest.TestCase):
         p = os.path.join(self.tmp, "adlar.txt")
         with open(p, "w", encoding="utf-8") as f:
             f.write("company:\n")
-        cases = [(("--extra-names", "şirket:Zorbek"), "company:"), (("--extra-names", "Plimm,company: "), "company:"),
+        cases = [(("--extra-names", "şirket:Zorbek"), "company:"), (("--extra-names", "firma：Zorbek"), "company:"),
+                 (("--extra-names", "Plimm,company: "), "company:"),
                  (("--extra-names", "@" + p), "company:")]
         for n, (argv, hint) in enumerate(cases):
             with self.subTest(argv=argv[1][:8]):

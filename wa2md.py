@@ -1428,9 +1428,8 @@ def parse_names(s):
     else:
         items = [x.strip() for x in s.split(",") if x.strip()]
     items = [nfc(x) for x in items]
-    marked = [x for x in items if ":" in x]
-    if marked and not wa2md_core.available():       # without the engine check_packs_env stops the run
-        for x in marked:
+    if items and not wa2md_core.available():        # without the engine check_packs_env stops the run
+        for x in items:
             bad = wa2md_core.unit("extra_entry", x)
             if bad:
                 raise argparse.ArgumentTypeError(t("extra_bad_kind") if bad == "kind" else t("extra_bad_name"))
