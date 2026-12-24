@@ -31,7 +31,7 @@ class Labels:
     person_sep: str
     unknown_mark: str               # neutral label = person_word + person_sep + unknown_mark ("Kişi ?")
     masks: Mapping[str, str]        # kind -> mask text; kinds: phone company path email user password code iban
-    #                                 national_id plate
+    #                                 national_id plate card
     cleared_name: str               # tab round, text the leak check would count: a word that contains a participant's name,
     cleared_group: str              #   a word of the chat title (none of these labels may contain a word that is common in
     cleared_number: str             #   chat titles: it would be a hit itself), a long digit run, and
@@ -221,6 +221,11 @@ class LanguagePack:
     iban: str                       # regex: IBAN of the country
     national_id: str                # regex: national identity number
     plate: str                      # regex: vehicle plate
+    # words before a number that make it a card, identity, tax or bank number whatever its check digit says; regexes that
+    # carry their own (?i:...). The words of every shipped pack are active with every selection (a chat mixes languages)
+    card_words: str                 # payment cards: 13 digits or more follow
+    id_words: str                   # identity numbers (label national_id)
+    account_words: str              # tax and bank account numbers (label cleared_number)
 
     # ---- name dictionaries (files in dictionary_dir next to wa2md.py; '#' lines are comments)
     dictionary_dir: str
@@ -369,12 +374,13 @@ def check_pack(p):
           p.legal_special, p.hon_singular, p.honorific_after, p.honorific_org, p.honorific_name, p.honorific_name_ending,
           p.honorific_name_verb, p.honorific_name_unsure, p.title_not_name_suffix,
           p.surname_suffix, p.landmark_before, p.org_unit, p.ordinary_suffix, p.route_from, p.route_to, p.otp_extra,
-          p.otp_short, p.otp_units, p.units, p.code_context, p.iban, p.national_id, p.plate, p.secret_link, p.phone_extension, p.closing_phrases]
+          p.otp_short, p.otp_units, p.units, p.code_context, p.iban, p.national_id, p.plate, p.card_words,
+          p.id_words, p.account_words, p.secret_link, p.phone_extension, p.closing_phrases]
     rx.append(r"^(?P<s>.+?),? (?:" + p.group_weak + r")\.?$")
     for r in rx:
         re.compile(r)
     L = p.labels
-    need = {"phone", "company", "path", "email", "user", "password", "code", "iban", "national_id", "plate"}
+    need = {"phone", "company", "path", "email", "user", "password", "code", "iban", "national_id", "plate", "card"}
     if set(L.masks) != need:
         raise ValueError(f"pack {p.code}: label masks must be exactly {sorted(need)}")
     if set(L.kinds) != {"image", "video", "audio", "contact", "pdf", "office", "archive", "other"}:

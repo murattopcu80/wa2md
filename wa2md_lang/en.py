@@ -57,7 +57,7 @@ LABELS = Labels(
     unknown_mark="?",
     masks={"phone": "[phone]", "company": "[company]", "path": "[path]", "email": "[email]", "user": "[user]",
            "password": "[password]", "code": "[code]", "iban": "[iban]", "national_id": "[national-id]",
-           "plate": "[plate]"},
+           "plate": "[plate]", "card": "[card]"},
     cleared_name="[name]", cleared_group="[title]", cleared_number="[number]", cleared_message="[hidden]",
     media="media-{n}{ext}",
     participants="Participants",
@@ -268,7 +268,7 @@ PACK = LanguagePack(
                  "was", "the", "and", "for", "new", "old", "reset"),
     secret_link=r"is|was|=|for(?:[ \t]+[^\W\d_]+){1,3}[ \t]*:",     # "password for the portal: X"
     code_context=r"whatsapp|(?<!\w)web(?!\w)|link|pair|qr",
-    # ---- phones and identifiers (national shapes and national ids for English-speaking countries: next step)
+    # ---- phones and identifiers (US and UK identity numbers have no shape of their own: only after their keyword)
     phone_glued_words="tel ph mob cell phone whatsapp".split(),
     phone_national=_national_phones,
     phone_mobile=_mobile_phones,
@@ -276,6 +276,15 @@ PACK = LanguagePack(
     iban=r"(?<![\w])(?:GB|IE)\d{2} ?[A-Z]{4}(?: ?\d{4}){3} ?\d{2}(?!\d)",     # UK and Irish IBAN
     national_id=NEVER,
     plate=NEVER,
+    card_words=r"(?i:(?:(?:credit|debit|bank|visa|master)[ \-]?)?card(?:s|holder|no)?|visa|amex|american express|maestro)",
+    id_words=r"(?i:social (?:security|insurance)(?: (?:number|no|num|nr|card))?|ssn|national insurance(?: (?:number|no|num|nr))?"
+             r"|nino|n\.?i\.? (?:number|no)|(?:national |personal )?(?:id|identity|identification)(?: card)? (?:number|no|num|nr)"
+             r"|national id(?:entity)?(?: card)?|id(?=[ ]?#)|passport(?: (?:number|no|num|nr))?)",
+    account_words=r"(?i:(?:bank )?(?:account|acct|acc|a/c)\.? ?(?:number|no|num|nr)"
+                  r"|(?:account|acct|a/c)(?=[ \t]*[:=#]?[ \t]*\d{7,12}(?!\d|[.,]\d))|sort[ \-]?codes?|routing (?:number|no)"
+                  r"|(?:employer|tax(?:payer)?|vat)(?: (?:identification|id|registration|reg|reference|ref))?\.? "
+                  r"(?:number|no|num|nr|reference|ref|id)|vat(?=[ \t]*[:=#]?[ \t]*[a-z]{2}[ \-]?\d)|ein|itin|utr"
+                  r"|tin (?:number|no)|unique taxpayer reference)|TIN",
     dictionary_dir="adlar",
     dictionary_files={"given": ("en-given.txt", "en-given-more.txt"), "surname": "en-surnames.txt", "ambiguous": "en-word-names.txt",
                       "places": "en-places.txt",

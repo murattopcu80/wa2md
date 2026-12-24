@@ -63,12 +63,15 @@ impl Pack {
                 masks.insert(k.clone(), x.as_str().unwrap_or("").to_string());
             }
         }
-        let labels = Labels { person_word: ls("person_word"), person_sep: ls("person_sep"), unknown_mark: ls("unknown_mark"),
+        let mut labels = Labels { person_word: ls("person_word"), person_sep: ls("person_sep"), unknown_mark: ls("unknown_mark"),
                               chat: ls("chat"), media: ls("media"), masks };
-        let need = ["phone", "company", "path", "email", "user", "password", "code", "iban", "national_id", "plate"];
+        let need = ["phone", "company", "path", "email", "user", "password", "code", "iban", "national_id", "plate", "card"];
         if labels.masks.len() != need.len() || need.iter().any(|k| !labels.masks.contains_key(*k)) {
             return Err(format!("pack {code}: label masks incomplete"));
         }
+        // the label of a long number (the tab round's leak check has it too) is a mask like the others
+        let number = ls("cleared_number");
+        labels.masks.insert("number".to_string(), if number.is_empty() { "[-]".to_string() } else { number });
         if !labels.chat.contains("{n}") || !labels.media.contains("{n}") || !labels.media.contains("{ext}")
             || labels.person_word.is_empty()
         {

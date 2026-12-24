@@ -2,6 +2,7 @@
 //! `media_name`). Message identity (`id(m)`) is the message index; texts without a message use the key `S(text)`.
 
 use super::names::{Dec, Lm, TITLE_BARE};
+use super::numbers;
 use super::patterns::*;
 use super::rx::{Rx, M};
 use super::secrets::Sink;
@@ -604,6 +605,10 @@ impl Anonymizer {
         let names = sorted_len_desc(names.iter().map(|x| nfc(x)).filter(|n| !strip(n).is_empty()).collect());
         let mut alts = vec![format!("(?P<wame>{WAME})"), format!("(?P<social>{})", social()), format!("(?P<iban>{})", a.iban),
                             format!("(?P<ibanx>{IBAN_ANY})"), format!("(?P<email>{EMAIL})")];
+        if numbers::on() {
+            alts.insert(3, format!("(?P<ibann>{})", a.numbers.iban));       // before the IBAN whose check sum must fit
+            alts.push(format!("(?P<card>{})", a.numbers.card));
+        }
         // py set order
         let cats = sorted_len_desc(forms.iter().map(|f| {
             f.iter().enumerate().map(|(i, p)| format!("{}{}", a.name_regex(p, false), if i == f.len() - 1 { "" } else { r"[._\-]?" }))
@@ -1161,7 +1166,7 @@ impl Anonymizer {
         if t("social") {
             return (cv(&format!("{}{}", rx.text(m, s, "sp"), l.mask("user"))), some("username"));
         }
-        if t("iban") {
+        if t("iban") || t("ibann") {
             return (cv(l.mask("iban")), some("iban"));
         }
         if t("ibanx") {
@@ -1179,6 +1184,9 @@ impl Anonymizer {
         }
         if t("email") {
             return (cv(l.mask("email")), some("email"));
+        }
+        if t("card") {
+            return (cv(l.mask("card")), some("card"));
         }
         if t("cat") {
             let (cs, ce) = rx.named(m, "cat").unwrap();
@@ -1572,7 +1580,14 @@ impl Anonymizer {
                 self.bump("username", n);
             }
         }
-        let masked = st(&self.rx_sub(&rx, &cv(&joined)));
+        // the numbers a keyword names (issue #57) before the pattern of the chat, which sees the rest of the line
+        let (named, kinds) = a.keyword_numbers(&cv(&joined));
+        if self.counting {
+            for k in kinds {
+                self.bump(k, 1);
+            }
+        }
+        let masked = st(&self.rx_sub(&rx, &named));
         let mut res = self.ctx(&masked, Some(&joined));
         if (res.contains(a.person_word.as_str()) || res.contains(a.firma.as_str()) || res.contains(self.code.as_str()))
             && a.k.url_q.has_s(&res)

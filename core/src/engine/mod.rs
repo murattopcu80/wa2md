@@ -3,6 +3,7 @@
 
 pub mod anonymizer;
 pub mod names;
+pub mod numbers;
 pub mod patterns;
 pub mod rx;
 pub mod scan;

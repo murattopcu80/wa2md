@@ -35,6 +35,9 @@ def _mobile_phones(b):
             rf"{S}?{D}{{3}}{S}?{D}{{2}}{S}?{D}{{2}}(?!{S}?{b.DG0})"]
 
 
+# 'no', 'nosu', 'numarası', 'numaram' after a keyword of a number
+_NO = r"(?:no(?:su\w{0,3}|mu?z?|lar\w{0,3})?|nu|num|nr|numara\w{0,8})"
+
 LABELS = Labels(
     chat="Sohbet-{n}",
     chat_fallback="sohbet",
@@ -42,7 +45,8 @@ LABELS = Labels(
     person_sep=" ",
     unknown_mark="?",
     masks={"phone": "[telefon]", "company": "[firma]", "path": "[yol]", "email": "[e-posta]", "user": "[kullanıcı]",
-           "password": "[parola]", "code": "[kod]", "iban": "[iban]", "national_id": "[tckn]", "plate": "[plaka]"},
+           "password": "[parola]", "code": "[kod]", "iban": "[iban]", "national_id": "[tckn]", "plate": "[plaka]",
+           "card": "[kart]"},
     cleared_name="[ad]", cleared_group="[başlık]", cleared_number="[no]", cleared_message="[gizlendi]",
     media="medya-{n}{ext}",
     participants="Katılımcılar",
@@ -590,6 +594,15 @@ PACK = LanguagePack(
     # bir rakam dizisinin ortasinda bitmez (telefonun basini yutup kuyrugunu acikta birakiyordu)
     plate=r"(?<!\w)(?:0[1-9]|[1-7]\d|8[01]) ?(?!(?:TL|TRY|KG|TON|KDV|ADET|LT|GR|CM|MM|USD|EUR)\b)[A-Z]{1,3} ?"
               r"(?:[1-9]\d{1,3}(?!\w)|0\d{1,3}(?!\w)(?![ \-.]\d))",
+    # 'Kartal', 'karton', 'kartela', 'kartvizit', 'kartuş' are no card
+    card_words=r"(?i:(?:(?:banka|kredi|sanal) ?)?kart(?!al|on|ela|vizit|u[sş])\w{0,9}|troy)",
+    id_words=rf"(?i:(?:t\.? ?c\.? ?)?kimlik(?: (?:kart|belge)\w{{0,6}})? ?{_NO}|t\.? ?c\.? ?{_NO}|t\.? ?c\.? kimlik|tckn\w{{0,4}}"
+             r"|kimlik(?=[ \t]*[:=]?[ \t]*\d)|t\.?c\.?(?=[ \t]*[:=]?[ \t]*[1-9](?:[ \-]?\d){10}(?!\d))"
+             rf"|pasaport(?:u\w{{0,4}})?(?: {_NO})?)",
+    account_words=rf"(?i:hesa[pb]\w{{0,7}} ?{_NO}"
+                  r"|hesap(?=[ \t]*[:=]?[ \t]*\d{7,12}(?!\d|[.,]\d|[ \t]?(?:tl|try|₺|lira|usd|eur)))"
+                  rf"|vergi(?: (?:kimlik|levha\w{{0,4}}))? ?{_NO}|vergi(?=[ \t]*[:=]?[ \t]*\d{{10}}(?!\d))"
+                  r"|vergi daire\w{0,5}(?=[^\d\n]{0,40}\d{10}(?!\d))|v\.? ?d\.?(?=[ \t]*[:=\-]?[ \t]*\d{10}(?!\d))|vkn\w{0,4})",
     dictionary_dir="adlar",
     dictionary_files={"given": "tr-adlar.txt", "surname": "tr-soyadlar.txt", "ambiguous": "sozcuk-adlar.txt", "places": "tr-yerler.txt",
                       "common": "tr-common.txt"},

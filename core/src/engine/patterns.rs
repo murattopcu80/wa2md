@@ -2,6 +2,7 @@
 //! from the active language pack (`Active`, the `@_on_pack` builders of wa2md.py, in the same order).
 //! Every regex SOURCE is built exactly like the Python string.
 
+use super::numbers::Numbers;
 use super::rx::Rx;
 use crate::lists::Lists;
 use crate::packs::{Pack, PackData};
@@ -268,6 +269,7 @@ pub struct Active {
     pub iban_rx: Rx,
     pub tckn_rx: Rx,
     pub plaka_rx: Rx,
+    pub numbers: Numbers,
     // _build_fold
     pub fold_i: Vec<char>,
     pub fold_pairs: HashMap<String, Vec<char>>,
@@ -763,6 +765,7 @@ impl Active {
             iban_rx: Rx::new(&iban)?,
             tckn_rx: Rx::new(&tckn)?,
             plaka_rx: Rx::new(&plaka)?,
+            numbers: Numbers::build(&p, data)?,
             iban,
             tckn,
             plaka,

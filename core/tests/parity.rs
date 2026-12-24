@@ -18,8 +18,8 @@ fn call(q: Value) -> Value {
 const FIELDS_ADDED_SINCE: [&str; 8] = ["unit_names", "unit_subjects", "unit_after", "unit_before", "firm_category",
                                        "honorific_name_stop", "honorific_name_lookalike", "honorific_name_soft"];
 /// The same for regex fields: they never match
-const RULES_ADDED_SINCE: [&str; 4] = ["honorific_name", "honorific_name_ending", "honorific_name_verb",
-                                      "honorific_name_unsure"];
+const RULES_ADDED_SINCE: [&str; 7] = ["honorific_name", "honorific_name_ending", "honorific_name_verb",
+                                      "honorific_name_unsure", "card_words", "id_words", "account_words"];
 
 struct Run {
     show: usize,
@@ -51,14 +51,14 @@ fn configure(cfg: &Value, packs: &HashMap<String, Value>) -> Value {
 
 #[test]
 fn parity() {
-    replay(false, false);
+    replay(false, false, false);
 }
 
 /// Issue #40: with the title rule, the replay of the whole corpus differs from the record only where a word is a person
 /// label now (or a later label has a new number); prints every newly masked word of the invented corpus, by kind.
 #[test]
 fn the_title_rule_only_adds_masks() {
-    let changed = replay(false, true);
+    let changed = replay(false, true, false);
     let mut kinds: std::collections::BTreeMap<(&str, String), usize> = Default::default();
     let mut wrong = Vec::new();
     for (was, now) in &changed {
@@ -135,7 +135,7 @@ fn new_masks(was: &str, now: &str) -> Option<Vec<(String, String)>> {
 /// in such suffixes only: every other byte of every masked text, and the stats and review words, are as recorded.
 #[test]
 fn the_suffix_rewrite_changes_suffixes_only() {
-    let changed = replay(true, false);
+    let changed = replay(true, false, false);
     let wrong: Vec<&(String, String)> = changed.iter().filter(|(was, now)| !only_suffixes(was, now)).take(20).collect();
     println!("suffix rewrite: {} recorded texts differ", changed.len());
     assert!(changed.len() > 100, "the corpus has Turkish suffixes after labels: {}", changed.len());
@@ -183,10 +183,57 @@ fn only_suffixes(was: &str, now: &str) -> bool {
     }
 }
 
-/// Replay the corpus. `titles`: with the title rule of issue #40, returned like `fit` (its stats and review words are not
-/// compared). `fit`: with the suffix rewrite (issue #38), which the recorded engine did not have; the texts that
+/// Issue #57: with the rules for cards, IBANs and numbers after a keyword, the replay of the whole corpus differs from the
+/// record only where a number has one of their labels now.
+#[test]
+fn the_number_rules_only_mask_numbers() {
+    let changed = replay(false, false, true);
+    for (was, now) in &changed {
+        println!("number rules: {was:?} -> {now:?}");
+    }
+    assert!(!changed.is_empty(), "the corpus has a card and an IBAN with a wrong check sum");
+    let wrong: Vec<_> = changed.iter().filter(|(was, now)| !only_numbers(was, now)).collect();
+    assert!(wrong.is_empty(), "more than a number differs ({}): {:#?}", wrong.len(), &wrong[..wrong.len().min(20)]);
+}
+
+/// `now` is `was` with numbers replaced by labels: the texts between the labels of `now` stand in `was` in the same order, and
+/// what a label took the place of is that label itself or a number of five digits or more (with letters and separators; a
+/// part of it may have been a label before).
+fn only_numbers(was: &str, now: &str) -> bool {
+    const LABELS: [&str; 7] = ["[card]", "[kart]", "[iban]", "[tckn]", "[national-id]", "[number]", "[no]"];
+    let (mut a, mut b) = (was, now);
+    loop {
+        let next = LABELS.iter().filter_map(|l| b.find(l).map(|i| (i, *l))).min();
+        let (i, label) = match next {
+            Some(x) => x,
+            None => return a == b,
+        };
+        if !a.starts_with(&b[..i]) {
+            return false;
+        }
+        (a, b) = (&a[i..], &b[i + label.len()..]);
+        if let Some(rest) = a.strip_prefix(label) {
+            a = rest;
+            continue;
+        }
+        // up to the text that follows the label in `now`
+        let until = LABELS.iter().filter_map(|l| b.find(l)).min().unwrap_or(b.len());
+        let end = if until == 0 && b.is_empty() { a.len() } else { a.find(&b[..until]).unwrap_or(0) };
+        let gone = &a[..end];
+        if gone.chars().filter(|c| c.is_ascii_digit()).count() < 5 || gone.chars().count() > 60
+            || !gone.chars().all(|c| c.is_ascii_alphanumeric() || " .-/[]".contains(c))
+        {
+            return false;
+        }
+        a = &a[end..];
+    }
+}
+
+/// Replay the corpus. `numbers`: with the number rules of issue #57, returned like `titles`. `titles`: with the title rule of
+/// issue #40, returned like `fit` (its stats and review words are not compared). `fit`: with the suffix rewrite (issue #38), which the recorded engine did not have; the texts that
 /// then differ from the record are returned as (recorded, now) instead of counted as mismatches.
-fn replay(fit: bool, titles: bool) -> Vec<(String, String)> {
+fn replay(fit: bool, titles: bool, numbers: bool) -> Vec<(String, String)> {
+    wa2md_core::engine::numbers::off_for_test(!numbers);
     wa2md_core::suffix::off_for_test(!fit);
     wa2md_core::engine::patterns::title_names_off_for_test(!titles);
     let mut changed = Vec::new();
@@ -218,6 +265,8 @@ fn replay(fit: bool, titles: bool) -> Vec<(String, String)> {
                 assert!(pack[f].is_null(), "recorded pack with a field added later: {f}");
                 pack[f] = json!("(?!)");
             }
+            assert!(pack["labels"]["masks"]["card"].is_null(), "recorded pack with a label added later");
+            pack["labels"]["masks"]["card"] = json!("<cc>");
             packs.insert(r["key"].as_str().unwrap().to_string(), pack);
             continue;
         }
@@ -286,7 +335,7 @@ fn replay(fit: bool, titles: bool) -> Vec<(String, String)> {
                                c["count"], r["cfg"]);
             if !got["error"].is_null() {
                 run.diff(idx, &what, &c["r"], &got);
-            } else if let (true, "text", Some(was), Some(now)) = (fit || titles, f, c["r"].as_str(), got["r"].as_str()) {
+            } else if let (true, "text", Some(was), Some(now)) = (fit || titles || numbers, f, c["r"].as_str(), got["r"].as_str()) {
                 if was != now {
                     changed.push((was.to_string(), now.to_string()));
                 }
@@ -295,7 +344,7 @@ fn replay(fit: bool, titles: bool) -> Vec<(String, String)> {
             }
         }
         let s = call(json!({"op": "anon_state", "id": id}));
-        if !titles {
+        if !titles && !numbers {
             run.diff(idx, "stats", &r["stats"], &s["stats"]);
             run.diff(idx, "review", &r["review"], &s["review"]);
         }

@@ -7,6 +7,7 @@
 ],
 "packs": {
 "en": {
+"account_words": "(?i:(?:bank )?(?:account|acct|acc|a/c)\\.? ?(?:number|no|num|nr)|(?:account|acct|a/c)(?=[ \\t]*[:=#]?[ \\t]*\\d{7,12}(?!\\d|[.,]\\d))|sort[ \\-]?codes?|routing (?:number|no)|(?:employer|tax(?:payer)?|vat)(?: (?:identification|id|registration|reg|reference|ref))?\\.? (?:number|no|num|nr|reference|ref|id)|vat(?=[ \\t]*[:=#]?[ \\t]*[a-z]{2}[ \\-]?\\d)|ein|itin|utr|tin (?:number|no)|unique taxpayer reference)|TIN",
 "address_adjectives": [
 "dear"
 ],
@@ -67,6 +68,7 @@
 "god",
 "jesus"
 ],
+"card_words": "(?i:(?:(?:credit|debit|bank|visa|master)[ \\-]?)?card(?:s|holder|no)?|visa|amex|american express|maestro)",
 "chat_title_stop": [
 "our",
 "my",
@@ -311,6 +313,7 @@
 "honorific_org": "(?!)",
 "honorific_stop": [],
 "iban": "(?<![\\w])(?:GB|IE)\\d{2} ?[A-Z]{4}(?: ?\\d{4}){3} ?\\d{2}(?!\\d)",
+"id_words": "(?i:social (?:security|insurance)(?: (?:number|no|num|nr|card))?|ssn|national insurance(?: (?:number|no|num|nr))?|nino|n\\.?i\\.? (?:number|no)|(?:national |personal )?(?:id|identity|identification)(?: card)? (?:number|no|num|nr)|national id(?:entity)?(?: card)?|id(?=[ ]?#)|passport(?: (?:number|no|num|nr))?)",
 "institution_any": [
 "university",
 "college",
@@ -405,6 +408,7 @@
 "|---|---|---|"
 ],
 "masks": {
+"card": "[card]",
 "code": "[code]",
 "company": "[company]",
 "email": "[email]",
@@ -973,6 +977,7 @@
 ]
 },
 "tr": {
+"account_words": "(?i:hesa[pb]\\w{0,7} ?(?:no(?:su\\w{0,3}|mu?z?|lar\\w{0,3})?|nu|num|nr|numara\\w{0,8})|hesap(?=[ \\t]*[:=]?[ \\t]*\\d{7,12}(?!\\d|[.,]\\d|[ \\t]?(?:tl|try|₺|lira|usd|eur)))|vergi(?: (?:kimlik|levha\\w{0,4}))? ?(?:no(?:su\\w{0,3}|mu?z?|lar\\w{0,3})?|nu|num|nr|numara\\w{0,8})|vergi(?=[ \\t]*[:=]?[ \\t]*\\d{10}(?!\\d))|vergi daire\\w{0,5}(?=[^\\d\\n]{0,40}\\d{10}(?!\\d))|v\\.? ?d\\.?(?=[ \\t]*[:=\\-]?[ \\t]*\\d{10}(?!\\d))|vkn\\w{0,4})",
 "address_adjectives": [
 "sayın",
 "sn",
@@ -1021,6 +1026,7 @@
 "akdeniz",
 "karadeniz"
 ],
+"card_words": "(?i:(?:(?:banka|kredi|sanal) ?)?kart(?!al|on|ela|vizit|u[sş])\\w{0,9}|troy)",
 "chat_title_stop": [
 "bizim",
 "benim",
@@ -3619,6 +3625,7 @@
 "reisim"
 ],
 "iban": "(?<![\\w])[Tt][Rr]\\d{2}(?: ?\\d){22}(?!\\d)",
+"id_words": "(?i:(?:t\\.? ?c\\.? ?)?kimlik(?: (?:kart|belge)\\w{0,6})? ?(?:no(?:su\\w{0,3}|mu?z?|lar\\w{0,3})?|nu|num|nr|numara\\w{0,8})|t\\.? ?c\\.? ?(?:no(?:su\\w{0,3}|mu?z?|lar\\w{0,3})?|nu|num|nr|numara\\w{0,8})|t\\.? ?c\\.? kimlik|tckn\\w{0,4}|kimlik(?=[ \\t]*[:=]?[ \\t]*\\d)|t\\.?c\\.?(?=[ \\t]*[:=]?[ \\t]*[1-9](?:[ \\-]?\\d){10}(?!\\d))|pasaport(?:u\\w{0,4})?(?: (?:no(?:su\\w{0,3}|mu?z?|lar\\w{0,3})?|nu|num|nr|numara\\w{0,8}))?)",
 "institution_any": [
 "üniversitesi",
 "lisesi",
@@ -3729,6 +3736,7 @@
 "|---|---|---|"
 ],
 "masks": {
+"card": "[kart]",
 "code": "[kod]",
 "company": "[firma]",
 "email": "[e-posta]",
@@ -4593,6 +4601,7 @@
 },
 "sets": {
 "en@en": {
+"account_words": "(?i:(?:bank )?(?:account|acct|acc|a/c)\\.? ?(?:number|no|num|nr)|(?:account|acct|a/c)(?=[ \\t]*[:=#]?[ \\t]*\\d{7,12}(?!\\d|[.,]\\d))|sort[ \\-]?codes?|routing (?:number|no)|(?:employer|tax(?:payer)?|vat)(?: (?:identification|id|registration|reg|reference|ref))?\\.? (?:number|no|num|nr|reference|ref|id)|vat(?=[ \\t]*[:=#]?[ \\t]*[a-z]{2}[ \\-]?\\d)|ein|itin|utr|tin (?:number|no)|unique taxpayer reference)|TIN",
 "address_adjectives": [
 "dear"
 ],
@@ -4653,6 +4662,7 @@
 "god",
 "jesus"
 ],
+"card_words": "(?i:(?:(?:credit|debit|bank|visa|master)[ \\-]?)?card(?:s|holder|no)?|visa|amex|american express|maestro)",
 "chat_title_stop": [
 "our",
 "my",
@@ -4928,6 +4938,7 @@
 "honorific_org": "(?!)",
 "honorific_stop": [],
 "iban": "(?<![\\w])(?:GB|IE)\\d{2} ?[A-Z]{4}(?: ?\\d{4}){3} ?\\d{2}(?!\\d)",
+"id_words": "(?i:social (?:security|insurance)(?: (?:number|no|num|nr|card))?|ssn|national insurance(?: (?:number|no|num|nr))?|nino|n\\.?i\\.? (?:number|no)|(?:national |personal )?(?:id|identity|identification)(?: card)? (?:number|no|num|nr)|national id(?:entity)?(?: card)?|id(?=[ ]?#)|passport(?: (?:number|no|num|nr))?)",
 "institution_any": [
 "university",
 "college",
@@ -5022,6 +5033,7 @@
 "|---|---|---|"
 ],
 "masks": {
+"card": "[card]",
 "code": "[code]",
 "company": "[company]",
 "email": "[email]",
@@ -5618,6 +5630,7 @@
 ]
 },
 "en@tr": {
+"account_words": "(?i:(?:bank )?(?:account|acct|acc|a/c)\\.? ?(?:number|no|num|nr)|(?:account|acct|a/c)(?=[ \\t]*[:=#]?[ \\t]*\\d{7,12}(?!\\d|[.,]\\d))|sort[ \\-]?codes?|routing (?:number|no)|(?:employer|tax(?:payer)?|vat)(?: (?:identification|id|registration|reg|reference|ref))?\\.? (?:number|no|num|nr|reference|ref|id)|vat(?=[ \\t]*[:=#]?[ \\t]*[a-z]{2}[ \\-]?\\d)|ein|itin|utr|tin (?:number|no)|unique taxpayer reference)|TIN",
 "address_adjectives": [
 "dear"
 ],
@@ -5678,6 +5691,7 @@
 "god",
 "jesus"
 ],
+"card_words": "(?i:(?:(?:credit|debit|bank|visa|master)[ \\-]?)?card(?:s|holder|no)?|visa|amex|american express|maestro)",
 "chat_title_stop": [
 "our",
 "my",
@@ -5953,6 +5967,7 @@
 "honorific_org": "(?!)",
 "honorific_stop": [],
 "iban": "(?<![\\w])(?:GB|IE)\\d{2} ?[A-Z]{4}(?: ?\\d{4}){3} ?\\d{2}(?!\\d)",
+"id_words": "(?i:social (?:security|insurance)(?: (?:number|no|num|nr|card))?|ssn|national insurance(?: (?:number|no|num|nr))?|nino|n\\.?i\\.? (?:number|no)|(?:national |personal )?(?:id|identity|identification)(?: card)? (?:number|no|num|nr)|national id(?:entity)?(?: card)?|id(?=[ ]?#)|passport(?: (?:number|no|num|nr))?)",
 "institution_any": [
 "university",
 "college",
@@ -6047,6 +6062,7 @@
 "|---|---|---|"
 ],
 "masks": {
+"card": "[kart]",
 "code": "[kod]",
 "company": "[firma]",
 "email": "[e-posta]",
@@ -6643,6 +6659,7 @@
 ]
 },
 "tr+en@en": {
+"account_words": "(?:(?i:hesa[pb]\\w{0,7} ?(?:no(?:su\\w{0,3}|mu?z?|lar\\w{0,3})?|nu|num|nr|numara\\w{0,8})|hesap(?=[ \\t]*[:=]?[ \\t]*\\d{7,12}(?!\\d|[.,]\\d|[ \\t]?(?:tl|try|₺|lira|usd|eur)))|vergi(?: (?:kimlik|levha\\w{0,4}))? ?(?:no(?:su\\w{0,3}|mu?z?|lar\\w{0,3})?|nu|num|nr|numara\\w{0,8})|vergi(?=[ \\t]*[:=]?[ \\t]*\\d{10}(?!\\d))|vergi daire\\w{0,5}(?=[^\\d\\n]{0,40}\\d{10}(?!\\d))|v\\.? ?d\\.?(?=[ \\t]*[:=\\-]?[ \\t]*\\d{10}(?!\\d))|vkn\\w{0,4})|(?i:(?:bank )?(?:account|acct|acc|a/c)\\.? ?(?:number|no|num|nr)|(?:account|acct|a/c)(?=[ \\t]*[:=#]?[ \\t]*\\d{7,12}(?!\\d|[.,]\\d))|sort[ \\-]?codes?|routing (?:number|no)|(?:employer|tax(?:payer)?|vat)(?: (?:identification|id|registration|reg|reference|ref))?\\.? (?:number|no|num|nr|reference|ref|id)|vat(?=[ \\t]*[:=#]?[ \\t]*[a-z]{2}[ \\-]?\\d)|ein|itin|utr|tin (?:number|no)|unique taxpayer reference)|TIN)",
 "address_adjectives": [
 "sayın",
 "sn",
@@ -6741,6 +6758,7 @@
 "god",
 "jesus"
 ],
+"card_words": "(?:(?i:(?:(?:banka|kredi|sanal) ?)?kart(?!al|on|ela|vizit|u[sş])\\w{0,9}|troy)|(?i:(?:(?:credit|debit|bank|visa|master)[ \\-]?)?card(?:s|holder|no)?|visa|amex|american express|maestro))",
 "chat_title_stop": [
 "bizim",
 "benim",
@@ -9494,6 +9512,7 @@
 "reisim"
 ],
 "iban": "(?:(?<![\\w])[Tt][Rr]\\d{2}(?: ?\\d){22}(?!\\d)|(?<![\\w])(?:GB|IE)\\d{2} ?[A-Z]{4}(?: ?\\d{4}){3} ?\\d{2}(?!\\d))",
+"id_words": "(?:(?i:(?:t\\.? ?c\\.? ?)?kimlik(?: (?:kart|belge)\\w{0,6})? ?(?:no(?:su\\w{0,3}|mu?z?|lar\\w{0,3})?|nu|num|nr|numara\\w{0,8})|t\\.? ?c\\.? ?(?:no(?:su\\w{0,3}|mu?z?|lar\\w{0,3})?|nu|num|nr|numara\\w{0,8})|t\\.? ?c\\.? kimlik|tckn\\w{0,4}|kimlik(?=[ \\t]*[:=]?[ \\t]*\\d)|t\\.?c\\.?(?=[ \\t]*[:=]?[ \\t]*[1-9](?:[ \\-]?\\d){10}(?!\\d))|pasaport(?:u\\w{0,4})?(?: (?:no(?:su\\w{0,3}|mu?z?|lar\\w{0,3})?|nu|num|nr|numara\\w{0,8}))?)|(?i:social (?:security|insurance)(?: (?:number|no|num|nr|card))?|ssn|national insurance(?: (?:number|no|num|nr))?|nino|n\\.?i\\.? (?:number|no)|(?:national |personal )?(?:id|identity|identification)(?: card)? (?:number|no|num|nr)|national id(?:entity)?(?: card)?|id(?=[ ]?#)|passport(?: (?:number|no|num|nr))?))",
 "institution_any": [
 "üniversitesi",
 "lisesi",
@@ -9652,6 +9671,7 @@
 "|---|---|---|"
 ],
 "masks": {
+"card": "[card]",
 "code": "[code]",
 "company": "[company]",
 "email": "[email]",
@@ -10873,6 +10893,7 @@
 ]
 },
 "tr+en@tr": {
+"account_words": "(?:(?i:hesa[pb]\\w{0,7} ?(?:no(?:su\\w{0,3}|mu?z?|lar\\w{0,3})?|nu|num|nr|numara\\w{0,8})|hesap(?=[ \\t]*[:=]?[ \\t]*\\d{7,12}(?!\\d|[.,]\\d|[ \\t]?(?:tl|try|₺|lira|usd|eur)))|vergi(?: (?:kimlik|levha\\w{0,4}))? ?(?:no(?:su\\w{0,3}|mu?z?|lar\\w{0,3})?|nu|num|nr|numara\\w{0,8})|vergi(?=[ \\t]*[:=]?[ \\t]*\\d{10}(?!\\d))|vergi daire\\w{0,5}(?=[^\\d\\n]{0,40}\\d{10}(?!\\d))|v\\.? ?d\\.?(?=[ \\t]*[:=\\-]?[ \\t]*\\d{10}(?!\\d))|vkn\\w{0,4})|(?i:(?:bank )?(?:account|acct|acc|a/c)\\.? ?(?:number|no|num|nr)|(?:account|acct|a/c)(?=[ \\t]*[:=#]?[ \\t]*\\d{7,12}(?!\\d|[.,]\\d))|sort[ \\-]?codes?|routing (?:number|no)|(?:employer|tax(?:payer)?|vat)(?: (?:identification|id|registration|reg|reference|ref))?\\.? (?:number|no|num|nr|reference|ref|id)|vat(?=[ \\t]*[:=#]?[ \\t]*[a-z]{2}[ \\-]?\\d)|ein|itin|utr|tin (?:number|no)|unique taxpayer reference)|TIN)",
 "address_adjectives": [
 "sayın",
 "sn",
@@ -10971,6 +10992,7 @@
 "god",
 "jesus"
 ],
+"card_words": "(?:(?i:(?:(?:banka|kredi|sanal) ?)?kart(?!al|on|ela|vizit|u[sş])\\w{0,9}|troy)|(?i:(?:(?:credit|debit|bank|visa|master)[ \\-]?)?card(?:s|holder|no)?|visa|amex|american express|maestro))",
 "chat_title_stop": [
 "bizim",
 "benim",
@@ -13724,6 +13746,7 @@
 "reisim"
 ],
 "iban": "(?:(?<![\\w])[Tt][Rr]\\d{2}(?: ?\\d){22}(?!\\d)|(?<![\\w])(?:GB|IE)\\d{2} ?[A-Z]{4}(?: ?\\d{4}){3} ?\\d{2}(?!\\d))",
+"id_words": "(?:(?i:(?:t\\.? ?c\\.? ?)?kimlik(?: (?:kart|belge)\\w{0,6})? ?(?:no(?:su\\w{0,3}|mu?z?|lar\\w{0,3})?|nu|num|nr|numara\\w{0,8})|t\\.? ?c\\.? ?(?:no(?:su\\w{0,3}|mu?z?|lar\\w{0,3})?|nu|num|nr|numara\\w{0,8})|t\\.? ?c\\.? kimlik|tckn\\w{0,4}|kimlik(?=[ \\t]*[:=]?[ \\t]*\\d)|t\\.?c\\.?(?=[ \\t]*[:=]?[ \\t]*[1-9](?:[ \\-]?\\d){10}(?!\\d))|pasaport(?:u\\w{0,4})?(?: (?:no(?:su\\w{0,3}|mu?z?|lar\\w{0,3})?|nu|num|nr|numara\\w{0,8}))?)|(?i:social (?:security|insurance)(?: (?:number|no|num|nr|card))?|ssn|national insurance(?: (?:number|no|num|nr))?|nino|n\\.?i\\.? (?:number|no)|(?:national |personal )?(?:id|identity|identification)(?: card)? (?:number|no|num|nr)|national id(?:entity)?(?: card)?|id(?=[ ]?#)|passport(?: (?:number|no|num|nr))?))",
 "institution_any": [
 "üniversitesi",
 "lisesi",
@@ -13882,6 +13905,7 @@
 "|---|---|---|"
 ],
 "masks": {
+"card": "[kart]",
 "code": "[kod]",
 "company": "[firma]",
 "email": "[e-posta]",
@@ -15103,6 +15127,7 @@
 ]
 },
 "tr@en": {
+"account_words": "(?i:hesa[pb]\\w{0,7} ?(?:no(?:su\\w{0,3}|mu?z?|lar\\w{0,3})?|nu|num|nr|numara\\w{0,8})|hesap(?=[ \\t]*[:=]?[ \\t]*\\d{7,12}(?!\\d|[.,]\\d|[ \\t]?(?:tl|try|₺|lira|usd|eur)))|vergi(?: (?:kimlik|levha\\w{0,4}))? ?(?:no(?:su\\w{0,3}|mu?z?|lar\\w{0,3})?|nu|num|nr|numara\\w{0,8})|vergi(?=[ \\t]*[:=]?[ \\t]*\\d{10}(?!\\d))|vergi daire\\w{0,5}(?=[^\\d\\n]{0,40}\\d{10}(?!\\d))|v\\.? ?d\\.?(?=[ \\t]*[:=\\-]?[ \\t]*\\d{10}(?!\\d))|vkn\\w{0,4})",
 "address_adjectives": [
 "sayın",
 "sn",
@@ -15151,6 +15176,7 @@
 "akdeniz",
 "karadeniz"
 ],
+"card_words": "(?i:(?:(?:banka|kredi|sanal) ?)?kart(?!al|on|ela|vizit|u[sş])\\w{0,9}|troy)",
 "chat_title_stop": [
 "bizim",
 "benim",
@@ -17749,6 +17775,7 @@
 "reisim"
 ],
 "iban": "(?<![\\w])[Tt][Rr]\\d{2}(?: ?\\d){22}(?!\\d)",
+"id_words": "(?i:(?:t\\.? ?c\\.? ?)?kimlik(?: (?:kart|belge)\\w{0,6})? ?(?:no(?:su\\w{0,3}|mu?z?|lar\\w{0,3})?|nu|num|nr|numara\\w{0,8})|t\\.? ?c\\.? ?(?:no(?:su\\w{0,3}|mu?z?|lar\\w{0,3})?|nu|num|nr|numara\\w{0,8})|t\\.? ?c\\.? kimlik|tckn\\w{0,4}|kimlik(?=[ \\t]*[:=]?[ \\t]*\\d)|t\\.?c\\.?(?=[ \\t]*[:=]?[ \\t]*[1-9](?:[ \\-]?\\d){10}(?!\\d))|pasaport(?:u\\w{0,4})?(?: (?:no(?:su\\w{0,3}|mu?z?|lar\\w{0,3})?|nu|num|nr|numara\\w{0,8}))?)",
 "institution_any": [
 "üniversitesi",
 "lisesi",
@@ -17859,6 +17886,7 @@
 "|---|---|---|"
 ],
 "masks": {
+"card": "[card]",
 "code": "[code]",
 "company": "[company]",
 "email": "[email]",
@@ -18721,6 +18749,7 @@
 ]
 },
 "tr@tr": {
+"account_words": "(?i:hesa[pb]\\w{0,7} ?(?:no(?:su\\w{0,3}|mu?z?|lar\\w{0,3})?|nu|num|nr|numara\\w{0,8})|hesap(?=[ \\t]*[:=]?[ \\t]*\\d{7,12}(?!\\d|[.,]\\d|[ \\t]?(?:tl|try|₺|lira|usd|eur)))|vergi(?: (?:kimlik|levha\\w{0,4}))? ?(?:no(?:su\\w{0,3}|mu?z?|lar\\w{0,3})?|nu|num|nr|numara\\w{0,8})|vergi(?=[ \\t]*[:=]?[ \\t]*\\d{10}(?!\\d))|vergi daire\\w{0,5}(?=[^\\d\\n]{0,40}\\d{10}(?!\\d))|v\\.? ?d\\.?(?=[ \\t]*[:=\\-]?[ \\t]*\\d{10}(?!\\d))|vkn\\w{0,4})",
 "address_adjectives": [
 "sayın",
 "sn",
@@ -18769,6 +18798,7 @@
 "akdeniz",
 "karadeniz"
 ],
+"card_words": "(?i:(?:(?:banka|kredi|sanal) ?)?kart(?!al|on|ela|vizit|u[sş])\\w{0,9}|troy)",
 "chat_title_stop": [
 "bizim",
 "benim",
@@ -21367,6 +21397,7 @@
 "reisim"
 ],
 "iban": "(?<![\\w])[Tt][Rr]\\d{2}(?: ?\\d){22}(?!\\d)",
+"id_words": "(?i:(?:t\\.? ?c\\.? ?)?kimlik(?: (?:kart|belge)\\w{0,6})? ?(?:no(?:su\\w{0,3}|mu?z?|lar\\w{0,3})?|nu|num|nr|numara\\w{0,8})|t\\.? ?c\\.? ?(?:no(?:su\\w{0,3}|mu?z?|lar\\w{0,3})?|nu|num|nr|numara\\w{0,8})|t\\.? ?c\\.? kimlik|tckn\\w{0,4}|kimlik(?=[ \\t]*[:=]?[ \\t]*\\d)|t\\.?c\\.?(?=[ \\t]*[:=]?[ \\t]*[1-9](?:[ \\-]?\\d){10}(?!\\d))|pasaport(?:u\\w{0,4})?(?: (?:no(?:su\\w{0,3}|mu?z?|lar\\w{0,3})?|nu|num|nr|numara\\w{0,8}))?)",
 "institution_any": [
 "üniversitesi",
 "lisesi",
@@ -21477,6 +21508,7 @@
 "|---|---|---|"
 ],
 "masks": {
+"card": "[kart]",
 "code": "[kod]",
 "company": "[firma]",
 "email": "[e-posta]",

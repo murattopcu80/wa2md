@@ -14,7 +14,7 @@ import wa2md  # noqa: E402
 import wa2md_lang  # noqa: E402
 
 SYNTH = {"phone": "<ph>", "company": "<co>", "path": "<pa>", "email": "<em>", "user": "<us>", "password": "<pw>",
-         "code": "<cd>", "iban": "<ib>", "national_id": "<id>", "plate": "<pl>"}
+         "code": "<cd>", "iban": "<ib>", "national_id": "<id>", "plate": "<pl>", "card": "<cc>"}
 
 
 def synthetic(pack):
