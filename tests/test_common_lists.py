@@ -1,13 +1,11 @@
 """tools/build_common_lists.py (#13): book list, fetch step, input record, reproducible output. Offline: the fetch
 step gets a fake opener, the corpus is a few invented sentences."""
-import contextlib
 import io
 import os
 import subprocess
 import sys
 import tempfile
 import unittest
-from unittest import mock
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TOOL = os.path.join(HERE, "tools", "build_common_lists.py")
