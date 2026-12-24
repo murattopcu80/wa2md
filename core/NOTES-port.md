@@ -399,15 +399,60 @@ The leak check of a tab round is not monotone by itself: a label where digits st
 one number without the rule, also over the lines of a message (a line is a part of its own for the engine). So the check
 itself reads a location label as digits: `LeakRx::beside` (tab.rs) takes every run of `LeakRx::finds` that holds a label,
 in the text as written and in its plain forms, and `clear_texts` clears the digits of that run outside the label with the
-other finds. There is no second step and no exception: the number of a person label next to a location is cleared like a
-typed one (`Person 5550147`), since the payload does not say which the engine wrote; the minutes of `18:30` before a link
-and a column of amounts under one go too (the label does not say whether digits stood at its end). The count
+other finds. There is no second step; a number that somebody typed behind the word of a person label (`Person 5550147`)
+is cleared next to a location, the number of a label the engine gave stays (since #62, see below); the minutes of `18:30`
+before a link and a column of amounts under one go too (the label does not say whether digits stood at its end). The count
 (`leak_count`) is unchanged: such digits are no hit of a round, they are found by the clearing step, which runs for a
 message with a location label as it does for one with a hit. tests/location.rs compares rule off and on through the phone
 path and the tab round (`nothing_new_is_readable_*`: no letter or digit is readable with the rule that is masked without).
 The frozen corpus has one line with coordinates; it replays with `location::off_for_test`, and `tests/parity.rs`
 replays it with the rule on as well and allows the location label only. tests/location.rs holds the rule, the ordinary
 lines that stay and the comparison of rule off and on.
+
+#### The labels the leak check reads as digits (issue #62; `tab::digit_labels`)
+ONE list, read by `LeakRx::beside` (and by the tracking removal, below): `digit_labels(pack)` gives the labels of the pack's `masks` that
+a rule writes over digits and so over a PART of a raw digit run. A message that holds one goes through `clear_texts`
+like a message with a hit, and the digits of a run of `finds` outside the label are cleared with the number label.
+
+| mask | in the list | why |
+|---|---|---|
+| `location` | yes (#56) | coordinates, the number of a link |
+| `phone` | yes | a number; the shapes of #6 (`phone_rest`) take the UK-shaped part of a run: `07700 900123 0532` gave `[telefon] 0532`, before #6 `[no]` |
+| `national_id` | yes | eleven digits out of a longer run |
+| `iban` | yes | its groups of digits, with more behind or under them |
+| `plate` | yes | begins and ends in digits (`34 ABC 123 2019`: `123 2019` is a run of seven) |
+| `code` | yes | the digits after a code word |
+| `password` | yes | a token between blanks, which can be digits alone and then the first piece of a run: `şifre: 4821 123456` gave `[parola] 123456` |
+| `email`, `user`, `company`, `path` | no | an address, a handle, a name, a path; no case is known in which one takes a piece of a digit run (not proven for digits at the edge of an address) |
+
+A new rule whose label takes the place of digits adds its mask key to `DIGIT_RUN_MASKS` (or its label to `digit_labels`)
+and nowhere else; the branch of #57 brings its number labels into the same function. The removal of tracking parameters
+reads the same list (`engine/tracking.rs`, `digit_labels` there): it does not bring a digit next to such a label, the `?`
+or `&` of the removed parameter stays between them as it does between two numbers (#47), on the file path too. What the
+list cannot see: text that a rule takes OUT without a label (the tracking removal: `…?igsh=12 34567` gives `… 34567`);
+that part of #62 is open, and the shared comparison of #61 leaves it out by name in its tracking call only.
+
+**The number of a person label is no digit of the chat when the engine gave it** (review round 1 of #62: a list of
+contacts, `Pelin 0532 111 22 33`, must keep `Kişi 2 [telefon]`). One definition of a label number, `label_number`
+(tab.rs): the digits directly behind the label word of a person with its separator (`Kişi `, `Kişi-`); `unnumbered`
+(#58) and `LeakRx::beside` both read it. `beside` leaves such a number out of the run only when `engine_number` holds:
+ASCII digits without a leading zero, a value from 1 to the number of person labels the engine gave in this round
+(`Anonymizer::label_count`; the engine numbers from 1 without a gap), and no raw row holds that number behind the label
+word (`LeakInput::typed`). Everything else behind the label word is a number of the chat and is cleared beside a label
+of the list as before: `Person 5550147`, `Kişi 07`, `Kişi 99` in a chat of five, and `Kişi 3` wherever a row has a typed
+`Kişi 3` (then the engine's own `Kişi 3` loses its number beside a phone too: the output does not say which is which).
+This holds for the location label as well: there main cleared the number of the engine's label (`Kişi [no] [konum]`),
+now it stays; no digit of a row becomes readable by it.
+
+Cost, accepted (when in doubt mask): digits that only blanks, line breaks or `( ) . - /` part from such a label are the
+rest of its run for the check, whatever they were: a short amount directly behind a phone (`0532 111 22 33 150` gives
+`[telefon] [no]`), a column of amounts under one in the same message, the position of a list (`1. [telefon]` gives
+`[no]. [telefon]`), the minutes of a time typed directly before one (`18:30 [telefon]` gives `18:[no] [telefon]`).
+A letter between them ends the run (`[telefon] hemen ara, 150 TL geldi`, `3 koli [telefon]`), and so do the time line
+of the message and the end of the message (a column of amounts in the next message stays). A round
+without such a label is byte for byte what it was; `amounts` (#54) is not touched. tests/beside_labels.rs holds the lines
+of the issue, what stays and the cost; tests/tab_parity.rs allows this one difference between the full round and the
+check alone for a recorded chat without a hit (`only_digits_beside_a_label`) and prints how many rounds took it.
 
 ### Tracking parameters of links (issue #10, after the port; `engine/tracking.rs`)
 `Anonymizer::text` takes them out of its result as the last step, after the masks of the readers are united and the
