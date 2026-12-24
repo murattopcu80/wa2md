@@ -1,0 +1,83 @@
+# Issue #49 point 2, measurement: ordinary lines of two or three capitalised words that are no person: headings, products,
+# places, greetings, list entries (invented; brand names as people write them). Written and committed before the rule
+# existed; counted once, the lists are not fitted to this file.
+Üç Palet Su
+Yeni Fiyat Listesi
+Toplantı Notları
+Haftalık Çalışma Planı
+Kırmızı Mercimek
+Beyaz Peynir
+Tam Yağlı Süt
+1- Domates Salçası
+2- Zeytin Yağı
+3- Kağıt Havlu
+4- Bulaşık Deterjanı
+5- Tuvalet Kağıdı
+1. Açılış Konuşması
+2. Bütçe Görüşmesi
+3. Dilek Ve Temenniler
+Kadıköy İskelesi
+Ankara Garı
+Atatürk Havalimanı
+Boğaziçi Köprüsü
+Beşiktaş Meydanı
+Kapadokya Balon Turu
+Ege Denizi
+Konya Ovası
+Günaydın Arkadaşlar
+İyi Akşamlar
+Hayırlı Cumalar
+Mutlu Yıllar
+Teşekkür Ederim
+Geçmiş Olsun
+Allah Razı Olsun
+Tamam Canım
+Görüşürüz Kanka
+Ürün Kodu
+Stok Durumu
+Teslimat Adresi
+Fatura Bilgileri
+Acil Durum Numaraları
+Okul Aile Birliği
+Veli Toplantısı
+Sınav Takvimi
+Matematik Ödevi
+Fen Bilgisi
+Beden Eğitimi
+Doğum Günü Partisi
+Yılbaşı Çekilişi
+Bahar Temizliği
+Deniz Manzaralı Daire
+Güneş Kremi
+Çocuk Bezi
+Islak Mendil
+Türk Kahvesi
+Filtre Kahve
+Coca Cola
+Samsung Galaxy
+Google Drive
+Excel Dosyası
+Şarj Aleti
+Klima Bakımı
+Kombi Servisi
+Boya Badana
+Mutfak Dolabı
+Yatak Odası
+Oturma Grubu
+Kış Lastiği
+Motor Yağı
+Trafik Sigortası
+Yönetim Kurulu Kararı
+Kira Sözleşmesi
+Elektrik Faturası
+Mercimek Çorbası
+Tavuk Şinitzel
+Adana Kebap
+Karışık Pizza
+Kuru Fasulye
+Cacık Ve Pilav
+Galatasaray Fenerbahçe
+Milli Takım
+Dünya Kupası
+Kurban Bayramı
+Son Dakika Haberi

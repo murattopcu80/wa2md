@@ -313,7 +313,7 @@ class Dictionary(unittest.TestCase):
         md, a = self.a(["deniz kenarında umut var", "Umut var mı", "dün Deniz aradı", "Umut'a sor", "Deniz Kaya geldi",
                         "12 Ekim'de Türk bayrağı", "güzel bir gün", "Temel Satranç Eğitimi", "bkz. Türk Medeni Kanunu"])
         self.assertIn("deniz kenarında umut var", md)                  # kucuk harf: sozcuk
-        self.assertIn("Umut var mı", md)                               # cumle basi: dokunulmaz
+        self.assertRegex(md, r"Kişi \d+ var mı")                       # cumle basi: "Umut'a sor" kisi oldugunu gosterir (issue #9)
         self.assertRegex(md, r"dün Kişi \d+ aradı")                    # cumle ortasinda buyuk harf
         self.assertRegex(md, r"Kişi \d+'e sor")                        # ozel ad kesme eki
         self.assertRegex(md, r"\*\*Kişi 1\*\* 09:04\nKişi \d+ geldi")  # Ad + Soyad
