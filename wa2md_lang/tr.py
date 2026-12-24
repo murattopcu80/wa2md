@@ -305,7 +305,10 @@ PACK = LanguagePack(
     # phrases such as 'küçük hanım'), a word of the list with an ending
     # (honorific_name_ending) and verb forms (honorific_name_verb).
     honorific_name=r"(?!beynin$)(?:bey|hanim)(?:imiz|miz|im|m)?(?:cigim|cim)?"
-                   r"(?:['\u2019]?(?:yle|yla|nin|den|dan|ye|ya|yi|in|de|da|le|la|si|e|a|i))?",
+                   r"(?:['\u2019]?(?:yle|yla|nin|den|dan|ye|ya|yi|in|de|da|le|la|si|e|a|i))?"
+                   # issue #49: 'müdür' ('selvi müdüre sor'); 'müdürü' is also the head of an office ('satış müdürü'), whose
+                   # first words are in honorific_name_unit. No plural and no 'müdürlük'.
+                   r"|mudur(?:(?:um|umuz|unuz|cum|cugum)?(?:e|u|un|de|den|le)?|u(?:n[eu]|nun|nde|nden|yle))",
     honorific_name_stop=(
         "bir bu şu her hangi kaç hiç tüm bütün bazı başka diğer öteki beriki aynı kendi biri birisi kim kimin hani "
         "hangisi böyle şöyle öyle şimdiki bizim benim senin onun sizin onların bizde sizde bana sana ona bize size "
@@ -483,6 +486,24 @@ PACK = LanguagePack(
     # 'beyin' is 'of the gentleman' and 'brain': with one of these words after it only a name that is known otherwise counts
     honorific_name_unsure=r"beyin (?:yok|bedava|(?:kana|ameliyat|tumor|kanser|cerrah|goc|firtina|olum|sarsinti|damar|hucre"
                           r"|jimnasti|emar|iltihab|odem|hasar)[a-z]*)",
+    # Words before 'müdür' that name an office, a branch or an institution (issue #49). Read before an office title only: before
+    # 'bey' and 'hanım' they decide nothing. A word that is a used given name stays off the list.
+    honorific_name_unit=(
+        "satış satınalma pazarlama üretim imalat finans finansman maliye mali muhasebe bütçe personel kaynakları kaynaklar "
+        "ilişkileri ilişkiler ilişkilerden işleri işler hizmetleri hizmetler işletme işletmesi işletmeler operasyon lojistik "
+        "sevkiyat nakliye depo ambar ithalat ihracat ticaret dış iç hukuk idari idare teknik bilişim sistem sistemleri "
+        "teknoloji teknolojileri yazılım donanım veri dijital medya reklam tanıtım kurumsal iletişim marka ürün ürünler "
+        "kategori proje projeler planlama strateji geliştirme arge araştırma tasarım kalite güvence laboratuvar bakım onarım "
+        "servis destek müşteri merkezi güvenlik sağlığı çevre enerji inşaat yapı imar fen ulaşım trafik su kanal "
+        "park bahçeler orman tarım hayvancılık gıda sağlık eğitim öğretim milli kültür turizm sanat spor gençlik kütüphane "
+        "müze tiyatro opera bale sahne müzik yayın yazı haber program yapım genel bölge şube il ilçe mahalle "
+        "tapu kadastro nüfus vergi gümrük emniyet cezaevi defterdarlık icra sigorta kredi banka bankası şirket şirketi "
+        "holding fabrika tesis tesisi şantiye maden atölye mağaza market otel restoran kafe hastane klinik okul okulu "
+        "lise lisesi ilkokul ortaokul anaokulu kreş kolej dershane kurs üniversite fakülte enstitü yurt yurdu kampüs "
+        "havalimanı liman istasyon terminal otogar garaj site sitesi apartman tesisleri vakıf dernek kulüp takım yardımcı "
+        "vekil sorumlu icra koordinasyon organizasyon etkinlik fuar kongre denetim risk uyum kontrol tahsilat hazine "
+        "yatırım portföy emlak gayrimenkul kiralama filo araç yedek parça montaj paketleme dağıtım bayi acente saha "
+        "hesap özel resmi eş ortak kurucu kıdemli kısım birim bölüm departman daire vardiya gece").split(),
     title_before=frozenset({"sayin", "sn"}),
     title_not_name_suffix=r"(?:imiz|umuz|miz|muz|lar|ler|larimiz|lerimiz)$",
     title_stop=(

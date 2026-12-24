@@ -328,6 +328,9 @@ pub struct Active {
     pub hon_name_stop: HashSet<String>,
     /// the words of `hon_name_stop` as the pack writes them, for the endings
     hon_name_stem: HashSet<String>,
+    /// words before an office title ('satış müdürü'), as keys and as the pack writes them
+    pub hon_name_unit: HashSet<String>,
+    hon_unit_stem: HashSet<String>,
     pub hon_name_look: HashSet<String>,
     pub hon_name_ending: Rx,
     pub hon_name_soft: Vec<(char, char)>,
@@ -816,6 +819,8 @@ impl Active {
             hon_name: Rx::new(p.s("honorific_name"))?,
             hon_name_stop: keyset("honorific_name_stop"),
             hon_name_stem: p.list("honorific_name_stop").iter().map(|w| st(&written(w))).collect(),
+            hon_name_unit: keyset("honorific_name_unit"),
+            hon_unit_stem: p.list("honorific_name_unit").iter().map(|w| st(&written(w))).collect(),
             hon_name_look: keyset("honorific_name_lookalike"),
             hon_name_ending: Rx::new(p.s("honorific_name_ending"))?,
             hon_name_soft: p.list("honorific_name_soft").iter()
@@ -1025,9 +1030,14 @@ impl Active {
     /// Is the word `base` (key `k`) a name because of the title after it, though no list has it (issue #40)? Not an ordinary
     /// word, not on the rule's stop list, also with an ending ('müdürün hanımı', 'yemeği hanım yaptı'), and no verb form.
     /// First come the names that look like such a word ('Sakine'); a listed surname is not taken for a word with an ending.
-    /// The endings of `ordinary` are no proof here: 'Kristin' and 'Jodi' have them.
+    /// The endings of `ordinary` are no proof here: 'Kristin' and 'Jodi' have them. Before an office title (`office_title`,
+    /// issue #49) the words of an office are no names either ('satış müdürü').
     pub fn name_before_title(&self, base: &str, k: &str, title: &str) -> bool {
         if BARE_OFF.with(|x| x.get()) || !self.hon_name.full_s(title) {
+            return false;
+        }
+        let office = self.office_title(title);
+        if office && self.hon_name_unit.contains(k) {
             return false;
         }
         if self.hon_name_look.contains(k) {
@@ -1037,21 +1047,28 @@ impl Active {
             return false;
         }
         let w = written(base);
-        self.lists.f.contains(k) || !(self.hon_name_verb.fullmatch(&w).is_some() || self.inflected_stop(&w))
+        self.lists.f.contains(k) || !(self.hon_name_verb.fullmatch(&w).is_some() || self.inflected(&w, &self.hon_name_stem)
+            || (office && self.inflected(&w, &self.hon_unit_stem)))
     }
 
-    /// Is the word one of `honorific_name_stop` with an ending? Tries every place where the ending may begin.
-    fn inflected_stop(&self, c: &[char]) -> bool {
+    /// A title of `honorific_name` that is no form of address ('müdür'): it can also follow the name of an office.
+    pub fn office_title(&self, title: &str) -> bool {
+        !self.hon.full_s(title)
+    }
+
+    /// Is the word one of `stems` (words of `honorific_name_stop`, as written) with an ending? Tries every place where the
+    /// ending may begin.
+    fn inflected(&self, c: &[char], stems: &HashSet<String>) -> bool {
         (2..c.len()).filter(|&cut| self.hon_name_ending.match_at(c, cut).is_some()).any(|cut| {
             let mut stem = c[..cut].to_vec();
-            if self.hon_name_stem.contains(&st(&stem)) {
+            if stems.contains(&st(&stem)) {
                 return true;
             }
             // a hard last letter is soft before a vowel: 'yemek', 'yemeği'
             match self.hon_name_soft.iter().find(|(soft, _)| *soft == c[cut - 1]) {
                 Some((_, hard)) if "aeıioöuü".contains(c[cut]) => {
                     stem[cut - 1] = *hard;
-                    self.hon_name_stem.contains(&st(&stem))
+                    stems.contains(&st(&stem))
                 }
                 _ => false,
             }

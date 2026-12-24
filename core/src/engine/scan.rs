@@ -756,8 +756,10 @@ impl Anonymizer {
             let nxt: Option<usize> = if i < n && blank(&line[en.min(sc.toks[i].st)..sc.toks[i].st]) { Some(i) } else { None };
             let nb: String = nxt.map(|x| apos_head(&sc.toks[x].w).to_string()).unwrap_or_default();
             let nk = a.key(&nb);
-            // issue #40: a name of no list that only the title after it shows
-            let named = nxt.is_some() && !g.contains(&k) && a.name_before_title(&base, &k, &nk);
+            // issue #40: a name of no list that only the title after it shows; before 'müdür' (issue #49), which is no form
+            // of address, also a listed name that is an everyday word ('deniz müdüre sor')
+            let named = nxt.is_some() && (!g.contains(&k) || (al.contains(&k) && a.office_title(&nk)))
+                && a.name_before_title(&base, &k, &nk);
             let doubt = named && !self.by_key.contains_key(&k) && self.unsure_title(&sc, i, &nk);
             let bare = named && !doubt;
             if !cap && !g.contains(&k) && !bare {
@@ -808,7 +810,7 @@ impl Anonymizer {
                 i = self.pair(&mut sc, i, s, nxt.unwrap(), &nb, "dictionary", sl == 2);
                 continue;
             }
-            if nxt.is_some() && a.hon.full_s(&nk) {
+            if nxt.is_some() && (bare || a.hon.full_s(&nk)) {
                 if g.contains(&k) {
                     self.emit(&mut sc, s, s + blen, &k, &base, if al.contains(&k) { "ctx" } else { "rx" }, "honorific");
                 } else if (cap || bare) && !a.hon_stop.contains(&k) && !a.takvim.contains(&k) && !a.hon_org.full_s(&nk) {
