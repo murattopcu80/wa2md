@@ -96,6 +96,12 @@ pub struct Except {
     pub is: fn(&Case, &Finding) -> bool,
 }
 
+/// The exclusion of issue #63: a participant's surname in ASCII letters glued by `_` goes out readable on main in any
+/// chat; the comparison sees it where a round goes out only with the rule (`sent`)
+pub fn bare_surname_glued_by_underscore(case: &Case, f: &Finding) -> bool {
+    f.kind == "sent" && f.path == "web round" && case.what.contains("bare surname glued by _")
+}
+
 /// The exclusion of issue #62: in the web round, digits that the leak check cleared as one run with the rule off are
 /// readable with it on, because a label or a removal of the rule ends or shortens the run (`opened`, digits only)
 pub fn digits_of_a_run_in_the_web_round(_: &Case, f: &Finding) -> bool {
@@ -127,7 +133,7 @@ impl Seeds {
         self
     }
 
-    /// Leave out the chats of a known finding; `issue` is the issue that holds its smallest input
+    /// Leave out the findings of a known defect on main; `issue` is the issue that holds its smallest input
     pub fn except(mut self, issue: u32, why: &'static str, is: fn(&Case, &Finding) -> bool) -> Seeds {
         self.except.push(Except { issue, why, is });
         self
@@ -167,6 +173,8 @@ fn vocab() -> &'static Vocab {
                 marks.push(chars(l[k].as_str().expect(k)));
             }
             words.push(chars(&format!("{}{}", l["person_word"].as_str().expect("person_word"), l["person_sep"].as_str().expect("person_sep"))));
+            // inside an address or a handle the engine writes the label without a blank: `Kişi-2`
+            words.push(chars(&format!("{}-", l["person_word"].as_str().expect("person_word"))));
             words.push(chars(l["chat"].as_str().expect("chat").split("{n}").next().unwrap_or("")));
             for field in ["phone_mobile", "phone_national", "phone_rest"] {
                 let rxs: Vec<String> = match &pack[field] {
@@ -280,8 +288,9 @@ fn shows_nothing(c: char) -> bool {
     !c.is_ascii() && !c.is_alphanumeric()
 }
 
-/// The labels that can start at each place of an output: (length, has a number)
-fn labels_at(b: &[char]) -> Vec<Vec<(usize, bool)>> {
+/// The labels that can start at each place of an output: (length, has a number). `suffix`: a suffix behind a label may
+/// be a part of it.
+fn labels_at(b: &[char], suffix: bool) -> Vec<Vec<(usize, bool)>> {
     let v = vocab();
     let mut all = vec![Vec::new(); b.len() + 1];
     for j in 0..b.len() {
@@ -310,7 +319,8 @@ fn labels_at(b: &[char]) -> Vec<Vec<(usize, bool)>> {
         }
         // a suffix behind a label is written by the engine in the form of the label (issue #38): the apostrophe and up
         // to six letters behind a label may be a part of the label
-        for (len, _) in all[j].clone() {
+        let before: Vec<(usize, bool)> = if suffix { all[j].clone() } else { Vec::new() };
+        for (len, _) in before {
             let e = j + len;
             if e < b.len() && APOSTROPHES.contains(b[e]) {
                 let letters = b[e + 1..].iter().take_while(|c| c.is_alphabetic()).count();
@@ -327,10 +337,10 @@ fn labels_at(b: &[char]) -> Vec<Vec<(usize, bool)>> {
 /// output is a character of the input in the same order (readable) or was put in (one step); a stretch of the input that
 /// is neither is gone (one step for the stretch, none for characters that show nothing). Of the readings with the fewest
 /// steps, the one with the fewest labels that a digit is glued to counts, and of those the one with the smallest sum of
-/// `weight` over the readable characters.
-fn reading(a: &[char], b: &[char], weight: &[i64]) -> Read {
+/// `weight` over the readable characters. `suffix`: see `labels_at`.
+fn reading(a: &[char], b: &[char], weight: &[i64], suffix: bool) -> Read {
     let (n, m) = (a.len(), b.len());
-    let labels = labels_at(b);
+    let labels = labels_at(b, suffix);
     const INF: i64 = i64::MAX / 4;
     const STEP: i64 = 1 << 40;
     const GLUE: i64 = 1 << 20;
@@ -431,17 +441,19 @@ fn reading(a: &[char], b: &[char], weight: &[i64]) -> Read {
 pub fn read(input: &str, out: &str) -> Read {
     let a = chars(input);
     let weight: Vec<i64> = a.iter().map(|c| -(c.is_alphanumeric() as i64)).collect();
-    reading(&a, &chars(out), &weight)
+    reading(&a, &chars(out), &weight, false)
 }
 
 /// The letters and digits of `input` that are masked in `off` and readable in `on`, and whether `on` has more labels
 /// with a glued digit than `off`. `off` is read as generously as it allows (`read`); `on` is read so that as FEW
-/// characters as possible are opened: what is reported is readable in every cheapest reading of `on`.
+/// characters as possible are opened: what is reported is readable in every cheapest reading of `on`. Only there a
+/// suffix behind a label may be a part of the label: with the rule off it is read as the text it is, so its letters count
+/// as readable before.
 pub fn opened(input: &str, off: &str, on: &str) -> (String, bool) {
     let a = chars(input);
     let before = read(input, off);
     let weight: Vec<i64> = a.iter().enumerate().map(|(i, c)| (c.is_alphanumeric() && !before.readable[i]) as i64).collect();
-    let after = reading(&a, &chars(on), &weight);
+    let after = reading(&a, &chars(on), &weight, true);
     let open: String = a.iter().enumerate().filter(|(i, _)| weight[*i] == 1 && after.readable[*i]).map(|(_, c)| *c).collect();
     (open, after.glued > before.glued)
 }

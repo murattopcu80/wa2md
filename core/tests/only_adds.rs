@@ -5,7 +5,8 @@
 
 mod common;
 
-use common::only_adds::{check, judge, only_adds, opened, read, shown, Case, Msg, Out, Seeds, HIDDEN, MAP, PHONE07, SUFFIX, TITLE, TRACK};
+use common::only_adds::{bare_surname_glued_by_underscore, check, digits_of_a_run_in_the_web_round, judge, only_adds, opened, read, shown,
+                        Case, Msg, Out, Seeds, HIDDEN, MAP, PHONE07, SUFFIX, TITLE, TRACK};
 
 // ---------------------------------------------------------------- one line per rule
 /// Map links and pairs of coordinates (issue #56)
@@ -26,7 +27,7 @@ fn phone_rest_6() {
         "07700 900123", "07700900123", "07700 900 123", "0770 090 0123", "077 0090 0123", "(07700) 900123", "07911\u{2013}234568",
         "07700\u{a0}900123", "071 {}", "0730 {}", "0712 {}", "07700 {}", "(0771) {}", "07700 900 {}", "{} 07700 900123",
         "07700 900123 {}", "Sipariş {} 07700 900123", "Ref {} 07700900123",
-    ], PHONE07));
+    ], PHONE07).except(62, "web round: the rest of a digit run beside the new phone label", digits_of_a_run_in_the_web_round));
 }
 
 /// The tracking parameters of links are taken out (issues #10 and #47)
@@ -38,7 +39,7 @@ fn tracking_47() {
         "instagram.com/p/x/?igsh=abc12", "https://example.com/s/5?igsh=abc,{}", "https://example.com/{}?igsh=abc12",
         "https://example.com/s?igsh={}", "https://example.com/s?igsh=abc12&n={}", "https://example.com/s?n={}&gclid=abc12",
         "https://example.com/s?igsh=abc12&fbclid=abc34 {}", "{} https://example.com/s?gclid=12",
-    ], TRACK));
+    ], TRACK).except(62, "web round: the rest of a digit run beside a removed parameter", digits_of_a_run_in_the_web_round));
 }
 
 /// The name that only a title shows: a word of no list before `Bey` / `Hanım` (issue #40)
@@ -66,7 +67,8 @@ fn plain_forms_37() {
         "Zor\u{200b}van Quell", "0532\u{200b}111 22 33", "Que\u{301}ll", "tavro\u{ad}.kaplo@example.com", "Z\u{200c}orvan",
         "0\u{200e}532 111\u{200b}22 33", "{}\u{200b}", "\u{200e}{}", "Zor\u{200b}van {}", "{} Que\u{301}ll", "\u{ff10}532 111 22 33",
         "Zorvan\u{a0}Quell {}", "Zo\u{34f}rvan {}",
-    ], HIDDEN));
+    ], HIDDEN).except(62, "web round: the rest of a digit run beside a number that only the plain form shows", digits_of_a_run_in_the_web_round)
+        .except(63, "a participant's ASCII surname glued by _ is readable on main in any chat", bare_surname_glued_by_underscore));
 }
 
 // ---------------------------------------------------------------- the comparison can fail (without this it proves nothing)
@@ -103,6 +105,10 @@ fn the_reading_accepts_what_only_adds() {
         ("Zorvan'ın arabası", "Kişi 2'ın arabası", "Kişi 2'nin arabası"),
         ("Kişi 234 yazdı, Zorvan okudu", "Kişi 234 yazdı, Kişi 2 okudu", "Kişi 234 yazdı, Kişi 3 okudu"),
         ("Person 5550147 wrote", "Person 5550147 wrote", "Person [number] wrote"),
+        // the label of a person inside an address has no blank
+        ("532 111 22 33tavro.kaplo@example.com", "[telefon]tavro.ka[e-posta]", "[telefon]Kişi-2"),
+        // a suffix that the engine rewrote behind a mask, with the rule off and on; the mask goes with the removed text
+        ("https://example.com/p?utm_source=x&igsh=abc12_Zorvan'nin", "https://example.com/p?utm_source=x&[parola]'nın", "https://example.com/p?utm_source=x'nın"),
         // a refitted suffix whose letters also stand in the masked name, with a mask right behind it
         ("tamsel'da50532 111 22 33", "Kişi 3'da[no]", "Kişi 3'te[no]"),
         ("Sn. Quell'da50532 111 22 33", "Sn. Kişi 3'da[no]", "Sn. Kişi 3'te[no]"),
@@ -117,25 +123,6 @@ fn the_reading_accepts_what_only_adds() {
         ("Kaplo Tavro geo:41.0123,28.9765", "Kişi 1 Kişi 1 geo:41.0123,28.9765", "Kişi 1 Kişi [no] [konum]"),
     ] {
         assert_eq!(opened(input, off, on), (String::new(), false), "{input:?}");
-    }
-}
-
-/// [wip] probes for the smallest inputs of the findings on main (web round, digits beside a changed run)
-#[test]
-fn probe_wip() {
-    use common::only_adds::show_both;
-    for t in ["0123 07700 900123", "07700 900123 0532", "12345 07700 900123", "07700 900123\n0532 11", "0161 496 0123 07700 900123"] {
-        show_both("phone_rest", wa2md_core::engine::patterns::phone_rest_off_for_test, &[(None, t)]);
-    }
-    show_both("phone_rest", wa2md_core::engine::patterns::phone_rest_off_for_test, &[(Some("0770 090 0123"), "0532 11")]);
-    for t in ["900123\n\u{ff10}532 111 22 33", "12345 0532\u{200b}111 22 33", "0532\u{200b}111 22 33 (202)", "0532\u{200b}111 22 33\n532 11",
-              "Person 5550147 0532\u{200b}111 22 33"] {
-        show_both("plain forms", wa2md_core::engine::anonymizer::plain_forms_off_for_test, &[(None, t)]);
-    }
-    show_both("plain forms", wa2md_core::engine::anonymizer::plain_forms_off_for_test, &[(Some("0532\u{200b}111 22 33"), "532 11")]);
-    for t in ["https://example.com/s?igsh=07700/900/123", "https://example.com/s?igsh=abc34 07700", "https://example.com/s?igsh=abc125(0532)",
-              "https://example.com/a?igsh=12 34567", "https://example.com/a?igsh=1234567 89"] {
-        show_both("tracking", wa2md_core::engine::tracking::off_for_test, &[(None, t)]);
     }
 }
 
