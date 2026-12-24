@@ -196,9 +196,18 @@ that the engine shows without the rule. `Active::typed_surname` decides by the p
 suffix from other letters, which go with the name. Three guards keep "only taken out" true (review round 1):
 - The whole word goes, as the leak check of the tab round clears one: `plain::word` is the ONE definition of a word character
   (tab.rs uses it too), `plain::word_around` adds what the plain forms glue to it (look-alike letters). Text glued to the
-  surname by `_`, digits, marks or hidden characters would otherwise stay, readable, where the leak check cleared it before
-  (it no longer finds the name), and `Kişi 3` + `34` would read as another person. A word that starts before the surname
-  is not touched.
+  surname by `_`, marks or hidden characters would otherwise stay, readable, where the leak check cleared it before
+  (it no longer finds the name). A word that starts before the surname is not touched.
+- A word that holds a decimal digit, as written or in a plain form, is not touched (issue #65; the closure `whole`): the
+  surname stays as without the rule. Review round 1 let the digits go with the word, because a label that ends before
+  them reads as another person (`Kişi 3` + `34`); but glued digits can be the head of a digit run of the leak check
+  (`zorvanoğulları12 34567`, the rest also on the next line or under a quote: `DIGIT_RUN` crosses both), and with the head
+  in the label the rest was too short to be a run and stayed readable. A person label is no label of `digit_labels`, and
+  must not become one: `beside` would then clear digits beside every person label (the over-masking that the review of
+  #62 took out). So the rule gives way and the check is unchanged. The rule reads the masked text: digits that the
+  engine masked itself (a phone glued to the form behind a hidden character -> `demiroğullarından[telefon]`) are a label
+  of `digit_labels` by then, no digit of the word, and the form is taken as before. tests/surname_only_adds.rs has the class, the miss
+  (output equal to the rule off) and generated chats with glued digits and runs behind them.
 - A line with a link (`Active::link_lines`, the reading of `tracking`, as written and in plain form) is not touched at all,
   not only the link: the masked text does not tell where a link was (`https://<name>/s?igsh=abc-<name> <surname>`), a mask
   that grows over the end of a tracking value keeps the parameter, and a label with its blank inside a link ends the link

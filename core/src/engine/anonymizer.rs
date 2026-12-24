@@ -1706,9 +1706,14 @@ impl Anonymizer {
     /// the pass and teaches the engine nothing (`ctx_label` names this family only), so whatever is masked without the rule
     /// is masked with it: words are only taken out. Three things keep that true:
     /// - the WHOLE word goes (`plain::word_around`, the word of the tab round's leak check): what is glued to the surname by
-    ///   `_`, a digit, a mark, a hidden character or a look-alike letter goes with it, so no label ends before a digit and
-    ///   the leak check, which no longer sees the name, has nothing left to clear; a word that starts before the surname
-    ///   stays as it is;
+    ///   `_`, a mark, a hidden character or a look-alike letter goes with it, so the leak check, which no longer sees the
+    ///   name, has nothing left to clear; a word that starts before the surname stays as it is;
+    /// - a word that holds a decimal digit, as written or in a plain form (`yılmaz34`, `zorvanoğulları_12`, a digit behind
+    ///   a hidden character or written as a look-alike), is left alone (issue #65): the surname stays as it is without the
+    ///   rule. A label over the word took its digits out of the text, and when they were the head of a digit run that the
+    ///   leak check of the tab round clears (`zorvanoğulları12 34567`, the rest also on the next line or under a quote),
+    ///   the rest was too short to be a run and stayed readable. A label that ends before the digits instead would read
+    ///   as another person (`Kişi 3` + `34`). So no label of this rule stands where a digit stood or directly before one;
     /// - a line of `src` (the text of this pass as it came in) that holds a link stays as it is: a mask that reaches a
     ///   tracking value, or a label with its blank inside a link, would keep what `crate::engine::tracking` removes;
     /// - a piece of a word (`glued`) is not looked at;
@@ -1742,7 +1747,13 @@ impl Anonymizer {
                 return None;
             }
             let (x, y) = plain::word_around(&c, forms, st, st + len);
-            (x == st).then_some(y)
+            // issue #65: a word that holds a digit, as written or as read, is left alone
+            let digit = |s: &[char]| s.iter().any(|d| uni::is_decimal(*d));
+            let read = |p: &Plain| digit(&p.c[p.at.partition_point(|k| *k < st)..p.at.partition_point(|k| *k < y)]);
+            if x != st || digit(&c[st..y]) || forms.iter().any(|p| read(p)) {
+                return None;
+            }
+            Some(y)
         };
         let mut out: Vec<char> = Vec::with_capacity(c.len());
         let (mut i, mut changed) = (0, false);
