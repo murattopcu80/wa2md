@@ -1,0 +1,107 @@
+# Books added for a larger and more varied corpus (issue #13), read together with books_en.tsv.
+# Rule of choice: the 54 books are nearly all 19th-century novels, so the additions fill what they lack: fiction of
+# 1900-1929, plays, letters and diaries, non-fiction (biography, history, essays, household, travel) and science. Every
+# book is public domain in the United States, has an English text in Project Gutenberg and is a widely known work of its
+# kind; one e-text per work, at most three works of one author in a section; where the catalogue has several e-texts of
+# a title, the lowest ebook number that has a plain text (of a multi-volume work that is its first e-text).
+# Columns, tab-separated: ebook number, title, year or period of first publication.
+# Fiction, 1900-1929
+24	O Pioneers!	1913
+242	My Ántonia	1918
+2369	One of Ours	1922
+541	The Age of Innocence	1920
+284	The House of Mirth	1905
+4517	Ethan Frome	1911
+543	Main Street	1920
+1156	Babbitt	1922
+140	The Jungle	1906
+233	Sister Carrie: A Novel	1900
+416	Winesburg, Ohio: A Group of Tales of Ohio Small Town Life	1919
+805	This Side of Paradise	1920
+144	The Voyage Out	1915
+5670	Jacob's Room	1922
+217	Sons and Lovers	1913
+4240	Women in Love	1920
+2891	Howards End	1910
+2641	A Room with a View	1908
+61221	A passage to India	1924
+351	Of Human Bondage	1915
+2775	The Good Soldier	1915
+2021	Nostromo: A Tale of the Seaboard	1904
+1695	The Man Who Was Thursday: A Nightmare	1907
+863	The Mysterious Affair at Styles	1920
+1155	The Secret Adversary	1922
+558	The Thirty-Nine Steps	1915
+8164	My man Jeeves	1919
+59254	The Inimitable Jeeves	1923
+289	The Wind in the Willows	1908
+113	The Secret Garden	1911
+157	Daddy-Long-Legs	1912
+910	White Fang	1906
+67138	The Sun Also Rises	1926
+75201	A farewell to arms	1929
+75170	The sound and the fury	1929
+# Plays
+3825	Pygmalion	1913
+3328	Man and Superman: A Comedy and a Philosophy	1903
+3790	Major Barbara	1905
+885	An ideal husband	1895
+790	Lady Windermere's Fan	1892
+383	She Stoops to Conquer; Or, The Mistakes of a Night: A Comedy	1773
+1929	The School for Scandal	1777
+1240	The Playboy of the Western World: A Comedy in Three Acts	1907
+4015	The Hairy Ape	1922
+58569	Beyond the Horizon	1920
+10623	Plays	1916
+2908	Strife: A Drama in Three Acts	1909
+3490	The Admirable Crichton	1902
+7310	Mr. Pim Passes By: A Comedy in Three Acts	1920
+60167	Three Plays	1922
+2542	A Doll's House : a play	1879
+7986	Plays by Anton Chekhov, Second Series	1916
+# Letters and diaries
+35698	Letters of John Keats to His Family and Friends	19th c.
+622	The Letters of Robert Louis Stevenson — Volume 1	19th c.
+6467	Letters to His Children	20th c.
+4206	The Letters of Franklin K. Lane, Personal and Political	20th c.
+16623	Letters of a Woman Homesteader	1913
+42078	The Letters of Jane Austen Selected from the compilation of her great ...	19th c.
+3351	Letters to His Son, 1746-47 On the Fine Art of Becoming a Man of the ...	18th c.
+3331	The Diary of Samuel Pepys	17th c.
+3529	Letters Written During a Short Residence in Sweden, Norway, and ...	18th c.
+# Non-fiction
+408	The Souls of Black Folk	1903
+2376	Up from Slavery: An Autobiography	1901
+2397	The Story of My Life With her letters (1887-1901) and a supplementary ...	1903
+15776	The Economic Consequences of the Peace	1919
+2044	The Education of Henry Adams	1907
+2447	Eminent Victorians	1919
+14314	Etiquette	1922
+130	Orthodoxy	1908
+8092	Tremendous Trifles	1909
+1325	Twenty Years at Hull House; with Autobiographical Notes	1910
+3335	Theodore Roosevelt: An Autobiography	1913
+14363	The Worst Journey in the World: Antarctic, 1910-1913	1922
+5199	South: The Story of Shackleton's Last Expedition, 1914-1917	1919
+45368	The Outline of History: Being a Plain History of Life and Mankind	1920
+2274	How to Live on 24 Hours a Day	1910
+34901	On Liberty	1859
+23	Narrative of the Life of Frederick Douglass, an American Slave	1845
+20203	Autobiography of Benjamin Franklin	1791
+10136	The Book of Household Management	1861
+2944	Essays — First Series	1841
+76911	Good-bye to all that	1929
+# Science
+1228	On the Origin of Species By Means of Natural Selection Or, the ...	1859
+944	The Voyage of the Beagle	1839
+30155	Relativity : the Special and General Theory	1916
+37423	How We Think	1910
+852	Democracy and Education: An Introduction to the Philosophy of ...	1916
+57628	The Principles of Psychology, Volume 1 (of 2)	1890
+38219	A General Introduction to Psychoanalysis	1920
+15489	Dream Psychology: Psychoanalysis for Beginners	1920
+14474	The Chemical History of a Candle	1860
+5827	The Problems of Philosophy	1912
+12439	Notes on Nursing: What It Is, and What It Is Not	1859
+3422	The Life of the Fly; With Which are Interspersed Some Chapters of ...	1915
+6435	The Principles of Scientific Management	1911

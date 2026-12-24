@@ -1,9 +1,27 @@
 #!/usr/bin/env python3
 """Builds the ordinary-word lists adlar/en-common.txt and adlar/tr-common.txt of the language packs (issue #2).
 
-Standard library only; reproducible from the downloaded source files (nothing is fetched by this script):
-    python tools/build_common_lists.py --lexemes-en lex_en.csv --corpus pg_dir --given adlar/en-given.txt \\
+Standard library only. Two steps, the inputs kept in a directory outside the repository:
+    python tools/build_common_lists.py --books tools/books_en.tsv --fetch INPUTS [--record]
+    python tools/build_common_lists.py --books tools/books_en.tsv --corpus INPUTS --given adlar/en-given.txt \\
         adlar/en-given-more.txt adlar/tr-adlar.txt --out adlar
+
+--fetch downloads the listed books and the Wikidata lemmas (a file that is already in INPUTS is not asked for again)
+and reports every input that is not the one recorded in --sums (changed or new). Only with --record it writes the
+sha256 of every input, with the retrieval date, into that tracked file. The build reads only the listed books,
+reports every input whose sha256 differs from the record, and writes the same bytes for the same inputs. Books come
+from a mirror (MIRROR), not from the www.gutenberg.org website, which is for human readers only
+(https://www.gutenberg.org/policy/robot_access.html), with a pause of PAUSE seconds between requests.
+
+The corpus. The committed en-common.txt was built from the 54 books of tools/books_en.tsv: widely read e-texts of
+Project Gutenberg, nearly all of them 19th and early 20th century fiction (why these 54 was not written down at the
+time, issue #13). They are free to use, anybody can download the same ones, and only the number of books a word occurs
+in is taken from them. tools/books_en_more.tsv adds works of 1900-1929, plays, letters, non-fiction and science by the
+rule written in that file, so that the DOC_SHARE_MIN bound depends less on one kind of book; give both files to
+--books for that corpus. The texts are not in the repository (tens of megabytes). Gutenberg corrects its e-texts and
+Wikidata Lexemes change daily, and no old state of either is served: the inputs of 2026-11-20 cannot be downloaded
+again, and the record in --sums only tells that an input is no longer the one that was used (a download of
+2026-12-24 still gave the same 8119 words from the 54 books).
 
 Everything the lists are built from is CC0, public domain or this repository's own work (MIT):
   * Wikidata Lexemes (CC0 1.0), English lemmas with their lexical category (QUERY_LEXEMES below; CSV columns lem,c).
@@ -37,15 +55,29 @@ are not the basis of the Turkish list.
 import argparse
 import csv
 import datetime
+import hashlib
 import os
 import re
+import sys
+import time
 import unicodedata
+import urllib.error
+import urllib.parse
+import urllib.request
 
 QUERY_LEXEMES = ('SELECT DISTINCT ?lem ?c WHERE { ?l dct:language wd:Q1860; wikibase:lemma ?lem; '
                  'wikibase:lexicalCategory ?c }')
 PROPER_NOUN = "Q147276"             # lexical category "proper noun": never an ordinary word
 DOC_SHARE_MIN = 0.30                # a word must occur in lower case in at least this share of the corpus books
 MIN_LETTERS = 2
+MIRROR = "https://mirror.cs.odu.edu/gutenberg-epub/{0}/pg{0}.txt"   # a mirror listed in gutenberg.org/MIRRORS.ALL
+SPARQL = "https://query.wikidata.org/sparql?" + urllib.parse.urlencode({"query": QUERY_LEXEMES})
+HOSTS = {urllib.parse.urlsplit(u).hostname for u in (MIRROR, SPARQL)}   # a redirect may not leave these, or https
+START = re.compile(r"\*\*\* ?START OF (?:THE|THIS) PROJECT GUTENBERG EBOOK[^\n]*\n")
+LEXEMES_FILE = "lexemes-en.csv"
+USER_AGENT = "wa2md-list-builder/1.0"
+PAUSE = 2.0                         # seconds between two requests
+SUMS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "common_inputs.sha256")
 
 # closed-class words (pronouns, determiners, prepositions, conjunctions, auxiliaries, particles, greetings) and
 # very common chat words; the Wikidata lemma list is thin for these
@@ -87,7 +119,7 @@ FORMS_EN = set((
     "overcame overtaken overtook parlour pretence ran rang repaid rode sank sat seen shone shown shrank shrunk slept "
     "slid slung smouldering sprang sprung spun stood strewn strode strove sung swam swore swung threw told took trod "
     "trodden undergone undertaken undertook vigour went wept withdrew withheld women wore workmen wrote wrung").split())
-REJECT_EN = set("bade bethought bidden et etc forbade hast smote te un".split())
+REJECT_EN = set("bade bethought bidden co et etc forbade hast smote st te un".split())
 
 # Turkish ordinary words that are also tokens of the given-name dictionaries (see the module docstring)
 TR_WORDS = set((
@@ -115,17 +147,117 @@ def read_words(path):
 def book_text(path):
     with open(path, encoding="utf-8", errors="replace") as f:
         t = f.read()
-    a = re.search(r"\*\*\* ?START OF (?:THE|THIS) PROJECT GUTENBERG EBOOK[^\n]*\n", t)
+    a = START.search(t)
     b = re.search(r"\*\*\* ?END OF (?:THE|THIS) PROJECT GUTENBERG EBOOK", t)
     return t[a.end() if a else 0: b.start() if b else len(t)]
 
 
-def doc_freq(corpus_dir):
-    """word -> number of books in which it occurs in lower case; second value: number of books."""
-    df, books = {}, 0
-    for fn in sorted(os.listdir(corpus_dir)):
-        if not fn.endswith(".txt"):
+def read_books(paths):
+    """(ebook number, title, year or period) of the tab-separated list files, in their order."""
+    out, numbers = [], set()
+    for path in paths:
+        with open(path, encoding="utf-8") as f:
+            for ln in f:
+                if ln.startswith("#") or not ln.strip():
+                    continue
+                number, title, period = ln.rstrip("\n").split("\t")
+                if int(number) in numbers:
+                    raise SystemExit(f"book {number} is listed twice")
+                numbers.add(int(number))
+                out.append((int(number), title, period))
+    return out
+
+
+def book_file(number):
+    return f"pg{number}.txt"
+
+
+def read_sums(path):
+    """(retrieval date, {file name: sha256}) of the input record; ("", {}) when there is none."""
+    date, sums = "", {}
+    if os.path.exists(path):
+        with open(path, encoding="utf-8") as f:
+            for ln in f:
+                if ln.startswith("# retrieved: "):
+                    date = ln.split(": ", 1)[1].strip()
+                elif ln.strip() and not ln.startswith("#"):
+                    digest, name = ln.split()
+                    sums[name] = digest
+    return date, sums
+
+
+def sha256(path):
+    with open(path, "rb") as f:
+        return hashlib.sha256(f.read()).hexdigest()
+
+
+def compare(directory, names, sums):
+    """One message per input that is not the recorded one."""
+    out = []
+    for name in names:
+        if name not in sums:
+            out.append("not recorded: " + name)
+        elif sha256(os.path.join(directory, name)) != sums[name]:
+            out.append("changed: " + name)
+    return out
+
+
+class HostsOnly(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        target = urllib.parse.urlsplit(newurl)
+        if target.scheme != "https" or target.hostname not in HOSTS:
+            raise urllib.error.HTTPError(req.full_url, code, "redirect refused: " + newurl, headers, fp)
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+def fetch(books, directory, sums_path, retrieved, opener=None, sleep=time.sleep, record=False):
+    """Downloads what is missing in the directory and returns the messages about inputs that differ from the record.
+    Only with `record` the sha256 of every input is written into the record; new inputs are then no message."""
+    opener = opener or urllib.request.build_opener(HostsOnly).open
+    os.makedirs(directory, exist_ok=True)
+    wanted = [(LEXEMES_FILE, SPARQL)] + [(book_file(b[0]), MIRROR.format(b[0])) for b in books]
+    asked = False
+    for name, url in wanted:
+        path = os.path.join(directory, name)
+        if os.path.exists(path):
             continue
+        if asked:
+            sleep(PAUSE)
+        asked = True
+        request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Accept": "text/csv, text/plain"})
+        try:
+            with opener(request, timeout=180) as response:
+                data = response.read()
+        except OSError as e:
+            raise SystemExit(f"{name} could not be downloaded from {url}: {e}")
+        if name == LEXEMES_FILE:        # the query service returns the rows in no fixed order
+            rows = data.decode("utf-8").splitlines()
+            data = "".join(r + "\n" for r in rows[:1] + sorted(rows[1:])).encode("utf-8")
+        elif not START.search(data.decode("utf-8", "replace")):    # an error page, say
+            raise SystemExit(f"{name} from {url} has no Project Gutenberg START line: not saved")
+        with open(path + ".part", "wb") as f:
+            f.write(data)
+        os.replace(path + ".part", path)
+    date, sums = read_sums(sums_path)
+    names = [name for name, _ in wanted]
+    report = compare(directory, names, sums)
+    if not record:
+        return report
+    report = [m for m in report if m.startswith("changed: ")]
+    if asked or not date:
+        date = retrieved
+    sums.update((name, sha256(os.path.join(directory, name))) for name in names)
+    with open(sums_path, "w", encoding="utf-8", newline="\n") as f:
+        f.write("# Inputs of tools/build_common_lists.py (sha256, file name); written by its --fetch --record step.\n")
+        f.write(f"# retrieved: {date}\n")
+        f.write("".join(f"{sums[n]}  {n}\n" for n in sorted(sums)))
+    return report
+
+
+def doc_freq(corpus_dir, names):
+    """word -> number of the named books in which it occurs in lower case; second value: number of books."""
+    df, books = {}, 0
+    for fn in names:
         books += 1
         seen = set(re.findall(r"(?<![A-Za-z'’])[a-z]{%d,}(?![A-Za-z'’])" % MIN_LETTERS, book_text(os.path.join(corpus_dir, fn))))
         for w in seen:
@@ -184,7 +316,7 @@ def lemma_set(path):
 
 def english(args):
     lemmas = lemma_set(args.lexemes_en)
-    df, books = doc_freq(args.corpus)
+    df, books = doc_freq(args.corpus, [book_file(n) for n in args.numbers])
     need = max(1, -(-int(DOC_SHARE_MIN * 1000) * books // 1000))      # ceil(share * books)
     freq = {w for w, n in df.items() if n >= need}
     sel = {w for w in freq if w in FUNCTION_EN or stems(w) & lemmas}
@@ -207,8 +339,7 @@ def turkish(args):
 
 
 def write(path, title, lines, words):
-    today = datetime.date.today().isoformat()
-    head = [f"# {title}"] + [f"# {x}" for x in lines] + [f"# Built: {today} by tools/build_common_lists.py; entries: {len(words)}",
+    head = [f"# {title}"] + [f"# {x}" for x in lines] + [f"# Built by tools/build_common_lists.py; entries: {len(words)}",
                                                          "# Format: one word per line (lower case, accents folded); matching is case- and "
                                                          "accent-insensitive (wa2md._key)."]
     with open(path, "w", encoding="utf-8", newline="\n") as f:
@@ -217,20 +348,45 @@ def write(path, title, lines, words):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--lexemes-en", required=True, help="CSV (lem,c) of the Wikidata query QUERY_LEXEMES")
-    ap.add_argument("--corpus", required=True, help="directory of Project Gutenberg texts (*.txt)")
-    ap.add_argument("--given", nargs="+", required=True, help="given-name dictionaries (for the Turkish list)")
-    ap.add_argument("--out", required=True)
-    ap.add_argument("--retrieved", default="2026-11-20", help="retrieval date of the downloads")
-    ap.add_argument("--ids", default="", help="comma-separated Project Gutenberg ebook numbers of the corpus (for the header)")
+    ap.add_argument("--books", nargs="+", required=True, help="book list files (tools/books_en*.tsv)")
+    ap.add_argument("--fetch", metavar="DIR", help="download the inputs into DIR; no build")
+    ap.add_argument("--record", action="store_true", help="with --fetch: write the inputs' sha256 into --sums")
+    ap.add_argument("--sums", default=SUMS, help="record of the inputs' sha256")
+    ap.add_argument("--corpus", help="directory with the fetched inputs")
+    ap.add_argument("--lexemes-en", help="CSV (lem,c) of the query QUERY_LEXEMES; default: the one in --corpus")
+    ap.add_argument("--given", nargs="+", help="given-name dictionaries (for the Turkish list)")
+    ap.add_argument("--out")
+    ap.add_argument("--retrieved", help="retrieval date of the downloads; default: the one in --sums")
     args = ap.parse_args()
+    books_listed = read_books(args.books)
+    if args.fetch:
+        today = args.retrieved or datetime.date.today().isoformat()
+        for message in fetch(books_listed, args.fetch, args.sums, today, record=args.record):
+            print(message, file=sys.stderr)
+        print(f"{len(books_listed)} books and {LEXEMES_FILE} in {args.fetch}")
+        return
+    if not (args.corpus and args.given and args.out):
+        ap.error("a build needs --corpus, --given and --out")
+    args.numbers = [b[0] for b in books_listed]
+    missing = [book_file(n) for n in args.numbers if not os.path.exists(os.path.join(args.corpus, book_file(n)))]
+    if missing:
+        raise SystemExit(f"listed books that are not in {args.corpus}: {missing}")
+    args.lexemes_en = args.lexemes_en or os.path.join(args.corpus, LEXEMES_FILE)
+    date, sums = read_sums(args.sums)
+    args.retrieved = args.retrieved or date
+    if not args.retrieved:
+        ap.error("no retrieval date: run --fetch --record first or give --retrieved")
+    for message in compare(args.corpus, [book_file(n) for n in args.numbers], sums):
+        print(message, file=sys.stderr)
+    for message in compare(os.path.dirname(os.path.abspath(args.lexemes_en)), [os.path.basename(args.lexemes_en)], sums):
+        print(message, file=sys.stderr)
 
     en, books, need, nlem = english(args)
     write(os.path.join(args.out, "en-common.txt"), "Ordinary words of the 'en' language pack", [
         "Source: Wikidata Lexemes (CC0 1.0, https://www.wikidata.org/wiki/Wikidata:Licensing), English lemmas, retrieved "
         + args.retrieved + ", query:", " " + QUERY_LEXEMES,
         f"  combined with the lower-case word counts of {books} public-domain books of Project Gutenberg (https://www.gutenberg.org,",
-        "  numbers: " + args.ids + "), and a hand-reviewed list of this repository.",
+        "  numbers: " + ",".join(map(str, args.numbers)) + "), and a hand-reviewed list of this repository.",
         "Licence: CC0 1.0 / public domain for the sources; this list is compiled for this repository and distributed under",
         " the repository licence (MIT). No share-alike material is used.",
         f"Method: a word is listed when it occurs in lower case in at least {need} of the {books} books and is a lower-case",
