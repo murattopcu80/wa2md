@@ -597,23 +597,34 @@ struct ClearLabels<'a> {
     number: &'a str,
     email: &'a str,
     message: &'a str,
+    /// those of `name`, `group` and `number` that hold a name of the round as the check counts one (`[name]` beside a
+    /// participant `Nam`, `[title]` beside a title word `Title`): a find of a name typed without its marks gets `NEUTRAL`
+    held: Vec<&'a str>,
     /// the labels that stand where digits stood (`digit_labels`): digits that run on into one are a find (`LeakRx::beside`)
     digits: Vec<Vec<char>>,
 }
 
+/// The label without a word: what `clear_leaks` writes for a label the pack does not have, and (issue #63, review round
+/// 2) for a find of a name typed without its marks (`LeakInput::spelled`) when the label of the pack holds a name of
+/// the round (`ClearLabels::held`). The check as it was counts a name inside a label it wrote: `ask nguyen about it`
+/// beside the participants `Nam Nguyễn` and `Jan van den Berg` became `ask [name] about it` (`nam`), so the message was
+/// left out as `[hidden]` (`den`), so the round was refused, though without the reading it goes out. A find the check
+/// made before keeps its label and with it what follows from it (`Nguyễn_a` in that chat is refused as on main).
+const NEUTRAL: &str = "[-]";
+
 // combining marks and invisible characters belong to the word they stand in: the one definition, shared with the engine
 use crate::plain::word;
 
-/// The finds of the leak check in a text: (start, end, label)
-fn leak_spans<'a>(rx: &LeakRx, c: &[char], input: &LeakInput, form: Option<Form>, l: &ClearLabels<'a>) -> Vec<(usize, usize, &'a str)> {
-    let mut spans: Vec<(usize, usize, &'a str)> = rx.email.find_iter(c).iter().map(|m| (m.start(), m.end(), l.email)).collect();
+/// The finds of the leak check in a text: (start, end, label, is it a find of a name typed without its marks alone)
+fn leak_spans<'a>(rx: &LeakRx, c: &[char], input: &LeakInput, form: Option<Form>, l: &ClearLabels<'a>) -> Vec<(usize, usize, &'a str, bool)> {
+    let mut spans: Vec<(usize, usize, &'a str, bool)> = rx.email.find_iter(c).iter().map(|m| (m.start(), m.end(), l.email, false)).collect();
     // also the runs that begin behind the number of a person label (`unnumbered`): the same places, the label's digits apart
     let behind = unnumbered(c, &input.person).map_or(Vec::new(), |u| rx.finds(&u));
     for (a, b) in rx.finds(c).into_iter().chain(behind) {
         let d: String = c[a..b].iter().filter(|x| uni::is_decimal(**x)).collect();
         let n = d.chars().count();
         if n >= 10 || (n >= 7 && input.digits.iter().any(|x| d.contains(x.as_str()) || x.contains(d.as_str()))) {
-            spans.push((a, b, l.number));
+            spans.push((a, b, l.number, false));
         }
     }
     // `norm` can make several characters of one: `at[i]` = the character of the text that gave character i of its norm
@@ -644,7 +655,9 @@ fn leak_spans<'a>(rx: &LeakRx, c: &[char], input: &LeakInput, form: Option<Form>
                 b += 1;
             }
             let label = if t.chars().any(uni::is_decimal) && !t.chars().any(uni::is_alpha) { l.number } else if input.title.contains(t) || of_title { l.group } else { l.name };
-            spans.push((a, b, label));
+            // the label of a find of this reading must not put a name of the round into the text (`NEUTRAL`)
+            let label = if spelled && l.held.contains(&label) { NEUTRAL } else { label };
+            spans.push((a, b, label, spelled));
         }
     }
     spans
@@ -669,27 +682,28 @@ fn clear_texts(rx: &LeakRx, head: &str, texts: &mut [Option<String>], input: &Le
     let mut spans = leak_spans(rx, &c, input, None, l);
     // a piece in the time line alone is no find: nothing of it is in a text
     let texts_from = head.chars().count();
-    spans.extend(rx.beside(&c, &l.digits, input).into_iter().filter(|x| x.1 > texts_from).map(|(a, b)| (a, b, l.number)));
+    spans.extend(rx.beside(&c, &l.digits, input).into_iter().filter(|x| x.1 > texts_from).map(|(a, b)| (a, b, l.number, false)));
     for f in plain::FORMS {
         if let Some(p) = plain::plain(&c, f) {
-            spans.extend(leak_spans(rx, &p.c, input, Some(f), l).into_iter().map(|(a, b, label)| {
+            spans.extend(leak_spans(rx, &p.c, input, Some(f), l).into_iter().map(|(a, b, label, spelled)| {
                 let (a, b) = plain::origin(&c, &p, a, b);
-                (a, b, label)
+                (a, b, label, spelled)
             }));
         }
     }
-    // overlapping finds are one; its label is that of the longest
+    // overlapping finds are one; its label is that of the longest, and of two of one length that of the find the check
+    // made before it read a name typed without its marks (issue #63: such a word keeps the label it had)
     spans.sort_by_key(|s| (s.0, std::cmp::Reverse(s.1)));
-    let mut joined: Vec<(usize, usize, usize, &str)> = Vec::new();
-    for (a, b, label) in spans {
+    let mut joined: Vec<(usize, usize, usize, &str, bool)> = Vec::new();
+    for (a, b, label, spelled) in spans {
         match joined.last_mut() {
             Some(x) if a < x.1 => {
                 x.1 = x.1.max(b);
-                if b - a > x.2 {
-                    (x.2, x.3) = (b - a, label);
+                if b - a > x.2 || (b - a == x.2 && x.4 && !spelled) {
+                    (x.2, x.3, x.4) = (b - a, label, spelled);
                 }
             }
-            _ => joined.push((a, b, b - a, label)),
+            _ => joined.push((a, b, b - a, label, spelled)),
         }
     }
     for (t, (start, end)) in texts.iter_mut().zip(lines) {
@@ -698,7 +712,7 @@ fn clear_texts(rx: &LeakRx, head: &str, texts: &mut [Option<String>], input: &Le
             None => continue,
         };
         let (mut out, mut pos) = (String::new(), start);
-        for (from, to, _, label) in &joined {
+        for (from, to, _, label, _) in &joined {
             let (a, b) = ((*from).max(start), (*to).min(end));
             // a piece of a find that goes on in another text needs a label only when something readable is in it
             if a < b && ((a, b) == (*from, *to) || c[a..b].iter().any(|x| word(*x))) {
@@ -753,9 +767,12 @@ fn has_digit_label(m: &Value, labels: &[&str]) -> bool {
 fn clear_leaks(pack: &Pack, labels: &Value, chat: &mut Value, input: &LeakInput, found: bool) -> Result<(u64, u64), String> {
     let get = |k: &str| labels.get(k).and_then(|x| x.as_str());
     let marks = digit_labels(pack);
-    let l = ClearLabels { name: get("cleared_name").unwrap_or("[-]"), group: get("cleared_group").unwrap_or("[-]"),
-                          number: get("cleared_number").unwrap_or("[-]"), message: get("cleared_message").unwrap_or("[-]"),
-                          email: labels["masks"]["email"].as_str().unwrap_or("[-]"), digits: marks.iter().map(|x| cv(x)).collect() };
+    let mut l = ClearLabels { name: get("cleared_name").unwrap_or(NEUTRAL), group: get("cleared_group").unwrap_or(NEUTRAL),
+                          number: get("cleared_number").unwrap_or(NEUTRAL), message: get("cleared_message").unwrap_or(NEUTRAL),
+                          email: labels["masks"]["email"].as_str().unwrap_or(NEUTRAL), held: Vec::new(), digits: marks.iter().map(|x| cv(x)).collect() };
+    // a name of the round in a label, as `leak_count_in` counts one: a token, or in a text read in `Form::Bare` its bare letters
+    let names: Vec<String> = input.tokens.iter().chain(&input.bare).map(|t| norm(t)).collect();
+    l.held = [l.name, l.group, l.number].into_iter().filter(|x| names.iter().any(|t| count_sub(&norm(x), t) > 0)).collect();
     let rx = LeakRx::new()?;
     // a label that takes the place of a find can stand before the suffix of the word it replaced (issue #38)
     let shapes = pack.code().split('+').any(|x| x == "tr")
