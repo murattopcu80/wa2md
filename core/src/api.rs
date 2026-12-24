@@ -394,6 +394,8 @@ pub(crate) fn mask_chat_with(q: &Value, raw: bool) -> R {
         let (stats, review) = state(an);
         let r = json!({"code": an.code, "people": people, "msgs": out, "stats": stats,
                        "review_count": review.as_object().map_or(0, |o| o.len())});
+        let labels = an.label_count();
+        e.last_label_count = labels;
         if handle.is_none() {
             e.anons.remove(&id);
         }

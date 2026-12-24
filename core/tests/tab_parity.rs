@@ -37,6 +37,41 @@ fn without_additions(mut got: Value) -> Value {
     got
 }
 
+/// Issue #62 (deliberate difference from the recorded reader): the full round of a recorded chat without a hit may
+/// differ from the check alone in ONE way. In a message that holds a label in brackets, digits are replaced by the
+/// number label of the clearing step (the digits beside a label that stands for digits: `tab::digit_labels`); every
+/// other character of every text and every other field is as the check alone gives it, and no message is left out.
+fn only_digits_beside_a_label(check: &Value, full: &Value) -> bool {
+    const NUMBER: [&str; 2] = ["[no]", "[number]"];
+    if !(full["state"] == "new" && full["leak"] == 0 && full["cleared"].as_u64() > Some(0) && full["hidden"] == 0) {
+        return false;
+    }
+    let bare = |t: &str| NUMBER.iter().fold(t.to_string(), |t, l| t.replace(l, "")).chars().filter(|c| !c.is_ascii_digit()).collect::<String>();
+    let (mut a, mut b) = (check.clone(), full.clone());
+    if let Some(o) = b.as_object_mut() {
+        o.remove("cleared");
+        o.remove("hidden");
+    }
+    let (was, now) = (a["chat"]["msgs"].as_array_mut(), b["chat"]["msgs"].as_array_mut());
+    for (m, n) in was.into_iter().flatten().zip(now.into_iter().flatten()) {
+        if m == n {
+            continue;
+        }
+        // only a message with a label can change, and only by its digits
+        if !m["parts"].as_array().into_iter().flatten().any(|p| p[1].as_str().map_or(false, |t| t.contains('[') && t.contains(']'))) {
+            return false;
+        }
+        for (p, q) in m["parts"].as_array_mut().into_iter().flatten().zip(n["parts"].as_array_mut().into_iter().flatten()) {
+            if let (Some(x), Some(y)) = (p[1].as_str().map(|t| t.to_string()), q[1].as_str().map(|t| t.to_string())) {
+                if x != y && NUMBER.iter().any(|l| y.contains(l)) && bare(&x) == bare(&y) {
+                    q[1] = p[1].clone();
+                }
+            }
+        }
+    }
+    a == b
+}
+
 #[test]
 fn tab_parity() {
     // the recorded Markdown is older than the suffix rewrite (issue #38), which tests/suffix.rs and tab_options.rs cover
@@ -44,6 +79,7 @@ fn tab_parity() {
     let mut run = Run::new();
     let recs = records("tab.jsonl.gz");
     let (mut n, mut states) = (0usize, std::collections::BTreeMap::new());
+    let mut beside = 0usize;      // full rounds that differ from the check alone only by digits cleared beside a label
     let mut rendered: Vec<(usize, String, Value)> = Vec::new();   // record, expected Markdown, {lang, chat}
     for (idx, r) in recs.iter().enumerate() {
         if r["t"] != "tab" {
@@ -69,6 +105,9 @@ fn tab_parity() {
                     || full["state"] == "new" && full["leak"] == 0 && only_fixed;
                 run.diff(idx, "cleared or still refused", &json!(true), &json!(fine));
                 *states.entry(format!("leak->{}", full["state"].as_str().unwrap_or("?"))).or_insert(0usize) += 1;
+            } else if check != full && only_digits_beside_a_label(&check, &full) {
+                // issue #62: the one allowed difference of a round without a hit
+                beside += 1;
             } else {
                 run.diff(idx, "full round", &check, &full);
             }
@@ -112,6 +151,7 @@ fn tab_parity() {
     }
     println!("tab parity: records={n} mismatches={} ({})", run.mismatches,
              states.iter().map(|(k, v)| format!("{k}={v}")).collect::<Vec<_>>().join(", "));
+    println!("tab parity: {beside} full rounds without a hit differ from the check alone only by digits cleared beside a label (#62)");
     println!("pyre max steps: {} (limit {}), max steps of a request: {}", wa2md_core::pyre::max_steps_seen(),
              wa2md_core::pyre::step_limit(), wa2md_core::pyre::max_request_steps_seen());
     // the replay cannot pass empty: the recorded file has 115 rounds, of every state
