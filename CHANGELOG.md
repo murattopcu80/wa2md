@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- Suffixes after a label (Turkish pack): `neler`, `nedir` and other forms of `ne` ("what") right after the apostrophe are no longer rewritten; a question after "his/her" (`'sinimi`, `'inimi`) now gives the same text for every name and stays the same when masked again; `de mi` written onto a case (`'yedemi`, `'adamı`) takes the form of the label instead of staying as typed, so it no longer shows how the hidden name ends ([#45](../../issues/45)).
 - WhatsApp Web collector: very long messages were saved without their end. They are now opened step by step, and those that stay cut are counted (`collect.cutRows`) and reported ([#53](../../issues/53)).
 - WhatsApp Web collector: of a picture that had just arrived, the rough preview was saved and counted as fetched. The collector now takes the picture itself, and one that does not get beyond its preview counts as missing ([#52](../../issues/52)).
 - `tab_round` with `attachments`: files that did not arrive ended the attempts for all kinds of attachments, now only for their own kind; and with `until_iso` files of newer messages, which the round does not return, are no longer fetched.
