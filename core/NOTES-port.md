@@ -250,10 +250,11 @@ that each is reported.
 
 **Known findings on main** (left out by a named filter in the call, each with its issue; remove the filter with the
 fix): #62 (web round: the rest of a digit run that the leak check cleared as one number is readable once `phone_rest`,
-the tracking removal or a plain form takes a part of the run; `digits_of_a_run_in_the_web_round`)
-and #64 (web round: the tracking removal takes the ASCII head of a name in capitals glued to a parameter value, the
-rest stays; `tail_of_a_name_behind_a_removed_parameter`). #63 is fixed (below): its filter is out of the call
-`plain_forms_37`.
+the tracking removal or a plain form takes a part of the run; `digits_of_a_run_in_the_web_round`),
+#64 (web round: the tracking removal takes the ASCII head of a name in capitals glued to a parameter value, the
+rest stays; `tail_of_a_name_behind_a_removed_parameter`) and #65 (web round: the surname rule takes the digits glued to
+a surname, the rest of the number stays; `digits_behind_a_surname_with_glued_digits`). #63 is fixed ("A name typed
+without its marks" below): its filter is out of the call `plain_forms_37`.
 A filter leaves out findings, not chats: every other finding of the same chat still counts.
 
 ## Surnames as they are typed (issue #58)
