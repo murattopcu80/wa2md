@@ -55,6 +55,9 @@ text `wa2md core: regex step limit exceeded` and emits no chat and no media.
   A "no" costs one step and stands for the failed sub-match; results do not depend on it
   (`prefilters_change_no_result` compares random patterns with and without). A text therefore takes fewer steps than
   before; the budgets are unchanged. The largest numbers below were measured before the prefilters.
+- The bit maps of the prefilters and classes (code points below 384) are put together from maps made once per instance
+  (`low_facts`), not by asking the Unicode tables for every code point of every pattern (issue #42): that was four fifths
+  of the building time of a chat's patterns. `low_maps_are_the_slow_answers` compares both ways.
 - Two budgets: one for a MATCH ATTEMPT and one for the whole REQUEST. `find_iter` and `sub` start a new attempt for
   every match and a request runs many patterns, so the steps of all its attempts are summed as well (plus the
   characters the start filter of a search skips); an attempt gets at most what is left of the request. Running out of
