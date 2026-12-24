@@ -221,7 +221,9 @@ fn words_after_a_label_are_no_suffix() {
     // what a chat writes right after an apostrophe or a label; `\'de`, `\'den`, `\'ye`, `\'in` are suffixes and not listed
     let words = ["dün", "dedi", "yedi", "ne", "ise", "idi", "iken", "imiş", "ile", "din", "cin", "cuma", "deniz", "diler", "dik",
                  "esin", "aydın", "nadir", "tin", "tüm", "tün", "yüz", "sen", "sam", "san", "sak", "takım", "cami",
-                 "ince", "insan", "müdür", "neyse", "sizin", "diye", "bey", "abi", "var", "yok", "gel", "git"];
+                 "ince", "insan", "müdür", "neyse", "sizin", "diye", "bey", "abi", "var", "yok", "gel", "git",
+                 // issue #45: the question word `ne` with its endings
+                 "neler", "nedir", "nedirler", "neydi", "neymiş", "neyim", "neyiz", "neyken", "nesin", "nesiniz", "NELER"];
     let mut table: Vec<(String, String)> = words.iter().flat_map(|w| {
         [6, 1].map(|n| format!("Kişi {n}'{w} bak"))
     }).map(|x| (x.clone(), x)).collect();
