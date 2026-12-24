@@ -69,6 +69,29 @@ former Python code and is not re-recorded (see `core/NOTES-port.md`).
 - Behaviour that the README documents changes together with the README (`README.md`, `README.tr.md` and the topic pages in `docs/` and `docs/tr/`).
 - The anonymizer's language-specific parts live in language packs (`wa2md_lang/`, issue #2); see [docs/language-packs.md](docs/language-packs.md) for the interface and how to add a language. Please talk to the maintainers in that issue before a large change to the detection code.
 
+## Releasing (PyPI)
+
+Nothing has been published yet. CI builds the sdist and the wheel on every push and checks them (`twine check --strict`,
+`tools/check_dist.py`); no workflow uploads anything. The same check by hand, in a clean checkout:
+
+```
+python -m pip install build twine
+python -m build
+python -m twine check --strict dist/*
+python tools/check_dist.py dist
+```
+
+Steps that a maintainer has to do in person before the first release (they need their own sign-in):
+
+1. Create a PyPI account and turn on two-factor authentication.
+2. In the account's "Publishing" page add a pending trusted publisher: project `wa2md`, owner `murattopcu80`,
+   repository `wa2md`, workflow `release.yml`, environment `pypi`. A pending publisher does not reserve the name.
+3. In the GitHub repository create the environment `pypi` with a required reviewer.
+
+Then, in a pull request: add `.github/workflows/release.yml` (builds as above and uploads with the trusted publisher, no
+token stored), set the version in `wa2md.__version__`, move the CHANGELOG entries under it, and change the install
+instructions in both READMEs ("Nothing is published to PyPI").
+
 ## Commit style
 
 Use [Conventional Commits](https://www.conventionalcommits.org/): `type(scope): summary`, for example `fix(anonymize): mask a number written with thin spaces` or `docs: explain --review-dir`. Types in use: `feat`, `fix`, `docs`, `test`, `refactor`, `chore`, `ci`. Write the message in English, one logical change per commit, and reference the issue (`refs #12` or `closes #12`).
