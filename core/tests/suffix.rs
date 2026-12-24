@@ -221,7 +221,9 @@ fn words_after_a_label_are_no_suffix() {
     // what a chat writes right after an apostrophe or a label; `\'de`, `\'den`, `\'ye`, `\'in` are suffixes and not listed
     let words = ["dün", "dedi", "yedi", "ne", "ise", "idi", "iken", "imiş", "ile", "din", "cin", "cuma", "deniz", "diler", "dik",
                  "esin", "aydın", "nadir", "tin", "tüm", "tün", "yüz", "sen", "sam", "san", "sak", "takım", "cami",
-                 "ince", "insan", "müdür", "neyse", "sizin", "diye", "bey", "abi", "var", "yok", "gel", "git"];
+                 "ince", "insan", "müdür", "neyse", "sizin", "diye", "bey", "abi", "var", "yok", "gel", "git",
+                 // issue #45: the question word `ne` with its endings
+                 "neler", "nedir", "nedirler", "neydi", "neymiş", "neyim", "neyiz", "neyken", "nesin", "nesiniz", "NELER"];
     let mut table: Vec<(String, String)> = words.iter().flat_map(|w| {
         [6, 1].map(|n| format!("Kişi {n}'{w} bak"))
     }).map(|x| (x.clone(), x)).collect();
@@ -235,6 +237,26 @@ fn words_after_a_label_are_no_suffix() {
     let got = mask("Xandor Vexlar", &["Xandor 'dün geldim' dedi", "Xandor\u{200b}dün geldi", "05001112233dedi", "Xandor'ise",
                                       "Xandor'dedi"]);
     assert_eq!(got, ["Kişi 1 'dün geldim' dedi", "Kişi 1\u{200b}dün geldi", "[telefon]dedi", "Kişi 1'ise", "Kişi 1'dedi"]);
+}
+
+/// Issue #45: a third person possessive before the question word. After a name that ends in a vowel (`'sinimi`) or in a
+/// consonant (`'inimi`) the same stands after the label, and masking the result again changes nothing
+#[test]
+fn a_third_possessive_before_the_question_word() {
+    // (as typed after a vowel, after a consonant, after `Kişi 1`, after `Kişi 6`)
+    let forms = [("sinimi", "inimi", "mi", "mı"), ("sunumu", "unumu", "mi", "mı"), ("nimi", "inimi", "mi", "mı"),
+                 ("sinimiydi", "inimiydi", "miydi", "mıydı"), ("SİNİMİ", "İNİMİ", "Mİ", "MI"),
+                 ("lerinimi", "larınımı", "lerimi", "larımı")];
+    let mut table = Vec::new();
+    for (vowel, consonant, one, six) in forms {
+        for typed in [vowel, consonant] {
+            table.push((format!("Kişi 1'{typed} sor"), format!("Kişi 1'{one} sor")));
+            table.push((format!("Kişi 6'{typed} sor"), format!("Kişi 6'{six} sor")));
+        }
+    }
+    check(&table.iter().map(|x| (x.0.as_str(), x.1.as_str())).collect::<Vec<_>>());
+    let once = turkish(&table.iter().map(|x| x.0.as_str()).collect::<Vec<_>>());
+    assert_eq!(turkish(&once.iter().map(|x| x.as_str()).collect::<Vec<_>>()), once);
 }
 
 /// Chains that 9a8ff71 left as typed: capitals with a plain `I`, "I am", the question, `-ceğiz`, other apostrophes, `-`
@@ -272,5 +294,15 @@ fn no_suffix_is_left_over() {
         ("Kişi 3'talar", "Kişi 3'teler"),
         ("Kişi 6'yede", "Kişi 6'yada"),
         ("Kişi 1'ada", "Kişi 1'ede"),
+        // issue #45: ... too? After a vowel `'yedemi`, after a consonant `'adamı`
+        ("Kişi 6'yedemi", "Kişi 6'yadamı"),
+        ("Kişi 1'adamı", "Kişi 1'edemi"),
+        ("Kişi 3'ıdamı", "Kişi 3'üdemi"),
+        ("Kişi 6'dendemi", "Kişi 6'dandamı"),
+        ("Kişi 1'ADAMI", "Kişi 1'EDEMİ"),
+        // words that only begin like it
+        ("Kişi 1'adam", "Kişi 1'adam"),
+        ("Kişi 1'adamım", "Kişi 1'adamım"),
+        ("Kişi 1'adamlar", "Kişi 1'adamlar"),
     ]);
 }

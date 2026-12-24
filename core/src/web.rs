@@ -15,6 +15,10 @@ use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use unicode_normalization::UnicodeNormalization;
 
+/// A message may stand a few minutes before the one above it (it arrived late). A step back of this many minutes or more is
+/// not that: among stamped rows they are out of order (tab.rs), below the last dated row a new day began (`resolve_days`).
+pub const MAX_STEP_BACK: i64 = 60;
+
 const DATE: &str = r"(\d{1,2})[./](\d{1,2})[./](\d{2,4})";
 
 // ---------------------------------------------------------------- dates (datetime.date / datetime.datetime)
@@ -382,6 +386,15 @@ impl Web {
 
     /// `resolve_when`: (date, (hour, minute)) of every row
     pub fn resolve_when(&self, rows: &[Value], today: Date) -> Result<Vec<(Option<Date>, Option<(i64, i64)>)>, String> {
+        Ok(self.resolve_days(rows, today)?.0)
+    }
+
+    /// `resolve_when`, and for every message whose day the page did not prove the oldest and the newest day it can stand on
+    /// (issue #55; None: proved, or a row above all dated ones, which can only be older): without a stamp and a day heading,
+    /// between rows of different days or below the last dated one; or below the last stamped one under a heading of an
+    /// earlier day than today where the clock went back (the heading may be the one of the day before).
+    #[allow(clippy::type_complexity)]
+    pub fn resolve_days(&self, rows: &[Value], today: Date) -> Result<(Vec<(Option<Date>, Option<(i64, i64)>)>, Vec<Option<(Date, Date)>>), String> {
         let pres: Vec<Option<(Raw7, String)>> = rows.iter().map(|r| tstr(r, "stamp").and_then(|s| self.parse_pre_plain(s))).collect();
         let mut cache: HashMap<String, Option<Div>> = HashMap::new();
         let mut divs = Vec::with_capacity(rows.len());
@@ -441,18 +454,56 @@ impl Web {
                 last = Some((d, out[i].1));
             }
         }
+        let mut unsure = vec![None; n];
+        let last_stamped = pres.iter().rposition(|p| p.is_some());
+        // Below the last dated row nothing says that the day changed but the clock: it is compared with the newest time of
+        // the day above, which may itself come from here. A small step back is a message that came late.
+        let mut above: Option<(Date, Option<(i64, i64)>)> = None;
+        let step = |above: Option<(Date, Option<(i64, i64)>)>, d: Date, hm: Option<(i64, i64)>| {
+            Some((d, hm.max(above.filter(|a| a.0 == d).and_then(|a| a.1))))
+        };
+        let mut doubted = None;     // the day of a heading that the clock contradicted: it dates the rows below too
         for i in 0..n {
-            if out[i].0.is_some() {
+            let (p, q) = (prev[i], nxt[i]);
+            let message = rows[i].get("system").map_or(true, |x| x.is_null()) && !truthy(rows[i].get("unread").unwrap_or(&Value::Null));
+            let back = match (above, out[i].1) {
+                (Some((_, Some((ah, am)))), Some((h, m))) => (ah * 60 + am) - (h * 60 + m),
+                _ => 0,
+            };
+            if let Some(d) = out[i].0 {
+                if message && last_stamped.map_or(true, |l| i > l) && d < today {
+                    if doubted == Some(d) || (back > 0 && above.map_or(false, |a| a.0 == d)) {
+                        doubted = Some(d);
+                        unsure[i] = Some((d, today));
+                    }
+                }
+                above = step(above, d, out[i].1);
                 continue;
             }
-            let (p, q) = (prev[i], nxt[i]);
+            if let (Some((ad, _)), None) = (above, q) {
+                let d = if back >= MAX_STEP_BACK && ad < today { today } else { ad };
+                if let (true, Some((pd, _))) = (message && p.map_or(false, |x| x.0 < today), p) {
+                    unsure[i] = Some((pd, today));      // the last proved day: the row above may be a guess of its own
+                }
+                out[i].0 = Some(d);
+                above = step(above, d, out[i].1);
+                continue;
+            }
+            if let (true, Some((pd, _)), Some((qd, _))) = (message, p, q) {
+                if pd != qd {
+                    unsure[i] = Some((pd.min(qd), pd.max(qd)));
+                }
+            }
             out[i].0 = match (p, q, out[i].1) {
                 // the clock went backwards: the day changed
                 (Some((pd, Some(phm))), Some((qd, _)), Some(hm)) if pd != qd && hm < phm => Some(qd),
                 _ => p.or(q).map(|x| x.0),
             };
+            if let Some(d) = out[i].0 {
+                above = step(above, d, out[i].1);
+            }
         }
-        Ok(out)
+        Ok((out, unsure))
     }
 
     /// `short_id`
@@ -663,6 +714,7 @@ pub fn op(e: &mut Engine, q: &Value) -> Result<Value, String> {
         "doc_name" => json!(w.doc_name(&s0)),
         "resolve_when" => json!(w.resolve_when(&rows(0), today(1)?)?.iter()
             .map(|(d, hm)| json!([d.map(|d| d.iso()), hm.map(|(h, m)| json!([h, m]))])).collect::<Vec<_>>()),
+        "unsure_days" => json!(w.resolve_days(&rows(0), today(1)?)?.1.iter().map(|d| d.map(|(a, b)| [a.iso(), b.iso()])).collect::<Vec<_>>()),
         "build_messages" => {
             let l = WebLabels::from_json(&if q["labels"].is_object() { q["labels"].clone() } else { output_labels(e)? });
             let media = arg(3).as_object().cloned().unwrap_or_default();
