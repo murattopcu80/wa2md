@@ -15,11 +15,12 @@ fn call(q: Value) -> Value {
 
 /// Word lists that a language pack got after the corpus was recorded: a recorded custom pack has them empty (the rule
 /// is off, as it was at the recording).
-const FIELDS_ADDED_SINCE: [&str; 9] = ["unit_names", "unit_subjects", "unit_after", "unit_before", "firm_category",
-                                       "honorific_name_stop", "honorific_name_lookalike", "honorific_name_soft", "phone_rest"];
+const FIELDS_ADDED_SINCE: [&str; 10] = ["unit_names", "unit_subjects", "unit_after", "unit_before", "firm_category",
+                                       "honorific_name_stop", "honorific_name_lookalike", "honorific_name_soft",
+                                       "surname_everyday", "phone_rest"];
 /// The same for regex fields: they never match
-const RULES_ADDED_SINCE: [&str; 4] = ["honorific_name", "honorific_name_ending", "honorific_name_verb",
-                                      "honorific_name_unsure"];
+const RULES_ADDED_SINCE: [&str; 6] = ["honorific_name", "honorific_name_ending", "honorific_name_verb",
+                                      "honorific_name_unsure", "surname_typed", "surname_family"];
 
 struct Run {
     show: usize,
@@ -51,14 +52,14 @@ fn configure(cfg: &Value, packs: &HashMap<String, Value>) -> Value {
 
 #[test]
 fn parity() {
-    replay(false, false, false);
+    replay(false, false, false, false);
 }
 
 /// Issue #40: with the title rule, the replay of the whole corpus differs from the record only where a word is a person
 /// label now (or a later label has a new number); prints every newly masked word of the invented corpus, by kind.
 #[test]
 fn the_title_rule_only_adds_masks() {
-    let changed = replay(false, true, false);
+    let changed = replay(false, true, false, false);
     let mut kinds: std::collections::BTreeMap<(&str, String), usize> = Default::default();
     let mut wrong = Vec::new();
     for (was, now) in &changed {
@@ -81,6 +82,65 @@ fn the_title_rule_only_adds_masks() {
         println!("title rule new mask: {kind} | {what} | {n}");
     }
     assert!(wrong.is_empty(), "more than a new label differs ({}): {:#?}", wrong.len(), &wrong[..wrong.len().min(20)]);
+}
+
+/// Issue #58: with the rule for surnames as they are typed, the corpus differs from the record only in words that are gone:
+/// each of them stood directly after a person label or is a family form. Prints them.
+#[test]
+fn the_surname_rule_only_takes_words_out() {
+    let changed = replay(false, false, false, true);
+    let mut gone: std::collections::BTreeMap<String, usize> = Default::default();
+    let mut wrong = Vec::new();
+    for (was, now) in &changed {
+        match surnames_gone(was, now) {
+            Some(words) => words.into_iter().for_each(|w| *gone.entry(w).or_insert(0) += 1),
+            None => wrong.push((was, now)),
+        }
+    }
+    println!("surname rule: {} recorded texts differ", changed.len());
+    for (w, n) in &gone {
+        println!("surname rule new mask: {w} | {n}");
+    }
+    assert!(wrong.is_empty(), "more than a surname differs ({}): {:#?}", wrong.len(), &wrong[..wrong.len().min(20)]);
+}
+
+/// The words of `was` that are missing in `now`; None when anything else differs. A label is one word without its number, so
+/// that a later label may have another one, and a label may be new; the suffix behind a new or longer label is left out.
+fn surnames_gone(was: &str, now: &str) -> Option<Vec<String>> {
+    let words = |s: &str| -> Vec<String> {
+        let mut out: Vec<String> = Vec::new();
+        for w in s.split(|c: char| !(c.is_alphanumeric() || c == '\'' || c == '?')).filter(|w| !w.is_empty()) {
+            let label = out.last().map_or(false, |x| x == "Kişi" || x == "Person");
+            let number = w.trim_start_matches(|c: char| c.is_ascii_digit() || c == '?');
+            if label && number.len() < w.len() {
+                *out.last_mut().unwrap() = "#".to_string();
+                if !number.is_empty() && !number.starts_with('\'') {
+                    out.push(number.to_string());
+                }
+            } else {
+                out.push(w.to_string());
+            }
+        }
+        out
+    };
+    let (a, b) = (words(was), words(now));
+    let (mut j, mut gone) = (0, Vec::new());
+    for (i, w) in a.iter().enumerate() {
+        if b.get(j) == Some(w) {
+            j += 1;
+            continue;
+        }
+        let family = w.to_lowercase().replace('ğ', "g").contains("ogullar");
+        if !family && !(i > 0 && (a[i - 1] == "#" || gone.last() == Some(&a[i - 1]))) {
+            return None;
+        }
+        // the label of a family of its own
+        if family && b.get(j).map_or(false, |x| x == "#") && a.get(i + 1).map_or(true, |x| x != "#") {
+            j += 1;
+        }
+        gone.push(w.clone());
+    }
+    if j == b.len() { Some(gone) } else { None }
 }
 
 /// The words of `was` that are person labels in `now`, each with the word that follows; `#` for a changed label number.
@@ -135,7 +195,7 @@ fn new_masks(was: &str, now: &str) -> Option<Vec<(String, String)>> {
 /// in such suffixes only: every other byte of every masked text, and the stats and review words, are as recorded.
 #[test]
 fn the_suffix_rewrite_changes_suffixes_only() {
-    let changed = replay(true, false, false);
+    let changed = replay(true, false, false, false);
     let wrong: Vec<&(String, String)> = changed.iter().filter(|(was, now)| !only_suffixes(was, now)).take(20).collect();
     println!("suffix rewrite: {} recorded texts differ", changed.len());
     assert!(changed.len() > 100, "the corpus has Turkish suffixes after labels: {}", changed.len());
@@ -294,7 +354,7 @@ fn suffix_changes(was: &str, now: &str) -> Option<Vec<(String, String, String)>>
 /// location label now.
 #[test]
 fn the_location_rule_only_masks_places() {
-    let changed = replay(false, false, true);
+    let changed = replay(false, false, true, false);
     for (was, now) in &changed {
         println!("location rule: {was:?} -> {now:?}");
     }
@@ -326,11 +386,13 @@ fn only_places(was: &str, now: &str) -> bool {
 
 /// Replay the corpus. `places`: with the location rule of issue #56, returned like `titles`. `titles`: with the title rule of issue #40, returned like `fit` (its stats and review words are not
 /// compared). `fit`: with the suffix rewrite (issue #38), which the recorded engine did not have; the texts that
+/// `surnames`: with the rule for typed surnames of issue #58, returned like `titles`. The texts that
 /// then differ from the record are returned as (recorded, now) instead of counted as mismatches.
-fn replay(fit: bool, titles: bool, places: bool) -> Vec<(String, String)> {
+fn replay(fit: bool, titles: bool, places: bool, surnames: bool) -> Vec<(String, String)> {
     wa2md_core::engine::location::off_for_test(!places);
     wa2md_core::suffix::off_for_test(!fit);
     wa2md_core::engine::patterns::title_names_off_for_test(!titles);
+    wa2md_core::engine::patterns::typed_surnames_off_for_test(!surnames);
     let mut changed = Vec::new();
     let path = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/corpus.jsonl.gz");
     let rd = BufReader::new(GzDecoder::new(std::fs::File::open(path).expect("corpus")));
@@ -430,7 +492,7 @@ fn replay(fit: bool, titles: bool, places: bool) -> Vec<(String, String)> {
                                c["count"], r["cfg"]);
             if !got["error"].is_null() {
                 run.diff(idx, &what, &c["r"], &got);
-            } else if let (true, "text", Some(was), Some(now)) = (fit || titles || places, f, c["r"].as_str(), got["r"].as_str()) {
+            } else if let (true, "text", Some(was), Some(now)) = (fit || titles || places || surnames, f, c["r"].as_str(), got["r"].as_str()) {
                 if was != now {
                     changed.push((was.to_string(), now.to_string()));
                 }
@@ -439,7 +501,7 @@ fn replay(fit: bool, titles: bool, places: bool) -> Vec<(String, String)> {
             }
         }
         let s = call(json!({"op": "anon_state", "id": id}));
-        if !titles && !places {
+        if !titles && !places && !surnames {
             run.diff(idx, "stats", &r["stats"], &s["stats"]);
             run.diff(idx, "review", &r["review"], &s["review"]);
         }

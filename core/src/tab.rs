@@ -221,12 +221,52 @@ pub struct LeakInput {
     title: BTreeSet<String>,
     /// the names of `tokens` by their letters alone, for a text read in `Form::Bare`
     bare: BTreeSet<String>,
+    /// the label of a person up to its number (`Kişi `, `Kişi-`), set by the round when the labels of the output are
+    /// known: digit runs are read a second time without those numbers (`unnumbered`)
+    person: Vec<Vec<char>>,
 }
 
 impl LeakInput {
     fn tokens(&self, form: Option<Form>) -> impl Iterator<Item = &String> {
         self.tokens.iter().chain(self.bare.iter().filter(move |_| form == Some(Form::Bare)))
     }
+}
+
+/// A text for the second reading of its digit runs (issue #58, review round 2): every digit of the number of a person
+/// label (`person`: `LeakInput::person`) and every line that is only a time (`10:02`) is U+0000, which no run crosses.
+/// None when the text has neither.
+/// The number of a label is no digit of the chat, but `DIGIT_RUN` reads it as the start of the number behind it
+/// (`Kişi 3 12345678`, also over a line break), and such a run is a find only by the digits of the rows: when another
+/// mask took the rest of the number (`Kişi 3 12345678 [telefon]`), `312345678` is no part of the raw run and the raw run
+/// no part of it, so eight raw digits stayed readable. The runs of this reading are counted as well (`leak_count_in`: where
+/// the first reading shows no number) and cleared as well (`leak_spans`); nothing is taken from the first reading, so
+/// the check finds what it found before and a label that somebody typed with a number as its number
+/// (`Kişi 5550147000`) is still one run of the first reading.
+fn unnumbered(c: &[char], person: &[Vec<char>]) -> Option<Vec<char>> {
+    let mut out: Option<Vec<char>> = None;
+    let mut i = 0;
+    while i < c.len() {
+        let n = person.iter().filter(|p| !p.is_empty() && c[i..].starts_with(p.as_slice())).map(|p| p.len()).max().unwrap_or(0);
+        let d = if n > 0 { c[i + n..].iter().take_while(|x| uni::is_decimal(**x)).count() } else { 0 };
+        if d > 0 {
+            out.get_or_insert_with(|| c.to_vec())[i + n..i + n + d].fill('\u{0}');
+        }
+        i += (n + d).max(1);
+    }
+    // The same holds for the time of a message, the line above its text in what the check reads (`payload_text`,
+    // `clear_texts`): `10:02` above `123 45 67 [telefon]` read as the run `021234567`. A line that is only `H:MM` or
+    // `HH:MM` is cut out as a whole.
+    let mut a = 0;
+    while a <= c.len() {
+        let b = a + c[a..].iter().position(|x| *x == '\n').unwrap_or(c.len() - a);
+        let l = &c[a..b];
+        let k = l.iter().position(|x| *x == ':').unwrap_or(0);
+        if (1..=2).contains(&k) && l.len() == k + 3 && l.iter().enumerate().all(|(i, x)| i == k || x.is_ascii_digit()) {
+            out.get_or_insert_with(|| c.to_vec())[a..b].fill('\u{0}');
+        }
+        a = b + 1;
+    }
+    out
 }
 
 /// `sizinti_girdisi(rows, title)`
@@ -280,7 +320,7 @@ pub fn leak_input(w: &web::Web, rows: &[Value], title: Option<&str>) -> Result<L
         digits.extend(rx.runs(all).into_iter().filter(|d| d.chars().count() >= 7));
     }
     let bare = tokens.iter().map(|t| plain::bare_name(t)).filter(|t| !tokens.contains(t)).collect();
-    Ok(LeakInput { tokens, digits, title, bare })
+    Ok(LeakInput { tokens, digits, title, bare, person: Vec::new() })
 }
 
 /// the reader's `norm`
@@ -307,12 +347,22 @@ fn leak_count_in(rx: &LeakRx, md: &str, input: &LeakInput, form: Option<Form>) -
     let nt = norm(&text);
     let hit_tok: usize = input.tokens(form).map(|t| count_sub(&nt, &norm(t))).sum();
     let c = cv(&text);
-    let seqs = rx.runs(&c);
-    let long: Vec<&String> = seqs.iter().filter(|s| s.chars().count() >= 7).collect();
-    let hit_dig = input.digits.iter().filter(|d| long.iter().any(|s| s.contains(d.as_str()) || d.contains(s.as_str()))).count();
+    // the numbers of the rows that a reading of the digit runs shows, and its runs of ten digits or more
+    let numbers = |seqs: BTreeSet<String>| -> usize {
+        let long: Vec<&String> = seqs.iter().filter(|s| s.chars().count() >= 7).collect();
+        let hit_dig = input.digits.iter().filter(|d| long.iter().any(|s| s.contains(d.as_str()) || d.contains(s.as_str()))).count();
+        hit_dig + seqs.iter().filter(|s| s.chars().count() >= 10).count()
+    };
+    // the number of a person label and the time of a message are no digits of the number behind them: where the runs of
+    // the text as it is show nothing, the runs without those digits count (`unnumbered`). A text in which the first
+    // reading finds a number has the count it had; what only the second one sees is cleared with it (`leak_spans`) and
+    // counted by the check that follows the clearing.
+    let mut digits = numbers(rx.runs(&c));
+    if digits == 0 {
+        digits = unnumbered(&c, &input.person).map_or(0, |u| numbers(rx.runs(&u)));
+    }
     let email = rx.email.find_iter(&c).len();
-    let phone = seqs.iter().filter(|s| s.chars().count() >= 10).count();
-    (hit_tok + hit_dig + email + phone) as u64
+    (hit_tok + digits + email) as u64
 }
 
 // ---------------------------------------------------------------- the text the leak check reads
@@ -380,15 +430,15 @@ struct ClearLabels<'a> {
     place: &'a str,
 }
 
-/// combining marks and invisible characters belong to the word they stand in
-fn word(x: char) -> bool {
-    uni::is_alnum(x) || x == '_' || (!x.is_ascii() && uni::is_case_ignorable(x) && !matches!(x, '\u{2018}' | '\u{2019}' | '\u{b7}'))
-}
+// combining marks and invisible characters belong to the word they stand in: the one definition, shared with the engine
+use crate::plain::word;
 
 /// The finds of the leak check in a text: (start, end, label)
 fn leak_spans<'a>(rx: &LeakRx, c: &[char], input: &LeakInput, form: Option<Form>, l: &ClearLabels<'a>) -> Vec<(usize, usize, &'a str)> {
     let mut spans: Vec<(usize, usize, &'a str)> = rx.email.find_iter(c).iter().map(|m| (m.start(), m.end(), l.email)).collect();
-    for (a, b) in rx.finds(c) {
+    // also the runs that begin behind the number of a person label (`unnumbered`): the same places, the label's digits apart
+    let behind = unnumbered(c, &input.person).map_or(Vec::new(), |u| rx.finds(&u));
+    for (a, b) in rx.finds(c).into_iter().chain(behind) {
         let d: String = c[a..b].iter().filter(|x| uni::is_decimal(**x)).collect();
         let n = d.chars().count();
         if n >= 10 || (n >= 7 && input.digits.iter().any(|x| d.contains(x.as_str()) || x.contains(d.as_str()))) {
@@ -879,7 +929,8 @@ fn prepare(q: &Value) -> Result<Prep, String> {
                            n_new: new.len(), first_iso: String::new(), new_last_iso: String::new(), group: false, msgs: Vec::new(),
                            senders: Vec::new(), own: Vec::new(), kinds: Vec::new(), keys: Vec::new(),
                            transcripts: seen, bound: truthy(&q["opts"]["attachments"]), exts: Vec::new(), reasons: Vec::new(),
-                           leak: LeakInput { tokens: BTreeSet::new(), digits: BTreeSet::new(), title: BTreeSet::new(), bare: BTreeSet::new() } };
+                           leak: LeakInput { tokens: BTreeSet::new(), digits: BTreeSet::new(), title: BTreeSet::new(), bare: BTreeSet::new(),
+                                             person: Vec::new() } };
         if new.is_empty() {
             return Ok(p);
         }
@@ -942,7 +993,7 @@ fn prepare(q: &Value) -> Result<Prep, String> {
 }
 
 fn round(q: &Value, raw: bool, clear: bool) -> R {
-    let p = prepare(q)?;
+    let mut p = prepare(q)?;
     let mut out = json!({"state": "none", "n_new": p.n_new, "boundary_kind": p.kind, "collected": p.collected, "last_iso": p.last_iso});
     // completeness first (issue #36), also when nothing looks new: a round whose rows may miss messages gives no chat
     let gaps = q["gaps"].as_u64().unwrap_or(0);
@@ -1000,6 +1051,8 @@ fn round(q: &Value, raw: bool, clear: bool) -> R {
     let (labels, pack, shipped) = api::with_engine(|e| {
         Ok((e.active.p.v.get("labels").cloned().unwrap_or(Value::Null), e.active.set_key.clone(), e.active.p.clone()))
     })?;
+    // the person labels of this output, as `suffix::Shapes` reads them: the leak check reads digit runs without their numbers too
+    p.leak.person = [shipped.labels.person_sep.as_str(), "-"].iter().map(|sep| cv(&format!("{}{sep}", shipped.labels.person_word))).collect();
     let o = out.as_object_mut().unwrap();
     o.insert("first_iso".into(), json!(p.first_iso));
     o.insert("last_iso".into(), json!(p.new_last_iso));

@@ -35,6 +35,42 @@ pub fn is_mark(c: char) -> bool {
     !c.is_ascii() && !is_hidden(c) && is_combining_mark(c)
 }
 
+/// A character of a word as the leak check of the tab round clears one (crate::tab) and as the rule for typed surnames
+/// takes one (issue #58): combining marks and invisible characters belong to the word they stand in.
+pub fn word(x: char) -> bool {
+    uni::is_alnum(x) || x == '_' || (!x.is_ascii() && uni::is_case_ignorable(x) && !matches!(x, '\u{2018}' | '\u{2019}' | '\u{b7}'))
+}
+
+/// The whole word around `a..b` of `s`: as it is written and as it is read in each of `forms` (the plain forms of `s`), so
+/// with the look-alike letters and digits glued to it. This is what the leak check clears around a name.
+pub fn word_around(s: &[char], forms: &[Plain], a: usize, b: usize) -> (usize, usize) {
+    let grow = |c: &[char], mut x: usize, mut y: usize| {
+        while x > 0 && word(c[x - 1]) {
+            x -= 1;
+        }
+        while y < c.len() && word(c[y]) {
+            y += 1;
+        }
+        (x, y)
+    };
+    let (mut a, mut b) = (a, b);
+    loop {
+        let (mut x, mut y) = grow(s, a, b);
+        for p in forms {
+            let (i, j) = (p.at.partition_point(|k| *k < x), p.at.partition_point(|k| *k < y));
+            if i < j {
+                let (i, j) = grow(&p.c, i, j);
+                let (st, en) = origin(s, p, i, j);
+                (x, y) = (x.min(st), y.max(en));
+            }
+        }
+        if (x, y) == (a, b) {
+            return (a, b);
+        }
+        (a, b) = (x, y);
+    }
+}
+
 /// Letters and digits that take no mark of their own (Latin, Greek, Cyrillic, Armenian): a mark that does not compose with
 /// one of them is decoration. In other scripts (Arabic, Hebrew, Indic, Thai) marks and joiners are part of the spelling.
 fn takes_no_mark(c: char) -> bool {

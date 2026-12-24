@@ -249,6 +249,29 @@ impl Active {
         all
     }
 
+    /// Does a line hold a link? Every part that `queries` can take for the head of a query is asked (the parts between
+    /// blanks, `?` and `#`), so a line with a query of `queries` holds a link here. `line` is in the form `drop_once` reads.
+    pub fn has_link(&self, line: &[char]) -> bool {
+        line.split(|x| ends_link(*x) || matches!(x, '?' | '#')).any(|part| !part.is_empty() && self.link_host(part, false).is_some())
+    }
+
+    /// For each line of `s`: does it hold a link, as it is written or as `drop_once` reads it? A rule that changes the masked
+    /// text only in the other lines (the typed surnames of issue #58) changes nothing for the parameters of a link.
+    pub fn link_lines(&self, s: &str) -> Vec<bool> {
+        let o: Vec<char> = s.chars().collect();
+        let lines = |c: &[char]| c.split(|x| *x == '\n').map(|l| self.has_link(l)).collect::<Vec<bool>>();
+        let mut all = lines(&o);
+        if let Some(p) = plain::plain(&o, plain::Form::Composed) {
+            let read = lines(&p.c);
+            if read.len() == all.len() {
+                all.iter_mut().zip(read).for_each(|(x, y)| *x |= y);
+            } else {
+                all.fill(true);
+            }
+        }
+        all
+    }
+
     /// The host, if `head` (the text before a `?`) is a link: with a scheme, or `www.` or a bare `host.tld` form. After
     /// an earlier `?` or `#` of the same run only a new link with a scheme counts.
     fn link_host(&self, head: &[char], later: bool) -> Option<String> {
