@@ -7,6 +7,7 @@ Her seçeneğin İngilizce birincil adı vardır. Eski Türkçe adlar **takma ad
 | İngilizce (birincil) | Türkçe takma ad | Açıklama | Hangi komut |
 |---|---|---|---|
 | `--no-media` | `--medya-yok` | medyayı çıktıya koyma | `wa2md.py`; `wa_web.py snippet/import/export` |
+| `--chat-file` | `--sohbet-dosyasi` | girdide birden çok `.txt` varsa okunacak sohbet dosyası ([yoksa hangisi okunur](phone-export.md)) | `wa2md.py` |
 | `--copy-documents` | `--belgeleri-kopyala` | anonim modda görüntü/video/ses dışındaki ekleri de kopyala | `wa2md.py` |
 | `--extra-names` | `--ek-adlar` | yedek ad listesi (`"Ad Soyad,Takma"` ya da `@dosya`); `company:AD` işletme ya da marka adı demektir ([aşağıda](#i̇şletme-ve-marka-adları)) | `wa2md.py`; `wa_web.py import/export` |
 | `--review-dir` | `--inceleme-dizini` | şüpheli kalan sözcükler dosyasının klasörü | `wa2md.py`; `wa_web.py import/export` |

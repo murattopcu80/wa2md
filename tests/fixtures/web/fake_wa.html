@@ -124,7 +124,8 @@ async function rowHtml(m) {
     const mark = burst.slowDl ? '<div data-testid="media-state-download"><span>136 kB</span></div>' : '';
     body = '<div role="button" data-testid="image-thumb" data-loading="' + (burst.lazyMs || 0) + '">' + mark + '<div data-testid="media-url-provider"><div><img src="data:image/jpeg;base64,/9j/4AAQ"></div></div></div>';
   } else if (m.kind === 'doc') {
-    body = '<div role="button" data-testid="document-thumb" title="“' + m.file + '” dosyasını indir"><span data-icon="document-icon"></span><img src="' + await png(120) + '"></div>';   // onizleme resmi dosya degildir
+    const icon = window.fakeNameless && window.fakeNameless[m.i];      // test hook (issue #39): {message index: 'XLS'}: no name, only the icon of its type
+    body = '<div role="button" data-testid="document-thumb"' + (icon ? '' : ' title="“' + m.file + '” dosyasını indir"') + '><span data-icon="document-' + (icon ? icon + '-' : '') + 'icon"></span><img src="' + await png(120) + '"></div>';   // onizleme resmi dosya degildir
   } else if (m.kind === 'album') {
     body = await albumBody(m);
   } else if (m.kind === 'vthumb') {
@@ -154,10 +155,11 @@ async function rowHtml(m) {
     (late ? ' data-late="' + encodeURIComponent(inner) + '">' : '>' + inner) + '</div></div>';
 }
 let opened = 0;         // number of the opening of a chat: what an earlier one was still loading is dropped
-// rows with the day heading above the first one of each day
+// rows with the day heading above the first one of each day. test hook (issue #55): window.fakeLateDay = {at, until}: the
+// heading above message `at` is drawn without its text until so many messages are loaded
 async function html(list) {
   let out = '', lastDay = null;
-  for (const m of list) { if (m.day !== lastDay) { out += '<div><div><span>' + m.day + '</span></div></div>'; lastDay = m.day; } out += await rowHtml(m); }
+  for (const m of list) { if (m.day !== lastDay) { const L = cur === all && window.fakeLateDay && window.fakeLateDay.at === m.i; out += '<div><div><span' + (L ? ' data-day="' + m.day + '">' : '>' + m.day) + '</span></div></div>'; lastDay = m.day; } out += await rowHtml(m); }
   return out;
 }
 async function prepend(count) {
@@ -167,6 +169,7 @@ async function prepend(count) {
   if (mine !== opened) return;
   const old = msgsEl.scrollHeight; const wrap = document.createElement('div'); wrap.innerHTML = text;
   msgsEl.prepend(...wrap.childNodes); loaded += slice.length;
+  if (window.fakeLateDay && loaded >= window.fakeLateDay.until) msgsEl.querySelectorAll('[data-day]').forEach(el => { el.textContent = el.dataset.day; el.removeAttribute('data-day'); });
   msgsEl.scrollTop += msgsEl.scrollHeight - old;
 }
 // test hook (tests/test_browser_masked.py, issue #28): window.fakeBurst = {from, lazyMs | slowDl, windowed}: the messages
@@ -421,13 +424,26 @@ document.addEventListener('click', e => {
   const li = e.target.closest && e.target.closest('#ctxmenu button'); if (!li) return;
   const t = li.lastChild.lastChild.textContent, ul = li.closest('#ctxmenu'); ul.remove();
   if (t === 'Sil') window.menuDeletes++;
-  if (t === 'İndir') setTimeout(() => {
+  if (t !== 'İndir') return;
+  // test hook (issue #39): window.fakeStray = {message index: 'first' | 'only'}: while the file of that message is waited for, the
+  // user downloads a PDF by hand in the same tab; 'only': the awaited file never comes
+  const stray = window.fakeStray && window.fakeStray[ul._m.i];
+  if (stray) setTimeout(() => save('Elle Rapor.pdf', ['%PDF-1.4 uydurma-elle'], 'application/pdf'), 100);
+  if (stray === 'only') { window.downloads++; return; }
+  setTimeout(() => {
     window.downloads++;
-    const a = document.createElement('a'), url = URL.createObjectURL(new Blob(['uydurma-' + ul._m.i, new Uint8Array(ul._m.size || 0)], {type: 'application/octet-stream'}));
-    a.href = url; a.download = ul._m.file;
-    a.addEventListener('click', () => window.browserDownloads++);   // tiklama gercekten olustu: tarayici indirmesi baslardi
-    a.click(); URL.revokeObjectURL(url);
+    // a voice message and a video start as such files do; the bytes of a document need not say anything
+    // (window.fakeHead = {message index: text}: they start with this instead)
+    const head = (window.fakeHead || {})[ul._m.i] || {ogg: 'OggS', mp4: '\0\0\0\x18ftypisom'}[ul._m.file.split('.').pop()] || '';
+    save(ul._m.file, [head + 'uydurma-' + ul._m.i, new Uint8Array(ul._m.size || 0)], 'application/octet-stream');
   }, (window.fakeLate && window.fakeLate[ul._m.i]) || 200);      // test hook: {message index: ms}
 });
+// the page saves a file as WhatsApp Web does: a blob link with a name, clicked and revoked at once
+function save(name, parts, type) {
+  const a = document.createElement('a'), url = URL.createObjectURL(new Blob(parts, {type}));
+  a.href = url; a.download = name;
+  a.addEventListener('click', () => window.browserDownloads++);   // tiklama gercekten olustu: tarayici indirmesi baslardi
+  a.click(); URL.revokeObjectURL(url);
+}
 document.addEventListener('keydown', e => { if (e.key === 'Escape') document.querySelectorAll('#ctxmenu').forEach(n => n.remove()); });
 </script></body></html>

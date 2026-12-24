@@ -113,7 +113,7 @@ class MaskedRound(unittest.TestCase):
             finally:
                 real("""() => { window.fakeTexts = window.fakeBurst = window.fakeRows = window.fakeOnThumb = window.fakeOnLook = null;
                     window.fakeOnVisit = window.fakeIdPrefix = window.fakeSwitched = window.fakeTop = window.fakeNoMenu = window.fakeCloseMs = null;
-                    window.fakeWhen = window.fakeMenuMs = null; }""")
+                    window.fakeWhen = window.fakeMenuMs = window.fakeLateDay = window.fakeStray = window.fakeNameless = window.fakeHead = null; }""")
 
     def round(self, page, **kw):
         kw.setdefault("lang", "en")
@@ -583,6 +583,34 @@ class MaskedRound(unittest.TestCase):
         self.assertTrue(any(k == "text" and v.endswith("numaram [phone]") for k, v in msgs[35]["parts"]), msgs[35]["parts"])
         self.assertEqual((p["collect"]["emptyRows"], p["collect"]["unreadRows"]), (0, 0))
 
+    def test_a_day_heading_drawn_late_replaces_the_one_further_above(self):
+        """Issue #55: 20 and 21 are pictures without a stamp, the first messages of 14.11. The text of their heading comes
+        after rows of 13.11 with theirs were seen above them."""
+        def go(page):
+            page.evaluate("() => { window.fakeLateDay = {at: 20, until: 40}; }")
+            return self.round(page, boundary=ALL_NEW)
+        p = self.flow(go, rows={20: {"kind": "photo"}, 21: {"kind": "photo"}})
+        self.assertEqual((p["state"], p["n_new"]), ("new", 40))
+        self.assertEqual([m["dt"][:10] for m in p["chat"]["msgs"][18:23]], ["2026-11-13"] * 2 + ["2026-11-14"] * 3)
+        self.assertEqual(p["collect"]["unsureDays"], 0)
+
+    def test_messages_without_stamp_and_heading_at_the_end_are_counted(self):
+        """Issue #55: 38 and 39 (14.11., the newest) have no stamp and the heading of their day never shows its text."""
+        def go(page):
+            page.evaluate("() => { window.fakeLateDay = {at: 30, until: 99}; }")
+            return self.round(page, boundary={"last5": [], "last_iso": "2026-11-14T16:00"}, max_messages=5)
+        p = self.flow(go, rows={38: {"kind": "photo"}, 39: {"kind": "photo"}})
+        self.assertEqual((p["state"], p["collect"]["unsureDays"]), ("new", 2))
+
+    def test_an_uncertain_day_is_counted_by_the_oldest_day_it_can_be(self):
+        """38 and 39 as above, but the clock went back: dated today, they leave a round that ends the day after 14.11. and are counted."""
+        def go(page):
+            page.evaluate("() => { window.fakeLateDay = {at: 30, until: 99}; window.fakeWhen = {37: ['14.11.2026', '23:50']}; }")
+            return self.round(page, boundary={"last5": [], "last_iso": "2026-11-14T12:00", "until_iso": "2026-11-15T00:00"}, max_messages=5)
+        p = self.flow(go, rows={38: {"kind": "photo"}, 39: {"kind": "photo"}})
+        self.assertEqual({m["dt"][:10] for m in p["chat"]["msgs"]}, {"2026-11-14"})
+        self.assertEqual((p["chat"]["msgs"][-1]["dt"], p["collect"]["unsureDays"]), ("2026-11-14T23:50", 2))
+
     # 36, 37: a kind the collector does not read, without and with msg-container; 39: a picture whose side does not show
     UNREAD = {36: {"kind": "poll", "bare": True, "separator": True}, 37: {"kind": "poll"},
               39: {"kind": "photo", "bare": True, "noside": True}}
@@ -721,7 +749,7 @@ class MaskedRound(unittest.TestCase):
         with open(os.path.join(media, p["media_files"][msgs[1]["mf"][0]]), "rb") as f:
             self.assertEqual(f.read(), b"uydurma-1")        # the bytes of this message, not of its neighbour
         with open(os.path.join(media, p["media_files"][msgs[8]["mf"][0]]), "rb") as f:
-            self.assertEqual(f.read(), b"uydurma-8")        # a video that needed its download button first
+            self.assertEqual(f.read(), b"\0\0\0\x18ftypisomuydurma-8")        # a video that needed its download button first
         # six downloads offered, none by the browser itself; nothing deleted, played or opened
         self.assertEqual(counters, [6, 0, 0, 0, 0])
         self.assertTrue(own_click)                          # the page's own click is back in place
@@ -752,6 +780,70 @@ class MaskedRound(unittest.TestCase):
                 self.assertTrue(f.read().startswith(b"uydurma-%d" % i))
         self.assertEqual(counters, [3, 0, 0, 0, 0])
         self.assert_nothing_raw_crossed()
+
+    def stray(self, how, wait):
+        """A round for the voice message (message 2) while a PDF is downloaded by hand -> (payload, the saved files)"""
+        media = os.path.join(self.tmp, "media-in")
+
+        def go(page):
+            page.evaluate(self.ZERO)
+            page.evaluate("(how) => { window.click0 = HTMLAnchorElement.prototype.click; window.fakeStray = {2: how}; window.fakeLate = {2: 1500}; }", how)
+            try:
+                p = self.round(page, chat="Ekler Grubu", boundary=ALL_NEW, media_dir=media,
+                               attachments={"kinds": ["audio"], "wait_seconds": wait})
+                return p, page.evaluate(self.COUNTERS)
+            finally:       # else the page keeps holding files back for 10 minutes; the next test needs the page's own click
+                page.evaluate("() => { window.fakeLate = null; if (window.__waHeldFiles) window.__waHeldFiles.owed = []; }")
+                page.wait_for_function("() => HTMLAnchorElement.prototype.click === window.click0", timeout=15000)
+        p, counters = self.flow(go)
+        self.assertEqual(counters, [1, 0, 0, 0, 0])     # neither file reached the disk by the browser
+        self.assert_nothing_raw_crossed()
+        saved = []
+        for name in sorted(os.listdir(media) if os.path.isdir(media) else []):
+            with open(os.path.join(media, name), "rb") as f:
+                saved.append((os.path.splitext(name)[1], f.read()))
+        return p, saved
+
+    def test_a_pdf_that_arrives_while_a_voice_message_is_waited_for_is_not_taken(self):
+        p, saved = self.stray("only", 3)
+        self.assertEqual(saved, [])
+        self.assertEqual((p["chat"]["msgs"][2]["mr"], p["collect"]["failed"]), (["failed"], {"wrong_kind": 1}))
+
+    def test_the_voice_message_that_arrives_after_a_pdf_is_still_taken(self):
+        p, saved = self.stray("first", 10)
+        self.assertEqual(saved, [(".ogg", b"OggSuydurma-2")])
+        self.assertEqual(p["chat"]["msgs"][2]["mr"], [None])
+
+    def test_a_document_that_came_under_its_own_name_is_kept_whatever_it_holds(self):
+        """Files with the wrong extension are common (here a zip named .pdf); the name already says that it is the awaited one."""
+        media = os.path.join(self.tmp, "media-in")
+
+        def go(page):
+            page.evaluate("() => { window.fakeHead = {1: 'PK\\x03\\x04 '}; }")
+            return self.round(page, chat="Ekler Grubu", boundary={"last5": [], "last_iso": "2026-11-14T10:59", "until_iso": "2026-11-14T11:10"},
+                              media_dir=media, attachments={"kinds": ["document"], "wait_seconds": 5})
+        p = self.flow(go)
+        self.assertEqual([m["mr"] for m in p["chat"]["msgs"]], [[], [None]])
+        name, = os.listdir(media)
+        with open(os.path.join(media, name), "rb") as f:
+            self.assertEqual(f.read(), b"PK\x03\x04 uydurma-1")
+
+    def test_a_document_without_a_name_is_told_by_the_type_the_page_shows(self):
+        media = os.path.join(self.tmp, "media-in")
+
+        def go(page):
+            page.evaluate("""() => { window.fakeNameless = {1: 'XLS'}; window.fakeStray = {1: 'first'}; window.fakeLate = {1: 1500};
+                document.querySelector('[data-testid=conversation-info-header-chat-title]').textContent = ''; }""")
+            try:
+                return self.round(page, chat="Ekler Grubu", boundary={"last5": [], "last_iso": "2026-11-14T10:59", "until_iso": "2026-11-14T11:10"},
+                                  media_dir=media, attachments={"kinds": ["document"], "wait_seconds": 10})
+            finally:
+                page.evaluate("() => { window.fakeLate = null; if (window.__waHeldFiles) window.__waHeldFiles.owed = []; }")
+        p = self.flow(go)
+        self.assertEqual([m["mr"] for m in p["chat"]["msgs"]], [[], [None]])
+        name, = os.listdir(media)
+        with open(os.path.join(media, name), "rb") as f:
+            self.assertEqual(f.read(), b"uydurma-1")
 
     def test_the_second_look_saves_pictures_and_reads_each_attachment_once(self):
         # message 0 is a picture that arrives after the first look's wait; document 7 has no content until the second look
