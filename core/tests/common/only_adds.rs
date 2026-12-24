@@ -88,11 +88,18 @@ impl Out {
     }
 }
 
-/// An exclusion with a name: a known finding on main that has an issue of its own
+/// An exclusion with a name: a known finding on main that has an issue of its own. It leaves out findings, not chats:
+/// every other finding of the same chat still counts.
 pub struct Except {
     pub issue: u32,
     pub why: &'static str,
-    pub is: fn(&Case) -> bool,
+    pub is: fn(&Case, &Finding) -> bool,
+}
+
+/// The exclusion of issue #62: in the web round, digits that the leak check cleared as one run with the rule off are
+/// readable with it on, because a label or a removal of the rule ends or shortens the run (`opened`, digits only)
+pub fn digits_of_a_run_in_the_web_round(_: &Case, f: &Finding) -> bool {
+    f.kind == "opened" && f.path == "web round" && !f.opened.is_empty() && f.opened.chars().all(|c| c.is_ascii_digit())
 }
 
 /// What a rule gives: its shapes and where else it acts
@@ -121,7 +128,7 @@ impl Seeds {
     }
 
     /// Leave out the chats of a known finding; `issue` is the issue that holds its smallest input
-    pub fn except(mut self, issue: u32, why: &'static str, is: fn(&Case) -> bool) -> Seeds {
+    pub fn except(mut self, issue: u32, why: &'static str, is: fn(&Case, &Finding) -> bool) -> Seeds {
         self.except.push(Except { issue, why, is });
         self
     }
@@ -266,6 +273,13 @@ pub struct Read {
     pub glued: usize,
 }
 
+const APOSTROPHES: &str = "'\u{2019}\u{2bc}\u{2018}\u{b4}\u{2032}`";
+
+/// A character that shows nothing or is no ASCII sign: the web round and the plain forms may drop it
+fn shows_nothing(c: char) -> bool {
+    !c.is_ascii() && !c.is_alphanumeric()
+}
+
 /// The labels that can start at each place of an output: (length, has a number)
 fn labels_at(b: &[char]) -> Vec<Vec<(usize, bool)>> {
     let v = vocab();
@@ -294,56 +308,89 @@ fn labels_at(b: &[char]) -> Vec<Vec<(usize, bool)>> {
                 }
             }
         }
+        // a suffix behind a label is written by the engine in the form of the label (issue #38): the apostrophe and up
+        // to six letters behind a label may be a part of the label
+        for (len, _) in all[j].clone() {
+            let e = j + len;
+            if e < b.len() && APOSTROPHES.contains(b[e]) {
+                let letters = b[e + 1..].iter().take_while(|c| c.is_alphabetic()).count();
+                for t in 1..=letters.min(6) {
+                    all[j].push((len + 1 + t, false));
+                }
+            }
+        }
     }
     all
 }
 
-/// Reads `out` against `input`: a label stands for any stretch of the input (free), every other character of the output
-/// is a character of the input in the same order (readable), or was put in (one step), and a character of the input that
-/// is neither is gone (one step). Of all readings with the fewest steps the one with the MOST readable letters and digits
-/// counts: a typed `Person 5550147` that is still there is read as text, not as a label.
-pub fn read(input: &str, out: &str) -> Read {
-    let (a, b) = (chars(input), chars(out));
+/// Reads `out` against the input `a`: a label stands for any stretch of the input (free); every other character of the
+/// output is a character of the input in the same order (readable) or was put in (one step); a stretch of the input that
+/// is neither is gone (one step for the stretch, none for characters that show nothing). Of the readings with the fewest
+/// steps, the one with the fewest labels that a digit is glued to counts, and of those the one with the smallest sum of
+/// `weight` over the readable characters.
+fn reading(a: &[char], b: &[char], weight: &[i64]) -> Read {
     let (n, m) = (a.len(), b.len());
-    let labels = labels_at(&b);
+    let labels = labels_at(b);
     const INF: i64 = i64::MAX / 4;
-    const STEP: i64 = 1 << 20;
+    const STEP: i64 = 1 << 40;
+    const GLUE: i64 = 1 << 20;
     let w = n + 1;
-    let mut dp = vec![INF; (m + 1) * w];
-    dp[0] = 0;
+    let size = (m + 1) * w;
+    // `plain`: not inside a stretch that is gone; `gone`: inside one
+    let mut plain = vec![INF; size];
+    let mut gone = vec![INF; size];
+    // how `plain` got its value: 1 the same character, 2 put in, 3 the end of a stretch that is gone, 4 a label
+    let mut how = vec![0u8; size];
+    // `gone` got its value from `plain` (the stretch starts here), else from `gone`
+    let mut starts = vec![false; size];
+    let mut label = vec![(0u32, 0u32, false); size];
+    plain[0] = 0;
     for j in 0..=m {
         for i in 0..n {
-            let v = dp[j * w + i];
-            if v < INF && v + STEP < dp[j * w + i + 1] {
-                dp[j * w + i + 1] = v + STEP;
+            let (here, next) = (j * w + i, j * w + i + 1);
+            let start = plain[here] + if shows_nothing(a[i]) { 0 } else { STEP };
+            let (g, from_plain) = if gone[here] <= start { (gone[here], false) } else { (start, true) };
+            if g < gone[next] {
+                gone[next] = g;
+                starts[next] = from_plain;
+            }
+            if gone[next] < plain[next] {
+                plain[next] = gone[next];
+                how[next] = 3;
             }
         }
         if j == m {
             break;
         }
         for i in 0..=n {
-            let v = dp[j * w + i];
+            let v = plain[j * w + i];
             if v >= INF {
                 continue;
             }
             let t = (j + 1) * w + i;
-            if v + STEP < dp[t] {
-                dp[t] = v + STEP;
+            if v + STEP < plain[t] {
+                plain[t] = v + STEP;
+                how[t] = 2;
             }
-            if i < n && a[i] == b[j] {
-                let g = v - (a[i].is_alphanumeric() as i64);
-                if g < dp[t + 1] {
-                    dp[t + 1] = g;
-                }
+            if i < n && a[i] == b[j] && v + weight[i] < plain[t + 1] {
+                plain[t + 1] = v + weight[i];
+                how[t + 1] = 1;
             }
         }
-        for &(len, _) in &labels[j] {
-            let mut best = INF;
+        for &(len, numbered) in &labels[j] {
+            let glued = numbered && j + len < m && b[j + len].is_ascii_digit();
+            let (mut best, mut from) = (INF, 0);
             for i in 0..=n {
-                best = best.min(dp[j * w + i]);
+                if plain[j * w + i] < best {
+                    best = plain[j * w + i];
+                    from = i;
+                }
                 let t = (j + len) * w + i;
-                if best < dp[t] {
-                    dp[t] = best;
+                let v = best + if glued { GLUE } else { 0 };
+                if best < INF && v < plain[t] {
+                    plain[t] = v;
+                    how[t] = 4;
+                    label[t] = (j as u32, from as u32, glued);
                 }
             }
         }
@@ -351,54 +398,52 @@ pub fn read(input: &str, out: &str) -> Read {
     // the way back
     let mut readable = vec![false; n];
     let mut glued = 0;
-    let (mut j, mut i) = (m, n);
+    let (mut j, mut i, mut in_gone) = (m, n, false);
     while j > 0 || i > 0 {
-        let v = dp[j * w + i];
-        if j > 0 && i > 0 && a[i - 1] == b[j - 1] && dp[(j - 1) * w + i - 1] - (a[i - 1].is_alphanumeric() as i64) == v {
-            readable[i - 1] = true;
-            j -= 1;
+        let at = j * w + i;
+        if in_gone {
+            in_gone = !starts[at];
             i -= 1;
             continue;
         }
-        let mut from: Option<(usize, usize, bool)> = None;
-        for start in 0..j {
-            for &(len, numbered) in &labels[start] {
-                if start + len != j || from.is_some() {
-                    continue;
-                }
-                if let Some(i0) = (0..=i).rev().find(|i0| dp[start * w + i0] == v) {
-                    from = Some((start, i0, numbered));
-                }
+        match how[at] {
+            1 => {
+                readable[i - 1] = true;
+                j -= 1;
+                i -= 1;
             }
-        }
-        if let Some((start, i0, numbered)) = from {
-            if numbered && j < m && b[j].is_ascii_digit() {
-                glued += 1;
+            2 => j -= 1,
+            3 => in_gone = true,
+            4 => {
+                let (start, from, glue) = label[at];
+                glued += glue as usize;
+                j = start as usize;
+                i = from as usize;
             }
-            j = start;
-            i = i0;
-            continue;
+            _ => panic!("no way back at {j}/{i}"),
         }
-        if i > 0 && dp[j * w + i - 1] + STEP == v {
-            i -= 1;
-            continue;
-        }
-        if j > 0 && dp[(j - 1) * w + i] + STEP == v {
-            j -= 1;
-            continue;
-        }
-        panic!("no way back at {j}/{i}: {input:?} against {out:?}");
     }
     Read { readable, glued }
 }
 
+/// What of `input` is readable in `out`, read as generously as the output allows: of the cheapest readings the one with
+/// the MOST readable letters and digits (a typed `Person 5550147` that is still there is text, not a label)
+pub fn read(input: &str, out: &str) -> Read {
+    let a = chars(input);
+    let weight: Vec<i64> = a.iter().map(|c| -(c.is_alphanumeric() as i64)).collect();
+    reading(&a, &chars(out), &weight)
+}
+
 /// The letters and digits of `input` that are masked in `off` and readable in `on`, and whether `on` has more labels
-/// with a glued digit than `off`
+/// with a glued digit than `off`. `off` is read as generously as it allows (`read`); `on` is read so that as FEW
+/// characters as possible are opened: what is reported is readable in every cheapest reading of `on`.
 pub fn opened(input: &str, off: &str, on: &str) -> (String, bool) {
-    let (a, b) = (read(input, off), read(input, on));
-    let open: String = input.chars().enumerate().filter(|(i, c)| c.is_alphanumeric() && !a.readable[*i] && b.readable[*i])
-        .map(|(_, c)| c).collect();
-    (open, b.glued > a.glued)
+    let a = chars(input);
+    let before = read(input, off);
+    let weight: Vec<i64> = a.iter().enumerate().map(|(i, c)| (c.is_alphanumeric() && !before.readable[i]) as i64).collect();
+    let after = reading(&a, &chars(on), &weight);
+    let open: String = a.iter().enumerate().filter(|(i, _)| weight[*i] == 1 && after.readable[*i]).map(|(_, c)| *c).collect();
+    (open, after.glued > before.glued)
 }
 
 /// Lower case without marks, hidden characters and Turkish letters: how a name is compared "by its bare letters"
@@ -482,6 +527,11 @@ pub struct Finding {
     /// `opened` (masked without the rule, readable with it), `glued` (a label number with a digit glued on), `differs`
     /// (a chat without a place of the rule is not identical), `sent` (refused without the rule, sent with raw data)
     pub kind: &'static str,
+    /// "file path" or "web round"
+    pub path: &'static str,
+    pub pack: String,
+    /// for `opened`: the letters and digits
+    pub opened: String,
     pub key: String,
     pub text: String,
 }
@@ -498,18 +548,19 @@ fn show(case: &Case, pack: &str, off: &Out, on: &Out, what: String) -> String {
 /// One chat on one path, rule off against rule on
 pub fn judge(case: &Case, pack: &str, off: &Out, on: &Out) -> Vec<Finding> {
     let mut found = Vec::new();
-    let mut add = |kind: &'static str, what: String| {
-        found.push(Finding { kind, key: format!("{kind} {} {}", on.path, case.what), text: show(case, pack, off, on, what) });
+    let mut add = |kind: &'static str, open: &str, what: String| {
+        found.push(Finding { kind, path: on.path, pack: pack.to_string(), opened: open.to_string(),
+                             key: format!("{kind} {} {}", on.path, case.what), text: show(case, pack, off, on, what) });
     };
     if !case.shape && off.reply != on.reply {
-        add("differs", "no shape of the rule stands in this chat, but the replies differ".to_string());
+        add("differs", "", "no shape of the rule stands in this chat, but the replies differ".to_string());
     }
     if !on.sent() {
         return found;       // nothing goes out
     }
     if !off.sent() {
         if let Some(what) = shown(case, &on.msgs.join("\n")) {
-            add("sent", format!("refused without the rule ({}), sent with it, and {what} is readable", off.state));
+            add("sent", "", format!("refused without the rule ({}), sent with it, and {what} is readable", off.state));
         }
         return found;
     }
@@ -523,10 +574,10 @@ pub fn judge(case: &Case, pack: &str, off: &Out, on: &Out) -> Vec<Finding> {
         let (open, glue) = opened(&m.input(), &off.msgs[k], &on.msgs[k]);
         let later = if k > 0 { " (a later message)" } else { "" };
         if !open.is_empty() {
-            add("opened", format!("message {}{later}: masked with the rule off, readable with it on: {open:?}", k + 1));
+            add("opened", &open, format!("message {}{later}: masked with the rule off, readable with it on: {open:?}", k + 1));
         }
         if glue {
-            add("glued", format!("message {}{later}: a digit is glued to the number of a label", k + 1));
+            add("glued", "", format!("message {}{later}: a digit is glued to the number of a label", k + 1));
         }
     }
     found
@@ -600,6 +651,8 @@ pub struct Report {
     /// rounds whose message count is not the chat's (not compared message by message)
     pub unaligned: usize,
     pub excluded: Vec<String>,
+    /// one finding of each exclusion, so that the log shows what is left out
+    pub left_out: Vec<String>,
     pub findings: Vec<Finding>,
     pub secs: f64,
 }
@@ -619,20 +672,40 @@ impl Report {
                 self.sent_after_refusal, self.refused_with, self.unaligned, self.excluded, self.findings.len(), self.secs)
     }
 
-    /// At most ten cases, of different kinds first
-    pub fn text(&self) -> String {
-        let mut seen: Vec<&str> = Vec::new();
-        let (mut first, mut rest) = (Vec::new(), Vec::new());
+    /// How many findings of each kind on each path with each pack selection
+    pub fn counts(&self) -> String {
+        let mut groups: Vec<(String, usize)> = Vec::new();
         for f in &self.findings {
-            if seen.contains(&f.key.as_str()) {
-                rest.push(f);
+            let g = format!("{} / {} / {}", f.kind, f.path, f.pack);
+            if let Some(k) = groups.iter().position(|x| x.0 == g) {
+                groups[k].1 += 1;
             } else {
-                seen.push(&f.key);
-                first.push(f);
+                groups.push((g, 1));
             }
         }
-        let shown: Vec<&str> = first.iter().chain(&rest).take(10).map(|f| f.text.as_str()).collect();
-        format!("{}\n{} findings of kinds {:?}; the first {}:\n{}", self.summary(), self.findings.len(), self.kinds(), shown.len(),
+        groups.sort();
+        groups.iter().map(|(g, n)| format!("{n} x {g}")).collect::<Vec<_>>().join(", ")
+    }
+
+    /// At most ten cases: one of each kind on each path first, then chats built in different ways
+    pub fn text(&self) -> String {
+        let mut order: Vec<&Finding> = Vec::new();
+        for by in 0..3 {
+            let mut seen: Vec<String> = Vec::new();
+            for f in &self.findings {
+                let key = match by {
+                    0 => format!("{} {}", f.kind, f.path),
+                    1 => f.key.clone(),
+                    _ => String::new(),
+                };
+                if (by == 2 || !seen.contains(&key)) && !order.iter().any(|o| std::ptr::eq(*o, f)) {
+                    seen.push(key);
+                    order.push(f);
+                }
+            }
+        }
+        let shown: Vec<&str> = order.iter().take(10).map(|f| f.text.as_str()).collect();
+        format!("{}\n{} findings: {}; the first {}:\n{}", self.summary(), self.findings.len(), self.counts(), shown.len(),
                 shown.join("\n"))
     }
 
@@ -668,13 +741,10 @@ where H: Fn(bool) + Copy + Send + 'static {
     }
     let results: Vec<Vec<[Out; 2]>> = threads.into_iter().map(|t| t.join().expect("masking thread")).collect();
     let mut r = Report { name: name.to_string(), chats: all.len(), compared: 0, changed: 0, controls: 0, sent_after_refusal: 0,
-                         refused_with: 0, unaligned: 0, excluded: Vec::new(), findings: Vec::new(), secs: 0.0 };
+                         refused_with: 0, unaligned: 0, excluded: Vec::new(), left_out: Vec::new(), findings: Vec::new(),
+                         secs: 0.0 };
     let mut left_out = vec![0usize; seeds.except.len()];
     for (ci, case) in all.iter().enumerate() {
-        if let Some(e) = seeds.except.iter().position(|e| (e.is)(case)) {
-            left_out[e] += 1;
-            continue;
-        }
         r.controls += !case.shape as usize;
         for (p, packs) in PACKS.iter().enumerate() {
             for path in 0..2 {
@@ -688,13 +758,49 @@ where H: Fn(bool) + Copy + Send + 'static {
                 r.sent_after_refusal += (!off.sent() && on.sent()) as usize;
                 r.refused_with += (off.sent() && !on.sent()) as usize;
                 r.unaligned += (on.sent() && off.sent() && (off.msgs.len() != case.msgs.len() || on.msgs.len() != case.msgs.len())) as usize;
-                r.findings.extend(judge(case, &packs.join("+"), off, &on));
+                for f in judge(case, &packs.join("+"), off, &on) {
+                    match seeds.except.iter().position(|e| (e.is)(case, &f)) {
+                        Some(e) => {
+                            left_out[e] += 1;
+                            if left_out[e] == 1 {
+                                r.left_out.push(format!("left out for #{}: {}", seeds.except[e].issue, f.text));
+                            }
+                        }
+                        None => r.findings.push(f),
+                    }
+                }
             }
         }
     }
-    r.excluded = seeds.except.iter().zip(&left_out).map(|(e, n)| format!("#{}: {n} chats ({})", e.issue, e.why)).collect();
+    r.excluded = seeds.except.iter().zip(&left_out).map(|(e, n)| format!("#{}: {n} findings ({})", e.issue, e.why)).collect();
     r.secs = start.elapsed().as_secs_f64();
     r
+}
+
+/// For reducing a finding: the given messages (quote, text) as one chat with the rule off and on, on both paths and with
+/// every pack selection, printed. Returns what was printed.
+pub fn show_both<H>(name: &str, hook: H, msgs: &[(Option<&str>, &str)]) -> String
+where H: Fn(bool) + Copy + Send + 'static {
+    let case = Case { people: vec!["Naime Xandor".to_string()], shape: true, tags: 0, names: Vec::new(), marks: Vec::new(),
+                      numbers: Vec::new(), what: "given".to_string(),
+                      msgs: msgs.iter().map(|(q, t)| Msg { who: 0, quote: q.map(|x| x.to_string()), text: t.to_string() }).collect() };
+    let mut lines = vec![format!("show_both {name}: {msgs:?}")];
+    for packs in PACKS.iter() {
+        let packs: &'static [&'static str] = packs;
+        let sides: Vec<Vec<[Out; 2]>> = [true, false].into_iter().map(|off| {
+            let mine = vec![case.clone()];
+            std::thread::spawn(move || side(packs, &mine, hook, off, &None)).join().expect("masking thread")
+        }).collect();
+        for path in 0..2 {
+            let (off, on) = (&sides[0][0][path], &sides[1][0][path]);
+            let found: Vec<String> = judge(&case, &packs.join("+"), off, on).iter().map(|f| format!("{} {:?}", f.kind, f.opened)).collect();
+            lines.push(format!("  [{} / {}] off {} {:?} | on {} {:?} | {:?}", packs.join("+"), off.path, off.state, off.msgs, on.state,
+                               on.msgs, found));
+        }
+    }
+    let text = lines.join("\n");
+    println!("{text}");
+    text
 }
 
 /// THE line of a rule: with the rule on, nothing is readable that is masked with it off, in any message of a generated
@@ -703,6 +809,9 @@ pub fn only_adds<H>(name: &str, off: H, seeds: Seeds)
 where H: Fn(bool) + Copy + Send + 'static {
     let r = check(name, off, &seeds, None);
     println!("{}", r.summary());
+    for l in &r.left_out {
+        println!("{l}");
+    }
     if let Err(e) = r.verdict() {
         panic!("{e}");
     }

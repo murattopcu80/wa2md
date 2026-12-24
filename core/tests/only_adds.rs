@@ -84,7 +84,8 @@ fn the_reading_sees_what_a_rule_opens() {
     assert_eq!(opened("Person 5550147\n41.0123 28.9765", "Person [number]\n[location]", "Person 5550147\n[location]").0, "5550147");
     // text glued to a masked word, and a digit glued to the number of a label (#58 round 1)
     assert_eq!(opened("Selin yılmaz_velmor geldi", "Kişi 3 [ad] geldi", "Kişi 3_velmor geldi").0, "velmor");
-    assert_eq!(opened("Selin yılmaz34 geldi", "Kişi 3 [ad] geldi", "Kişi 334 geldi"), ("34".to_string(), true));
+    // (the label may be `Kişi 3` or `Kişi 33`: what is reported is readable in both readings)
+    assert_eq!(opened("Selin yılmaz34 geldi", "Kişi 3 [ad] geldi", "Kişi 334 geldi"), ("4".to_string(), true));
     // a word that opens (#49 round 3)
     assert_eq!(opened("Sayın Dortel Zelvo", "Sayın Kişi 4", "Sayın Kişi 4 Zelvo").0, "Zelvo");
     // a hidden character cuts a number (#56 round 1, finding 2)
@@ -102,11 +103,39 @@ fn the_reading_accepts_what_only_adds() {
         ("Zorvan'ın arabası", "Kişi 2'ın arabası", "Kişi 2'nin arabası"),
         ("Kişi 234 yazdı, Zorvan okudu", "Kişi 234 yazdı, Kişi 2 okudu", "Kişi 234 yazdı, Kişi 3 okudu"),
         ("Person 5550147 wrote", "Person 5550147 wrote", "Person [number] wrote"),
+        // a refitted suffix whose letters also stand in the masked name, with a mask right behind it
+        ("tamsel'da50532 111 22 33", "Kişi 3'da[no]", "Kişi 3'te[no]"),
+        ("Sn. Quell'da50532 111 22 33", "Sn. Kişi 3'da[no]", "Sn. Kişi 3'te[no]"),
+        // text taken out before a typed label and before a number that was masked
+        ("https://example.com/s?igsh=abc12&fbclid=abc34 Kişi 234\n0532 111 22 33", "https://example.com/s?igsh=abc12&fbclid=abc34 Kişi 234\n[telefon]",
+         "https://example.com/s Kişi 234\n[telefon]"),
+        ("https://example.com/s?a=12&fbclid=abc12-+905321112233", "https://example.com/s?a=12&fbclid=abc12-[telefon]", "https://example.com/s?a=12"),
+        // a hidden character before a typed label that stays
+        ("x \u{200e}Person 5550147 y Zorvan", "x Person 5550147 y Zorvan", "x Person 5550147 y Person 2"),
         // the number of a label cleared beside a location: the word of the label is no text of the message
         ("Mr Demiroğlu 41.0123, 28.9765", "Mr Person 2 41.0123, 28.9765", "Mr Person [number] [location]"),
         ("Kaplo Tavro geo:41.0123,28.9765", "Kişi 1 Kişi 1 geo:41.0123,28.9765", "Kişi 1 Kişi [no] [konum]"),
     ] {
         assert_eq!(opened(input, off, on), (String::new(), false), "{input:?}");
+    }
+}
+
+/// [wip] probes for the smallest inputs of the findings on main (web round, digits beside a changed run)
+#[test]
+fn probe_wip() {
+    use common::only_adds::show_both;
+    for t in ["0123 07700 900123", "07700 900123 0532", "12345 07700 900123", "07700 900123\n0532 11", "0161 496 0123 07700 900123"] {
+        show_both("phone_rest", wa2md_core::engine::patterns::phone_rest_off_for_test, &[(None, t)]);
+    }
+    show_both("phone_rest", wa2md_core::engine::patterns::phone_rest_off_for_test, &[(Some("0770 090 0123"), "0532 11")]);
+    for t in ["900123\n\u{ff10}532 111 22 33", "12345 0532\u{200b}111 22 33", "0532\u{200b}111 22 33 (202)", "0532\u{200b}111 22 33\n532 11",
+              "Person 5550147 0532\u{200b}111 22 33"] {
+        show_both("plain forms", wa2md_core::engine::anonymizer::plain_forms_off_for_test, &[(None, t)]);
+    }
+    show_both("plain forms", wa2md_core::engine::anonymizer::plain_forms_off_for_test, &[(Some("0532\u{200b}111 22 33"), "532 11")]);
+    for t in ["https://example.com/s?igsh=07700/900/123", "https://example.com/s?igsh=abc34 07700", "https://example.com/s?igsh=abc125(0532)",
+              "https://example.com/a?igsh=12 34567", "https://example.com/a?igsh=1234567 89"] {
+        show_both("tracking", wa2md_core::engine::tracking::off_for_test, &[(None, t)]);
     }
 }
 
