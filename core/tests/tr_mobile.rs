@@ -118,12 +118,15 @@ fn a_web_round_clears_the_digits_in_front_that_the_guard_does_not_see() {
     assert!(wrong.is_empty(), "digits in front of the number readable:\n{}", wrong.join("\n"));
 }
 
-/// The cost in a web round with the English pack: what is left of a count behind the number that can be sensitive
+/// The cost in a web round with the English pack, as it is: the digits directly beside the number are cleared with it
+/// (issue #62), so a count goes whole, also one that can be sensitive; of a time only the part away from the number stays,
+/// and digits behind a word or a sign that no digit run crosses stay (`ABC-123`)
 #[test]
-fn a_web_round_and_a_sensitive_count_behind_the_number() {
-    for text in ["0532 111 22 33 123 cvv", "0532 111 22 33 34 ABC-123", "0532 111 22 33 15:00", "0532 111 22 33 5 kişi",
-                 "0532 111 22 33 250 koli", "15:00 0532 111 22 33", "15:00 0532 111 22 33 16:00"] {
-        let (state, _) = web_en(None, text);
-        assert_eq!(state, "new", "{text:?}");
+fn a_web_round_clears_a_count_beside_the_number() {
+    for (text, want) in [("0532 111 22 33 123 cvv", "[phone] [number] cvv"), ("0532 111 22 33 34 ABC-123", "[phone] [number] ABC-123"),
+                         ("0532 111 22 33 15:00", "[phone] [number]:00"), ("0532 111 22 33 5 kişi", "[phone] [number] kişi"),
+                         ("0532 111 22 33 250 koli", "[phone] [number] koli"), ("15:00 0532 111 22 33", "15:[number] [phone]"),
+                         ("15:00 0532 111 22 33 16:00", "15:[number] [phone] [number]:00")] {
+        assert_eq!(web_en(None, text), ("new".to_string(), want.to_string()), "{text:?}");
     }
 }
