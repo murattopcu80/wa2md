@@ -365,6 +365,35 @@ class ExtraNamesAndReview(unittest.TestCase):
         self.assertIn("ek ad 2", o)
         self.assertNotIn("zorbek", (o + e).lower())
 
+    def test_extra_names_company_marker(self):
+        out = os.path.join(self.tmp, "o1")
+        code, o, e = run(self.src, "--out", out, "--extra-names", "company:Zorbek Tuvaq")
+        self.assertIn("[firma] ile [firma]'ya sorduk", self.md(out))
+        self.assertNotIn("zorbek", (o + e).lower())
+        p = os.path.join(self.tmp, "adlar.txt")
+        with open(p, "w", encoding="utf-8") as f:
+            f.write("# yorum\ncompany: Zorbek Tuvaq\n")
+        out = os.path.join(self.tmp, "o2")
+        run(self.src, "--out", out, "--ek-adlar", "@" + p)
+        self.assertIn("[firma] ile [firma]'ya sorduk", self.md(out))
+
+    def test_extra_names_bad_marker_is_an_argument_error(self):
+        p = os.path.join(self.tmp, "adlar.txt")
+        with open(p, "w", encoding="utf-8") as f:
+            f.write("company:\n")
+        cases = [(("--extra-names", "şirket:Zorbek"), "company:"), (("--extra-names", "Plimm,company: "), "company:"),
+                 (("--extra-names", "@" + p), "company:")]
+        for n, (argv, hint) in enumerate(cases):
+            with self.subTest(argv=argv[1][:8]):
+                out, err = os.path.join(self.tmp, "bad%d" % n), io.StringIO()
+                with redirect_stderr(err), self.assertRaises(SystemExit) as c:
+                    wa2md.main([self.src, "--out", out, *argv])
+                self.assertEqual(c.exception.code, 2)
+                self.assertIn("--extra-names", err.getvalue())
+                self.assertIn(hint, err.getvalue())
+                self.assertNotIn("Zorbek", err.getvalue())
+                self.assertFalse(os.path.exists(out))
+
     def test_review_file_outside_shareable_output(self):
         out = os.path.join(self.tmp, "o")
         code, o, e = run(self.src, "--out", out)
