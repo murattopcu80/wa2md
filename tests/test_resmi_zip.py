@@ -195,13 +195,11 @@ class Faults(Base):
     def web(self, name, lines):
         return self.make(name, {"chat.txt": txt(lines), "chat.md": MD_TWIN})
 
-    @unittest.expectedFailure
     def test_web_chat_is_named_after_the_zip(self):
         """process() takes the chat name from the txt stem unless it is `_chat`: every Web export is named "chat"."""
         name, _ = self.one(self.web("Velko Darsun.zip", WEB))
         self.assertEqual(name, "Velko Darsun")
 
-    @unittest.expectedFailure
     def test_two_web_zips_in_a_folder_both_survive(self):
         """Both are written to out/chat/chat.md (--no-anonymize): one chat overwrites the other without a word."""
         self.web("Orvan Keld.zip", ios_lines("Orvan Keld", 5))
@@ -209,26 +207,22 @@ class Faults(Base):
         _, _, mds = self.run_main(self.src)
         self.assertEqual(sum(count_out(md) for md in mds.values()), 7)
 
-    @unittest.expectedFailure
     def test_web_contact_name_is_masked_when_the_contact_never_wrote(self):
         """The name of the zip is not the chat name, so the contact stays readable in the anonymized text."""
         lines = ["[11/14/26, 9:00:00 AM] You: Dear friend, call Orvan Keld tomorrow"]
         _, md = self.one(self.web("Orvan Keld.zip", lines), anonymize=True)
         self.assertNotIn("Keld", md)
 
-    @unittest.expectedFailure
     def test_web_system_row_with_a_colon_is_not_a_sender(self):
         """parse() splits "- Velko Darsun created group 'Trip: Part 2'" at ": " into a sender and a text."""
         _, md = self.one(self.web("Trip.zip", WEB_GROUP))
         self.assertIn("- Participants: Brin Tamsel, You\n", md)
 
-    @unittest.expectedFailure
     def test_web_system_row_has_no_leading_dash(self):
         """The "- " that marks a system row in a Web export stays in the system line."""
         _, md = self.one(self.web("Velko Darsun.zip", WEB))
         self.assertIn("_09:02 \u2013 Messages and calls", md)
 
-    @unittest.expectedFailure
     def test_web_own_name_does_not_mask_the_word_you(self):
         """The sender "You" is learned as a person: every "you" in the text becomes "Person N"."""
         _, md = self.one(self.web("Velko Darsun.zip", WEB), anonymize=True)
@@ -239,13 +233,11 @@ class Faults(Base):
         out = sum(count_out(md) for md in mds.values())
         self.assertTrue(out == total or (code != 0 and err), "%d of %d messages, exit %d, stderr %r" % (out, total, code, err))
 
-    @unittest.expectedFailure
     def test_two_chats_in_folders_of_one_zip(self):
         """load_zip() keys files by base name: of two `_chat.txt` the last wins, silently."""
         self.all_or_error(self.make("two.zip", {"Orvan Keld/_chat.txt": txt(ios_lines("Orvan Keld", 5)),
                                                 "Brin Tamsel/_chat.txt": txt(ios_lines("Brin Tamsel", 2))}), 7)
 
-    @unittest.expectedFailure
     def test_two_chat_files_side_by_side_in_one_zip(self):
         """pick_txt() takes the largest txt and drops the other chat, silently (see also issue #25)."""
         self.all_or_error(self.make("two.zip", {"WhatsApp Chat with Orvan Keld.txt": txt(android_lines("Orvan Keld", 5)),
