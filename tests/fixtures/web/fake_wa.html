@@ -284,7 +284,6 @@ document.addEventListener('click', async e => {
   const b = e.target.closest && e.target.closest('[data-testid=media-state-download]');
   if (!b) return;
   const th = b.closest('[data-testid=image-thumb]');
-  window.fakeDlClicks = (window.fakeDlClicks || 0) + 1;   // clicks on the download button (issue #48)
   if (th.hasAttribute('data-loading')) {   // fakeBurst.slowDl: the button gives way to a spinner, the picture comes later
     if (th.dataset.rough) { th.dataset.since = Date.now(); b.outerHTML = PENDING; return; }
     const spin = window.fakeBurst.spin;
