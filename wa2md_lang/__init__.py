@@ -194,6 +194,11 @@ class LanguagePack:
     contraction_suffixes: frozenset  # endings after an apostrophe that make the word a contraction, not a name with
     #                                 a suffix ('t: "don't", "ain't"; empty for Turkish)
     #                                 (Turkish chats often write names in lower case; in English lower case is the word)
+    name_ask: str                   # regex: words before a name ("ask for", "tell"): a capitalised listed surname or word of no
+    #                                 list right after them is a person (read by packs without lower_case_context; NEVER: none)
+    name_after: str                 # regex: the same for words that places and things follow too ("from"): only a listed
+    #                                 surname that is no ordinary word and no place
+    name_ask_stop: Sequence[str]    # words after them that are no names (brands, "back")
     letter_words: Sequence[str]     # words that a single letter follows ("plan B"): before a word of no list the letter is
     #                                 no initial then ("plan B. Invoices follow"; read by packs without lower_case_context)
 
@@ -375,7 +380,7 @@ def check_pack(p):
           p.subject_change, p.system_split, p.system_bad, p.system_notice, p.group_event, *p.group_only_patterns,
           p.group_weak, p.name_suffix_strip, p.web_system_skip, p.web_tld, p.web_tld_quick, p.legal_glued,
           p.legal_special, p.hon_singular, p.honorific_after, p.honorific_org, p.honorific_name, p.honorific_name_ending,
-          p.honorific_name_verb, p.honorific_name_unsure, p.title_not_name_suffix,
+          p.honorific_name_verb, p.honorific_name_unsure, p.title_not_name_suffix, p.name_ask, p.name_after,
           p.surname_suffix, p.landmark_before, p.org_unit, p.ordinary_suffix, p.route_from, p.route_to, p.otp_extra,
           p.otp_short, p.otp_units, p.units, p.code_context, p.iban, p.national_id, p.plate, p.secret_link, p.phone_extension, p.closing_phrases]
     rx.append(r"^(?P<s>.+?),? (?:" + p.group_weak + r")\.?$")

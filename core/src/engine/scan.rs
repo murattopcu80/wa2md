@@ -664,6 +664,48 @@ impl Anonymizer {
         }
     }
 
+    /// Up to three capitalised words from token `x` that are a name because of the words before them (issue #5): 'Ask for
+    /// Kowalczyk', 'tell Zorvelt'. -> (end, next token, one of the words is an ordinary word too or only `name_after` stands
+    /// before it). After `name_ask` a listed surname or a word of no list, after `name_after` ('from') a listed surname that
+    /// is nothing else. Not a trade name: 'call Ordway Freight'.
+    fn asked_name(&self, sc: &Sc, x: usize) -> Option<(usize, usize, bool)> {
+        let a = &self.a;
+        let s = sc.toks[x].st;
+        if sc.out.last().map_or(false, |d| d.en > s) {
+            return None;
+        }
+        let asked = a.name_ask.search_in(sc.line, s.saturating_sub(80), s).is_some();
+        if !asked && a.name_after.search_in(sc.line, s.saturating_sub(80), s).is_none() {
+            return None;
+        }
+        let (mut end, mut j, mut unsure) = (s, x, !asked);
+        while j < sc.n && j < x + 3 {
+            let (t, b, k) = (&sc.toks[j], &sc.bases[j], &sc.keys[j]);
+            if (j > x && !is_sp(sc.line, end, t.st)) || t.men || !first_upper(b) || clen(b) < 3 || a.lists.g.contains(k)
+                || self.by_key.contains_key(k) || a.name_ask_stop.contains(k)
+            {
+                break;
+            }
+            let word = a.lists.c.contains(k);
+            let listed = a.lists.f.contains(k) && !a.lists.p.contains_key(k) && !a.ordinary(k);
+            if !(listed && (asked || !word) || asked && !is_upper(b) && a.unlisted(k) && !a.ordinary(k)) {
+                break;
+            }
+            unsure |= word;
+            end = t.st + clen(b);
+            j += 1;
+            if *b != t.w {
+                break;
+            }
+        }
+        if j == x || (j < sc.n && blank(&sc.line[end.min(sc.toks[j].st)..sc.toks[j].st])
+            && (a.legal_k.contains(&sc.keys[j]) || a.is_sector(&sc.keys[j])))
+        {
+            return None;
+        }
+        Some((end, j, unsure))
+    }
+
     /// The full name that is all of the line, with or without a list number (issue #49)
     fn name_line(&self, sc: &Sc) -> Option<Dec> {
         let a = &self.a;
@@ -866,6 +908,15 @@ impl Anonymizer {
                     let s0 = ib.span(1).map_or(ib.start(), |x| x.0);
                     let disp = st(&line[s0..s + blen]);
                     self.emit(&mut sc, s0, s + blen, &a.key(&disp), &disp, "ctx", "dictionary");
+                    continue;
+                }
+            }
+            if cap && !g.contains(&k) && a.cap_rules() {
+                if let Some((end, j, unsure)) = self.asked_name(&sc, i - 1) {
+                    let disp = join_ws_c(&line[s..end]);
+                    let (act, why) = if unsure { ("ctx", "dictionary") } else { ("rx", TITLE_BARE) };
+                    self.emit(&mut sc, s, end, &a.key(&disp), &disp, act, why);
+                    i = j;
                     continue;
                 }
             }

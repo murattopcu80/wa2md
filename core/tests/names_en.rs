@@ -54,3 +54,43 @@ fn a_letter_at_the_end_of_a_sentence_is_no_initial() {
     stay(EN, &texts);
     stay(MIXED, &texts);
 }
+
+// ---- a surname alone after words that ask for a person
+
+#[test]
+fn a_surname_after_words_that_ask_for_a_person_is_masked() {
+    let cases = [
+        ("Ask for Kowalczyk at reception", "Ask for Person 3 at reception"),
+        ("ask for Zabrowski at reception", "ask for Person 3 at reception"),
+        ("Call Zabrowski now", "Call Person 3 now"),
+        ("I spoke to Kowalczyk about the van", "I spoke to Person 3 about the van"),
+        ("please speak with Zorvelt first", "please speak with Person 3 first"),
+        ("tell Zabrowski's driver to wait", "tell Person 3's driver to wait"),
+        ("tell Emily or Zabrowski to wait", "tell Person 3 or Person 4 to wait"),
+        ("thanks Kowalczyk for the quick help today", "thanks Person 3 for the quick help today"),
+        ("cc: Zabrowski on this one", "cc: Person 3 on this one"),
+        ("I got a message from Zabrowski today", "I got a message from Person 3 today"),
+        ("the keys are from Kowalczyk", "the keys are from Person 3"),
+        ("ask for Odrin Zabrowski at the gate", "ask for Person 3 at the gate"),
+        // a surname that is an ordinary word too
+        ("ask for Butcher at the gate", "ask for Person 3 at the gate"),
+    ];
+    check(EN, &cases);
+    check(MIXED, &cases);
+}
+
+#[test]
+fn a_name_that_was_asked_for_is_known_in_the_chat() {
+    assert_eq!(chat(EN, &["yesterday Zabrowski called", "Ask for Zabrowski at reception", "Zabrowski is late"]),
+               ["yesterday Person 3 called", "Ask for Person 3 at reception", "Person 3 is late"]);
+}
+
+#[test]
+fn places_words_and_brands_after_such_words_stay() {
+    let texts = ["Call me tomorrow", "Ask for Reception please", "the load is from Manchester", "a parcel from Rotterdam came",
+                 "tell Everyone to wait", "please call DHL again", "Call Back later", "it is a place called Zorvia",
+                 "Thanks Everyone for the help today", "ask Google about it", "we talk to Customs on Monday"];
+    stay(EN, &texts);
+    stay(MIXED, &texts);
+    check(EN, &[("call Ordway Freight today", "call [company] Freight today")]);
+}
