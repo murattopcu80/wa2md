@@ -56,7 +56,7 @@ declaration. Fields are grouped as follows (the field comments say whether a val
 
 `Labels` holds the output strings: the chat label (`chat`, with `{n}`), the person label (`person_word` +
 `person_sep` + number, neutral label with `unknown_mark`), the masks (`phone company path email user password code
-iban national_id plate`), the media file name, the header words, the notes, the attachment-kind names, the
+iban national_id plate location`), the media file name, the header words, the notes, the attachment-kind names, the
 attachment-list file and its status words, the WhatsApp Web notes and the review-file suffix.
 
 `phone_national` is the only hook: a function that receives the engine's building blocks (`b.dl(...)` digit classes,

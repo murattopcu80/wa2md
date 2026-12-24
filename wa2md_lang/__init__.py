@@ -31,7 +31,7 @@ class Labels:
     person_sep: str
     unknown_mark: str               # neutral label = person_word + person_sep + unknown_mark ("Kişi ?")
     masks: Mapping[str, str]        # kind -> mask text; kinds: phone company path email user password code iban
-    #                                 national_id plate
+    #                                 national_id plate location
     cleared_name: str               # tab round, text the leak check would count: a word that contains a participant's name,
     cleared_group: str              #   a word of the chat title (none of these labels may contain a word that is common in
     cleared_number: str             #   chat titles: it would be a hit itself), a long digit run, and
@@ -377,7 +377,7 @@ def check_pack(p):
     for r in rx:
         re.compile(r)
     L = p.labels
-    need = {"phone", "company", "path", "email", "user", "password", "code", "iban", "national_id", "plate"}
+    need = {"phone", "company", "path", "email", "user", "password", "code", "iban", "national_id", "plate", "location"}
     if set(L.masks) != need:
         raise ValueError(f"pack {p.code}: label masks must be exactly {sorted(need)}")
     if set(L.kinds) != {"image", "video", "audio", "contact", "pdf", "office", "archive", "other"}:
