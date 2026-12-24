@@ -201,6 +201,10 @@ class LanguagePack:
     name_ask_stop: Sequence[str]    # words after them that are no names (brands, "back")
     name_join: str                  # regex: what joins two names (" and "): a capitalised name that is an ordinary word too
     #                                 is a person before it and a name (read by packs without lower_case_context; NEVER: none)
+    name_verbs: Sequence[str]       # verb forms after a name ("Ben said"): in a chat of several languages a given name that is
+    #                                 an everyday word of the other language only is a person before them
+    name_verbs_unsure: Sequence[str]    # those that are also a word of another shipped language ("is"): only before a word of
+    #                                     the common list ("Ben is late")
     letter_words: Sequence[str]     # words that a single letter follows ("plan B"): before a word of no list the letter is
     #                                 no initial then ("plan B. Invoices follow"; read by packs without lower_case_context)
 

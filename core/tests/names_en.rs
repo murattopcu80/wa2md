@@ -78,6 +78,39 @@ fn a_word_name_without_a_name_next_to_it_stays_at_the_start_of_a_sentence() {
     stay(MIXED, &texts);
 }
 
+// ---- an English name that is an everyday Turkish word
+
+#[test]
+fn a_name_that_is_a_turkish_word_is_masked_before_an_english_verb() {
+    check(MIXED, &[
+        ("Ben said he would be late", "Person 3 said he would be late"),
+        ("Ben will bring the keys", "Person 3 will bring the keys"),
+        ("Ben is late again", "Person 3 is late again"),
+        ("Ben has the keys", "Person 3 has the keys"),
+        ("Ben isn't coming", "Person 3 isn't coming"),
+        ("Kim was here", "Person 3 was here"),
+        ("OK. Ben called me", "OK. Person 3 called me"),
+        ("Ben and Emily came", "Person 3 and Person 4 came"),
+    ]);
+    // the chat of the issue
+    assert_eq!(chat(MIXED, &["tamam, ben hazırlanıyorum, sen de gel", "Ben said he would be late", "Ben hazırım"]),
+               ["tamam, ben hazırlanıyorum, sen de gel", "Person 3 said he would be late", "Ben hazırım"]);
+    // also where Turkish prevails: the evidence is in the sentence
+    let mut texts = vec!["merhaba abi nasılsın", "iyiyim sen nasılsın", "akşam gelir misin", "tamam geliyorum", "yarın saat kaçta",
+                         "bilmiyorum daha sonra yazarım", "evet olur", "sağol abi", "tamam sonra bakarız", "bu akşam evdeyim",
+                         "yarın gelmiyorum abi", "tamam görüşürüz", "dün Ben söyledim"];
+    texts.push("Ben said he would be late");
+    let got = chat(MIXED, &texts);
+    assert_eq!(got[..13], texts[..13]);
+    assert_eq!(got[13], "Person 3 said he would be late");
+}
+
+#[test]
+fn the_turkish_word_stays() {
+    stay(MIXED, &["tamam, ben hazırlanıyorum", "Ben hazırım", "Ben is yerindeyim", "Ben Zorvelt'i gördüm", "Kim geldi",
+                  "ben said he would", "Ana kapıdan gir", "Ben de geliyorum"]);
+}
+
 // ---- a surname alone after words that ask for a person
 
 #[test]

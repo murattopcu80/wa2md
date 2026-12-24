@@ -252,6 +252,12 @@ PACK = LanguagePack(
                    "skype outlook excel gmail apple microsoft paypal ebay airbnb booking fedex tesco asda ikea spotify "
                    "chatgpt claude cortana bixby").split(),
     name_join=r"[ \t]+and[ \t]+|[ \t]*&[ \t]*",      # "Pat and Chris both said yes"
+    name_verbs=("said says will was had would could should must might did does told tells asked asks called calls wants wanted "
+                "needs needed thinks thought knows knew went goes came comes sent sends got gets left arrived arrives works "
+                "worked lives likes loves looks looked seems wrote writes gave gives took takes brought brings started "
+                "isn't wasn't won't didn't doesn't hasn't hadn't wouldn't couldn't shouldn't can't").split(),
+    # "is", "has", "can" are Turkish words too (iş, has, can); "just", "also", "and" are no verbs, but the word after them tells
+    name_verbs_unsure="is has can may just also and".split(),
     letter_words=("plan option vitamin hepatitis exit entrance section type class grade part unit gate group team block door bay "
                   "terminal platform size appendix version level zone row series point building wing schedule annex").split(),
     # ---- listings and routes
