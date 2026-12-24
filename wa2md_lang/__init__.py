@@ -222,9 +222,11 @@ class LanguagePack:
     phone_national: Callable        # f(b) -> list of regex alternatives; b: engine building blocks (wa2md_core.phone_blocks)
     phone_mobile: Callable          # f(b) -> regex alternatives of the national MOBILE shapes; active with every pack
     #                                 selection (a Turkish mobile in an English chat), so each carries its own guards
-    phone_rest: Callable            # f(b) -> regex alternatives of the national mobile shapes WITHOUT a guard on what
-    #                                 follows; active with every pack selection, read only in the text that every other
-    #                                 rule left, so such a shape never takes the first digits of another phone
+    phone_rest: Callable            # f(b) -> regex alternatives of the national mobile shapes that may have digits
+    #                                 behind them; active with every pack selection, read only in the text that every
+    #                                 other rule left, so such a shape never takes the first digits of another rule's
+    #                                 phone. The shapes of all packs are read together: one of them must not end inside
+    #                                 a number of another one
     phone_extension: str            # regex: extension suffix that belongs to a phone (" ext. 204"; NEVER: none)
     iban: str                       # regex: IBAN of the country
     national_id: str                # regex: national identity number

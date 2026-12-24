@@ -256,8 +256,10 @@ fn moves(at: At, glued: bool) -> &'static [&'static [Move]] {
 /// Common words that the grammar reads as a chain that next to no name takes (`din`: you were; `ne`: to your). A word of
 /// this list stays as it is. Words that are also an ordinary suffix of a name (`de`, `den`, `in`, `ya`) are not on it, nor
 /// are `nede` and `nemi` with their chains: they also read as "to your X too", "to your X?" (`Ayşe'ne`, `Belediyesi'ne`).
+/// `ata` (issue #60) is listed and the `D` of `TOO` stays d/t: with a literal `d` a misspelled `'yete` would stay as typed
+/// and show that the hidden name ends in a front vowel.
 const WORDS: &[&str] = &[
-    "aydın", "ayduk", "aysan", "aytun", "cami", "cici", "cide", "cin", "cindi", "cuda", "cuma", "çami", "deniz", "dik", "diler", "din",
+    "ata", "aydın", "ayduk", "aysan", "aytun", "cami", "cici", "cide", "cin", "cindi", "cuda", "cuma", "çami", "deniz", "dik", "diler", "din",
     "dün", "esin", "ince", "insan", "lice", "müdür", "nadir", "ne", "nedir", "nedirler", "neler", "nesin", "nesiniz", "neydi", "neyim",
     "neyiz", "neyken", "neymiş", "neyse", "neydin", "neydiler", "neymişler", "neysek", "neymis", "sak", "sam", "san", "sen", "sina",
     "sizin", "takım", "tim", "tin", "tüm", "tün", "yasin", "yüz", "ünaydın",

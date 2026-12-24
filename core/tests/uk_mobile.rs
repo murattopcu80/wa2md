@@ -81,12 +81,25 @@ use wa2md_core::plain::{subs, LabelShapes};
 
 static ALL: [&[&str]; 3] = [&["tr"], &["en"], &["tr", "en"]];
 
-/// Every text masked on its own thread: the engine and its test hooks live per thread, so `off` cannot reach the other
+/// The engine without any `phone_rest` shape, with the UK shape only (as it was before issue #59), or as it is
+#[derive(Clone, Copy)]
+enum Rest {
+    Off,
+    UkOnly,
+    On,
+}
+
+fn set_rest(rest: Rest) {
+    wa2md_core::engine::patterns::phone_rest_off_for_test(matches!(rest, Rest::Off));
+    wa2md_core::engine::patterns::phone_rest_only_for_test(if matches!(rest, Rest::UkOnly) { Some("en") } else { None });
+}
+
+/// Every text masked on its own thread: the engine and its test hooks live per thread, so `rest` cannot reach the other
 /// side and no pattern built for one side is used by the other. `alone`: each text in a chat of its own.
-fn mask_all(packs: &[&str], texts: &[String], off: bool, alone: bool) -> Vec<String> {
+fn mask_all(packs: &[&str], texts: &[String], rest: Rest, alone: bool) -> Vec<String> {
     let (packs, texts) = (json!(packs), texts.to_vec());
     std::thread::spawn(move || {
-        wa2md_core::engine::patterns::phone_rest_off_for_test(off);
+        set_rest(rest);
         let conf = call(json!({"op": "config", "lang": "en", "packs": packs, "pinned": null, "missing": []}));
         assert!(conf["error"].is_null(), "{conf}");
         let mut out = Vec::new();
@@ -108,7 +121,7 @@ fn gone(text: &str, out: &str) -> Vec<bool> {
     let chars = |s: &str| s.chars().collect::<Vec<char>>();
     static SHAPES: OnceLock<(Vec<Vec<char>>, Vec<Vec<char>>)> = OnceLock::new();
     let (words, marks) = SHAPES.get_or_init(|| {
-        let marks = ["[phone]", "[company]", "[path]", "[email]", "[user]", "[password]", "[code]", "[iban]", "[national-id]", "[plate]"];
+        let marks = ["[phone]", "[company]", "[path]", "[email]", "[user]", "[password]", "[code]", "[iban]", "[national-id]", "[plate]", "[number]"];
         (vec![chars("Person"), chars("Chat")], marks.iter().map(|m| chars(m)).collect())
     });
     let c = chars(text);
@@ -119,14 +132,21 @@ fn gone(text: &str, out: &str) -> Vec<bool> {
     r
 }
 
-/// Every letter and digit that the engine masks without the UK shape is masked with it too -> how many lines were
-/// compared and how many the shape changed.
+/// Every letter and digit that the engine masks without the shapes of `phone_rest`, or with the UK shape only, is masked
+/// with all of them too -> how many lines were compared and how many changed.
 fn only_adds(texts: &[String], alone: bool) -> (usize, usize) {
+    let (lines, changed) = adds_to(Rest::Off, texts, alone);
+    let (more, tr) = adds_to(Rest::UkOnly, texts, alone);
+    println!("the Turkish shape against the UK shape alone: {more} compared, {tr} changed");
+    (lines, changed)
+}
+
+fn adds_to(before: Rest, texts: &[String], alone: bool) -> (usize, usize) {
     let (mut lines, mut changed, mut bad) = (0, 0, Vec::new());
     let runs: Vec<_> = ALL.iter().map(|x| {
         let packs: &'static [&'static str] = x;
         let (a, b) = (texts.to_vec(), texts.to_vec());
-        (packs, std::thread::spawn(move || mask_all(packs, &a, true, alone)), std::thread::spawn(move || mask_all(packs, &b, false, alone)))
+        (packs, std::thread::spawn(move || mask_all(packs, &a, before, alone)), std::thread::spawn(move || mask_all(packs, &b, Rest::On, alone)))
     }).collect();
     for (packs, off, on) in runs {
         let (off, on) = (off.join().expect("off"), on.join().expect("on"));
@@ -139,7 +159,7 @@ fn only_adds(texts: &[String], alone: bool) -> (usize, usize) {
             }
         }
     }
-    assert!(bad.is_empty(), "{} of {lines} lines show more with the UK shape, e.g.\n{}", bad.len(),
+    assert!(bad.is_empty(), "{} of {lines} lines show more with the shapes, e.g.\n{}", bad.len(),
             bad.iter().take(40).cloned().collect::<Vec<_>>().join("\n"));
     (lines, changed)
 }
@@ -161,7 +181,7 @@ fn the_next_phone_keeps_its_tail() {
     let texts = strings(&["Oda 071 0049 1512 3456789", "saat 0730 0090532 1112233 ara", "0712 0532111 2233",
                           "07700 900123 456789", "0770 090 0123@example.com yaz"]);
     only_adds(&texts, true);
-    assert_eq!(mask_all(&["tr"], &texts[..3], false, true), ["Oda 071 [phone]", "saat 0730 [phone] ara", "0712 [phone]"]);
+    assert_eq!(mask_all(&["tr"], &texts[..3], Rest::On, true), ["Oda 071 [phone]", "saat 0730 [phone] ara", "0712 [phone]"]);
 }
 
 /// A name next to a phone is found from the end of the phone: a wrong end would lose the name.
@@ -200,10 +220,8 @@ fn guard_and_measurement_lines_only_gain_masks() {
     assert!(changed > 0);
 }
 
-/// Every phone shape the packs know, after a short number that starts with 07 and before further digit groups.
-#[test]
-fn generated_lines_only_gain_masks() {
-    let phones = [
+/// Every phone shape the packs know
+const PHONES: [&str; 49] = [
         // Turkish: trunk 0, 90, +90, 0090, land line, 0850, a missing digit, area code in brackets
         "0532 111 22 33", "0532 1112233", "05321112233", "0532111 2233", "(0532) 111 22 33", "0532-111-22-33", "0532.111.22.33",
         "0532 111 2 233", "0532 111 22 3", "90 532 111 22 33", "+90 532 111 22 33", "+905321112233", "0090 532 111 22 33",
@@ -216,12 +234,16 @@ fn generated_lines_only_gain_masks() {
         // international
         "+44 7911 234568", "+447911234568", "0044 7911 234568", "0049 1512 3456789", "00491512 3456789", "0049 1512 345 67 89",
         "+49 1512 3456789", "+1 202 555 0147", "001 202 555 0147", "0033 6 12 34 56 78", "+33 6 12 34 56 78",
-    ];
+];
+
+/// Every phone shape after a short number that starts with 07 and before further digit groups.
+#[test]
+fn generated_lines_only_gain_masks() {
     let heads = ["", "071", "0730", "07700", "(0771)", "07700 900", "0771 234"];
     let tails = ["", "12", "456", "456789", "98 76 54", "3456789 12", "5 kişi", "07"];
     let mut texts = Vec::new();
     for sep in [" ", "-", ".", ""] {
-        for p in phones {
+        for p in PHONES {
             for h in heads {
                 for t in tails {
                     let hs = if h.is_empty() { "" } else { sep };
@@ -246,10 +268,10 @@ fn generated_lines_only_gain_masks() {
 type Chat = (String, Vec<String>);
 
 /// The masked messages of every chat, on a thread of its own (see `mask_all`).
-fn mask_chats(packs: &[&str], chats: &[Chat], off: bool) -> Vec<Vec<String>> {
+fn mask_chats(packs: &[&str], chats: &[Chat], rest: Rest) -> Vec<Vec<String>> {
     let (packs, chats) = (json!(packs), chats.to_vec());
     std::thread::spawn(move || {
-        wa2md_core::engine::patterns::phone_rest_off_for_test(off);
+        set_rest(rest);
         let conf = call(json!({"op": "config", "lang": "en", "packs": packs, "pinned": null, "missing": []}));
         assert!(conf["error"].is_null(), "{conf}");
         chats.iter().map(|(who, texts)| {
@@ -276,7 +298,7 @@ fn a_word_for_the_number_beside_a_phone_shows_no_name() {
             ("tr", "Naz Plomm", format!("Mr Kod {n}"), "Person 3 [phone]"),
             ("en", "Naz Plomm", format!("John Ref {n}"), "Person 3 [phone]"),
         ] {
-            let got = mask_chats(&[pack], &[(who.to_string(), vec![text.clone()])], false);
+            let got = mask_chats(&[pack], &[(who.to_string(), vec![text.clone()])], Rest::On);
             assert_eq!(got, [[want]], "{pack} {who:?} {text:?}");
         }
     }
@@ -317,7 +339,7 @@ fn chats_with_a_word_beside_the_number_only_gain_masks() {
     }
     let (mut changed, mut bad) = (0, Vec::new());
     for packs in ALL {
-        let (off, on) = (mask_chats(packs, &chats, true), mask_chats(packs, &chats, false));
+        let (off, on) = (mask_chats(packs, &chats, Rest::Off), mask_chats(packs, &chats, Rest::On));
         for (((who, texts), x), y) in chats.iter().zip(&off).zip(&on) {
             changed += (x != y) as usize;
             if texts[0].contains(tr) {
@@ -334,4 +356,96 @@ fn chats_with_a_word_beside_the_number_only_gain_masks() {
     assert!(changed > 0);
     assert!(bad.is_empty(), "{} lines show more with the UK shape, e.g.\n{}", bad.len(),
             bad.iter().take(40).cloned().collect::<Vec<_>>().join("\n"));
+}
+
+// ---- issue #59: a Turkish mobile with something behind it
+
+const TR_MOBILES: [&str; 5] = ["0532 111 22 33", "05321112233", "(0532) 111 22 33", "0532-111-22-33", "0532 077 0090"];
+
+/// The Turkish mobile before, behind and between every other phone shape, an id, an IBAN, a time, a date and amounts
+#[test]
+fn generated_lines_with_a_turkish_mobile_only_gain_masks() {
+    let more = ["12345678901", "TR12 0001 2345 6789 0123 4567 89", "GB12 ABCD 1234 5678 9012 34", "15:00", "9.30", "24.12.2026",
+                "24/12/2026", "2026-12-24", "150\n180\n210", "1.500 TL", "1500 TL", "250 koli", "5 kişi", "34 ABC 123", "456789",
+                "0123", "0770 090 0123 mi", "0090 0123", "123 45 67", "zorvan@example.com", "Zorvan Quell", "Kod"];
+    let mut texts = Vec::new();
+    for m in TR_MOBILES {
+        for o in PHONES.iter().chain(&more) {
+            for sep in [" ", "-", "\n", ""] {
+                texts.push(format!("{m}{sep}{o}"));
+                texts.push(format!("{o}{sep}{m}"));
+                texts.push(format!("{o}{sep}{m} 15:00"));
+                texts.push(format!("{m}{sep}{o} 15:00"));
+                texts.push(format!("{m} 15:00 {o}"));
+                texts.push(format!("{m}{sep}{o}{sep}{m}"));
+                texts.push(format!("{o}{sep}{m} 5 kişi"));
+            }
+        }
+    }
+    texts.sort();
+    texts.dedup();
+    let (lines, changed) = adds_to(Rest::UkOnly, &texts, false);
+    println!("lines with a Turkish mobile: {lines} compared, {changed} changed by the Turkish shape");
+    assert!(lines > 20_000 && changed > 100, "{lines} {changed}");
+}
+
+/// One message as a round of the web page -> its text; None when the round is refused
+fn web(packs: &[&str], texts: &[String], rest: Rest) -> Vec<Option<String>> {
+    let (packs, texts) = (json!(packs), texts.to_vec());
+    std::thread::spawn(move || {
+        set_rest(rest);
+        texts.iter().map(|t| {
+            let row = json!({"id": "3EB0000000000001", "system": null, "out": false, "stamp": "[10:01, 20.12.2026] Orhan Plimm: ",
+                             "meta": "10:01", "author": "Orhan Plimm", "text": t, "quote": null, "deleted": false,
+                             "forwarded": false, "media": [], "divider": null});
+            let r = call(json!({"op": "tab_round", "rows": [row], "chat": "Deneme Grubu", "today": "2026-12-21", "lang": "en",
+                                "packs": packs, "opts": {}, "select": {}}));
+            assert!(r["error"].is_null(), "{t:?}: {r}");
+            let parts = r["chat"]["msgs"][0]["parts"].as_array()?;
+            Some(parts.iter().filter_map(|p| p[1].as_str()).collect::<Vec<_>>().join("\n"))
+        }).collect()
+    }).join().expect("web thread")
+}
+
+/// The web round clears a run of digits as a whole, and a label inside the run cuts it: what stood around the number and
+/// was cleared with it before issue #59 stays cleared. Only the time or the count behind the number is readable now, which
+/// is what the issue asks for, and the minutes of a time in front of it.
+#[test]
+fn a_web_round_keeps_the_digits_around_a_turkish_mobile_masked() {
+    let heads = ["", "5 ", "12 ", "123 ", "1234 ", "123456 ", "12-", "12 - ", "(12) ", "123 45 ", "1234567 ", "12345678 ", "oda 5 ",
+                 "oda 123456 ", "2026 ", "24.12.2026 ", "15:00 ", "Zorvan ", "John Quell ", "+44 7911 234568 ", "07911 234568 ",
+                 "123456\n", "12\n", "12 -\n", "123456\n\n", "150\n180\n", "tutar 1234\n", "12 \u{200b}\n", "geldi\n"];
+    // (behind the number, how many characters of it may be readable now)
+    let tails = [("", 0), (" 15:00", 6), (" 9.30", 5), (" 15:00 456789", 6), (" 15.00 456789", 0), (" 5 kişi", 2), (" 250 koli", 4),
+                 (" 1234", 0), (" 1234 koli", 0), (" 456 789", 0), (" 123456", 0), (" 12", 0), (" 24.12.2026", 0),
+                 (" 0123 mi", 0), (" 12345678901", 0), (" 34 ABC 123", 0), (" 07911 234568", 0), ("\n123456", 0), (" 5 kişi 123456", 2),
+                 (" 15.00\n12", 0), (" 15:00\n123456", 6), (" 5 kişi\n123456", 2)];
+    let (mut texts, mut free) = (Vec::new(), Vec::new());
+    for h in heads {
+        for m in TR_MOBILES {
+            for (t, n) in tails {
+                let from = h.chars().count() + m.chars().count();
+                texts.push(format!("{h}{m}{t}"));
+                free.push((if h == "15:00 " { 0..h.len() } else { 0..0 }, from..from + n));
+            }
+        }
+    }
+    let (mut lines, mut changed, mut bad) = (0, 0, Vec::new());
+    for packs in ALL {
+        let (was, now) = (web(packs, &texts, Rest::UkOnly), web(packs, &texts, Rest::On));
+        for (((t, f), x), y) in texts.iter().zip(&free).zip(&was).zip(&now) {
+            lines += 1;
+            changed += (x != y) as usize;
+            let Some(y) = y else { continue };
+            let hidden = x.as_ref().map_or(vec![true; t.chars().count()], |x| gone(t, x));
+            let shown = t.chars().zip(hidden).zip(gone(t, y)).enumerate()
+                .any(|(i, ((c, was), now))| c.is_alphanumeric() && was && !now && !f.0.contains(&i) && !f.1.contains(&i));
+            if shown {
+                bad.push(format!("{packs:?} {t:?}: {x:?} -> {y:?}"));
+            }
+        }
+    }
+    println!("web rounds with a Turkish mobile: {lines} compared, {changed} changed by the Turkish shape, {} show more", bad.len());
+    assert!(changed > 0);
+    assert!(bad.is_empty(), "{} of {lines}:\n{}", bad.len(), bad.iter().take(60).cloned().collect::<Vec<_>>().join("\n"));
 }
