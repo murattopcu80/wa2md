@@ -958,10 +958,58 @@ fn low_has(low: &Low, ch: u32) -> bool {
 
 fn low_of(f: impl Fn(u32) -> bool) -> Low {
     let mut low = Low::default();
-    for c in (0..LOW).filter(|&c| f(c)) {
-        low[(c >> 6) as usize] |= 1 << (c & 63);
-    }
+    (0..LOW).filter(|&c| f(c)).for_each(|c| low_set(&mut low, c));
     low
+}
+
+/// Add `ch` when the map covers it.
+#[inline]
+fn low_set(low: &mut Low, ch: u32) {
+    if ch < LOW {
+        low[(ch >> 6) as usize] |= 1 << (ch & 63);
+    }
+}
+
+fn low_add(low: &mut Low, other: &Low) {
+    low.iter_mut().zip(other).for_each(|(a, b)| *a |= b);
+}
+
+fn low_not(low: &Low) -> Low {
+    low.map(|w| !w)
+}
+
+/// What the maps of all patterns are put together from, asked of the Unicode tables once: a chat builds thousands of maps
+/// (issue #42).
+struct LowFacts {
+    digit: Low,
+    space: Low,
+    word: Low,
+    /// code points below `LOW` that `sre_lower` leaves alone, and the others with their lower case
+    same: Low,
+    moved: Vec<(u32, u32)>,
+}
+
+fn low_facts() -> &'static LowFacts {
+    static FACTS: std::sync::OnceLock<LowFacts> = std::sync::OnceLock::new();
+    FACTS.get_or_init(|| LowFacts {
+        digit: low_of(|c| category(Cat::Digit, c)),
+        space: low_of(|c| category(Cat::Space, c)),
+        word: low_of(|c| category(Cat::Word, c)),
+        same: low_of(|c| uni::sre_lower(c) == c),
+        moved: (0..LOW).map(|c| (c, uni::sre_lower(c))).filter(|(c, l)| c != l).collect(),
+    })
+}
+
+fn low_category(cat: Cat) -> Low {
+    let f = low_facts();
+    match cat {
+        Cat::Digit => f.digit,
+        Cat::NotDigit => low_not(&f.digit),
+        Cat::Space => f.space,
+        Cat::NotSpace => low_not(&f.space),
+        Cat::Word => f.word,
+        Cat::NotWord => low_not(&f.word),
+    }
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -1009,18 +1057,22 @@ impl CSet {
             }
             merged.push((a, b));
         }
-        let mut set = CSet { negate, low: Low::default(), ranges: merged, items };
-        if set.items.is_empty() {
-            for c in set.ranges.iter().flat_map(|&(a, b)| a..=b.min(LOW - 1)) {
-                set.low[(c >> 6) as usize] |= 1 << (c & 63);
+        let mut low = Low::default();
+        merged.iter().flat_map(|&(a, b)| a..=b.min(LOW - 1)).for_each(|c| low_set(&mut low, c));
+        for it in &items {
+            match *it {
+                CItem::Lit(v) => low_set(&mut low, v),
+                CItem::Cat(c) => low_add(&mut low, &low_category(c)),
+                CItem::RangeUI(a, b) => low_add(&mut low, &low_of(|c| {
+                    let u = uni::sre_upper(c);
+                    (a <= c && c <= b) || (a <= u && u <= b)
+                })),
             }
-            if negate {
-                set.low.iter_mut().for_each(|w| *w = !*w);
-            }
-        } else {
-            set.low = low_of(|c| set.slow(c));
         }
-        set
+        if negate {
+            low = low_not(&low);
+        }
+        CSet { negate, low, ranges: merged, items }
     }
     #[inline]
     fn contains(&self, ch: u32) -> bool {
@@ -1410,8 +1462,33 @@ impl Filter {
         f.exact.dedup();
         f.lowered.sort_unstable();
         f.lowered.dedup();
-        f.low = low_of(|c| f.slow(c, sets));
+        f.low = f.low_map(sets);
         f
+    }
+    /// The answers of `slow` below `LOW`, put together from the maps of the classes: `folded` holds the lower-case
+    /// characters asked for, the rest is asked for as it is.
+    fn low_map(&self, sets: &[CSet]) -> Low {
+        let (mut low, mut folded) = (Low::default(), Low::default());
+        self.exact.iter().for_each(|&c| low_set(&mut low, c));
+        self.lowered.iter().for_each(|&c| low_set(&mut folded, c));
+        for it in &self.others {
+            match *it {
+                FI::Lit(c) => low_set(&mut low, c),
+                FI::LitI(c) => low_set(&mut folded, c),
+                FI::NotLit(c) => low_add(&mut low, &low_of(|x| x != c)),
+                FI::NotLitI(c) => low_add(&mut folded, &low_of(|x| x != c)),
+                FI::Set(s, ic) => low_add(if ic { &mut folded } else { &mut low }, &sets[s].low),
+            }
+        }
+        let facts = low_facts();
+        low.iter_mut().zip(folded.iter().zip(&facts.same)).for_each(|(a, (b, same))| *a |= b & same);
+        for &(c, l) in &facts.moved {
+            let hit = if l < LOW { low_has(&folded, l) } else { self.slow(c, sets) };
+            if hit {
+                low_set(&mut low, c);
+            }
+        }
+        low
     }
     fn slow(&self, ch: u32, sets: &[CSet]) -> bool {
         if self.exact.binary_search(&ch).is_ok() {
@@ -2818,6 +2895,31 @@ mod tests {
         set_step_limit(0);
         println!("prefilters: {compared} texts compared, {matched} with a match");
         assert!(compared > 100_000 && matched > 20_000);
+    }
+
+    /// The bit maps are put together from finished parts; they hold what asking for every character gives (issue #42).
+    #[test]
+    fn low_maps_are_the_slow_answers() {
+        let ranges = [r"[\w\-]", r"[^\W\d_]", r"[^\w\s'.+]", r"[\d\D]", r"[^\S]", "[a-zİ-ş]", "[^a-zK]", "[ſ-ƀ]", "[\u{100}-\u{212A}]",
+                      "[a-\u{10450}]", "[\u{10400}k]", "k", "s", "i", "İ", "ı", "ſ", "\u{212A}", "ÿ", "µ", "[^İ]", "[^i]", "[^k]", "\u{10400}"];
+        let (mut sets, mut filters) = (0, 0);
+        for a in ranges {
+            for b in ranges {
+                for flags in [0, I] {
+                    let r = Regex::new(&format!("(?:{a}|(?i:{b})|{b}{a})(?:1*(?:{b}|_{a}))"), flags).unwrap();
+                    for s in &r.prog.sets {
+                        assert_eq!(s.low, low_of(|c| s.slow(c)), "{a} {b} {flags}: {s:?}");
+                        sets += 1;
+                    }
+                    for f in r.prog.gates.iter().chain([&r.prog.start]).filter_map(|g| g.filter.as_ref()) {
+                        assert_eq!(f.low, low_of(|c| f.slow(c, &r.prog.sets)), "{a} {b} {flags}");
+                        filters += 1;
+                    }
+                }
+            }
+        }
+        println!("bit maps: {sets} classes and {filters} filters compared");
+        assert!(sets > 1_000 && filters > 1_000);
     }
 
     #[test]
