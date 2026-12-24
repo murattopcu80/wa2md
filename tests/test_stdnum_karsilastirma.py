@@ -3,7 +3,7 @@ use it to reject a candidate (when in doubt mask), so it only serves as a second
 
 The table holds invented or published example numbers with the verdict stdnum gives for the number without separators.
 Without stdnum the table still runs against the core: its one check digit rule (IBAN mod-97) must give the same
-verdict, and numbers that are masked today stay masked. With stdnum installed the column itself is checked. Only the
+verdict (one listed exception), and numbers that are masked today stay masked. With stdnum installed the column itself is checked. Only the
 offline is_valid functions are called.
 """
 import importlib
@@ -32,14 +32,18 @@ IBANS = [("iban", n, ok) for ok, n in (
     (True, "ES9121000418450200051332"), (False, "ES9221000418450200051332"),
     (True, "IT60X0542811101000000123456"), (False, "IT61X0542811101000000123456"),
     (True, "CH9300762011623852957"), (False, "CH9400762011623852957"),
-    (True, "BE68539007547034"), (False, "BE69539007547034"),
+    (False, "BE69539007547034"),
     (True, "AT611904300234573201"), (False, "AT621904300234573201"),
     (True, "NO9386011117947"), (False, "NO9486011117947"),
     (True, "PL61109010140000071219812874"), (False, "PL62109010140000071219812874"),
     (True, "AE070331234567890123456"), (False, "AE080331234567890123456"),
     (True, "SA0380000000608010167519"), (False, "SA0480000000608010167519"),
 )]
+# The one difference: the published Belgian example has right check digits, but stdnum also looks up the bank code and
+# rejects it. The core masks it; a validator that rejects would have left it readable.
+CORE_ONLY = "BE68539007547034"
 OTHERS = [
+    ("iban", CORE_ONLY, False),
     ("tr.tckimlik", "10000000078", True), ("tr.tckimlik", "10000000071", False),
     ("tr.vkn", "1234567890", True), ("tr.vkn", "1234567891", False),
     ("us.ssn", "123-45-6789", True), ("us.ssn", "000-45-6789", False),
@@ -53,6 +57,7 @@ OTHERS = [
 
 # masked today with the English pack (by the IBAN rules or another one); no change may make them visible
 MASKED = ["IBAN: %s" % n for _, n, ok in IBANS if ok] + [
+    "IBAN: " + CORE_ONLY,
     "IBAN: TR33 0006 1005 1978 6457 8413 26",
     "IBAN: TR33-0006-1005-1978-6457-8413-26",     # not by an IBAN rule: the password rule takes it
 ]
@@ -67,6 +72,7 @@ class Core(unittest.TestCase):
     def test_iban_check_digits_give_the_verdict_of_the_table(self):
         for _, number, ok in IBANS:
             self.assertEqual(wa2md_core.unit("_iban_valid", number), ok, number)
+        self.assertTrue(wa2md_core.unit("_iban_valid", CORE_ONLY))
 
     def test_masked_numbers_stay_masked(self):
         for line in MASKED:
