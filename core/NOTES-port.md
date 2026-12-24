@@ -190,10 +190,20 @@ rule of `scan` on purpose. There a finding goes through `learn` and `merge`, so 
 other words, and a label that covers the head of something else opens its tail; here words are only taken out of the text
 that the engine shows without the rule. `Active::typed_surname` decides by the pack fields `surname_typed`, `surname_family`,
 `surname_everyday` and the surname list of the packs with `lower_case_context` (`Lists::f_low`); `suffix::is_suffix` tells a
-suffix from other letters, which go with the name. In the query of a link a family form stays and a surname gets a label of
-its own: a mask over the end of a tracking value would keep the parameter.
+suffix from other letters, which go with the name. Three guards keep "only taken out" true (review round 1):
+- The whole word goes, as the leak check of the tab round clears one: `plain::word` is the ONE definition of a word character
+  (tab.rs uses it too), `plain::word_around` adds what the plain forms glue to it (look-alike letters). Text glued to the
+  surname by `_`, digits, marks or hidden characters would otherwise stay, readable, where the leak check cleared it before
+  (it no longer finds the name), and `Kişi 3` + `34` would read as another person. A word that starts before the surname
+  is not touched.
+- A line with a link (`Active::link_lines`, the reading of `tracking`, as written and in plain form) is not touched at all,
+  not only the link: the masked text does not tell where a link was (`https://<name>/s?igsh=abc-<name> <surname>`), a mask
+  that grows over the end of a tracking value keeps the parameter, and a label with its blank inside a link ends the link
+  for the second run of the removal.
+- The pieces of a word that `glued` masks on their own are not looked at: they have no line.
 The corpus is older than the rule and replays with `typed_surnames_off_for_test`; `tests/parity.rs` replays it with the rule
-on as well, allows only such words to be gone and prints them. tests/surname_only_adds.rs compares generated chats on / off.
+on as well, allows only such words to be gone and prints them. tests/surname_only_adds.rs compares generated chats on / off,
+through `mask_chat` and through `tab_round`.
 
 ## `// py set order` spots (Python iterates a set; here: code point order, then stable by length)
 - `patterns.rs` `sorted_len_desc`: `_alt`, sector keys, `_WEB_KEYS` (also the replace order in `_web_distinct`).
