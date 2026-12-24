@@ -203,6 +203,7 @@ first.
 - Two short date functions exist on both sides: `wa2md.detect_mdy` / `to_datetime` read the dates of a phone export
   (`parse`), `web.rs` has the same rules for the rows of the tab. The phone export is parsed in Python and never
   reaches `web.rs`; not unified in this fix.
+- Since #25 `wa2md.detect_mdy` counts both sides and then uses the time order; `web.rs` `detect_mdy` keeps "first number above 12 wins" (tab stamps have no pasted lines), and the year-first and `-` dates are phone-export only.
 
 ## Tab round (issue #26, step R5a)
 
