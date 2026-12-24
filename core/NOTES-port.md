@@ -181,6 +181,28 @@ Turkish lower case, not the key: in the key 'maçı' + 'de' is 'macide'. `honori
 first.
 `honorific_name_unsure` (title + next word, 'beyin ameliyatı'): only a name with other evidence counts there.
 
+Before `müdür` (issue #49; `office_title`: a title of `honorific_name` that `honorific_after` does not have) the rule also reads
+`honorific_name_unit`, the words of an office. They are a list of their own because before `Bey` / `Hanım` they must not make
+a name readable.
+
+## A full name alone in a line (issue #49)
+`patterns.rs` `name_line` decides over the two or three words, `scan.rs` `name_line` finds the line (`Statics::name_line`). It
+runs after the other rules of the line and only when the listing rules (`special`) found nothing; `merge` turns the finds
+inside the name into `learn`, so the given name alone stays known. The first scan learns the full name after all other
+evidence: learned before, it kept a contact line from giving the parts of the name their label. `why` is `NAME_LINE`: counted as "dictionary", capitalised
+forms only when no word is a known name. Words that are names and everyday words (`adlar/sozcuk-adlar.txt`) are no proof next to
+an unknown word unless they are given names. False masks: tests/names.rs counts them on `tests/fixtures/hitap/olcum-*.txt`; do
+not fit the lists to those files.
+
+## A name that is an everyday word (issue #9)
+Cause: `scan` decided on such a word at each place alone; a find in context was kept in `ctx_labels` for its label only and no
+other place asked for it. Now `note_word_person` keeps the words that a place showed to be a person (`word_people`), and
+`scan` masks their capitalised forms everywhere. A line read before the evidence came has a `review` decision, so it is never
+`quiet` and is read again when it is masked. Not in packs without `lower_case_context` (English: `Will`, `Mark`).
+
+The corpus is older than these rules and replays with `name_lines_off_for_test` and `word_names_off_for_test`; the second replay
+of `tests/parity.rs` runs with all of them and allows new person labels only.
+
 ## `// py set order` spots (Python iterates a set; here: code point order, then stable by length)
 - `patterns.rs` `sorted_len_desc`: `_alt`, sector keys, `_WEB_KEYS` (also the replace order in `_web_distinct`).
 - `anonymizer.rs`: `sfx_names`, `names` / `cats` / `caps` in `_compile` (order of trie siblings of equal depth and of
