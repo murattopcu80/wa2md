@@ -608,7 +608,7 @@ class MaskedRound(unittest.TestCase):
 
     def test_the_kinds_of_unread_rows_leave_the_page_as_names_and_numbers_only(self):
         # issue #50: collect.unreadKinds = {signature: rows}; a signature is the sorted data-testid / data-icon names of the row
-        rows = dict(self.UNREAD, **{34: {"kind": "time"}, 35: {"kind": "time"}})       # 34: tail-in, 35: tail-out
+        rows = {**self.UNREAD, 34: {"kind": "time"}, 35: {"kind": "time"}}       # 34: tail-in, 35: tail-out
         p = self.flow(lambda page: self.round(page, boundary=ALL_NEW, max_messages=35), rows=rows)
         self.assert_nothing_raw_crossed()
         self.assertNotIn("Gizli", "\n".join(self.crossed))
