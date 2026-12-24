@@ -201,11 +201,95 @@ fn a_number_on_the_line_beside_a_location_is_cleared_in_a_tab_round() {
         assert_eq!(out, [label, number]);
         let out = round_parts(lang, "123 45\n12.345678, 65.432109");
         assert_eq!(out, [number, label]);
-        // the number of a person label is no number of the chat
-        let me = if lang == "tr" { "Kişi 1" } else { "Person 1" };
+        // The check cannot tell the number of a label from a typed one ('Person 5550147'), so it reads both as digits, as it
+        // does without the rule beside coordinates: the label of a person loses its number here.
+        let me = if lang == "tr" { "Kişi" } else { "Person" };
         let out = round_parts(lang, "Naime Xandor\nhttps://maps.google.com/?q=12.345678,65.432109");
-        assert_eq!(out, [me, label]);
+        assert_eq!(out, [format!("{me} {number}"), label.to_string()]);
     }
+}
+
+/// Review round 1, findings 1 to 3: what the round masks without the rule is masked with it
+#[test]
+fn a_tab_round_with_a_location_shows_no_digit_it_masked_before() {
+    let digits = |parts: &[String]| parts.iter().any(|p| p.chars().any(|c| c.is_ascii_digit()));
+    for (lang, label) in [("tr", "[konum]"), ("en", "[location]")] {
+        // a typed label with a number is no label of the engine
+        for typed in ["Person 5550147", "Kişi 5550147", "Chat-5550147", "Sohbet-5550147"] {
+            let out = round_parts(lang, &format!("{typed}\n41.0123 28.9765"));
+            assert!(!digits(&out) && out[1] == label, "{lang} {typed}: {out:?}");
+        }
+        // a number with a hidden character in it, split over two lines under a map link
+        for hidden in ['\u{200b}', '\u{200c}', '\u{ad}', '\u{301}'] {
+            let out = round_parts(lang, &format!("https://maps.app.goo.gl/AbCdEf\n0532 111{hidden}\n22 33"));
+            assert!(!digits(&out) && out[0] == label, "{lang} {:x}: {out:?}", hidden as u32);
+        }
+        // a part of a number on the line above a pair whose second number another mask overlaps
+        let out = round_parts(lang, "0532 11\n41.0123 90.5321 11 22 33");
+        assert!(!digits(&out), "{lang}: {out:?}");
+    }
+}
+
+/// Review round 1, finding 3: a mask that overlaps a place is one with it and has the label of the place, so the check of
+/// a tab round finds the label
+#[test]
+fn a_mask_that_overlaps_a_place_has_the_label_of_the_place() {
+    check("tr", &[("41.0123 90.5321 11 22 33", "{}"), ("bak 41.0123 90.5321 11 22 33 tamam", "bak {} tamam")]);
+    check("en", &[("41.0123 90.5321 11 22 33", "{}")]);
+}
+
+/// Review round 1, not blocking: pairs that follow each other are one place
+#[test]
+fn pairs_in_a_row_are_one_label() {
+    for lang in ["tr", "en"] {
+        check(lang, &[("41.0123,28.9765,41.0124,28.9766", "{}"), ("41.0123, 28.9765, 41.0124, 28.9766", "{}"),
+                      ("41.0123,28.9765;41.0124,28.9766;41.0125,28.9767 arası", "{} arası"),
+                      // a number that is no part of a pair stays outside
+                      ("41.0123,28.9765,12.50", "{},12.50")]);
+    }
+}
+
+/// Review round 1, not blocking: the error for a custom pack without the label names the label
+#[test]
+fn a_custom_pack_without_the_label_is_told_which_one_is_missing() {
+    let data: Value = serde_json::from_str(include_str!("../data/packs.json")).unwrap();
+    let mut pack = data["packs"]["tr"].clone();
+    assert!(pack["labels"]["masks"].as_object_mut().unwrap().remove("location").is_some());
+    let r = call(json!({"op": "config", "lang": "tr", "packs": ["tr"], "pinned": null, "pack": pack, "missing": []}));
+    let error = r["error"].as_str().unwrap_or("").to_string();
+    assert!(error.contains("masks") && error.contains("location"), "{r}");
+    assert!(call(json!({"op": "config", "lang": "tr", "packs": ["tr"], "pinned": null, "missing": []}))["error"].is_null());
+}
+
+/// Review round 1, finding 4: many places and many masks in one line take linear time. Four times the text takes about
+/// four times the time (sixty-four times when every place looks at every mask along every run; the best of three).
+#[test]
+fn a_long_line_of_places_and_masks_takes_linear_time() {
+    let lines: [(&str, fn(usize) -> String); 2] = [
+        // the line of the review at its largest: 400 pairs and 800 e-mail addresses
+        ("pairs and addresses", |n| "41.0123 28.9765 ab@cd.com ef@gh.com ".repeat(100 * n)),
+        // every pair stands in a digit run with a mask at both ends
+        ("pairs between plates", |n| "41.0123 28.9765 34 ABC 123 ".repeat(100 * n)),
+    ];
+    let mut slow = Vec::new();
+    for (name, line) in lines {
+        let [small, large] = [1, 4].map(|n| {
+            let text = line(n);
+            (0..3).map(|_| {
+                let t = std::time::Instant::now();
+                let out = chat("tr", &[&text]).0.remove(0);
+                let took = t.elapsed();
+                assert!(out.contains("[konum]") && !out.contains("41.0123") && !out.contains("28.9765"), "{name}");
+                took
+            }).min().unwrap()
+        });
+        let times = large.as_secs_f64() / small.as_secs_f64();
+        println!("places {name}: {} characters in {small:?}, {} in {large:?}, {times:.1} times", line(1).len(), line(4).len());
+        if times >= 8.0 {
+            slow.push(format!("{name}: {small:?}, four times the text {large:?}, {times:.1} times"));
+        }
+    }
+    assert!(slow.is_empty(), "not linear: {slow:?}");
 }
 
 /// The text parts of the one message of a tab round
@@ -421,4 +505,175 @@ fn the_rule_only_adds_masks_english() {
 #[test]
 fn the_rule_only_adds_masks_both_packs() {
     only_adds(&["tr", "en"]);
+}
+
+// ---------------------------------------------------------------- review round 1: the comparison with what a reviewer builds
+/// The pieces of a masked text that can hold data: letters and digits between the masks. The word of a numbered label is
+/// a mask, its number is not: a typed 'Person 5550147' looks like a label and holds a number.
+fn readable(out: &str) -> Vec<String> {
+    let mut text = out.to_string();
+    for mask in MASKS.iter().chain(["Kişi", "Person", "Sohbet", "Chat"].iter()) {
+        text = text.replace(*mask, "\u{0}");
+    }
+    text.split('\u{0}').map(|p| p.chars().filter(|c| c.is_alphanumeric()).collect()).collect()
+}
+
+/// Every letter and digit that `off` masks is masked in `on` too: each readable piece of `on` stands inside one of `off`,
+/// in order
+fn nothing_new(off: &str, on: &str) -> bool {
+    let old = readable(off);
+    let (mut i, mut at) = (0, 0);
+    for piece in readable(on).iter().filter(|x| !x.is_empty()) {
+        loop {
+            if i == old.len() {
+                return false;
+            }
+            if let Some(k) = old[i][at..].find(piece.as_str()) {
+                at += k + piece.len();
+                break;
+            }
+            (i, at) = (i + 1, 0);
+        }
+    }
+    true
+}
+
+struct Dice(u64);
+
+impl Dice {
+    fn roll(&mut self, n: usize) -> usize {
+        self.0 = self.0.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        ((self.0 >> 33) as usize) % n
+    }
+
+    fn of<'a>(&mut self, all: &[&'a str]) -> &'a str {
+        all[self.roll(all.len())]
+    }
+
+    /// a number of `n` digits that does not start with 0
+    fn digits(&mut self, n: usize) -> String {
+        let mut out = String::new();
+        for i in 0..n {
+            let d = if i == 0 { 1 + self.roll(9) } else { self.roll(10) };
+            out.push(char::from(b'0' + d as u8));
+        }
+        out
+    }
+}
+
+const SHARED: &[&str] = &[
+    "https://maps.google.com/?q=41.0123,28.9765", "https://maps.app.goo.gl/AbCdEf123", "maps.app.goo.gl/XyZwVu",
+    "41.0123 28.9765", "41.0123,28.9765", "41.0123, 28.9765", "41.0123 90.5321", "12.345678, 65.432109",
+    "geo:41.0123,28.9765", "41.01° N, 28.97° E",
+];
+
+/// Numbers of every shape the other rules and the leak check know, whole and in parts
+const NUMBERS: &[&str] = &[
+    "0532 111 22 33", "+90 532 111 22 33", "05321112233", "(0212) 345 67 89", "0532.111.22.33", "07700 900123",
+    "+44 20 7946 0123", "(202) 555-0147", "202-555-0147", "202.555.0147", "+1 202 555 0147", "10000000078",
+    "TR33 0006 1005 1978 6457 8413 26", "GB82 WEST 1234 5698 7654 32", "4111 1111 1111 1111", "5550147", "555 01 47",
+    "0532 11", "11 22 33", "+90 5", "0212 3", "123 45", "12 34 56 78", "3", "saat 18:30", "18:30", "120\n150\n180",
+    "0532 111\n22 33",
+];
+const TYPED: &[&str] = &["Person ", "Kişi ", "Chat-", "Sohbet-", "Person-", "Kişi-"];
+const WHOLE: &[&str] = &["05321112233", "+905321112233", "10000000078", "2025550147", "4111111111111111"];
+const HIDDEN: &[char] = &['\u{200b}', '\u{200c}', '\u{ad}', '\u{301}'];
+
+/// What stands next to a location: a number, a typed label with a number of 5 to 11 digits, or a number split over two
+/// or three lines with a hidden character or a combining mark in it
+fn beside(dice: &mut Dice) -> String {
+    match dice.roll(4) {
+        0 => {
+            let word = dice.of(TYPED);
+            let n = 5 + dice.roll(7);
+            format!("{word}{}", dice.digits(n))
+        }
+        1 => {
+            let whole: Vec<char> = dice.of(WHOLE).chars().collect();
+            let lines = 2 + dice.roll(2);
+            let mut cuts = Vec::new();
+            for k in 1..lines {
+                cuts.push(k * whole.len() / lines + dice.roll(2));
+            }
+            let hide = 1 + dice.roll(whole.len() - 1);
+            let hidden = HIDDEN[dice.roll(HIDDEN.len())];
+            let mut out = String::new();
+            for (i, c) in whole.iter().enumerate() {
+                if cuts.contains(&i) {
+                    out.push('\n');
+                } else if i > 0 && dice.roll(4) == 0 {
+                    out.push(' ');
+                }
+                out.push(*c);
+                if i + 1 == hide {
+                    out.push(hidden);
+                }
+            }
+            out
+        }
+        _ => dice.of(NUMBERS).to_string(),
+    }
+}
+
+/// The texts of the comparison: those of the review first, then `n` built ones
+fn shared_with_numbers(n: usize) -> Vec<(String, bool)> {
+    let mut all: Vec<String> = ["Person 5550147\n41.0123 28.9765", "Kişi 5550147\n41.0123 28.9765", "41.0123 28.9765\nChat-5550147",
+                                "https://maps.app.goo.gl/AbCdEf\n0532 111\u{200b}\n22 33", "0532 11\n41.0123 90.5321 11 22 33",
+                                "saat 18:30 https://maps.app.goo.gl/AbCdEf", "https://maps.app.goo.gl/AbCdEf\n120\n150\n180",
+                                "41.0123,28.9765,41.0124,28.9766"].iter().map(|x| x.to_string()).collect();
+    let mut dice = Dice(56);
+    for _ in 0..n {
+        let p = dice.of(SHARED);
+        let x = beside(&mut dice);
+        let y = beside(&mut dice);
+        all.push(match dice.roll(12) {
+            0 => format!("{x} {p}"),
+            1 => format!("{p} {x}"),
+            2 | 3 => format!("{x}\n{p}"),
+            4 | 5 => format!("{p}\n{x}"),
+            6 | 7 => format!("{x}\n{p}\n{y}"),
+            8 => format!("{x} {p} {y}"),
+            9 => format!("{x}\n{p} {y}"),
+            10 => format!("{p}\n{x}\n{y}"),
+            _ => format!("{x}\n{y}\n{p}"),
+        });
+    }
+    all.into_iter().map(|t| (t, false)).collect()
+}
+
+/// Through the public path, with the rule on, no letter or digit is readable that is masked with the rule off
+fn nothing_new_is_readable(packs: &[&str]) {
+    let inputs = shared_with_numbers(1500);
+    wa2md_core::engine::location::off_for_test(true);
+    let (phone_off, web_off) = masked(packs, &inputs);
+    wa2md_core::engine::location::off_for_test(false);
+    let (phone_on, web_on) = masked(packs, &inputs);
+    let mut wrong = Vec::new();
+    for (path, off, on) in [("phone path", &phone_off, &phone_on), ("tab round", &web_off, &web_on)] {
+        assert_eq!((off.len(), on.len()), (inputs.len(), inputs.len()), "{path}");
+        assert!(off != on, "{path}: the switch switches");
+        for (input, (off, on)) in inputs.iter().zip(off.iter().zip(on.iter())) {
+            if !nothing_new(off, on) {
+                wrong.push(format!("{path}: {:?}\n    without {off:?}\n    with    {on:?}", input.0));
+            }
+        }
+    }
+    println!("{packs:?}: {} texts compared on the phone path and in a tab round", inputs.len());
+    assert!(wrong.is_empty(), "{packs:?}: more is readable with the rule in {} of {}:\n{}", wrong.len(), 2 * inputs.len(),
+            wrong[..wrong.len().min(40)].join("\n"));
+}
+
+#[test]
+fn nothing_new_is_readable_with_the_rule_turkish() {
+    nothing_new_is_readable(&["tr"]);
+}
+
+#[test]
+fn nothing_new_is_readable_with_the_rule_english() {
+    nothing_new_is_readable(&["en"]);
+}
+
+#[test]
+fn nothing_new_is_readable_with_the_rule_both_packs() {
+    nothing_new_is_readable(&["tr", "en"]);
 }
