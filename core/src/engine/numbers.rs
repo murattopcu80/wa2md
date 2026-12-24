@@ -72,10 +72,14 @@ fn fill(src: &str, parts: &[(&str, &str)]) -> String {
 }
 
 fn iban_num() -> String {
-    let countries: Vec<String> = LENGTHS.iter()
-        .map(|(n, c)| format!(r"(?i:{c})\d{{2}}(?:{ONE}[A-Za-z0-9]){{{}}}{END}", n - 4)).collect();
+    // 'TR 33 0006 ...': the country code in capitals can stand apart. Not that of Norway: 'NO 8691234567890' is a barcode
+    // after the Turkish word for number, and 'no 12 ...' in small letters is a sentence.
+    let countries: Vec<String> = LENGTHS.iter().map(|(n, c)| {
+        let apart = if *c == "NO" { String::new() } else { format!(r"|(?:{c}){ONE}\d{ONE}\d") };
+        format!(r"(?:(?i:{c})\d{{2}}{apart})(?:{ONE}[A-Za-z0-9]){{{}}}{END}", n - 4)
+    }).collect();
     // at least eight digits, and never five letters in a row before them: 'no12 araç geldi' is a sentence
-    let digits = fill(r"(?=[A-Za-z]{2}\d{2}(?:(?:%ONE%[A-Za-z]){0,4}%ONE%\d){8})", &[("ONE", ONE)]);
+    let digits = fill(r"(?=[A-Za-z]{2}%ONE%\d%ONE%\d(?:(?:%ONE%[A-Za-z]){0,4}%ONE%\d){8})", &[("ONE", ONE)]);
     format!(r"(?<!\w){digits}(?:{})", countries.join("|"))
 }
 
@@ -144,7 +148,7 @@ impl Numbers {
         // letters that a VAT or passport number has
         let id = concat!(r"(?:[A-Za-z]{2}(?:%ONE%\d{2}){3}%ONE%[A-Da-d]%END%",
                          r"|(?:[A-Z]{1,4} ?|[A-Za-z]{1,4})?\d{8,}%AMOUNT%",
-                         r"|(?:[A-Z]{1,4}[ \-]?|[A-Za-z]{1,4})?\d(?:%SEP%\d|[A-Za-z]{0,2}\d){4,40}(?:[A-Za-z]{1,2}(?!\w)|[ \-][A-Z](?!\w))?%DEND%)");
+                         r"|(?:[A-Z]{1,4}[ \-]?|[A-Za-z]{1,4})?\d(?:%SEP%\d|[A-Za-z]{0,2}\d){4,40}(?:[A-Za-z]{1,2}(?!\w)|[ \-][A-Z](?![\w.]))?%DEND%)");
         let mut value = Vec::new();
         for v in [iban, card, id, id] {
             value.push(Rx::new(&fill(&format!("{gap}(?P<v>{v})"), &parts))?);
