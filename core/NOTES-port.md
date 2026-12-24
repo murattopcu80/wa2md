@@ -479,6 +479,36 @@ The frozen corpus has one line with coordinates; it replays with `location::off_
 replays it with the rule on as well and allows the location label only. tests/location.rs holds the rule, the ordinary
 lines that stay and the comparison of rule off and on.
 
+#### The labels the leak check reads as digits (issue #62; `tab::digit_labels`)
+ONE list, read by `LeakRx::beside` and by nothing else: `digit_labels(pack)` gives the labels of the pack's `masks` that
+a rule writes over digits and so over a PART of a raw digit run. A message that holds one goes through `clear_texts`
+like a message with a hit, and the digits of a run of `finds` outside the label are cleared with the number label.
+
+| mask | in the list | why |
+|---|---|---|
+| `location` | yes (#56) | coordinates, the number of a link |
+| `phone` | yes | a number; the shapes of #6 (`phone_rest`) take the UK-shaped part of a run: `07700 900123 0532` gave `[telefon] 0532`, before #6 `[no]` |
+| `national_id` | yes | eleven digits out of a longer run |
+| `iban` | yes | its groups of digits, with more behind or under them |
+| `plate` | yes | begins and ends in digits (`34 ABC 123 2019`: `123 2019` is a run of seven) |
+| `code` | yes | the digits after a code word |
+| `email`, `user`, `company`, `path`, `password` | no | the label stands for a word or a token; digits in it do not end a run of the check |
+
+A new rule whose label takes the place of digits adds its mask key to `DIGIT_RUN_MASKS` (or its label to `digit_labels`)
+and nowhere else; the branch of #57 brings its number labels into the same function. What the list cannot see: text that
+a rule takes OUT without a label (the tracking removal: `…?igsh=12 34567` gives `… 34567`); that part of #62 is open and
+`tests/only_adds.rs` leaves it out by name in the tracking call only.
+Cost, accepted (when in doubt mask): digits that only blanks, line breaks or `( ) . - /` part from such a label are the
+rest of its run for the check, whatever they were: a short amount directly behind a phone (`0532 111 22 33 150`), a
+column of amounts under one, the number of a person label directly before one (`Kişi 3 [telefon]` gives
+`Kişi [no] [telefon]`: a typed label is not told from one the engine wrote), the position of a list (`1. [telefon]`
+gives `[no]. [telefon]`), the minutes of a time typed directly before one (`18:30 [telefon]` gives `18:[no] [telefon]`).
+A letter between them ends the run (`[telefon] hemen ara, 150 TL geldi`, `3 koli [telefon]`), and so does the time line
+of the message. A round
+without such a label is byte for byte what it was; `amounts` (#54) is not touched. tests/beside_labels.rs holds the lines
+of the issue, what stays and the cost; tests/tab_parity.rs allows this one difference between the full round and the
+check alone for a recorded chat without a hit (`only_digits_beside_a_label`) and prints how many rounds took it.
+
 ### Tracking parameters of links (issue #10, after the port; `engine/tracking.rs`)
 `Anonymizer::text` takes them out of its result as the last step, after the masks of the readers are united and the
 suffixes fitted. The engine sees the text as written, so learned names, label numbers, `pend`, `pre`/`quiet` are those of
