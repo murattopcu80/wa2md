@@ -227,6 +227,31 @@ fn a_long_line_of_links_and_parameters_takes_linear_time() {
     println!("long line with masks: {} characters in {took:?}", text.len());
     assert_eq!(out, "https://a.com/[plaka]?b=1 https://a.com?b=2 ".repeat(1000));
     assert!(took.as_secs() < 5, "{took:?}");
+    // many removals behind a long stretch of characters that stand inside a number, and behind a digit: four times the
+    // text takes about four times the time (sixteen times when each removal looks at the whole line; the best of three)
+    let lines: [(&str, fn(usize) -> String); 2] = [
+        ("behind slashes", |n| format!("https://a.com?b={}{}", "/".repeat(8000 * n), "&igsh=".repeat(1375 * n))),
+        ("behind a digit", |n| format!("https://a.com?b=1{}", "&igsh=".repeat(2625 * n))),
+    ];
+    let mut slow = Vec::new();
+    for (name, line) in lines {
+        let [small, large] = [1, 4].map(|n| {
+            let text = line(n);
+            (0..3).map(|_| {
+                let t = std::time::Instant::now();
+                let out = one(&text);
+                let took = t.elapsed();
+                assert_eq!(out, text.replace("&igsh=", ""), "{name}");
+                took
+            }).min().unwrap()
+        });
+        let times = large.as_secs_f64() / small.as_secs_f64();
+        println!("removals {name}: {} characters in {small:?}, {} in {large:?}, {times:.1} times", line(1).len(), line(4).len());
+        if times >= 8.0 {
+            slow.push(format!("{name}: {small:?}, four times the text {large:?}, {times:.1} times"));
+        }
+    }
+    assert!(slow.is_empty(), "not linear: {slow:?}");
 }
 
 /// Review finding 4
