@@ -198,7 +198,8 @@ The shapes are texts the rule acts on; `{}` is a slot that a neighbour fills (a 
 `TAGS` says where else the rule acts (`MAP`, `TRACK`, `TITLE`, `SUFFIX`, `HIDDEN`, `PHONE07`, `NAME`, `NUMBER`, `LINK`,
 `TYPED`, or 0): a control chat holds no shape and nothing with these tags. A rule that an entry switches instead of a hook
 passes a hook that does nothing and `Seeds::extra_on` (the `extra` of the request, given with the rule on only).
-`chats(n)` sets the size (default 900 chats; a call takes 15 to 35 seconds in CI, the seven calls together about a minute).
+`chats(n)` sets the size (default 900 chats; a call takes 15 to 45 seconds in CI, the whole of tests/only_adds.rs, seven
+calls and the harness's own tests, 50 to 70 seconds).
 
 **What it does.** Every generated chat runs with the rule off and on, each side on a thread of its own, on the file path
 (`mask_chat`) and in the web round (`tab_round`), with the packs tr, en and tr+en. Findings:
@@ -212,13 +213,31 @@ passes a hook that does nothing and `Seeds::extra_on` (the `extra` of the reques
   of a digit run of ANY text of the chat (neighbours, the shapes of the rule, later forms) may be readable. And against
   the file path, which refuses nothing (`sent_against_the_file_path`): what the file path masks, with the rule off or
   on, must not be readable in the round. The second way sees a name in the rule's own shapes (`Zorvan Bey`) without a
-  list; a name that no path masks is no finding.
+  list; a name that no path masks is no finding;
+- `unknown label`: an output holds a text in square brackets that is no label by the definition below and no text of
+  the message. That message is not judged, and the call fails.
+
 A hook that switches nothing (no output differs) is an error too, and so is a path on which too little is compared: per
 path and pack selection the chats whose two sides both went out and were compared message by message are counted
-(`pairs`, in the summary line), and `verdict` asks at least nine of ten chats on the file path and one of four in the web
-round (`least_pairs`). At most ten cases are printed, one of each kind and
+(`pairs`, in the summary line), and `verdict` asks at least nine of ten chats on EACH path, the file path and the web
+round (`least_pairs`). So up to a tenth of the chats of a path may be refused or fail on both sides and compare nothing;
+the summary line prints how many did (`refused or failed on both sides`, per path and as a share of the comparisons).
+At most ten cases are printed, one of each kind and
 path first, each with packs, path, the chat and both outputs; `show_both` prints both sides for given messages (for
 reducing a case).
+
+**What a label is** (the comment block "THE DEFINITION of a label" above `labels_at` is the authority). The comparison
+lets a label stand for any stretch of the message, so what it reads as a label is never compared. A label is exactly: a
+mask or a cleared label of an ACTIVE pack of `data/packs.json` (`labels.masks`, `cleared_*`; with the packs `tr` the
+English labels are no labels), a person or chat label of an active pack (`Kişi 3`, `Kişi-12`, `Kişi ?`, `Kişi [no]`,
+`Sohbet-12`; one or two digits), such a label with an apostrophe and up to six letters behind it in the output with the
+rule on (#38), and a label that the caller DECLARES. A rule under test that writes a label no pack has yet passes it in
+its seeds: `Seeds::new(...).label("[kart]")`. Anything else in brackets is text and is compared as text; nothing is
+guessed. (Until review round 2 letters in square brackets that did not stand in the message were taken for a label:
+`[Zorvan Bey]` passed when the web round had dropped a hidden character beside the name.) "Stands in the message" is
+decided in the harness's own plain reading on both sides (`plain_reading`: hidden characters and combining marks
+ignored, a no-break space read as a blank; nothing of the engine is called), for a declared label too: a declared label
+whose text stands in the message is text there.
 
 **The generator** (the same seeds give the same chats). Beside a shape stands a neighbour by the plan of `turn_plan`:
 every neighbour that is no phone gets a turn; of the phones (16 groupings x every separator, the largest part of the
@@ -254,7 +273,7 @@ with the rule on so that as few characters as possible count as opened: a findin
 that each is reported; `a_leak_only_in_the_web_round_is_reported_with_the_filters_active` does it for a rule that leaks
 in the web round alone, with every named filter active. A label stands where something stood: a label that stands for
 nothing costs a step, so a readable stretch keeps its place between the labels (`[x] 22 33 [y]` is not the `22 33` that
-stood before everything), and letters in square brackets that no pack names are read as a label.
+stood before everything). What counts as a label: see "What a label is" above.
 
 **What it cannot see** (a reviewer still reviews; this test only takes the known class off the reviewer):
 - anything outside the generator: other languages, real-life sentence shapes, attachments other than one voice message
@@ -276,19 +295,50 @@ stood before everything), and letters in square brackets that no pack names are 
 - `Kişi 12` against `Kişi 1` and a typed `2`: a label number of one or two digits is taken as it stands;
 - the sender labels, the people list, the statistics and the review words of a chat with a shape (only control chats
   are compared as whole replies);
-- a round that both sides refuse, and what a refused round would have shown;
+- a round that both sides refuse, and what a refused round would have shown: up to a tenth of the chats of a path may
+  pass like this before `verdict` fails (`least_pairs`); the summary line prints the share;
+- the `sent` path on generated chats: on main NO generated round goes out only with a rule (`0 rounds sent only with the
+  rule` in every call), so `shown_all`, `sent_against_the_file_path` and the filter of #63 are exercised by the
+  hand-built tests only (tests/only_adds.rs, tests/only_adds_sent.rs);
+- the filters of #63 and #65 on generated chats: their asserted lists are empty on main (no generated chat hits them);
+  their shapes are tested by hand-built cases, and the first generated hit fails as NEW;
+- most pairs of a phone grouping and a separator: every grouping and every separator has a turn beside a shape, not
+  every pair (see the generator);
+- a tie when a rule also rewrites separators: the reading takes the cheapest way, and where the rule puts in or changes
+  a separator beside the piece it shows (a blank for a no-break space, a line break), a reading that takes the piece
+  for the same characters standing readable elsewhere can cost the same, and then nothing is reported;
+- which of two labels that stand next to each other stood for a character (`[telefon] [no]`): the filters therefore ask
+  the stretch of labels as a whole (`Opened::off_cleared`), and a finding beside the mask of another rule is never left
+  out by a filter. The one exception is the e-mail label in the filter of #68, whose issue is that label;
+- a text in square brackets whose letters the engine CHANGED: it is no text of the message any more, so the call fails
+  with `unknown label` instead of comparing it (a false red, never a silent pass);
 - speed, the module (this is a native test), the browser, the Python hosts.
 
 **Known findings on main** (left out by a named filter in the call, each with its issue; remove the filter with the
 fix). Each filter is one marked block in tests/common/only_adds.rs: it matches the SHAPE of its issue (which
-characters opened, what stood over them with the rule off, what the rule took), and the number of findings it leaves
-out is asserted per call (`EXCLUDED_<issue>`): fewer fails (the issue may be fixed: lower the number or remove the
-filter), more fails too (a new finding hides behind the filter). The issues: #62 (web round: the rest of a digit run that the leak check cleared as one number is readable once `phone_rest`,
-the tracking removal or a plain form takes a part of the run; `digits_of_a_run_in_the_web_round`), #63 (a
-participant's surname in ASCII letters glued by `_` goes out readable in any chat; `bare_surname_glued_by_underscore`),
-#64 (web round: the tracking removal takes the ASCII head of a name in capitals glued to a parameter value, the
-rest stays; `tail_of_a_name_behind_a_removed_parameter`) and #65 (web round: the surname rule takes the digits glued to
-a surname, the rest of the number stays; `digits_behind_a_surname_with_glued_digits`).
+characters opened, what stood over them with the rule off, what the rule took), and the SET of findings it leaves out
+is asserted per call, finding by finding (`EXCLUDED_<issue>`: the list of `Finding::mark`, that is pack selection,
+path, place of the chat in the generated list, message, kind and what opened). `compare_sets` compares: a finding that
+is not in the list fails (NEW: a new finding hides behind the filter), an asserted one that is not found fails too
+(MISSING: the issue may be fixed, or the generator changed), so one gained and one lost do not cancel; the failure
+prints every finding the filter left out, marked new / asserted / missing, the full text of each new one and the list
+as it stands. The lists hold the place of a chat, so a change of the generator (a new neighbour, another seed) moves
+them: run once, look at every NEW line, pin the printed list. On main b435afe:
+- #67, the part of #62 that its fix left open (web round: the tracking removal takes the head of a digit run that the
+  leak check cleared as one number, the rest stays; `digits_of_a_run_in_the_web_round`): 21 findings in the tracking
+  call (7 chats x 3 pack selections). The part of #62 that is fixed (a LABEL takes a part of the run: `phone_rest`, the
+  plain forms beside a phone) has no finding and no filter any more;
+- #68, found in this round on the merged main (web round: digits beside an e-mail label that took a part of their run
+  stay readable, the e-mail label is not in `DIGIT_RUN_MASKS`; `digits_of_a_run_beside_an_email_label`): 6 findings in
+  the call for the plain forms (2 chats x 3) and 3 in the tracking call (1 chat x 3);
+- #64 (web round: the tracking removal takes the ASCII head of a participant's name glued to a parameter value, the
+  rest stays; `tail_of_a_name_behind_a_removed_parameter`): 4 findings in the tracking call (one chat x 3, one with en);
+- #63 (a participant's name part in ASCII letters glued by `_` or a digit goes out readable in any chat;
+  `bare_surname_glued_by_underscore`): 0 in the call for the plain forms;
+- #65 (web round: the surname rule takes the digits glued to a surname, the rest of the number stays;
+  `digits_behind_a_surname_with_glued_digits`): 0 in the call for the typed surnames.
+tests/only_adds.rs holds for each filter the shape of its issue and look-alikes that must be reported with every
+filter active (`a_filter_leaves_out_the_shape_of_its_issue_and_nothing_else`, `the_filter_of_..._reports_what_only_looks_like_its_issue`).
 A filter leaves out findings, not chats: every other finding of the same chat still counts.
 
 ## Surnames as they are typed (issue #58)
@@ -538,8 +588,8 @@ the `?` or `&` of the removed parameter stays between them as it does between tw
 brings no digits together. Beside a location no sign is left: the round clears the digits there as it did before #62, and
 the sign would end the run and show them (`…/ilan/48213?fbclid=abc 41.0082, 28.9784` gives `…/ilan/[no] [konum]`; review
 round 2). What the list cannot see: text that a rule takes OUT without a label (the tracking removal: `…?igsh=12 34567`
-gives `… 34567`); that part of #62 is open, and the shared only-adds test of #61 (not yet on main) leaves it out by name
-in its tracking call only.
+gives `… 34567`); that part of #62 is open as issue #67, and the shared only-adds test of #61 leaves it out by name in
+its tracking call only (the filter of #67, "A new rule only adds masks").
 
 **The number of a person label is no digit of the chat when the engine gave it** (review round 1 of #62: a list of
 contacts, `Pelin 0532 111 22 33`, must keep `Kişi 2 [telefon]`). One definition of a label number, `label_number`
