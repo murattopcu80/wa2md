@@ -505,6 +505,9 @@ fn the_lines_of_review_round_two() {
         // the same without a surname form, and a label that somebody typed with a number as its number
         (&others, &["Selin 12345678 0532 000 00 00"], "12345678", false),
         (&others, &["Kişi 12345678 0532 000 00 00"], "12345678", false),
+        // the same behind the time of the message, the line above its text in what the leak check reads
+        (&others, &["123 45 67 0532 000 00 00"], "123 45 67", false),
+        (&others, &["bugün zorvanoğulları geldi", "12345678 0532 000 00 00"], "12345678", false),
     ];
     let mut wrong = Vec::new();
     for (people, said, gone, marked) in cases {

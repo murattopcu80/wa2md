@@ -233,12 +233,13 @@ impl LeakInput {
 }
 
 /// A text for the second reading of its digit runs (issue #58, review round 2): every digit of the number of a person
-/// label (`person`: `LeakInput::person`) is U+0000, which no run crosses. None when the text has no such label.
+/// label (`person`: `LeakInput::person`) and every line that is only a time (`10:02`) is U+0000, which no run crosses.
+/// None when the text has neither.
 /// The number of a label is no digit of the chat, but `DIGIT_RUN` reads it as the start of the number behind it
 /// (`Kişi 3 12345678`, also over a line break), and such a run is a find only by the digits of the rows: when another
 /// mask took the rest of the number (`Kişi 3 12345678 [telefon]`), `312345678` is no part of the raw run and the raw run
-/// no part of it, so eight raw digits stayed readable. The runs of this reading are counted as well (`leak_count_in`: the
-/// higher count of the two readings holds) and cleared as well (`leak_spans`); nothing is taken from the first reading, so
+/// no part of it, so eight raw digits stayed readable. The runs of this reading are counted as well (`leak_count_in`: where
+/// the first reading shows no number) and cleared as well (`leak_spans`); nothing is taken from the first reading, so
 /// the check finds what it found before and a label that somebody typed with a number as its number
 /// (`Kişi 5550147000`) is still one run of the first reading.
 fn unnumbered(c: &[char], person: &[Vec<char>]) -> Option<Vec<char>> {
@@ -251,6 +252,19 @@ fn unnumbered(c: &[char], person: &[Vec<char>]) -> Option<Vec<char>> {
             out.get_or_insert_with(|| c.to_vec())[i + n..i + n + d].fill('\u{0}');
         }
         i += (n + d).max(1);
+    }
+    // The same holds for the time of a message, the line above its text in what the check reads (`payload_text`,
+    // `clear_texts`): `10:02` above `123 45 67 [telefon]` read as the run `021234567`. A line that is only `H:MM` or
+    // `HH:MM` is cut out as a whole.
+    let mut a = 0;
+    while a <= c.len() {
+        let b = a + c[a..].iter().position(|x| *x == '\n').unwrap_or(c.len() - a);
+        let l = &c[a..b];
+        let k = l.iter().position(|x| *x == ':').unwrap_or(0);
+        if (1..=2).contains(&k) && l.len() == k + 3 && l.iter().enumerate().all(|(i, x)| i == k || x.is_ascii_digit()) {
+            out.get_or_insert_with(|| c.to_vec())[a..b].fill('\u{0}');
+        }
+        a = b + 1;
     }
     out
 }
@@ -339,9 +353,14 @@ fn leak_count_in(rx: &LeakRx, md: &str, input: &LeakInput, form: Option<Form>) -
         let hit_dig = input.digits.iter().filter(|d| long.iter().any(|s| s.contains(d.as_str()) || d.contains(s.as_str()))).count();
         hit_dig + seqs.iter().filter(|s| s.chars().count() >= 10).count()
     };
-    // the number of a person label is no digit of the number behind it: the runs are counted without those numbers as
-    // well (`unnumbered`), and the higher count holds, as with the plain forms
-    let digits = numbers(rx.runs(&c)).max(unnumbered(&c, &input.person).map_or(0, |u| numbers(rx.runs(&u))));
+    // the number of a person label and the time of a message are no digits of the number behind them: where the runs of
+    // the text as it is show nothing, the runs without those digits count (`unnumbered`). A text in which the first
+    // reading finds a number has the count it had; what only the second one sees is cleared with it (`leak_spans`) and
+    // counted by the check that follows the clearing.
+    let mut digits = numbers(rx.runs(&c));
+    if digits == 0 {
+        digits = unnumbered(&c, &input.person).map_or(0, |u| numbers(rx.runs(&u)));
+    }
     let email = rx.email.find_iter(&c).len();
     (hit_tok + digits + email) as u64
 }

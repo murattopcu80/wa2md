@@ -220,9 +220,11 @@ suffix from other letters, which go with the name. Three guards keep "only taken
   eight raw digits stayed readable. That is not the rule's doing alone (`Selin 12345678 0532 000 00 00` gave the same
   without it), but the rule puts a label number before digits where a word stood (`Ayşe demiroğlu 12345678 …`, also at
   the end of the line above the number, which the rule cannot see: a line is a text of its own). So the check reads
-  digit runs a second time with the numbers of the person labels cut out: the count is the higher one of the two readings,
-  the clearing step clears the runs of both. Nothing is taken from the first reading, so a typed `Kişi 5550147000` is
-  found as before, and a round without a label directly before digits has the count it had.
+  digit runs a second time with the numbers of the person labels cut out, and the time of a message as well (the line
+  above its text in what the check reads: `10:02` above `123 45 67 [telefon]` was the run `021234567`; the generated
+  rounds of the test found it in a round that goes out only with the rule). The count takes the second reading where the
+  first one shows no number, the clearing step clears the runs of both. Nothing is taken from the first reading, so a
+  typed `Kişi 5550147000` is found as before, and a text in which the first reading finds a number has the count it had.
 The corpus is older than the rule and replays with `typed_surnames_off_for_test`; `tests/parity.rs` replays it with the rule
 on as well, allows only such words to be gone and prints them. tests/surname_only_adds.rs compares generated chats on / off,
 through `mask_chat` and through `tab_round`; for web rounds also: the whole reply is equal without a surname form, and a
