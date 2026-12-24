@@ -969,27 +969,35 @@ def _record(m):
     return (int(a), int(b), int(y), int(H), int(M), int(S or 0), ap), sender, rest, body
 
 
-def _people_of(sender, body):
-    """Who a line names that was a message line of its own (its sender, or the people of a system line). Such a line
-    does not start a message, so these must be given to the anonymizer by name. With a sender, the people in the text
-    count too when it is an event only a group has (iOS writes the group's name as the sender of such a line)."""
-    if sender and not is_group([{"sender": sender, "lines": [body]}], sender):
-        return [sender]
-    return ([sender] if sender else []) + [x for x, _ in system_people(body)]
+def _inner(i, line, rest, sender, body):
+    """A message line that stands inside another message: (index in its lines, date and time as written, sender or
+    None, the text after them). split_inner turns it into a unit of its own for the anonymizer."""
+    return i, line[:len(line) - len(rest)], sender, body
 
 
-def _as_text(line, body):
-    """A message line that does not start a message -> the lines it adds to the message it goes into. One line, as it
-    stands; with an attachment, date and sender go on a line of their own so that the file is still found."""
-    if body and line.endswith(body) and any(k == "file" for k, _ in split_line(body)):
-        return [line[:-len(body)].rstrip(), body]
-    return [line]
+def split_inner(msgs):
+    """Messages -> what the anonymizer reads: every message line that stands inside a message (m["inner"]) is a unit
+    of its own with its sender, so that its sender is masked like one and the rules that look at neighbouring messages
+    (a password or code asked for in one message and sent in the next) see it. render joins the units again."""
+    units = []
+    for m in msgs:
+        inner = m.get("inner")
+        if not inner:
+            units.append(m)
+            continue
+        lines = m["lines"]
+        cuts = [entry[0] for entry in inner] + [len(lines)]
+        units.append(dict(m, lines=lines[:cuts[0]], inner=None))
+        for (i, prefix, sender, body), end in zip(inner, cuts[1:]):
+            units.append({"sender": sender, "lines": [body, *lines[i + 1:end]], "dt": m["dt"],
+                          "tail": (prefix, sender)})
+    return units
 
 
 def parse(text, notes=None):
-    """-> (messages, unparsed_lines). message = dict(raw=(a,b,y,H,M,S,ampm), sender, lines, quoted)
+    """-> (messages, unparsed_lines). message = dict(raw=(a,b,y,H,M,S,ampm), sender, lines, inner)
     The line format is decided once per file (line_format): a line of the other format is a line of the message it
-    was pasted into. quoted: the people named by such lines. notes (dict), when given, gets what the user has to know."""
+    was pasted into (and listed in "inner"). notes (dict), when given, gets what the user has to know."""
     notes = {} if notes is None else notes
     lines = text.split("\n")
     fmt, other, _ = line_format(lines)
@@ -999,22 +1007,21 @@ def parse(text, notes=None):
     for line in lines:
         m = fmt.match(line)
         if m:
-            raw, sender, _, body = _record(m)
-            cur = {"raw": raw, "sender": sender, "lines": [body], "head": line, "ymd": m.group(1) is not None}
+            raw, sender, rest, body = _record(m)
+            cur = {"raw": raw, "sender": sender, "lines": [body], "head": (line, rest), "ymd": m.group(1) is not None}
             msgs.append(cur)
             continue
-        m, names, added = other.match(line), [], [line]
-        if m:
-            _, sender, _, body = _record(m)
-            names, added = _people_of(sender, body), _as_text(line, body)
+        m = other.match(line)
+        record = _record(m) if m else None
         if cur is not None:
-            cur["lines"].extend(added)
-            if m:
+            if record:
                 notes["other_format"] += 1
-                cur.setdefault("quoted", []).extend(names)
+                cur.setdefault("inner", []).append(_inner(len(cur["lines"]), line, record[2], record[1], record[3]))
+            cur["lines"].append(line)
         elif line.strip():
+            if record:
+                ahead.append(_inner(len(unparsed), line, record[2], record[1], record[3]))
             unparsed.append(line)
-            ahead.extend(names)
     notes["ios"] = fmt is IOS_RE
     resolve_dates(msgs, notes, unparsed, ahead)
     return msgs, unparsed
@@ -1065,29 +1072,26 @@ def to_datetime(raw, mdy):
         return None
 
 
-def resolve_dates(msgs, notes=None, ahead=(), ahead_names=()):
+def resolve_dates(msgs, notes=None, ahead=(), ahead_inner=()):
     """Sets "dt". Nothing is dropped: a record whose date is invalid is no message of its own, its lines go into the
-    message before it. ahead: the lines before the first message (ahead_names: the people they name); they and records
-    without a message before them become one line without a sender at the top."""
+    message before it. ahead: the lines before the first message (ahead_inner: the message lines among them); they and
+    records without a message before them become one line without a sender at the top."""
     mdy = detect_mdy([m["raw"] for m in msgs if not m["ymd"]], notes)
-    kept, top, names, bad = [], list(ahead), list(ahead_names), 0
+    kept, top, top_inner, bad = [], list(ahead), list(ahead_inner), 0
     for m in msgs:
-        ymd, head = m.pop("ymd"), m.pop("head")
+        ymd, (line, rest) = m.pop("ymd"), m.pop("head")
         m["dt"] = to_datetime(m["raw"], mdy or ymd)
         if m["dt"] is not None:
             kept.append(m)
             continue
         bad += 1
-        who = _people_of(m["sender"], m["lines"][0]) + m.get("quoted", [])
-        text = _as_text(head, m["lines"][0]) + m["lines"][1:]
-        if kept:
-            kept[-1]["lines"].extend(text)
-            kept[-1].setdefault("quoted", []).extend(who)
-        else:
-            top.extend(text)
-            names.extend(who)
+        into, inner = (kept[-1]["lines"], kept[-1].setdefault("inner", [])) if kept else (top, top_inner)
+        at = len(into)
+        inner.append(_inner(at, line, rest, m["sender"], m["lines"][0]))
+        inner.extend((at + i, *entry) for i, *entry in m.get("inner", ()))
+        into.extend([line, *m["lines"][1:]])
     if kept and any(x.strip() for x in top):
-        kept.insert(0, {"raw": kept[0]["raw"], "sender": None, "lines": top, "dt": kept[0]["dt"], "quoted": names})
+        kept.insert(0, {"raw": kept[0]["raw"], "sender": None, "lines": top, "inner": top_inner, "dt": kept[0]["dt"]})
     if notes is not None:
         notes.update(invalid=bad, before=sum(1 for x in ahead if x.strip()))
     msgs[:] = kept
@@ -1382,6 +1386,8 @@ def render(title, msgs, export, media_dir_name="media", anon=None, no_media=Fals
         o["dt"] = f"{m['dt']:%Y-%m-%d}T{m['dt']:%H:%M}"
         if o.get("fk"):
             o["fr"] = found[i] if found else [None] * len(o["fk"])
+    if any("tail" in m for m in msgs):
+        out, people = _join_inner(msgs, out, people, anon)
     attach = {"masked": bool(anon), "no_media": no_media, "copy_docs": copy_docs, "manifest": manifest, "used": {}, "missing": 0}
     md = wa2md_masked.render({"code": code, "people": people, "msgs": out}, labels=_L, media_dir_name=media_dir_name,
                              attach=attach)
@@ -1389,6 +1395,32 @@ def render(title, msgs, export, media_dir_name="media", anon=None, no_media=Fals
 
 
 _PLAIN_PARTS = ("text", "quote", "note", "omitted")
+
+
+def _join_inner(units, out, people, anon):
+    """The units of split_inner go back into the message they stand in: date and time as written, the sender as
+    masked, then the text. -> (messages for the writer, participants: the senders of real messages)."""
+    joined = []
+    for m, o in zip(units, out):
+        if "tail" not in m:
+            joined.append(o)
+            continue
+        head, sender = m["tail"]
+        if sender:      # o["s"] is None when the line turned out to be a system line under the chat's name
+            name = o["s"] or (anon.text(sender, title=True, cred=False) if anon else sender)
+            head += name + ": "
+        parts = o["parts"]
+        if parts and parts[0][0] == "text":
+            parts = [["text", head + parts[0][1]], *parts[1:]]
+        else:
+            parts = [["text", head.rstrip()], *parts]
+        into = joined[-1]
+        into["parts"] = [*into["parts"], *parts]
+        for key in ("fk", "fr"):
+            if o.get(key):
+                into[key] = [*into.get(key, []), *o[key]]
+    senders = {o["s"] for o in joined}
+    return joined, [p for p in people if p in senders]
 
 
 def copy_media(export, names, dest, rename=None):
@@ -1463,10 +1495,12 @@ def process(export, out_dir, args, chat_no=1, ref=None):
         if not unparsed and not notes["invalid"]:
             print(t("file_empty"), file=sys.stderr)
         return False
-    quoted = list(dict.fromkeys(n for m in msgs for n in m.get("quoted", ())))   # pasted lines: masked like senders
+    # a pasted event of another iOS group ("Group: X added Y"): no sender names X and Y, so the anonymizer is told
+    named = [x for m in msgs for _, _, s, body in m.get("inner") or ()
+             if s and is_group([{"sender": s, "lines": [body]}], s) for x, _ in system_people(body)]
     name = group_sender(chat, msgs, export.txt_bytes) if notes["ios"] else None
     if name:            # not a person, but masked as before; a group name the file name does not say
-        quoted.append(name)
+        named.append(name)
     group = is_group(msgs, name or chat)          # TUM dosyadan, tarih suzgecinden ONCE: --from olaylari/karsi tarafi disarida biraksa da
     msgs = mark_system_lines(name or chat, msgs, group)
     if args.date_from:
@@ -1476,7 +1510,7 @@ def process(export, out_dir, args, chat_no=1, ref=None):
     if not msgs:
         print(f"{t('warn')} [{who}]: " + t("empty_range"), file=sys.stderr)
         return False
-    extra = (getattr(args, "extra_names", None) or []) + quoted
+    extra = (getattr(args, "extra_names", None) or []) + list(dict.fromkeys(named))
     write_chat(chat, msgs, export, out_dir, anonim=getattr(args, "anonim", True), chat_no=chat_no,
                label=args.name, no_media=getattr(args, "no_media", False),
                copy_docs=getattr(args, "copy_docs", False), extra_names=extra or None,
@@ -1623,7 +1657,7 @@ def write_chat(chat, msgs, export, out_dir, anonim=False, chat_no=1, label=None,
     turleri (COPY_KINDS disi) copy_docs olmadan kopyalanmaz; supheli kalan sozcukler review_dir'e (varsayilan:
     kullanici durum klasoru, cikti klasorunun disi) yazilir. Ad sozlugu (adlar/) yoksa no_dict olmadan hata.
     group: grup sohbeti mi (None: msgs'ten). -> (md_path, mesaj_sayisi, kopyalanan_medya, eksik_medya)"""
-    msgs = mark_system_lines(group_name or chat, msgs, group)
+    msgs = mark_system_lines(group_name or chat, split_inner(msgs), group)
     select_packs(msgs)
     if anonim and missing_name_lists() and not no_dict:
         raise RuntimeError(t("dict_missing_exc"))
@@ -1637,7 +1671,7 @@ def write_chat(chat, msgs, export, out_dir, anonim=False, chat_no=1, label=None,
     md_path = os.path.join(folder, sanitize(shown) + ".md")
     with open(md_path, "w", encoding="utf-8", newline="\n") as f:
         f.write(md)
-    real = sum(1 for m in msgs if m["sender"])
+    real = sum(1 for m in msgs if m["sender"] and "tail" not in m)
     print(t("summary", shown=shown, real=real, copied=copied, missing=missing, path=md_path))
     if not _PINNED[0] and current_packs() == "auto":      # an explicit --packs / WA2MD_PACKS needs no report
         codes = _P.code.split("+")

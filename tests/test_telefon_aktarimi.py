@@ -181,12 +181,29 @@ class OneLineFormat(Base):
                 "14.11.2026 09:00 - Brin Tamsel: see below\n"
                 "[28.04.2020 19:00:54] Qorvid Plennet: pasted\n"
                 "[28.04.2020 19:01:00] Freight Desk: Yelda Vortumak added Ruzgan Peltek\n"
-                "14.11.2026 09:05 - Harriet Plimm: did Qorvid Plennet or Zorbek Tuvaq call? ask Yelda Vortumak\n")
+                "14.11.2026 09:05 - Harriet Plimm: did Qorvid Plennet or Zorbek Tuvaq call? ask Yelda Vortumak\n"
+                + android(3))       # the real lines outnumber the pasted ones: that is what decides the format
         inp = self.folder("in", {"WhatsApp Chat with Brin Tamsel.txt": text})
         code, out, err, md, _ = self.run_tool(inp, anon=True)
         self.assertEqual(code, 0)
         for word in ("Zorbek", "Tuvaq", "Qorvid", "Plennet", "Yelda", "Vortumak", "Ruzgan", "Peltek"):
             self.assertNotIn(word, md)
+
+
+    def test_secrets_in_pasted_lines_stay_masked(self):
+        # asked for in one message, sent in the "next one": the pasted line still counts as the next one
+        for ask, secret in (("wifi password?", "Xk92!abQz"), ("what is the verification code", "482913")):
+            with self.subTest(ask=ask):
+                text = (f"14.11.2026 09:00 - Brin Tamsel: {ask}\n[28.04.2020 19:00:54] Harriet Plimm: {secret}\n"
+                        "14.11.2026 09:05 - Zorbek Tuvaq: ok\n")
+                inp = self.folder(f"in{self.runs}", {"WhatsApp Chat with Brin Tamsel.txt": text})
+                code, out, err, md, _ = self.run_tool(inp, anon=True)
+                self.assertEqual(code, 0)
+                self.assertNotIn(secret, md)
+                self.assertNotIn("Harriet", md)
+                self.assertIn("[28.04.2020 19:00:54] Person ", md)
+                self.assertIn("- Participants: Person 1, Person 3\n", md)
+                self.assertIn("- Message count: 2\n", md)
 
 
 class DayMonthOrder(Base):
@@ -247,6 +264,14 @@ class InvalidDates(Base):
         for word in ("Zorbek", "Tuvaq", "Qorvid", "Plennet", "Brin", "Tamsel"):
             self.assertNotIn(word, md + out + err)
         self.assertNotIn("broken", out + err)
+
+    def test_attachment_of_a_record_with_a_broken_date_is_copied(self):
+        text = "14.11.2026 09:00 - Brin Tamsel: a\n99.99.2026 09:01 - Brin Tamsel: list.pdf (file attached)\n"
+        inp = self.folder("in", {"WhatsApp Chat with Brin Tamsel.txt": text, "list.pdf": "x"})
+        code, out, err, md, where = self.run_tool(inp)
+        self.assertEqual(code, 0)
+        self.assertIn("99.99.2026 09:01 - Brin Tamsel:  \n[list.pdf](media/list.pdf)", md)
+        self.assertTrue(os.path.isfile(os.path.join(where, "media", "list.pdf")))
 
     def test_every_date_invalid_fails_and_says_how_many(self):
         inp = self.folder("in", {"WhatsApp Chat with Brin Tamsel.txt": "99.99.2026 09:00 - Brin Tamsel: a\n"})
