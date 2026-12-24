@@ -117,6 +117,8 @@ pub struct Statics {
     pub dash_rx: Rx,
     pub compound_surname: Rx,
     pub initial_before: Rx,
+    /// the same with an initial in lower case too, not after a digit ('5 t. Invoices'; issue #5)
+    pub initial_any: Rx,
     /// a bare number between two words
     pub number_gap: Rx,
     pub handle: Rx,
@@ -169,6 +171,7 @@ impl Statics {
             dash_rx: Rx::new(&format!("[{d}]"))?,
             compound_surname: Rx::new(r" ((?:[^\W\d_]{1,12}['’\-])+[^\W\d_]{2,})(?![\w'’\-])")?,
             initial_before: Rx::new(r"(?<![\w.])([A-Z])\.[ \t]?\Z")?,
+            initial_any: Rx::new(r"(?<![\w.])([A-Z]|(?<!\d[ \t])[a-z])\.[ \t]?\Z")?,
             number_gap: Rx::new(r"[ \t]+[0-9]{1,4}[ \t]+")?,
             handle: Rx::new(r"@(?<![\w.+\-@/]@)(?=[\w.]*(?:\.\w|_))\w[\w.]*\w")?,
             url_q: Rx::new(r"\.[A-Za-z]{2,6}[/?#]")?,

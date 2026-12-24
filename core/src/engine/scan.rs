@@ -926,7 +926,8 @@ impl Anonymizer {
                 f.contains(&k) && !a.lcc
             };
             if cap && surname && !is_upper(&base) && s >= 3 {
-                if let Some(ib) = a.k.initial_before.search_in(line, 0, s) {
+                let initial = if a.cap_rules() { &a.k.initial_any } else { &a.k.initial_before };
+                if let Some(ib) = initial.search_in(line, 0, s) {
                     let s0 = ib.span(1).map_or(ib.start(), |x| x.0);
                     let disp = st(&line[s0..s + blen]);
                     self.emit(&mut sc, s0, s + blen, &a.key(&disp), &disp, "ctx", "dictionary");
