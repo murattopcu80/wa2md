@@ -266,6 +266,45 @@ fn a_second_run_finds_nothing_more() {
     check(&both);
 }
 
+/// The reply of a masked tab round over these messages, one row each
+fn round(texts: &[String]) -> Value {
+    let rows: Vec<Value> = texts.iter().enumerate().map(|(i, t)| {
+        json!({"id": format!("3EB0{i:012}"), "system": null, "out": false, "stamp": format!("[10:{i:02}, 20.12.2026] Naime Xandor: "),
+               "meta": format!("10:{i:02}"), "author": "Naime Xandor", "text": t, "quote": null, "deleted": false,
+               "forwarded": false, "media": [], "divider": null})
+    }).collect();
+    call(json!({"op": "tab_round", "rows": rows, "chat": "Deneme Grubu", "today": "2026-12-21", "lang": "tr", "packs": ["tr"],
+                "opts": {}, "select": {}}))
+}
+
+fn round_texts(r: &Value) -> Vec<String> {
+    let msgs = r["chat"]["msgs"].as_array().unwrap_or_else(|| panic!("no chat: {r}"));
+    msgs.iter().map(|m| m["parts"][0][1].as_str().unwrap().to_string()).collect()
+}
+
+/// Issue #47: a removal does not bring the digits on its two sides together: they would be one long number, which the tab
+/// round masks. The `?` or `&` of the removed parameter stays between them.
+#[test]
+fn a_removal_brings_no_numbers_together() {
+    let cases = [
+        ("https://example.com/ilan/123456?igsh=abc 10.30", "https://example.com/ilan/123456? 10.30"),
+        ("https://example.com/ilan/123456?igsh=abc&fbclid=x 10.30", "https://example.com/ilan/123456? 10.30"),
+        ("https://example.com/s?a=123456&igsh=abc 10.30", "https://example.com/s?a=123456& 10.30"),
+        ("https://example.com/ilan/123456?igsh=abc(10.30)", "https://example.com/ilan/123456?(10.30)"),
+        ("https://example.com/ilan/123456?igsh=abc\n10.30", "https://example.com/ilan/123456?\n10.30"),
+        ("https://example.com/ilan/123456/?igsh=abc 10.30", "https://example.com/ilan/123456/? 10.30"),
+        // nothing to keep apart
+        ("https://example.com/ilan/123456?igsh=abc", "https://example.com/ilan/123456"),
+        ("https://example.com/ilan/123456?igsh=abc saat 10.30", "https://example.com/ilan/123456 saat 10.30"),
+        ("https://example.com/ilan?igsh=abc 10.30", "https://example.com/ilan 10.30"),
+    ];
+    let texts: Vec<String> = cases.iter().map(|x| x.0.to_string()).collect();
+    let want: Vec<&str> = cases.iter().map(|x| x.1).collect();
+    assert_eq!(round_texts(&round(&texts)), want);
+    let both: Vec<(&str, &str)> = cases.iter().flat_map(|(i, want)| [(*i, *want), (*want, *want)]).collect();
+    check(&both);
+}
+
 /// Texts of links, parameters, secrets and separators in random order (env TRACKING_SEED=<n> for another walk): the output
 /// is the one of the masking alone with characters taken out, nothing it masks is readable, and its masks outside the
 /// parameters are all there.
