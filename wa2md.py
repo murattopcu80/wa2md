@@ -1290,18 +1290,21 @@ def is_web_export(own, twin):
 # The words of WhatsApp's own English system rows. Every other word of such a row can be a name (web_row_names).
 WEB_ROW_WORDS = frozenset(
     "a about account add added admin admins all allow allowed an and and/or anyone approval approve are as be blocked "
-    "business by call calls can change changed changes chat code community contact created deleted description "
+    "business by call calls change changed changes chat code community contact created deleted description "
     "disappearing encrypted end-to-end for from group group's has have icon in info invite invited is it join joined learn "
     "left link longer made make member members message messages missed more name new no not now number of off old on only "
     "out phone photo picture pinned removed request requested reset secured security send settings started subject tap "
-    "that the their them these they this to turned unblocked updated using via video view voice was were who will with you "
+    "that the their them these they this to turned unblocked updated using via video view voice was were who with you "
     "you're your".split())
-# Some of them are names too ("Can", "Will", "Link"). As WhatsApp's own word they stand in lower case; these begin a
+# Some of them are names too ("Link"). As WhatsApp's own word they stand in lower case; these begin a
 # sentence or a button. After a verb with a person (WEB_ROW_PERSON) only the words of WEB_ROW_NOBODY are no name.
 WEB_ROW_CAPITAL = frozenset("Admins All Allow Calls Disappearing Group Learn Messages Missed Only Security Tap The These "
                             "This Video Voice You You're Your".split())
 WEB_ROW_PERSON = frozenset("added removed invited by with".split())
 WEB_ROW_NOBODY = frozenset("a all an and as from in the them this to using via you your".split())
+# "can" and "will" are no name only right after these words ("Only admins can edit", "New messages will disappear").
+WEB_ROW_PHRASE = {"can": frozenset("admins anyone calls members messages they who you".split()),
+                  "will": frozenset("admins calls members messages they you".split())}
 
 
 def web_row_names(line):
@@ -1321,7 +1324,7 @@ def web_row_names(line):
     for word in [*head.split(), "", *(w if capital(w) else "" for w in tail.split()), ""]:
         opens, bare, closes = re.match(r"(\W*)(.*?)(['\u2019]s|\W*)$", word).groups()
         own = (bare in WEB_ROW_CAPITAL or word in WEB_ROW_CAPITAL if capital(word) or before is None
-               else bool({bare, word} & WEB_ROW_WORDS))
+               else bool({bare, word} & WEB_ROW_WORDS) or before.lower() in WEB_ROW_PHRASE.get(word, ()))
         people = people or before in WEB_ROW_PERSON
         if people and bare != "and":
             own = bare in WEB_ROW_NOBODY

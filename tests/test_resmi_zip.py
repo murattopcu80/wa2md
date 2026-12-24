@@ -375,6 +375,29 @@ class Review(Base):
                 self.assertEqual(len(line), 1, md)
                 self.assertIsNone(re.search(r"\b%s\b" % name, line[0]), line[0])
 
+    def test_can_and_will_anywhere_in_a_system_row_are_names(self):
+        """They were masked only right after a word such as "added" or "by"."""
+        rows = {'Zundal and can joined "Trip: Part 2"': "can", 'You approved can\'s request to join "Trip: Part 2"': "can",
+                'You unblocked will in "Trip: Part 2"': "will"}
+        for row, name in rows.items():
+            with self.subTest(row=row):
+                shutil.rmtree(self.out, ignore_errors=True)
+                lines = [*WEB_GROUP, "[11/14/26, 9:10:00 AM] - " + row, "[11/14/26, 9:11:00 AM] You: hey can, will"]
+                _, md = self.one(self.web("Trip.zip", lines), anonymize=True)
+                late = [x for x in md.splitlines() if "09:10" in x or "09:11" in x or "hey" in x]
+                self.assertIn("hey", "".join(late), md)
+                self.assertIsNone(re.search(r"\b%s\b" % name, "\n".join(late)), late)
+
+    def test_can_and_will_of_whatsapps_own_phrases_stay_readable(self):
+        """A row such as "Only admins can edit ..." names nobody: it must not mask every "can" of the chat."""
+        for row in ("Only admins can edit this group's info: Trip", "All members can add others: tap to change",
+                    "New messages will disappear from this chat: tap to change", "You can now send messages: tap to change"):
+            with self.subTest(row=row):
+                shutil.rmtree(self.out, ignore_errors=True)
+                lines = [*WEB_GROUP, "[11/14/26, 9:10:00 AM] - " + row, "[11/14/26, 9:11:00 AM] You: I can come and it will rain"]
+                _, md = self.one(self.web("Trip.zip", lines), anonymize=True)
+                self.assertIn("I can come and it will rain", md)
+
     def test_words_of_a_web_system_row_stay_readable(self):
         """What the row itself says is no name."""
         lines = [*WEB_GROUP, '[11/14/26, 9:10:00 AM] - You added qorvex to the group "Trip: Part 2"',
