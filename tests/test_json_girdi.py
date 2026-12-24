@@ -399,6 +399,23 @@ class Review(CommandLine):
                 md, _ = self.masked({**book, ONE: chat("Velko Darsun", [msg(0, text, from_me=True)])}, "--packs", "tr,en")
                 self.assertNotRegex(md.lower(), "ipekx|\u0131pekx|y[i\u0131]ld[i\u0131]r|zo[e\u00eb]|bj[o\u00f8]rn")
 
+    def test_people_of_system_rows_with_a_colon_are_masked(self):
+        """The phone rules mask all that stands before the colon; as a system row only what the engine found."""
+        md, _ = self.masked({GROUP: chat("Crew", [
+            msg(0, "Missed voice call from qorvex velm: tap to call back", meta=True, message_type=7),
+            msg(1, "You added zalvi to the group &#39;Dorvak: x&#39;", meta=True, message_type=7),
+            msg(2, "hi Qorvex, zalvi and velm: join the group", sender="Halvor Prenk")])})
+        self.assertNotRegex(md.lower(), "qorvex|velm|zalvi|dorvak")
+        self.assertIn("join the group", md)
+
+    def test_turkish_letters_in_an_english_chat(self):
+        """The packs follow the messages: read with the English one alone, "\u0131" is not "i"."""
+        texts = ["hello there, I will be with you and the others in the morning", "are you going to see them at the harbour"]
+        md, _ = self.masked({GROUP: chat("Crew", [
+            *(msg(i, x, sender="Orvan Y\u0131ld\u0131r\u0131mx") for i, x in enumerate(texts * 3)),
+            msg(8, "ask YILDIRIMX and yildirimx about the \u0130pekx", from_me=True)])})
+        self.assertNotIn("yildirimx", md.lower())
+
     def test_group_titles_of_the_address_book_are_no_people(self):
         md, _ = self.masked({"905000001122-1700000000@g.us": chat("Harbour crew", []),
                              GROUP: chat("Pier", [msg(0, "the harbour is open", sender="Velko Darsun")])})

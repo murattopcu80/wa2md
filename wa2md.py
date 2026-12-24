@@ -1270,10 +1270,10 @@ WEB_ROW_WORDS = frozenset(
 
 
 def web_row_names(line):
-    """System row of a Web export with ": " in it, e.g. "X created group 'Trip: Part 2'". The phone rules take what
-    stands before the colon for a sender and mask all of it; as a system row only the people the engine finds in it are
-    masked. -> what else there may be a name, for the anonymizer: next to each other, the words in any spelling that
-    are none of WhatsApp's own. A number of one to three digits is none."""
+    """System row of a Web export or an exporter JSON with ": " in it, e.g. "X created group 'Trip: Part 2'". The phone
+    rules take what stands before the colon for a sender and mask all of it; as a system row only the people the engine
+    finds in it are masked. -> what else there may be a name, for the anonymizer: the words in any spelling that are none
+    of WhatsApp's own, one by one and those next to each other. A number of one to three digits is none."""
     head = line.split(": ", 1)[0].rstrip(":")
     if head == line or len(head) > 60:
         return []
@@ -1285,6 +1285,7 @@ def web_row_names(line):
             names.append(" ".join(run))
             run = []
         if name:
+            names.append(bare)
             run.append(bare)
             if closes:                          # and one closes it; so does "'s"
                 names.append(" ".join(run))
@@ -1846,6 +1847,11 @@ def read_messages(export, chat, who, args, real):
     return msgs, group, named, name
 
 
+# Only the Turkish pack reads these letters as one. The packs follow the messages, so in an English chat the engine does
+# not know "YILDIRIMX" for the name "Y\u0131ld\u0131r\u0131mx".
+DOTLESS = str.maketrans("\u0131\u0130\u015f\u015e\u011f\u011e", "iIsSgG")
+
+
 def process(export, out_dir, args, chat_no=1, ref=None, taken=None):
     ref = ref or t("ref_input", n=1)
     given = export.chat         # read from a JSON: the messages and the name are there
@@ -1863,11 +1869,14 @@ def process(export, out_dir, args, chat_no=1, ref=None, taken=None):
         group = is_group(msgs, given.name) if given.group is None else given.group      # before the date filter
         named = given.extra_names + ([name] if name else [])        # --name hides the name of the chat from the engine
         named += [m["sender"] for m in msgs if m["sender"]]         # a sender outside --from/--to stays a known name
+        named += [x for m in msgs if not m["sender"] for _, v in m["parts"] if v for x in web_row_names(v)]
     else:
         read = read_messages(export, chat, who, args, real)
         if read is None:
             return False
         msgs, group, named, name = read
+    known = [*named, *(m["sender"] for m in msgs if m["sender"]), *([] if group else [chat])]
+    named = [*named, *(x.translate(DOTLESS) for x in known if x.translate(DOTLESS) != x)]
     if args.date_from:
         msgs = [m for m in msgs if m["dt"].date() >= args.date_from]
     if args.date_to:
