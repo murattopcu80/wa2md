@@ -174,6 +174,8 @@ class LanguagePack:
     contact_words: Sequence[str]    # contact-channel words ("Tel", "İrtibat", "WhatsApp")
     org_unit: str                   # regex, key form: unit word as last word: not a person ("Birimi")
     filler_words: Sequence[str]     # field-label / filler words of a contact context
+    reference_words: Sequence[str]  # words for what a number is ("Sipariş", "Order"): at the edge of the words next to a
+    #                                 phone they are no part of the contact name; the words beside them still are
     filler_prefixes: Sequence[str]  # words whose inflected forms are fillers too
     ordinary_words: Sequence[str]   # further ordinary words (never names)
     ordinary_suffix: str            # regex, key form: inflection ending of an ordinary word (stem >= 2 letters)

@@ -133,6 +133,18 @@ impl Anonymizer {
         let (g, f, al) = (&a.lists.g, &a.lists.f, &a.lists.a);
         let keys = &sc.keys;
         let mut run = run;
+        // `Zorvan Sipariş 0532 ...`: the word that says what the number is belongs to no name; the name beside it does, and
+        // is still the one next to the phone
+        let near = self.near_tel(sc, sp, sc.toks[run[0]].st, sp.ends[run[run.len() - 1]]);
+        while run.last().map_or(false, |x| a.reference.contains(&keys[*x])) {
+            run.pop();
+        }
+        while run.first().map_or(false, |x| a.reference.contains(&keys[*x])) {
+            run.remove(0);
+        }
+        if run.is_empty() {
+            return;
+        }
         if (run.len() == 1 && self.by_key.contains_key(&keys[run[0]])) || run.iter().any(|x| self.single.contains(&keys[*x])) {
             return;
         }
@@ -154,7 +166,7 @@ impl Anonymizer {
         }
         let (s, e) = (sc.toks[run[0]].st, sp.ends[run[run.len() - 1]]);
         let k0 = &keys[run[0]];
-        let strong = strong || self.near_tel(sc, sp, s, e) || (g.contains(k0) && run[1..].iter().any(|x| f.contains(&keys[*x])));
+        let strong = strong || near || self.near_tel(sc, sp, s, e) || (g.contains(k0) && run[1..].iter().any(|x| f.contains(&keys[*x])));
         let clean = !run.iter().filter(|x| !(**x == run[0] && g.contains(k0))).any(|x| a.ordinary(&keys[*x]));
         if !strong && !(clean && run.iter().filter(|x| !g.contains(&keys[**x]) && !f.contains(&keys[**x]))
             .all(|x| clen(&sc.bases[*x]) >= 4))
