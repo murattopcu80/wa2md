@@ -181,8 +181,8 @@ async function prepend(count) {
 // rough: ms (issue #52): as the real page builds a fresh picture: a rough preview (a blob too, here 90 px) under a pending
 // mark; that long after, the picture (120 px) comes as two more img elements behind it, then the mark goes; nothing is taken
 // out. 0: the preview stays under its mark. button: true: under the download button instead, until it is clicked.
-// spin: {ms, end} (issue #48): like slowDl, but the button turns into a spinner (media-state-pending) at the click; after ms the
-// picture comes (end 'blob'), or the button comes back and no picture (end 'arrow': WhatsApp gives up), or nothing happens (any other end).
+// spin: {ms} (issue #48): like slowDl, but the button turns into a spinner (media-state-pending) at the click; after ms the button
+// comes back and no picture (WhatsApp gives up).
 const PENDING = '<div data-testid="media-state-pending"></div>';
 async function sharpen(th) {
   const box = th.querySelector('[data-testid=media-url-provider]');
@@ -287,12 +287,9 @@ document.addEventListener('click', async e => {
   if (th.hasAttribute('data-loading')) {   // fakeBurst.slowDl: the button gives way to a spinner, the picture comes later
     if (th.dataset.rough) { th.dataset.since = Date.now(); b.outerHTML = PENDING; return; }
     const spin = window.fakeBurst.spin;
-    if (spin) {   // issue #48: the arrow turns into a spinner; after spin.ms the picture comes (end 'blob'), or the arrow comes back (end 'arrow'), or the spinner never ends
+    if (spin) {   // issue #48: the arrow turns into a spinner; after spin.ms the arrow comes back and no picture (WhatsApp gives up)
       const arrow = b.outerHTML; b.outerHTML = PENDING;
-      setTimeout(() => {
-        const mark = th.querySelector('[data-testid=media-state-pending]');
-        if (spin.end === 'blob') { window.fakeArrivedIn = (window.__waStatus || {}).phase; if (mark) mark.remove(); arrive(th); } else if (spin.end === 'arrow' && mark) mark.outerHTML = arrow;
-      }, spin.ms);
+      setTimeout(() => { const mark = th.querySelector('[data-testid=media-state-pending]'); if (mark) mark.outerHTML = arrow; }, spin.ms);
       return;
     }
     b.remove(); setTimeout(() => arrive(th), window.fakeBurst.slowDl); return;
