@@ -110,14 +110,3 @@ fn what_the_reading_costs_and_what_it_leaves() {
         assert_eq!(r["state"], "new", "{text:?}: {r}");
     }
 }
-
-/// The generated chats of #61 for the phone shapes of #6, with no finding left out
-#[test]
-fn phone_rest_only_adds_also_beside_its_label() {
-    use common::only_adds::{only_adds, Seeds, PHONE07};
-    only_adds("phone_rest (#6) without the filter of #62", wa2md_core::engine::patterns::phone_rest_off_for_test, Seeds::new(&[
-        "07700 900123", "07700900123", "07700 900 123", "0770 090 0123", "077 0090 0123", "(07700) 900123", "07911\u{2013}234568",
-        "07700\u{a0}900123", "071 {}", "0730 {}", "0712 {}", "07700 {}", "(0771) {}", "07700 900 {}", "{} 07700 900123",
-        "07700 900123 {}", "Sipariş {} 07700 900123", "Ref {} 07700900123",
-    ], PHONE07));
-}

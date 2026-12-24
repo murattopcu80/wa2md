@@ -27,7 +27,7 @@ fn phone_rest_6() {
         "07700 900123", "07700900123", "07700 900 123", "0770 090 0123", "077 0090 0123", "(07700) 900123", "07911\u{2013}234568",
         "07700\u{a0}900123", "071 {}", "0730 {}", "0712 {}", "07700 {}", "(0771) {}", "07700 900 {}", "{} 07700 900123",
         "07700 900123 {}", "Sipariş {} 07700 900123", "Ref {} 07700900123",
-    ], PHONE07).except(62, "web round: the rest of a digit run beside the new phone label", digits_of_a_run_in_the_web_round));
+    ], PHONE07));
 }
 
 /// The tracking parameters of links are taken out (issues #10 and #47)
@@ -68,8 +68,7 @@ fn plain_forms_37() {
         "Zor\u{200b}van Quell", "0532\u{200b}111 22 33", "Que\u{301}ll", "tavro\u{ad}.kaplo@example.com", "Z\u{200c}orvan",
         "0\u{200e}532 111\u{200b}22 33", "{}\u{200b}", "\u{200e}{}", "Zor\u{200b}van {}", "{} Que\u{301}ll", "\u{ff10}532 111 22 33",
         "Zorvan\u{a0}Quell {}", "Zo\u{34f}rvan {}",
-    ], HIDDEN).except(62, "web round: the rest of a digit run beside a number that only the plain form shows", digits_of_a_run_in_the_web_round)
-        .except(63, "a participant's ASCII surname glued by _ is readable on main in any chat", bare_surname_glued_by_underscore));
+    ], HIDDEN).except(63, "a participant's ASCII surname glued by _ is readable on main in any chat", bare_surname_glued_by_underscore));
 }
 
 /// Surnames as they are typed: a listed surname in lower case or one in `-oğlu` directly after a first name, and the
