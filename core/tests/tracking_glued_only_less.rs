@@ -39,7 +39,7 @@ fn round(lang: &str, packs: &[&str], rows: &Rows) -> (String, Option<Vec<String>
 }
 
 /// What of an output is readable text of the chat: the output without its labels (`[...]`, a person or chat label with
-/// its number) and without the `?` / `&` that a removal leaves or takes (issue #47)
+/// its number), without the `?` / `&` that a removal leaves or takes (issue #47) and without blanks
 fn readable(s: &str) -> Vec<char> {
     let c: Vec<char> = s.chars().collect();
     let words: Vec<Vec<char>> = ["Ki\u{15f}i ", "Person ", "Sohbet-", "Chat-", "Ki\u{15f}i-", "Person-"].iter().map(|w| w.chars().collect()).collect();
@@ -58,7 +58,8 @@ fn readable(s: &str) -> Vec<char> {
                 continue;
             }
         }
-        if !matches!(c[i], '?' | '&') {
+        // a blank shows nothing: the leak check takes the blank between two words of a name into its label or not
+        if !matches!(c[i], '?' | '&' | '\u{ff1f}' | '\u{fe56}') && !c[i].is_whitespace() {
             out.push(c[i]);
         }
         i += 1;
@@ -186,7 +187,11 @@ fn a_glued_word_that_goes_with_a_value_opens_nothing() {
                         }
                     }
                     if let Some(main) = &main_web {
-                        if !only_less(&marked(&readable(&now_web[i])), &marked(&readable(&main[i]))) {
+                        // what main's round hides and this one shows must be what the masking alone shows too: on main the
+                        // leak check clears a kept part of the link with the rest of a name glued to it (`?a=1ÇELİK`
+                        // gives `?a=[ad]`), and the change gives that part back as the link has it (`?a=1`)
+                        let as_alone = alone_web.as_ref().map_or(false, |alone| only_less(&readable(&now_web[i]), &readable(&alone[i])));
+                        if !only_less(&marked(&readable(&now_web[i])), &marked(&readable(&main[i]))) && !as_alone {
                             wrong.push(format!("{at} web round, against main: {t:?}\n    main {:?}\n    now  {:?}", main[i], now_web[i]));
                         }
                     }
@@ -198,7 +203,13 @@ fn a_glued_word_that_goes_with_a_value_opens_nothing() {
               {} comparisons changed by the change, {} rounds sent before and now, {} refused only with the change, {} sent only with it, \
               {} chats without a link, {} with links that the change does not concern, {same_reply} byte-identical replies, wrong {}",
              n[0], n[1], n[2], n[3], n[4], n[5], n[6], n[7], wrong.len());
-    assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong[..wrong.len().min(12)].join("\n"));
+    let mut kinds = std::collections::BTreeMap::new();
+    for w in &wrong {
+        let kind = w.split(':').next().unwrap_or("").splitn(5, ' ').last().unwrap_or("").to_string();
+        *kinds.entry(kind).or_insert(0) += 1;
+    }
+    let step = (wrong.len() / 40).max(1);
+    assert!(wrong.is_empty(), "{} wrong {kinds:?}:\n{}", wrong.len(), wrong.iter().step_by(step).take(40).cloned().collect::<Vec<_>>().join("\n"));
     assert_eq!(n[4], 0, "rounds refused only with the change");
     assert!(n[2] * 10 > chats * 6, "the change acts in {} of {} comparisons only", n[2], chats * 6);
     assert!(n[3] * 2 > chats * 6, "{} rounds went out", n[3]);
