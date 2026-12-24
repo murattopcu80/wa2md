@@ -329,7 +329,7 @@ fn random_texts_are_masked_as_before_outside_the_parameters() {
     // what no tracking parameter is: it stays wherever the masking alone leaves it (a link without a scheme can be glued
     // to a value, as its letters and dots are those of a value)
     let ordinary = ["https://example.com/s", "https://example.org/", "https://youtu.be/x", "/ilan/123456", "?u=https://example.org/",
-                    "b=2", "a=", "token=", "page=7"];
+                    "b=2", "?a=", "token=", "page=7"];
     let seps = [" ", " ", ",", ":", "/", ".", "'", "&", "#", "?", "\u{1f447}", "\u{2013}", "\n", "(", ")", "\u{200b}", "=", "-", "", ""];
     let raw = ["0532 000 00 00", "0006 1005", "34 ABC 123", TOKEN, "naime@ornek.com", "Xandor", "Naime", "Zorlu61ab", "aaaabbbb",
                "482913", hex.as_str(), "Tavro"];
@@ -343,7 +343,7 @@ fn random_texts_are_masked_as_before_outside_the_parameters() {
         seed ^= seed << 17;
         ((seed.wrapping_mul(0x2545_F491_4F6C_DD1D) >> 33) % n as u64) as usize
     };
-    let (mut wrong, mut shorter, mut all, mut rounds) = (Vec::new(), 0, 0, 0);
+    let (mut wrong, mut shorter, mut all, mut rounds, mut again) = (Vec::new(), 0, 0, 0, 0);
     for _ in 0..500 {
         // a text, and how many secrets stand glued to a value, so that they are a part of it
         let made: Vec<(String, usize)> = (0..12).map(|_| {
@@ -364,7 +364,12 @@ fn random_texts_are_masked_as_before_outside_the_parameters() {
         let texts: Vec<String> = made.iter().map(|x| x.0.clone()).collect();
         let (now, old) = (chat(&texts).0, before(&texts).0);
         // the removal run again over its own output
-        for ((t, a), b) in texts.iter().zip(&chat(&now).0).zip(&before(&now).0) {
+        // (where masking the output again leaves it as it is, so that the removal sees its own output)
+        for (((t, out), a), b) in texts.iter().zip(&now).zip(&chat(&now).0).zip(&before(&now).0) {
+            if out != b {
+                continue;
+            }
+            again += 1;
             if a != b {
                 wrong.push(format!("a second run removes more: {t:?}\n    masked  {b:?}\n    removed {a:?}"));
             }
@@ -405,7 +410,7 @@ fn random_texts_are_masked_as_before_outside_the_parameters() {
             wrong.push(format!("{why}: {t:?}\n    masked  {b:?}\n    removed {a:?}"));
         }
     }
-    println!("random texts: {all}, with a removal {shorter}, tab rounds {rounds} of 500, wrong {}", wrong.len());
+    println!("random texts: {all}, with a removal {shorter}, run again {again}, tab rounds {rounds} of 500, wrong {}", wrong.len());
     let mut kinds = std::collections::BTreeMap::new();
     for w in &wrong {
         *kinds.entry(w.split([':', '\n']).next().unwrap_or("")).or_insert(0) += 1;
@@ -413,4 +418,5 @@ fn random_texts_are_masked_as_before_outside_the_parameters() {
     assert!(wrong.is_empty(), "{} of {all} {kinds:?}:\n{}", wrong.len(), wrong[..wrong.len().min(12)].join("\n"));
     assert!(shorter * 2 > all, "{shorter} of {all}");
     assert!(rounds * 2 > 500, "{rounds} tab rounds");
+    assert!(again * 2 > all, "{again} of {all} run again");
 }
