@@ -188,9 +188,10 @@ first.
 these rules. `scan.rs`: the initial (`letter_words`: 'plan B. Invoices'), `asked_name` (`name_ask`, `name_after`; found names are
 `TITLE_BARE`, or `ctx` when the word is an ordinary word too or only 'from' stands before it), `joined_name` (`name_join`),
 `before_verb` (`name_verbs`; only names of `lists.x`, the ordinary words of the other language) and, in `special`,
-`firm_descriptive` and the end of the chain at a common lower-case word. Evidence
+`firm_descriptive`. In a chat of both languages the chain still takes the lower-case words before the name ('send it to'): ending it
+at a common English word opened the names left of that word ('ask deniz about Quillfield Ltd'). Evidence
 elsewhere in the chat is not used: 'I asked Will' says nothing about 'Will you come?'. The corpus replays with `english_names_off_for_test`; the second replay
-allows new masks, a company label that covers more words, and lower-case words in front of it that it no longer swallows.
+allows new masks and a company label that covers more words; `tests/names_en.rs` compares generated chats with the rules off and on.
 `en-common.txt` is no full word list ('invoice' is missing): a word that is not in it is not proved to be a name.
 Issue #4 (un-mask `Art supplies`, `the Mason jar`, `via Paris`) was left: each signal tried (a lower-case common word after it, 'the',
 'via', 'learned', a legal form) also un-masked persons in invented sentences ('the Mason invoice is open', 'via Mason').
