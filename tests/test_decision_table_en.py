@@ -161,11 +161,12 @@ ROWS = [
     ("X", None, ["Meet at 5pm on 12/11/2026"], ["Meet at 5pm on 12/11/2026"]),
     ("X", None, ["It costs 40 USD"], ["It costs 40 USD"]),
     ("X", None, ["Room 214, floor 3"], ["Room 214, floor 3"]),
-    # not phones: order/tracking/reference numbers, card- and ID-like numbers, versions, coordinates, plain numbers
+    # not phones: order/tracking/reference numbers, versions, coordinates, plain numbers; a card and a number after its
+    # keyword have labels of their own (issue #57)
     ("X", None, ["ref 0123456789 for the pallet"], ["ref 0123456789 for the pallet"]),
     ("X", None, ["tracking 1Z999AA10123456784"], ["tracking 1Z999AA10123456784"]),
-    ("X", None, ["card 4111 1111 1111 1111 expired"], ["card 4111 1111 1111 1111 expired"]),
-    ("X", None, ["SSN format 123-45-6789"], ["SSN format 123-45-6789"]),
+    ("X", None, ["card 4111 1111 1111 1111 expired"], ["card [card] expired"]),
+    ("X", None, ["SSN format 123-45-6789"], ["SSN format [national-id]"]),
     ("X", None, ["version 10.4.1234 is out, build 2.14.1033"], ["version 10.4.1234 is out, build 2.14.1033"]),
     ("X", None, ["coordinates 51.5074, -0.1278"], ["coordinates 51.5074, -0.1278"]),
     ("X", None, ["loads 250 300 1500 kg today, 200 300 4000 boxes"], ["loads 250 300 1500 kg today, 200 300 4000 boxes"]),
@@ -243,6 +244,12 @@ ROWS = [
     ("K", None, ["password for the portal: Wren!2026"], ["password for the portal: [password]"]),
     ("K", None, ["code red, everyone out"], ["code red, everyone out"]),
     ("K", None, ["IBAN GB82 WEST 1234 5698 7654 32"], ["IBAN [iban]"]),
+    # issue #57 through the whole path of a phone export
+    ("K", None, ["Card number: 4111 1111 1111 1111"], ["Card number: [card]"]),
+    ("K", None, ["IBAN: nl91-abna-0417-1643-00"], ["IBAN: [iban]"]),
+    ("K", None, ["National Insurance number: AB 12 34 56 C"], ["National Insurance number: [national-id]"]),
+    ("K", None, ["Sort code: 12-34-56", "Account number: 41270863"], ["Sort code: [number]", "Account number: [number]"]),
+    ("M", None, ["Vergi no: 1234567890", "TC kimlik no: 100 000 000 78"], ["Vergi no: [number]", "TC kimlik no: [national-id]"]),
     # ---- Y: system lines (sender-less lines of a group export)
     ("Y", None, [(None, "Harriet Plimm added Odalys Fenwick"), "Odalys Fenwick says hi"],
      ["09:02 – {P:Harriet Plimm} added {P:Odalys Fenwick}", "{P:Odalys Fenwick} says hi"]),
@@ -263,12 +270,12 @@ ROWS = [
      ["it is 300 miles away", "we sell rice and euros, prices increase"]),
     ("M", None, ["Miles called yesterday", "it is 300 miles away"], ["{L1} called yesterday", "it is 300 miles away"]),
     # S5: the national phone shapes of every shipped pack, whatever the selection; S9: an IBAN of any country
-    # (mod-97 check) before the phone rule; a wrong check sum stays text (its phone-shaped part is still a phone)
+    # before the phone rule, also with a wrong check sum (issue #57)
     ("C", None, ["call 0532 111 22 33"], ["call [phone]"]),
     ("K", None, ["IBAN DE89 3704 0044 0532 0130 00"], ["IBAN [iban]"]),
     ("K", None, ["iban TR33 0006 1005 1978 6457 8413 26 thanks"], ["iban [iban] thanks"]),
     ("K", None, ["NL91ABNA0417164300 and FR14 2004 1010 0505 0001 3M02 606"], ["[iban] and [iban]"]),
-    ("K", None, ["ref DE89 3704 0044 0532 0130 01"], ["ref DE89 3704 [phone]"]),
+    ("K", None, ["ref DE89 3704 0044 0532 0130 01"], ["ref [iban]"]),
     # B1 (review of a65d79e): no language signal selects both packs; a capitalized first word, a given name of the
     # English pack and an unlisted surname ending the line or the sentence: the whole name
     ("M", None, ["Call Emily Zabrowski"], ["Call {L1}"]),
