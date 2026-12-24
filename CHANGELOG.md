@@ -12,6 +12,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- Packaging: the links in `README.md` are absolute, so they also work on a PyPI project page, and it no longer says that wa2md needs nothing beyond Python (it needs `wasmtime`). CI builds the sdist and the wheel and checks what is in them ([#19](../../issues/19)).
 - WhatsApp Web collector: very long messages were saved without their end. They are now opened step by step, and those that stay cut are counted (`collect.cutRows`) and reported ([#53](../../issues/53)).
 - WhatsApp Web collector: of a picture that had just arrived, the rough preview was saved and counted as fetched. The collector now takes the picture itself, and one that does not get beyond its preview counts as missing ([#52](../../issues/52)).
 - `tab_round` with `attachments`: files that did not arrive ended the attempts for all kinds of attachments, now only for their own kind; and with `until_iso` files of newer messages, which the round does not return, are no longer fetched.
