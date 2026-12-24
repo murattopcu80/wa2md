@@ -224,6 +224,8 @@ MSG = {
                           "tr": "Bunların {unsure} tanesinde fotoğraf sayısı kesin değil."},
     "web_rows_unread": {"en": "{n} messages were drawn by WhatsApp Web but could not be read (a kind wa2md does not read, such as a poll, or one whose sender side does not show): they are NOT in the output.",
                         "tr": "WhatsApp Web {n} mesajı çizdi ama mesaj okunamadı (wa2md'nin okumadığı bir tür, örneğin anket, ya da kimden geldiği belli olmayan mesaj): çıktıda YOK."},
+    "web_rows_unread_kinds": {"en": "The kinds of those rows, by the names of the test ids and icons found in them (no text; '-': none found, '+': the other kinds): {kinds}.",
+                              "tr": "Bu satırların türleri, içlerinde bulunan test kimliği ve simge adlarına göre (metin yok; '-': hiçbiri bulunmadı, '+': öteki türler): {kinds}."},
     "web_rows_cut": {"en": "{n} long messages were not opened to their end by WhatsApp Web: the end of their text is MISSING in the output.",
                      "tr": "WhatsApp Web {n} uzun mesajı sonuna kadar açmadı: metinlerinin sonu çıktıda EKSİK."},
     "web_start_unsure": {"en": "it is not certain that the chat was read back to the asked start ({why}; read back to: {oldest}): "
