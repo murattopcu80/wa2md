@@ -251,6 +251,18 @@ class OneLineFormat(Base):
         self.assertIn("9 line(s) in another export format", err)
         self.assertIn("old 8", md)
 
+    def test_pasted_group_event_does_not_make_a_group(self):
+        text = ("14.11.2026 09:00 - Brin Tamsel: look what happened\n"
+                "[28.04.2020 19:01:00] Freight Desk: Yelda Vortumak added Ruzgan Peltek\n"
+                "14.11.2026 09:05 - Harriet Plimm: oh\n")
+        out, err, md = self.chat(text)
+        self.assertIn("2 messages", out)
+        self.assertIn("**Brin Tamsel** 09:00\nlook what happened", md)
+        out, err, md = self.chat(text, anon=True)
+        self.assertIn("**Person 1** 09:00\nlook what happened", md)
+        for word in ("Yelda", "Vortumak", "Ruzgan", "Peltek", "Freight"):
+            self.assertNotIn(word, md)
+
 
 class DayMonthOrder(Base):
     def dates(self, text, notes=None):

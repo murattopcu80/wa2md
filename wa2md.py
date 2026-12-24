@@ -1479,14 +1479,17 @@ def process(export, out_dir, args, chat_no=1, ref=None):
         if not unparsed and not notes["invalid"]:
             print(t("file_empty"), file=sys.stderr)
         return False
+    msgs = split_inner(msgs)
+    own = [m for m in msgs if "tail" not in m]      # pasted lines say nothing about the kind of this chat
     # a pasted event of another iOS group ("Group: X added Y"): no sender names X and Y, so the anonymizer is told
-    named = [x for m in split_inner(msgs) if "tail" in m and m["sender"] and is_group([m], m["sender"])
+    named = [x for m in msgs if "tail" in m and m["sender"] and is_group([m], m["sender"])
              for x, _ in system_people(m["lines"][0])]
-    name = group_sender(chat, msgs, export.txt_bytes) if notes["ios"] else None
+    name = group_sender(chat, own, export.txt_bytes) if notes["ios"] else None
     if name:            # not a person, but masked as before; a group name the file name does not say
         named.append(name)
-    group = is_group(msgs, name or chat)          # TUM dosyadan, tarih suzgecinden ONCE: --from olaylari/karsi tarafi disarida biraksa da
-    msgs = mark_system_lines(name or chat, msgs, group)
+    group = is_group(own, name or chat)          # TUM dosyadan, tarih suzgecinden ONCE: --from olaylari/karsi tarafi disarida biraksa da
+    marked = iter(mark_system_lines(name or chat, own, group))
+    msgs = [m if "tail" in m else next(marked) for m in msgs]
     if args.date_from:
         msgs = [m for m in msgs if m["dt"].date() >= args.date_from]
     if args.date_to:
@@ -1641,7 +1644,7 @@ def write_chat(chat, msgs, export, out_dir, anonim=False, chat_no=1, label=None,
     turleri (COPY_KINDS disi) copy_docs olmadan kopyalanmaz; supheli kalan sozcukler review_dir'e (varsayilan:
     kullanici durum klasoru, cikti klasorunun disi) yazilir. Ad sozlugu (adlar/) yoksa no_dict olmadan hata.
     group: grup sohbeti mi (None: msgs'ten). -> (md_path, mesaj_sayisi, kopyalanan_medya, eksik_medya)"""
-    msgs = mark_system_lines(group_name or chat, split_inner(msgs), group)
+    msgs = mark_system_lines(group_name or chat, msgs, group)
     select_packs(msgs)
     if anonim and missing_name_lists() and not no_dict:
         raise RuntimeError(t("dict_missing_exc"))
