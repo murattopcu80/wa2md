@@ -131,7 +131,7 @@ def unit(f, *a):
 # ---------------------------------------------------------------- language packs as data for the core
 # The packs are authored in wa2md_lang/ (one source). The core reads them as plain JSON: core/data/packs.json for the
 # shipped packs and pack sets (written by core/tools/export_data.py, embedded in the module) and the same shape at run
-# time for a pack object pinned with wa2md.use_pack(). The two callables of a pack (phone_national, phone_mobile) are
+# time for a pack object pinned with wa2md.use_pack(). The callables of a pack (phone_national, phone_mobile, phone_rest) are
 # evaluated here with the engine's building blocks, which the core hands out, so the core receives regex text only.
 def _plain(v):
     if isinstance(v, (frozenset, set)):
@@ -158,7 +158,7 @@ def pack_json(pack):
         v = getattr(pack, f.name)
         if f.name == "labels":
             out["labels"] = {g.name: _plain(getattr(v, g.name)) for g in dataclasses.fields(v)}
-        elif f.name in ("phone_national", "phone_mobile"):
+        elif f.name in ("phone_national", "phone_mobile", "phone_rest"):
             out[f.name] = list(v(b))
         else:
             out[f.name] = _plain(v)

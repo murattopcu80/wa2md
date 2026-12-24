@@ -583,6 +583,7 @@ PACK = LanguagePack(
     phone_glued_words="tel tlf gsm cep telefon whatsapp wp".split(),
     phone_national=_national_phones,
     phone_mobile=_mobile_phones,
+    phone_rest=lambda b: [],
     phone_extension=NEVER,
     iban=r"(?<![\w])[Tt][Rr]\d{2}(?: ?\d){22}(?!\d)",
     national_id=r"(?<![\w.,+\-])[1-9]\d{10}(?!\d)(?![.,]\d)",

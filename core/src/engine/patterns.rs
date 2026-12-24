@@ -248,6 +248,16 @@ pub fn title_names_off_for_test(off: bool) {
     BARE_OFF.with(|x| x.set(off));
 }
 
+thread_local! {
+    static REST_OFF: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Test hook (not reachable through `api::call` or the C ABI): the engine without the phone shapes that read only what the
+/// other rules left (`phone_rest` of a pack, issue #6).
+pub fn phone_rest_off_for_test(off: bool) {
+    REST_OFF.with(|x| x.set(off));
+}
+
 /// Everything derived from the active pack set (and its dictionaries).
 pub struct Active {
     pub k: Rc<Statics>,
@@ -262,6 +272,8 @@ pub struct Active {
     // _build_phone_ids
     pub phone: String,
     pub phone_rx: Rx,
+    /// `phone_rest` of every shipped pack (None: no pack has any); read it through `rest`
+    phone_rest: Option<Rx>,
     pub iban: String,
     pub tckn: String,
     pub plaka: String,
@@ -615,9 +627,15 @@ impl Active {
             }
         }
         let dg0v = dg0();
-        let phone = format!(r"(?=[\d+(])(?<![\d+])(?!{TWO_GROUPS})(?!{THOUSANDS})(?:{}){ext}(?!{dg0v})(?![.,]\d)",
-                            [nat.clone(), phone_universal()].concat().join("|"));
+        let bounds = |alts: &[String]| format!(r"(?=[\d+(])(?<![\d+])(?!{TWO_GROUPS})(?!{THOUSANDS})(?:{}){ext}(?!{dg0v})(?![.,]\d)",
+                                               alts.join("|"));
+        let phone = bounds(&[nat.clone(), phone_universal()].concat());
         let phone_rx = Rx::new(&phone)?;
+        let mut rest: Vec<String> = Vec::new();
+        for c in &data.order {
+            rest.extend(data.pack(c)?.list("phone_rest"));
+        }
+        let phone_rest = if rest.is_empty() { None } else { Some(Rx::new(&bounds(&rest))?) };
         let (iban, tckn, plaka) = (p.s("iban").to_string(), p.s("national_id").to_string(), p.s("plate").to_string());
         // ---- _build_fold
         let fold_i: Vec<char> = p.s("fold_i").chars().collect();
@@ -760,6 +778,7 @@ impl Active {
             omitted,
             phone,
             phone_rx,
+            phone_rest,
             iban_rx: Rx::new(&iban)?,
             tckn_rx: Rx::new(&tckn)?,
             plaka_rx: Rx::new(&plaka)?,
@@ -1005,6 +1024,36 @@ impl Active {
         let a = w.split('\'').next().unwrap_or("");
         let b = a.split('’').next().unwrap_or("");
         self.inst(&self.key(b))
+    }
+
+    /// The phone shapes that never compete with another rule: they are read after all others, in what those left as text.
+    /// A shape without a guard on what follows it would otherwise take the first digits of the next phone and leave the
+    /// rest of it readable (`071 0049 1512 3456789`).
+    pub fn rest(&self) -> Option<&Rx> {
+        self.phone_rest.as_ref().filter(|_| !REST_OFF.with(|x| x.get()))
+    }
+
+    /// Every place of a phone or of its mask in the line, in order: `phone_ctx`, then `rest` between those places.
+    pub fn phones(&self, line: &[char]) -> Vec<(usize, usize)> {
+        let mut out: Vec<(usize, usize)> = self.phone_ctx.find_iter(line).iter().map(|m| (m.start(), m.end())).collect();
+        if let Some(rest) = self.rest() {
+            let (mut more, mut pos) = (Vec::new(), 0);
+            for (s, e) in out.iter().copied().chain([(line.len(), line.len())]) {
+                more.extend(rest.find_iter_in(line, pos, s).iter().map(|m| (m.start(), m.end())));
+                pos = e;
+            }
+            out.extend(more);
+            out.sort_unstable();
+        }
+        out
+    }
+
+    pub fn has_phone(&self, line: &[char]) -> bool {
+        self.phone_ctx.has(line) || self.rest().map_or(false, |r| r.has(line))
+    }
+
+    pub fn phone_at(&self, line: &[char], pos: usize) -> bool {
+        self.phone_ctx.match_at(line, pos).is_some() || self.rest().map_or(false, |r| r.match_at(line, pos).is_some())
     }
 
     pub fn filler_pfx_hit(&self, k: &str) -> bool {
