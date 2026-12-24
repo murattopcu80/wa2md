@@ -216,6 +216,18 @@ MSG = {
                               "tr": "--chat-file ile verilen dosya bu girdide yok."},
     "other_format": {"en": "{n} line(s) in another export format are part of the message they were pasted into.",
                      "tr": "başka bir dışa aktarım biçimindeki {n} satır, içine yapıştırıldığı mesajın parçası sayıldı."},
+    "not_read": {"en": "THE CHAT WAS NOT READ PROPERLY: {n} line(s) in another export format outnumber the {own} "
+                       "line(s) in the format of the first message line, which decides the format of the file; the {n} "
+                       "line(s) are only text inside other messages. Look at the top of the .txt: if the first message "
+                       "line is a note or a pasted line, remove it in a copy and convert the copy; if two exports stand "
+                       "in one file, convert them one by one.",
+                 "tr": "SOHBET DOĞRU OKUNMADI: başka bir dışa aktarım biçimindeki {n} satır, ilk mesaj satırının "
+                       "biçimindeki {own} satırdan çok. Dosyanın biçimini ilk mesaj satırı belirler; o {n} satır başka "
+                       "mesajların içinde yalnız metin olarak duruyor. .txt dosyasının başına bak: ilk mesaj satırı not "
+                       "ya da yapıştırılmış bir satırsa bir kopyasında onu sil ve kopyayı dönüştür; tek dosyada iki "
+                       "dışa aktarım duruyorsa ayrı ayrı dönüştür."},
+    "no_sender": {"en": "no message with a sender was found (system lines only at most): nothing was written.",
+                  "tr": "gönderenli hiçbir mesaj bulunamadı (en çok sistem satırı var): hiçbir şey yazılmadı."},
     "day_month": {"en": "day/month", "tr": "gün/ay"},
     "month_day": {"en": "month/day", "tr": "ay/gün"},
     "dates_conflict": {"en": "the dates disagree: {dmy} date(s) only work as day/month, {mdy} only as month/day; read "
@@ -1284,7 +1296,7 @@ def parse(text, notes=None, twin=False):
     back = [b["dt"] for a, b in zip(msgs, msgs[1:]) if a["dt"] - b["dt"] > BACK_LIMIT]
     if msgs and top["lines"]:
         msgs.insert(0, dict(top, raw=msgs[0]["raw"], dt=msgs[0]["dt"]))
-    notes.update(ios=bool(own and own[0].re is IOS_RE and not web), web=web, other_format=other, invalid=invalid, before=len(unparsed),
+    notes.update(ios=bool(own and own[0].re is IOS_RE and not web), web=web, other_format=other, own=len(own), invalid=invalid, before=len(unparsed),
                  jumps_back=back)
     return msgs, unparsed
 
@@ -1715,7 +1727,9 @@ def report_input(export, notes, who, red, found):
             warn(t("txt_other", n=len(rest["other"]), names=names(rest["other"])))
     if export.jsons:
         warn(t("json_beside_chat", n=export.jsons))
-    if notes["other_format"]:
+    if notes["other_format"] > notes["own"]:
+        warn(t("not_read", n=notes["other_format"], own=notes["own"]))
+    elif notes["other_format"]:
         warn(t("other_format", n=notes["other_format"]))
     order = t("month_day") if notes["mdy"] else t("day_month")
     if notes["day_first"] and notes["month_first"]:
@@ -1765,6 +1779,9 @@ def read_messages(export, chat, who, args):
     if notes["web"] and red:
         named.extend(x for m in own if m["sender"] is None for x in web_row_names(chat, m["lines"][0]))
         msgs = [dict(m, sender=OWNER_MASKED) if m["sender"] == WEB_OWNER and "tail" not in m else m for m in msgs]
+    if not any(m["sender"] and "tail" not in m for m in msgs):     # nobody wrote anything: not a converted chat
+        print(f"{t('err')} [{who}]: " + t("no_sender"), file=sys.stderr)
+        return None
     return msgs, group, named, name
 
 

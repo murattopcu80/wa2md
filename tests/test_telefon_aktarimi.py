@@ -531,5 +531,47 @@ class JumpsBackInTime(Base):
                 self.assertEqual("jump(s) back in time" in err, warned)
 
 
+class NotReadProperly(Base):
+    """Review of #25: the first message line is not the export's own, so the whole chat becomes its text."""
+
+    REAL = "".join(f"11/{i}/26, 09:15 - Brin Tamsel: line {i}\n" for i in range(1, 29))
+
+    def chat(self, text, *argv, anon=False):
+        inp = self.folder(f"in{self.runs}", {"WhatsApp Chat with Brin Tamsel.txt": text})
+        return self.run_tool(inp, *argv, anon=anon)
+
+    def test_no_message_at_all_is_an_error(self):
+        code, out, err, md, _ = self.chat("28.04.2020 19:00 - exported from my old phone\n" + self.REAL)
+        self.assertEqual((code, md), (1, ""))
+        self.assertNotIn("0 messages", out)
+        self.assertIn("NOT READ PROPERLY", err)
+        self.assertIn("28 line(s) in another export format outnumber the 1 line(s)", err)
+        self.assertIn("ERROR", err)
+        self.assertIn("nothing was written", err)
+
+    def test_more_other_lines_than_own_ones_warn_strongly(self):
+        text = "28.04.2020 19:00 - Old Phone: exported from my old phone\n" + self.REAL
+        code, out, err, md, _ = self.chat(text)
+        self.assertEqual(code, 0)
+        self.assertIn("1 messages", out)
+        self.assertIn("NOT READ PROPERLY", err)
+        self.assertIn("28 line(s) in another export format outnumber the 1 line(s)", err)
+        code, out, err, md, _ = self.chat(text, "--lang", "tr", anon=True)
+        self.assertIn("SOHBET DOĞRU OKUNMADI", err)
+        for word in ("Brin", "Tamsel", "Old Phone", "exported"):
+            self.assertNotIn(word, out + err)
+
+    def test_as_many_other_lines_as_own_ones_is_no_alarm(self):
+        code, out, err, md, _ = self.chat(android(2) + self.REAL[:self.REAL.index("11/3/26")])
+        self.assertEqual(code, 0)
+        self.assertNotIn("NOT READ PROPERLY", err)
+        self.assertIn("2 line(s) in another export format", err)
+
+    def test_only_system_lines_is_an_error(self):
+        code, out, err, md, _ = self.chat("14.11.2026 09:00 - Messages and calls are end-to-end encrypted.\n")
+        self.assertEqual((code, md), (1, ""))
+        self.assertIn("nothing was written", err)
+
+
 if __name__ == "__main__":
     unittest.main()
