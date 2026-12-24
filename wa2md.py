@@ -222,6 +222,18 @@ MSG = {
                               "tr": "--chat-file ile verilen dosya bu girdide yok."},
     "other_format": {"en": "{n} line(s) in another export format are part of the message they were pasted into.",
                      "tr": "başka bir dışa aktarım biçimindeki {n} satır, içine yapıştırıldığı mesajın parçası sayıldı."},
+    "not_read": {"en": "THE CHAT WAS NOT READ PROPERLY: {n} line(s) in another export format outnumber the {own} "
+                       "line(s) in the format of the first message line, which decides the format of the file; the {n} "
+                       "line(s) are only text inside other messages. Look at the top of the .txt: if the first message "
+                       "line is a note or a pasted line, remove it in a copy and convert the copy; if two exports stand "
+                       "in one file, convert them one by one.",
+                 "tr": "SOHBET DOĞRU OKUNMADI: başka bir dışa aktarım biçimindeki {n} satır, ilk mesaj satırının "
+                       "biçimindeki {own} satırdan çok. Dosyanın biçimini ilk mesaj satırı belirler; o {n} satır başka "
+                       "mesajların içinde yalnız metin olarak duruyor. .txt dosyasının başına bak: ilk mesaj satırı not "
+                       "ya da yapıştırılmış bir satırsa bir kopyasında onu sil ve kopyayı dönüştür; tek dosyada iki "
+                       "dışa aktarım duruyorsa ayrı ayrı dönüştür."},
+    "no_sender": {"en": "no message with a sender was found (system lines only at most): nothing was written.",
+                  "tr": "gönderenli hiçbir mesaj bulunamadı (en çok sistem satırı var): hiçbir şey yazılmadı."},
     "day_month": {"en": "day/month", "tr": "gün/ay"},
     "month_day": {"en": "month/day", "tr": "ay/gün"},
     "dates_conflict": {"en": "the dates disagree: {dmy} date(s) only work as day/month, {mdy} only as month/day; read "
@@ -236,6 +248,11 @@ MSG = {
                                  "other way round. Check the dates.",
                            "tr": "tarihler {order} olarak okundu, ama mesajlar böyle öteki sıradakinden daha çok geriye "
                                  "gidiyor. Tarihleri denetle."},
+    "jumps_back": {"en": "{n} large jump(s) back in time (more than {days} days), the first to {date}: the .txt may hold "
+                         "pasted older lines, which are read as messages of their own. Check the chat around these dates.",
+                   "tr": "zamanda {n} büyük geri sıçrama ({days} günden fazla), ilki {date} tarihine: .txt içinde "
+                         "yapıştırılmış eski satırlar olabilir, bunlar ayrı mesaj olarak okunur. Bu tarihlerin "
+                         "çevresini denetle."},
     "dates_invalid": {"en": "{n} record(s) with an invalid date.", "tr": "tarihi geçersiz {n} kayıt."},
     "dates_invalid_kept": {"en": "{n} record(s) with an invalid date are not messages of their own: their text is kept "
                                  "in the message before them (at the top when there is none). Check these dates.",
@@ -255,6 +272,8 @@ MSG = {
     # ---- per-chat summary (stdout) ----
     "summary": {"en": "[{shown}] {real} messages, {copied} media copied, {missing} media missing -> {path}",
                 "tr": "[{shown}] {real} mesaj, {copied} medya kopyalandı, {missing} medya eksik -> {path}"},
+    "summary_days": {"en": "   first {first}, last {last}: compare the number of messages and these dates with the phone",
+                     "tr": "   ilk {first}, son {last}: mesaj sayısını ve bu tarihleri telefonla karşılaştır"},
     "packs_auto": {"en": "   Language packs (auto, from the chat text): {codes} - {n} of {total}",
                    "tr": "   Dil paketleri (otomatik, sohbet metninden): {codes} - {total} paketten {n}"},
     "attach_warn": {"en": "   WARNING: attachments: {c} copied, manual check needed ({cd}); {s} not copied ({sd}) -> {path}",
@@ -770,13 +789,21 @@ INVISIBLE = re.compile("[\u200e\u200f\u202a-\u202e\ufeff]")
 DATE = r"(?:(\d{4})[./-](\d{1,2})[./-](\d{1,2})|(\d{1,2})[./-](\d{1,2})[./-](\d{2,4}))"
 
 
+# A message that much older than the one before it is worth a warning: it can be a pasted line of the file's own
+# format, which nothing tells apart from a message. A true export steps back less: a clock change is hours, and
+# WhatsApp keeps a message it cannot deliver for up to 30 days (https://www.whatsapp.com/legal/privacy-policy).
+BACK_LIMIT = dt.timedelta(days=30)
+
+
 def _build_export():
     """Reading an export with the active pack: time markers of a message line, chat-name strip patterns (the words
     are the same in every pack set). Attachment and omitted-media markers are the core's (split_line)."""
     global TIME, ANDROID_RE, IOS_RE, STRIP_NAME, _PM
-    TIME = r"(\d{1,2})[:.](\d{2})(?:[:.](\d{2}))?(?:\s*(" + _P.ampm + "))?"
-    ANDROID_RE = re.compile(r"^" + DATE + r",?\s+" + TIME + r"\s+-\s+(.*)$")
-    IOS_RE = re.compile(r"^\[" + DATE + r",?\s+" + TIME + r"\]\s*(.*)$")
+    # the day part stands after the time ("9:05 PM") or, group ap0, before it (Turkish, CLDR "a h:mm": "ÖS 1:05")
+    TIME = (r"(?:(?P<ap0>" + _P.ampm + r")\s*)?(\d{1,2})[:.](\d{2})(?:[:.](\d{2}))?"
+            r"(?(ap0)|(?:\s*(?P<ap>" + _P.ampm + "))?)")
+    ANDROID_RE = re.compile(r"^" + DATE + r",?\s+" + TIME + r"\s+-\s+(?P<rest>.*)$")
+    IOS_RE = re.compile(r"^\[" + DATE + r",?\s+" + TIME + r"\]\s*(?P<rest>.*)$")
     STRIP_NAME = list(_P.strip_name)
     _PM = re.compile(_P.pm)
 
@@ -843,9 +870,10 @@ def line_shape(m):
     these are the same on every line of a file: Android or iOS, the separators of date and time, the comma, position
     and number of digits of the year, whether there are seconds and AM/PM. Not fixed, because they change with the
     value: one or two digits of day, month and hour, and which of AM and PM."""
-    head = m.string[:m.start(11)]
-    if m.group(10):
-        head = head[:m.start(10)] + "AP" + head[m.end(10):]
+    head = m.string[:m.start("rest")]
+    part = "ap0" if m.group("ap0") else "ap"
+    if m.group(part):
+        head = head[:m.start(part)] + "AP" + head[m.end(part):]
     return re.sub(r"\d+", lambda n: str(max(2, len(n.group()))), " ".join(head.split()))
 
 
@@ -1223,7 +1251,7 @@ def decode(data):
 
 def _record(m):
     """A matched message line -> (raw, sender or None, the text of the message)."""
-    year, month, day, a, b, y, H, M, S, ap, rest = m.groups()
+    year, month, day, a, b, y, ap0, H, M, S, ap, rest = m.groups()
     if year:
         a, b, y = month, day, year
     sender, body = None, rest
@@ -1234,7 +1262,7 @@ def _record(m):
     elif rest.endswith(":"):
         if len(rest) - 1 <= 60:
             sender, body = rest[:-1].strip(), ""
-    return (int(a), int(b), int(y), int(H), int(M), int(S or 0), ap), sender, body
+    return (int(a), int(b), int(y), int(H), int(M), int(S or 0), ap0 or ap), sender, body
 
 
 WEB_OWNER = "You"            # the exporting person in a WhatsApp Web export (English; the Turkish word is not known)
@@ -1246,7 +1274,7 @@ OWNER_MASKED = "wa2mdowner"
 def _web_record(m):
     """_record for a line of a WhatsApp Web export: "- " in place of the sender marks a system row."""
     raw, sender, body = _record(m)
-    rest = m.group(11)
+    rest = m.group("rest")
     return (raw, None, rest[2:]) if rest.startswith("- ") else (raw, sender, body)
 
 
@@ -1255,7 +1283,7 @@ def is_web_export(own, twin):
     There "[date, time] - text" is a system row; in an iOS export, the only other one with brackets, every line has
     "sender: ". Such a row as the first line settles it, because the first line is never a pasted one. Further down it
     could be pasted into a phone chat: then only with twin (web_twin). When unsure: the phone rules, they mask more."""
-    row = lambda m: m.re is IOS_RE and m.group(11).startswith("- ") and not re.search(r": |:$", m.group(11))
+    row = lambda m: m.re is IOS_RE and m["rest"].startswith("- ") and not re.search(r": |:$", m["rest"])
     return bool(own) and (row(own[0]) or (twin and any(map(row, own))))
 
 
@@ -1321,7 +1349,7 @@ def split_inner(msgs):
             hit = ANDROID_RE.match(lines[i]) or IOS_RE.match(lines[i])
             _, sender, body = _record(hit)
             units.append({"sender": sender, "lines": [body, *lines[i + 1:end]], "dt": m["dt"],
-                          "tail": (lines[i][:hit.start(11)], sender)})
+                          "tail": (lines[i][:hit.start("rest")], sender)})
     return units
 
 
@@ -1338,7 +1366,8 @@ def parse(text, notes=None, twin=False):
     web = is_web_export(own, twin)
     record = _web_record if web else _record
     year_first = bool(own and own[0].group(1))
-    mdy = detect_mdy([] if year_first else [_record(m)[0] for m in own], notes) or year_first
+    ap_first = bool(own and own[0].group("ap0"))
+    mdy = detect_mdy([] if year_first else [_record(m)[0] for m in own], notes, not ap_first) or year_first
     msgs, unparsed, invalid, other = [], [], 0, 0
     top = cur = {"sender": None, "lines": []}
     for line, (m, mine) in zip(lines, hits):
@@ -1358,12 +1387,15 @@ def parse(text, notes=None, twin=False):
             unparsed.append(line)
         # Pasted lines with a year-first date or with "-" in the date stay plain text: "2026-11-20 10:00 - wifi
         # password: ..." is a note or a log more often than a message, and as a unit its secret would lose its keyword.
-        if mine or (m and not m.group(1) and "-" not in line[m.start(4):m.end(6)]):
+        # The same for a day part before the time: it was text before that format was read.
+        if mine or (m and not m.group(1) and not m.group("ap0") and "-" not in line[m.start(4):m.end(6)]):
             cur.setdefault("inner", []).append(len(cur["lines"]))
         cur["lines"].append(line)
+    back = [b["dt"] for a, b in zip(msgs, msgs[1:]) if a["dt"] - b["dt"] > BACK_LIMIT]
     if msgs and top["lines"]:
         msgs.insert(0, dict(top, raw=msgs[0]["raw"], dt=msgs[0]["dt"]))
-    notes.update(ios=bool(own and own[0].re is IOS_RE and not web), web=web, other_format=other, invalid=invalid, before=len(unparsed))
+    notes.update(ios=bool(own and own[0].re is IOS_RE and not web), web=web, other_format=other, own=len(own), invalid=invalid, before=len(unparsed),
+                 jumps_back=back)
     return msgs, unparsed
 
 
@@ -1379,10 +1411,11 @@ def _steps_back(raws, mdy):
     return n
 
 
-def detect_mdy(raws, notes=None):
+def detect_mdy(raws, notes=None, us_ampm=True):
     """raws: [(a, b, y, H, M, S, ampm)] -> True ise tarih AA/GG, degilse GG/AA.
     A number above 12 can only be the day: the dates are counted on both sides and the larger count wins. A tie (also
-    none at all): the order in which the dates go back in time less often; still a tie: AM/PM means month/day.
+    none at all): the order in which the dates go back in time less often; still a tie: AM/PM means month/day, unless
+    us_ampm is False (the day part stands before the time: the Turkish order, day first).
     The counts win over the time order, but notes["against_time"] says when it contradicts them (looking only at the
     dates that are valid both ways: the others exist in one order only)."""
     day_first = sum(1 for r in raws if r[0] > 12 >= r[1])
@@ -1395,7 +1428,7 @@ def detect_mdy(raws, notes=None):
     else:
         back = [_steps_back(raws, False), _steps_back(raws, True)]
         by_time = back[0] != back[1]
-        mdy = back[1] < back[0] if by_time else any(r[6] for r in raws)
+        mdy = back[1] < back[0] if by_time else us_ampm and any(r[6] for r in raws)
     if notes is not None:
         notes.update(day_first=day_first, month_first=month_first, mdy=mdy, by_time=by_time, against_time=against)
     return mdy
@@ -1793,7 +1826,9 @@ def report_input(export, notes, who, red, found):
             warn(t("txt_other", n=len(rest["other"]), names=names(rest["other"])))
     if export.jsons:
         warn(t("json_beside_chat", n=export.jsons))
-    if notes["other_format"]:
+    if notes["other_format"] > notes["own"]:
+        warn(t("not_read", n=notes["other_format"], own=notes["own"]))
+    elif notes["other_format"]:
         warn(t("other_format", n=notes["other_format"]))
     order = t("month_day") if notes["mdy"] else t("day_month")
     if notes["day_first"] and notes["month_first"]:
@@ -1802,6 +1837,8 @@ def report_input(export, notes, who, red, found):
         warn(t("dates_by_time", order=order))
     if notes["against_time"]:
         warn(t("dates_against_time", order=order))
+    if notes["jumps_back"]:
+        warn(t("jumps_back", n=len(notes["jumps_back"]), days=BACK_LIMIT.days, date=f"{notes['jumps_back'][0]:%Y-%m-%d}"))
     if notes["invalid"]:
         warn(t("dates_invalid_kept", n=notes["invalid"]) if found else t("dates_invalid", n=notes["invalid"]))
     if notes["before"] and found:
@@ -1848,6 +1885,9 @@ def read_messages(export, chat, who, args, real):
     if notes["web"] and red:
         named.extend(x for m in own if m["sender"] is None for x in web_row_names(m["lines"][0]))
         msgs = [dict(m, sender=OWNER_MASKED) if m["sender"] == WEB_OWNER and "tail" not in m else m for m in msgs]
+    if not any(m["sender"] and "tail" not in m for m in msgs):     # nobody wrote anything: not a converted chat
+        print(f"{t('err')} [{who}]: " + t("no_sender"), file=sys.stderr)
+        return None
     return msgs, group, named, name
 
 
@@ -1894,6 +1934,8 @@ def process(export, out_dir, args, chat_no=1, ref=None, taken=None):
                copy_docs=getattr(args, "copy_docs", False), extra_names=extra or None,
                group=group, review_dir=getattr(args, "review_dir", None), no_dict=getattr(args, "no_dict", False),
                group_name=name, taken=taken)
+    days = [m["dt"].date().isoformat() for m in msgs]
+    print(t("summary_days", first=min(days), last=max(days)))
     return True
 
 
