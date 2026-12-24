@@ -13,17 +13,33 @@ const PACKS: [&[&str]; 3] = [&["tr"], &["en"], &["tr", "en"]];
 
 /// A web round of a group: every one of `people` says `tamam`, then the first one says `text`. -> the whole reply
 fn round(people: &[&str], text: &str, packs: &[&str]) -> Value {
-    let said: Vec<(&str, &str)> = people.iter().map(|p| (*p, "tamam")).chain([(people[0], text)]).collect();
+    round_of(people, "Deneme Grubu", &[text], packs, false)
+}
+
+/// A web round of the group `title`: every one of `people` says `tamam`, then the first one says each of `texts`. With
+/// `media` the last message has a saved photo, whose key (`media-1`) goes out with the round. -> the whole reply
+fn round_of(people: &[&str], title: &str, texts: &[&str], packs: &[&str], media: bool) -> Value {
+    let said: Vec<(&str, &str)> = people.iter().map(|p| (*p, "tamam")).chain(texts.iter().map(|t| (people[0], *t))).collect();
     let rows: Vec<Value> = said.iter().enumerate().map(|(i, (who, t))| {
+        let saved = if media && i + 1 == said.len() { json!([{"kind": "image", "key": "media-1"}]) } else { json!([]) };
         json!({"id": format!("3EB0{i:012}"), "system": null, "out": false, "stamp": format!("[10:{i:02}, 20.12.2026] {who}: "),
                "meta": format!("10:{i:02}"), "author": who, "text": t, "quote": null, "deleted": false, "forwarded": false,
-               "media": [], "divider": null})
+               "media": saved, "divider": null})
     }).collect();
     let conf = call(json!({"op": "config", "lang": packs[0], "packs": packs, "pinned": null, "missing": []}));
     assert!(conf["error"].is_null(), "{conf}");
-    let r = call(json!({"op": "tab_round", "rows": rows, "chat": "Deneme Grubu", "today": "2026-12-21", "lang": packs[0],
-                        "packs": packs, "opts": {}, "select": {}}));
-    assert!(r["error"].is_null(), "{text:?}: {r}");
+    let r = call(json!({"op": "tab_round", "rows": rows, "chat": title, "today": "2026-12-21", "lang": packs[0],
+                        "packs": packs, "opts": {"media": media}, "select": {}}));
+    assert!(r["error"].is_null(), "{texts:?}: {r}");
+    r
+}
+
+/// What the check answered before it read a name typed without its marks (the hook of the reading: the check as it is on
+/// main), for the same call
+fn as_before<T>(f: impl FnOnce() -> T) -> T {
+    wa2md_core::tab::spelled_names_off_for_test(true);
+    let r = f();
+    wa2md_core::tab::spelled_names_off_for_test(false);
     r
 }
 
@@ -95,9 +111,10 @@ fn a_name_without_its_marks_beside_a_masked_word_with_a_mark_is_not_readable() {
     assert!(bad.is_empty(), "the name of a participant is readable:\n{}", bad.join("\n"));
 }
 
-/// A short name (fewer than five letters) typed without its marks: found where no letter stands beside it
+/// A short name (fewer than five letters) typed without its marks: found where `_` or a digit is glued to it and no
+/// letter stands beside it
 #[test]
-fn a_short_name_without_its_marks_is_not_readable_as_a_whole_run_of_letters() {
+fn a_short_name_without_its_marks_glued_by_underscore_or_digits_is_not_readable() {
     for (people, texts, name) in [
         (["Naime Xandor", "Pelin Gül"], &["gul_a geldi", "gul34 geldi", "a_gul geldi", "GUL_1 geldi"][..], "gul"),
         (["Naime Xandor", "Ömer Dorn"], &["omer_1 geldi", "34omer geldi"][..], "omer"),
@@ -106,6 +123,213 @@ fn a_short_name_without_its_marks_is_not_readable_as_a_whole_run_of_letters() {
     ] {
         let bad = readable(&people, texts, &[name]);
         assert!(bad.is_empty(), "the name of a participant is readable:\n{}", bad.join("\n"));
+    }
+    // the everyday words of the review (round 1, finding 1), glued: each is cleared
+    for (who, _, glued, name) in SHORT {
+        let bad = readable(&["Naime Xandor", who], glued, &[name]);
+        assert!(bad.is_empty(), "the name of a participant is readable:\n{}", bad.join("\n"));
+    }
+}
+
+// ---------------------------------------------------------------- the review of round 1 (red on c23c0b7)
+/// (participant, texts with the short name on its own, texts with it glued to `_` or a digit, the name without its marks)
+const SHORT: [(&str, &[&str], &[&str], &str); 7] = [
+    ("Veli Şen", &["bunu sen yap", "sen", "Sen gel", "SEN mi", "sen, gel", "sen.", "(sen)", "sen-de gel", "sen'in işin", "ben\nsen\no"],
+     &["sen_1 geldi", "x_sen geldi", "7sen geldi"], "sen"),
+    ("Veli Çam", &["cam kırıldı", "bu cam temiz"], &["cam34 geldi", "cam_a geldi"], "cam"),
+    ("Veli Baş", &["bas git", "frene bas"], &["_bas geldi", "bas7 geldi"], "bas"),
+    ("Veli Taş", &["bir tas çorba", "tas getir"], &["tas_a geldi", "5tas geldi"], "tas"),
+    ("Veli Çan", &["can sıkıntısı", "bu can yanar"], &["_can geldi", "9can geldi"], "can"),
+    ("Veli Şan", &["san ki öyle", "öyle san"], &["san_2 geldi", "san34 geldi"], "san"),
+    ("Pelin Gül", &["gul geldi", "bana gul"], &["gul34 geldi", "gul_a geldi"], "gul"),
+];
+
+/// Finding 1: a short name typed without its marks that stands on its own is an everyday word (`sen` beside a
+/// participant `Şen`, `cam` beside `Çam`): the round is what it was before the reading, in every pack selection. A miss
+/// that stays, as before: `gul geldi` beside a participant `Gül`.
+#[test]
+fn a_short_name_without_its_marks_on_its_own_is_an_everyday_word() {
+    let mut bad = Vec::new();
+    for (who, alone, _, _) in SHORT {
+        let people = ["Naime Xandor", who];
+        for packs in PACKS {
+            for text in alone {
+                let (was, now) = (as_before(|| round(&people, text, packs)), round(&people, text, packs));
+                if now != was {
+                    bad.push(format!("[{}] {who}: {text:?} -> {:?}, before {:?}", packs.join("+"), last(&now), last(&was)));
+                }
+            }
+        }
+    }
+    assert!(bad.is_empty(), "{} rounds differ from the check as it was:\n{}", bad.len(), bad.join("\n"));
+    // the row of the review, as it is on main: readable, nothing cleared
+    for packs in PACKS {
+        let r = round(&["Naime Xandor", "Veli Şen"], "bunu sen yap", packs);
+        assert_eq!(last(&r).as_deref(), Some("bunu sen yap"), "[{}] {r}", packs.join("+"));
+        assert!(r.get("cleared").is_none() && r.get("hidden").is_none(), "{r}");
+    }
+}
+
+/// Finding 2: the bare letters of a participant's name or of a title word are those of a string the round writes itself
+/// (the key of a saved file `media-1`, the label of a person `Person 2`, the label of a hidden message): the reading
+/// counted them where the clearing step cannot change anything, and the chat was refused for good. Such a round is what
+/// it was before the reading.
+#[test]
+fn a_name_whose_bare_letters_the_round_writes_itself_refuses_no_round() {
+    let mut bad = Vec::new();
+    for (who, title, media, text) in [
+        ("Veli Média", "Deneme Grubu", true, "merhaba"),
+        ("Veli Dorn", "Média Grubu", true, "merhaba"),
+        ("Veli Pérson", "Deneme Grubu", false, "merhaba"),
+        ("Veli Dorn", "Pérson Grubu", false, "merhaba"),
+        ("Veli Pérson", "Deneme Grubu", false, "Zorvan Quell aradı, Kelly Harrison da"),
+        ("Veli Phöne", "Deneme Grubu", false, "ara: 0532 111 22 33"),
+        ("Veli Hídden", "Deneme Grubu", true, "yeni deneme_2 hazır"),
+        ("Veli Dorn", "Chát Odası", true, "merhaba"),
+    ] {
+        let people = ["Naime Xandor", who];
+        for packs in PACKS {
+            let was = as_before(|| round_of(&people, title, &[text], packs, media));
+            let now = round_of(&people, title, &[text], packs, media);
+            if was["state"] != "new" || now != was {
+                bad.push(format!("[{}] {who} in {title:?}, {text:?}: {} leak {} -> {} leak {}", packs.join("+"), was["state"], was["leak"],
+                                 now["state"], now["leak"]));
+            }
+        }
+    }
+    assert!(bad.is_empty(), "{} rounds are not what they were:\n{}", bad.len(), bad.join("\n"));
+}
+
+/// Every string of the labels of both packs, and the key of a saved file
+fn label_strings() -> Vec<String> {
+    fn strings(v: &Value, out: &mut Vec<String>) {
+        match v {
+            Value::String(s) => out.push(s.clone()),
+            Value::Array(a) => a.iter().for_each(|x| strings(x, out)),
+            Value::Object(o) => o.values().for_each(|x| strings(x, out)),
+            _ => {}
+        }
+    }
+    let data: Value = serde_json::from_str(include_str!("../data/packs.json")).expect("packs.json");
+    let mut out = vec!["media-1".to_string()];
+    for (_, pack) in data["packs"].as_object().expect("packs") {
+        strings(&pack["labels"], &mut out);
+    }
+    out
+}
+
+const MARKED: [(char, char); 20] = [('a', 'á'), ('e', 'é'), ('i', 'í'), ('o', 'ó'), ('u', 'ú'), ('c', 'ç'), ('s', 'ş'), ('g', 'ğ'),
+    ('n', 'ñ'), ('y', 'ý'), ('A', 'Á'), ('E', 'É'), ('I', 'Í'), ('O', 'Ó'), ('U', 'Ú'), ('C', 'Ç'), ('S', 'Ş'), ('G', 'Ğ'),
+    ('N', 'Ñ'), ('Y', 'Ý')];
+const TURKISH: [(char, char); 12] = [('c', 'ç'), ('g', 'ğ'), ('i', 'ı'), ('o', 'ö'), ('s', 'ş'), ('u', 'ü'), ('C', 'Ç'), ('G', 'Ğ'),
+    ('I', 'İ'), ('O', 'Ö'), ('S', 'Ş'), ('U', 'Ü')];
+
+/// A word in ASCII letters: the Turkish letters and the letters of `MARKED` by their base letter
+fn ascii(w: &str) -> String {
+    w.chars().map(|c| TURKISH.iter().chain(MARKED.iter()).find(|x| x.1 == c).map_or(c, |x| x.0)).collect()
+}
+
+/// A word with a mark that its bare letters do not have: on its first letter that takes one
+fn marked(w: &str) -> Option<String> {
+    let at = w.chars().position(|c| MARKED.iter().any(|x| x.0 == c))?;
+    Some(w.chars().enumerate().map(|(i, c)| if i == at { MARKED.iter().find(|x| x.0 == c).map_or(c, |x| x.1) } else { c }).collect())
+}
+
+/// The words (two letters or more) of the strings the round writes itself, each as it is, in ASCII letters and with a
+/// mark: `Kişi`, `Kisi`, `Kíşi`; `Person`, `Pérson`; `media`, `média`; `konum`, `kónum`; the words of the header labels.
+fn label_words() -> Vec<String> {
+    let mut out = Vec::new();
+    for s in label_strings() {
+        for w in s.split(|c: char| !c.is_alphabetic()).filter(|w| w.chars().count() >= 2) {
+            out.extend([Some(w.to_string()), Some(ascii(w)), marked(w), marked(&ascii(w))].into_iter().flatten());
+        }
+    }
+    out.sort();
+    out.dedup();
+    out
+}
+
+/// The general property behind finding 2, on generated chats: a round that goes out with the check as it was goes out
+/// with the reading too (it may gain cleared words, it is never refused for them). The chats: a participant or a title
+/// word is a word of the labels and fixed strings of a pack, as it is written, in ASCII letters and with a mark; the
+/// texts hold that word typed in ASCII letters (glued and on its own), another participant's name typed without its
+/// marks, names and numbers that the engine labels, a number and a title word that the check clears, and a saved photo.
+#[test]
+fn a_round_that_goes_out_without_the_reading_goes_out_with_it() {
+    let words = label_words();
+    for known in ["Kişi", "Kisi", "Person", "Pérson", "Sohbet", "Chat", "Çhat", "konum", "kónum", "telefon", "media", "média", "ad",
+                  "no", "Katılımcılar", "Katilimcilar", "Participants", "gizlendi", "hídden", "başlık", "baslik", "ñame", "títle"] {
+        assert!(words.iter().any(|w| w == known), "{known} is a form of a label word: {} words", words.len());
+    }
+    let mut threads = Vec::new();
+    for packs in PACKS {
+        let words = words.clone();
+        threads.push(std::thread::spawn(move || {
+            // (rounds, of them sent before, of them changed by the reading, the refused ones)
+            let (mut rounds, mut sent, mut changed, mut bad) = (0usize, 0usize, 0usize, Vec::new());
+            for w in &words {
+                let typed = ascii(w).to_lowercase();
+                let texts = [format!("{typed}_1 geldi, {typed} de"), "demiroglu_a burada, solen34 de".to_string(),
+                             format!("Zorvan Quell aradı, {typed}7 ve deneme_2"), "kod 918273645509 tamam, ara 0532 111 22 33".to_string(),
+                             "merhaba".to_string()];
+                let texts: Vec<&str> = texts.iter().map(|t| t.as_str()).collect();
+                let (member, title) = (format!("Veli {w}"), format!("{w} Grubu"));
+                for (who, title) in [(member.as_str(), "Deneme Grubu"), ("Veli Dorn", title.as_str())] {
+                    let people = ["Naime Xandor", who, "Şölen Demiroğlu"];
+                    let was = as_before(|| round_of(&people, title, &texts, packs, true));
+                    let now = round_of(&people, title, &texts, packs, true);
+                    rounds += 1;
+                    sent += (was["state"] == "new") as usize;
+                    changed += (now != was) as usize;
+                    if was["state"] == "new" && now["state"] != "new" {
+                        bad.push(format!("[{}] {who} in {title:?}: new -> {} leak {}", packs.join("+"), now["state"], now["leak"]));
+                    }
+                }
+            }
+            (rounds, sent, changed, bad)
+        }));
+    }
+    let (mut rounds, mut sent, mut changed, mut bad) = (0usize, 0usize, 0usize, Vec::new());
+    for t in threads {
+        let (r, s, c, b) = t.join().expect("round thread");
+        (rounds, sent, changed) = (rounds + r, sent + s, changed + c);
+        bad.extend(b);
+    }
+    println!("never a refusal: {} forms of label words, {rounds} rounds compared (participant and title word, 3 pack selections), \
+              {sent} sent before, {changed} changed by the reading, {} refused only with it", words.len(), bad.len());
+    assert!(sent * 2 > rounds && changed > 0, "the comparison compares: {sent} of {rounds} rounds sent before, {changed} changed");
+    assert!(bad.is_empty(), "{} rounds that went out are refused with the reading:\n{}", bad.len(), bad[..bad.len().min(20)].join("\n"));
+}
+
+/// Not blocking in the review, pinned here: a name of five letters or more typed without its marks is a find inside a
+/// longer word, exactly as the name in its own spelling is on main (`gönderdim` beside a participant `Önder` is cleared
+/// there, so `gonderdim` is here); a title word typed without its marks has the label of a title word.
+#[test]
+fn a_long_name_without_its_marks_is_read_as_its_own_spelling_is() {
+    for (who, own, typed) in [("Önder Dorn", "dün gönderdim sana", "dün gonderdim sana"), ("Veli Başar", "bunu başarsın diye", "bunu basarsın diye"),
+                              ("Veli Aşkın", "çok aşkınsın bugün", "çok askınsın bugün")] {
+        for packs in PACKS {
+            let label = if packs[0] == "tr" { "[ad]" } else { "[name]" };
+            // the name in its own spelling inside a word: cleared before the reading (on main) and now
+            let was = as_before(|| round(&["Naime Xandor", who], own, packs));
+            assert!(last(&was).map_or(false, |t| t.contains(label)) && was["cleared"] == 1, "[{}] {was}", packs.join("+"));
+            assert_eq!(round(&["Naime Xandor", who], own, packs), was);
+            // the same word typed without the marks: the same label in the same place
+            let now = round(&["Naime Xandor", who], typed, packs);
+            assert_eq!((last(&now), now["cleared"].as_u64()), (last(&was), Some(1)), "[{}] {now}", packs.join("+"));
+        }
+    }
+    for packs in PACKS {
+        let label = if packs[0] == "tr" { "[başlık]" } else { "[title]" };
+        let people = ["Naime Xandor", "Veli Dorn"];
+        // a title word in its own spelling has the label of a title word (as on main); typed without its marks too
+        let own = round_of(&people, "Ölçüm Köşesi", &["ölçüm_1 burada"], packs, false);
+        assert_eq!(last(&own), Some(format!("{label} burada")), "[{}] {own}", packs.join("+"));
+        let typed = round_of(&people, "Ölçüm Köşesi", &["olcum_1 burada, kosesi7 de"], packs, false);
+        assert_eq!(last(&typed), Some(format!("{label} burada, {label} de")), "[{}] {typed}", packs.join("+"));
+        // a short title word on its own is an everyday word, as a short name is
+        let alone = round_of(&people, "Köşe Ekibi", &["kose başında, kose_1 de"], packs, false);
+        assert_eq!(last(&alone), Some(format!("kose başında, {label} de")), "[{}] {alone}", packs.join("+"));
     }
 }
 
