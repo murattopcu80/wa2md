@@ -76,6 +76,7 @@ class Result:
     unread_fields: dict = field(default_factory=collections.Counter)   # message field this reader does not know -> count
     media_outside: int = 0                              # media paths that leave the export folder (not read)
     messages: int = 0
+    read: set = field(default_factory=set)              # paths of the media files found
     damaged: int = 0                                    # chats, messages and fields of an impossible shape: left out
     no_time: int = 0                                    # messages without a usable `time`: shown in UTC
 
@@ -133,6 +134,7 @@ class _Media:
             self.names[path] = name
             if there:
                 self.files[name] = there
+                self.result.read.add(wa2md.nfc(path))
         return name
 
 

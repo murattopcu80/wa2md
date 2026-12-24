@@ -175,6 +175,10 @@ MSG = {
                                "give the .json file itself.",
                          "tr": "sohbetin yanındaki {n} WhatsApp-Chat-Exporter JSON dosyası okunmadı. Dönüştürmek için "
                                ".json dosyasının kendisini ver."},
+    "chats_unread": {"en": "{n} more file(s) with a chat in this input were not read{names}. To convert one, give it (or its "
+                           "folder) as an input of its own.",
+                     "tr": "bu girdide sohbet içeren {n} dosya daha var, okunmadı{names}. Dönüştürmek için onu (ya da "
+                           "klasörünü) ayrı bir girdi olarak ver."},
     "not_a_zip": {"en": "{who} is not a valid zip file.", "tr": "{who} geçerli bir zip dosyası değil."},
     "unexpected": {"en": "unexpected error ({kind}); for details the user must run with --no-anonymize.",
                    "tr": "beklenmeyen hata ({kind}); ayrıntı için kullanıcı --no-anonim ile çalıştırmalı."},
@@ -812,6 +816,7 @@ class Export:
         self.txts = None            # what pick_txt did with the other .txt files of the input
         self.chat = None            # wa2md_json.Chat: the messages are read already, there is no txt
         self.jsons = 0              # exporter JSON files of the input that were not read
+        self.read = set()           # the chat file itself (see report_unread)
         self.txt_name = txt_name
         self.txt_bytes = txt_bytes
         self.files = files          # {nfc(basename): (size, opener)}
@@ -983,7 +988,45 @@ def load_json(path, args, ref, zipped=None):
             print(f"{t('warn')} [{who}]: {text}", file=sys.stderr)
     for c in r.chats:
         c.export.chat = c
+        c.export.read = r.read | {path if zipped else nfc(os.path.realpath(path))}
     return [c.export for c in r.chats]
+
+
+def by_name(entries):
+    """{name: (size, opener)} of the files of one chat; entries as in split_chats. The first file of a name counts, but a
+    .txt without message lines never hides one with them."""
+    files = {}
+    for e in entries:
+        if e[1] not in files or has_messages(e):
+            files[e[1]] = e[2:]
+    return files
+
+
+def report_unread(who, entries, exports, args, root=None):
+    """Names what looks like a chat in an input and was neither converted nor is an attachment of a chat that was:
+    .txt files and JSON of the exporter (that one beside a phone export: see report_input). entries: as in split_chats;
+    root: the folder they lie in, None for a zip."""
+    read = set().union(*(x.read for x in exports), *({f[1] for f in x.files.values()} for x in exports))
+    phone = any(x.chat is None for x in exports)
+    chats, other = [], []
+    for e in entries:
+        name, ext = (e[0] + "/" + e[1]).lstrip("/"), os.path.splitext(e[1])[1].lower()
+        if ext not in (".txt", ".json") or e[1].startswith("._") or e[3] in read:       # "._x": written by macOS
+            continue
+        if (nfc(os.path.realpath(os.path.join(root, name))) if root else name) in read:
+            continue
+        if ext == ".txt":
+            try:
+                chat = has_messages(e)
+            except Exception:  # noqa: BLE001 - damaged or encrypted: it must not stop the chats that were read
+                chat = False
+            (chats if chat else other).append(name)
+        elif not phone and _json_reader().is_export(e[3]):
+            chats.append(name)
+    for key, names in (("chats_unread", chats), ("txt_other", other)):
+        if names:
+            shown = "" if redact_console(args) else ": " + ", ".join(sorted(names))
+            print(f"{t('warn')} [{who}]: " + t(key, n=len(names), names=shown), file=sys.stderr)
 
 
 def split_chats(entries):
@@ -1008,24 +1051,23 @@ def split_chats(entries):
     nested = any(a != b and inside(a, b) for a in folders for b in folders)
     if len(folders) < 2 or (nested and len({n for _, n in found}) == len(found)):
         return []
-    own, shared = {d: {} for d in folders}, {}
-    for d, name, size, opener in entries:
-        home = max((f for f in folders if inside(d, f)), key=len, default=None)
-        (shared if home is None else own[home]).setdefault(name, (size, opener))
-    shared = {n: f for n, f in shared.items() if not n.lower().endswith(".txt") or n.lower() in sent}
-    return [(d, own[d], shared) for d in folders]
+    own = {}
+    for e in entries:
+        own.setdefault(max((f for f in folders if inside(e[0], f)), key=len, default=None), []).append(e)
+    shared = by_name(e for e in own.get(None, []) if not e[1].lower().endswith(".txt") or e[1].lower() in sent)
+    return [(d, by_name(own[d]), shared) for d in folders]
 
 
-def make_exports(label, files, entries, chat_file, path, missing):
-    """The files of one input -> [Export], one per chat. files: {name: (size, opener)} of all entries;
-    missing: the error text when there is no .txt."""
+def make_exports(label, entries, args, path, missing):
+    """The files of one input -> [Export], one per chat. missing: the error text when there is no .txt."""
+    chat_file = getattr(args, "chat_file", None)
     parts = split_chats(entries)
     if parts and chat_file:         # "folder/file" names one of them, a file name all that have it
         want = nfc(chat_file).replace("\\", "/").strip("/").lower()
         named = lambda w: [p for p in parts if any(("/%s/%s" % (p[0], n)).lower().endswith("/" + w) for n in p[1])]
         parts = named(want) or named(want.split("/")[-1])
     exports = []
-    for folder, own, shared in parts or [("", files, {})]:
+    for folder, own, shared in parts or [("", by_name(entries), {})]:
         txt, rest = pick_txt(own, chat_file, path)
         if txt is None:
             raise ValueError(missing)
@@ -1033,30 +1075,48 @@ def make_exports(label, files, entries, chat_file, path, missing):
             data = fh.read()
         # a sent .txt is an attachment
         export = Export(folder.split("/")[-1] or label, txt, data, {k: v for k, v in {**shared, **own}.items() if k != txt})
-        export.txts = rest
+        export.txts, export.read = rest, {own[txt][1]}
         exports.append(export)
+    return exports
+
+
+def load_files(label, entries, args, path, missing, load):
+    """The files of a zip or folder -> [Export]. load: load_json for a file of it."""
+    chat_file = getattr(args, "chat_file", None)
+    jsons, left = ([], 0) if chat_file else find_jsons(entries)
+    exports, errors = [], []
+    for e in jsons:         # a damaged one does not cost the others
+        try:
+            exports += load((e[0] + "/" + e[1]).lstrip("/"))
+        except ValueError as err:
+            errors.append((err, e[3]))
+    if errors and not exports:
+        raise errors[0][0]
+    for err, opener in errors:
+        exports[0].read.add(opener)         # reported here, see report_unread
+        print(f"{t('err')}: {getattr(err, 'red', '') if redact_console(args) else err}", file=sys.stderr)
+    if not jsons:
+        exports = make_exports(label, entries, args, path, missing)
+        for x in exports:
+            x.jsons = left
     return exports
 
 
 def load_zip(path, args, ref):
     label = os.path.splitext(os.path.basename(path))[0]
     zf = zipfile.ZipFile(path)
-    files, entries = {}, []
+    inner = {}
     for info in zf.infolist():
         base = safe_zip_name(info.filename)
         if base is None:
             continue
-        base = nfc(base)
-        files[base] = (info.file_size, (lambda i=info: zf.open(i)))
-        folder = nfc(info.filename).replace("\\", "/").rpartition("/")[0]
-        entries.append((re.sub(r"^(?:\./)+|/(?=/)", "", folder), base, *files[base]))
-    chat_file = getattr(args, "chat_file", None)
-    jsons, left = ([], 0) if chat_file else find_jsons(entries)
-    if jsons:
-        inner = {(e[0] + "/" + e[1]).lstrip("/"): e[2:] for e in entries}
-        return [x for e in jsons for x in load_json((e[0] + "/" + e[1]).lstrip("/"), args, ref, inner)]
-    exports = make_exports(label, files, entries, chat_file, path, t("no_chat_in_zip", path=path))
-    exports[0].jsons = left
+        folder = re.sub(r"^(?:\./)+|/(?=/)", "", nfc(info.filename).replace("\\", "/").rpartition("/")[0])
+        inner[(folder + "/" + nfc(base)).lstrip("/")] = (folder, nfc(base), info.file_size, (lambda i=info: zf.open(i)))
+    entries = list(inner.values())
+    exports = load_files(label, entries, args, path, t("no_chat_in_zip", path=path),
+                         lambda name: load_json(name, args, ref, {k: e[2:] for k, e in inner.items()}))
+    if not getattr(args, "chat_file", None):
+        report_unread(ref if redact_console(args) else os.path.basename(path), entries, exports, args)
     return exports
 
 
@@ -1080,14 +1140,26 @@ def scan_files(path):
 
 
 def load_dir(path, args, ref):
-    label = os.path.basename(os.path.normpath(path))
-    entries, files = walk_files(path), {}
-    for _, name, size, opener in entries:
-        files.setdefault(name, (size, opener))
-    chat_file = getattr(args, "chat_file", None)
-    exports = make_exports(label, files, entries, chat_file, path, t("no_chat_in_dir", path=path))
-    exports[0].jsons = 0 if chat_file else find_jsons(entries)[1]
+    label, entries = os.path.basename(os.path.normpath(path)), walk_files(path)
+    exports = load_files(label, entries, args, path, t("no_chat_in_dir", path=path),
+                         lambda name: load_json(os.path.join(path, name), args, ref))
+    if not getattr(args, "chat_file", None):
+        report_unread(ref if redact_console(args) else label, entries, exports, args, path)
     return exports
+
+
+def report_rest(inputs, items, exports, args):
+    """report_unread for the folders that discover took JSON of the exporter out of: it looks one level deep."""
+    real = [(kind, os.path.realpath(p)) for kind, p in items]
+    under = lambda p, folder: (p + os.sep).startswith(folder.rstrip(os.sep) + os.sep)
+    for path in filter(os.path.isdir, inputs):
+        top = os.path.realpath(path)
+        first = next((n for n, (kind, p) in enumerate(real, 1) if kind == "json" and under(p, top)), None)
+        if first:           # the items themselves are converted or reported already
+            rest = [e for e in walk_files(path) if e[1].lower().endswith((".txt", ".json"))]
+            rest = [e for e in rest if not any(under(os.path.realpath(os.path.join(path, e[0], e[1])), p) for _, p in real)]
+            who = t("ref_input", n=first) if redact_console(args) else os.path.basename(os.path.normpath(path))
+            report_unread(who, rest, [x for x in exports if x.chat], args, path)
 
 
 def load_input(kind, path, args, ref):
@@ -2072,7 +2144,7 @@ def _main(argv):
         print(f"{t('err')}: {e}", file=sys.stderr)
         return 2
     done = failed = 0
-    taken = set()
+    taken, read = set(), []
     red = redact_console(args)
 
     def guarded(ref, path, step, *a):
@@ -2096,12 +2168,14 @@ def _main(argv):
         if exports is False:
             failed += 1
             continue
+        read += exports
         for export in exports:      # one input can hold several chats
             r = guarded(ref, path, process, export, args.out, args, done + 1, ref, taken)
             if r is True:
                 done += 1
             elif r is False:
                 failed += 1
+    report_rest(args.inputs, items, read, args)
     if done == 0 and failed == 0:
         print(t("no_match"), file=sys.stderr)
         return 1

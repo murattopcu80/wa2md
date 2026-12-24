@@ -427,6 +427,17 @@ class Review(CommandLine):
                     self.assertTrue(name in mds or "1 more file(s) with a chat" in err, err)
                     self.assertNotRegex(out + err, "Halvor|Prenk|result.json|Velko")
 
+    def test_a_damaged_json_never_costs_the_one_beside_it(self):
+        good = json.dumps({ONE: chat("Velko Darsun", [msg(0, "a")])})
+        entries = {"a.json": good[:-20], "b.json": good}
+        for name, data in entries.items():
+            self.put(name, data.encode("utf-8"))
+        for source in (self.export, self.zipped(entries)):
+            for anonymize in (False, True):
+                code, _, err, mds = self.run_main(source, anonymize=anonymize)
+                self.assertEqual((code, len(mds)), (0, 1), err)
+                self.assertEqual((err.count("not valid JSON"), err.count("more file(s)")), (1, 0), err)
+
     def test_a_chat_file_sent_in_a_json_chat_is_an_attachment(self):
         rel = "Media/Documents/WhatsApp Chat with Brin Tamsel.txt"
         data = {ONE: chat("Velko Darsun", [msg(0, rel, media=True, mime="text/plain")])}

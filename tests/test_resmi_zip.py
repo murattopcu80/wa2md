@@ -376,8 +376,9 @@ class Review(Base):
             code, err, mds = self.run_main(self.make("three.zip", self.THREE), False, *only)
             self.assertEqual(code, 0, err)
             self.assertIn("Velko Darsun/_chat.txt", err)
+        shutil.rmtree(self.out)
         code, err, mds = self.run_main(self.make("three.zip", self.THREE), True)
-        self.assertEqual((code, len(mds)), (0, 3), err)         # the folders "Orvan Keld" and "Brin Tamsel" are from above
+        self.assertEqual((code, len(mds)), (0, 2), err)
         self.assertIn("1 other .txt file(s)", err)
         self.assertNotRegex(err, "Velko|Darsun|Orvan|Brin")
 
