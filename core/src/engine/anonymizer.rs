@@ -64,6 +64,8 @@ pub struct Anonymizer {
     pub counting: bool,
     cur: Option<usize>,
     pend: u8,
+    /// the text above in the same message (a message is masked line by line): a keyword at its end names a number below it
+    above: Vec<char>,
     secrets: Sink,
     cand: HashMap<usize, u32>,
     own: HashMap<usize, HashSet<String>>,
@@ -294,7 +296,7 @@ impl Anonymizer {
             labels: IndexMap::new(), found: IndexMap::new(), found_cap: IndexMap::new(), ctx_labels: IndexMap::new(),
             label_counts: HashMap::new(), origin: HashMap::new(), by_key: HashMap::new(), people: HashSet::new(),
             single: HashSet::new(), media: IndexMap::new(), stats: IndexMap::new(), review: IndexMap::new(),
-            counting: false, cur: None, pend: 0, secrets: BTreeSet::new(), cand: HashMap::new(), own: HashMap::new(),
+            counting: false, cur: None, pend: 0, above: Vec::new(), secrets: BTreeSet::new(), cand: HashMap::new(), own: HashMap::new(),
             cand_code: HashSet::new(), route_keys: HashSet::new(), mstart: HashSet::new(), compiled: false,
             lazy: HashSet::new(), quiet: HashSet::new(), pkeys: HashSet::new(), capk: HashSet::new(), title_only: HashSet::new(),
             capparts: HashMap::new(), contact_keys: HashSet::new(), adctx: HashMap::new(), sigs: HashMap::new(),
@@ -1436,9 +1438,9 @@ impl Anonymizer {
                     if !(self.by_key.contains_key(&k) || self.a.lists.g.contains(&k) || self.a.lists.f.contains(&k)) {
                         continue;
                     }
-                    let (pend, cur) = (self.pend, self.cur);
+                    let (pend, cur, above) = (self.pend, self.cur, std::mem::take(&mut self.above));
                     let masked = cv(&self.text_as(&one, None, title, false, false));
-                    (self.pend, self.cur) = (pend, cur);
+                    (self.pend, self.cur, self.above) = (pend, cur, above);
                     out.extend(plain::subs(&p.c[x..y], &masked, shapes).into_iter().map(|d| Sub { st: x + d.st, en: x + d.en, to: d.to }));
                 }
             }
@@ -1453,6 +1455,7 @@ impl Anonymizer {
         if m.is_none() || m != self.cur {
             self.cur = m;
             self.pend = 0;
+            self.above.clear();
         }
         let cand: u32 = m.and_then(|i| self.cand.get(&i).copied()).unwrap_or(0);
         let mut out: Vec<String> = Vec::new();
@@ -1581,7 +1584,11 @@ impl Anonymizer {
             }
         }
         // the numbers a keyword names (issue #57) before the pattern of the chat, which sees the rest of the line
-        let (named, kinds) = a.keyword_numbers(&cv(&joined));
+        let c = cv(&joined);
+        let (named, kinds) = a.keyword_numbers(&c, &self.above);
+        if c.iter().any(|x| !uni::is_space(*x)) {
+            self.above = c;
+        }
         if self.counting {
             for k in kinds {
                 self.bump(k, 1);

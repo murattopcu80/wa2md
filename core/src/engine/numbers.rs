@@ -12,7 +12,7 @@
 
 use super::anonymizer::iban_valid;
 use super::patterns::{Active, IBAN_ANY};
-use super::rx::Rx;
+use super::rx::{Rx, M};
 use crate::packs::{Pack, PackData};
 use crate::pystr::*;
 use crate::uni;
@@ -98,6 +98,11 @@ pub struct Numbers {
 }
 
 impl Numbers {
+    /// the keyword group that matched, an index of `KINDS`
+    fn kind(&self, m: &M) -> Option<usize> {
+        KINDS.iter().position(|k| self.word.named(m, k).is_some())
+    }
+
     /// The keywords are those of every shipped pack and of the pack in use: a chat in one language can name a number in
     /// another one (as `phone_mobile`).
     pub fn build(p: &Pack, data: &PackData) -> Result<Numbers, String> {
@@ -139,25 +144,24 @@ impl Numbers {
 }
 
 impl Active {
-    /// The text with every number after its keyword replaced, and the kind (label key) of each. What the chat pattern masks
-    /// as a whole IBAN or phone stays for it.
-    pub fn keyword_numbers(&self, s: &[char]) -> (Vec<char>, Vec<&'static str>) {
+    /// The text with every number after its keyword replaced, and the kind (label key) of each. `above` is the text above it
+    /// in the same message: a keyword at its end names the number at the start of this one.
+    pub fn keyword_numbers(&self, s: &[char], above: &[char]) -> (Vec<char>, Vec<&'static str>) {
         let (mut out, mut kinds, mut pos) = (Vec::with_capacity(s.len()), Vec::new(), 0);
         let n = &self.numbers;
         if on() && s.iter().filter(|c| uni::is_decimal(**c)).take(5).count() == 5 {
+            let blank = |c: &[char]| !c.iter().any(|x| uni::is_alnum(*x));
+            let mut finds = Vec::new();
+            if let Some(k) = n.word.find_iter(above).iter().filter(|m| blank(&above[m.end()..])).find_map(|m| n.kind(m)) {
+                finds.extend(self.value_after(k, s, 0).filter(|v| blank(&s[..v.0])).map(|v| (k, v)));
+            }
             for m in n.word.find_iter(s) {
-                let k = match KINDS.iter().position(|k| n.word.named(&m, k).is_some()) {
-                    Some(k) if m.start() >= pos => k,
-                    _ => continue,
-                };
-                let (a, b) = match n.value[k].match_at(s, m.end()).and_then(|v| n.value[k].named(&v, "v")) {
-                    Some(v) => v,
-                    None => continue,
-                };
-                let whole = n.iban_rx.match_at(s, a).is_some() || self.iban_rx.match_at(s, a).is_some()
-                    || n.iban_any.match_at(s, a).map_or(false, |x| iban_valid(self, &st(&s[x.start()..x.end()])))
-                    || self.phone_rx.match_at(s, a).map_or(false, |x| x.end() >= b);
-                if whole {
+                if let Some(k) = n.kind(&m) {
+                    finds.extend(self.value_after(k, s, m.end()).map(|v| (k, v)));
+                }
+            }
+            for (k, (a, b)) in finds {
+                if a < pos {
                     continue;
                 }
                 out.extend_from_slice(&s[pos..a]);
@@ -168,5 +172,15 @@ impl Active {
         }
         out.extend_from_slice(&s[pos..]);
         (out, kinds)
+    }
+
+    /// The number of this kind that follows at `from`. What the chat pattern masks as a whole IBAN or phone is left to it.
+    fn value_after(&self, k: usize, s: &[char], from: usize) -> Option<(usize, usize)> {
+        let n = &self.numbers;
+        let (a, b) = n.value[k].match_at(s, from).and_then(|v| n.value[k].named(&v, "v"))?;
+        let whole = n.iban_rx.match_at(s, a).is_some() || self.iban_rx.match_at(s, a).is_some()
+            || n.iban_any.match_at(s, a).map_or(false, |x| iban_valid(self, &st(&s[x.start()..x.end()])))
+            || self.phone_rx.match_at(s, a).map_or(false, |x| x.end() >= b);
+        if whole { None } else { Some((a, b)) }
     }
 }

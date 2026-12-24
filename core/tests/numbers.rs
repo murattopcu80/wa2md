@@ -158,7 +158,9 @@ fn ibans_are_masked_in_any_writing() {
         ("tr", "IBAN: de89370400440532013000", "IBAN: [iban]"),
         ("tr", "IBAN'ım TR33 0006 1005 1978 6457 8413 2", "IBAN'ım [iban]"),
         ("tr", "iban 33 0006 1005 1978 6457 8413 26", "iban [iban]"),
-        ("tr", "tr33-0006-1005-1978-6457-8413-26 gönder", "[iban] gönder"),
+        ("tr", "tr33-0006 1005 1978-6457 8413-26 gönder", "[iban] gönder"),
+        // 32 characters or more in one word: the older rule for long secrets is first
+        ("tr", "tr33-0006-1005-1978-6457-8413-26 gönder", "[parola] gönder"),
         ("tr", "iban\nnl91-abna-0417-1643-00 1500 TL", "iban\n[iban] 1500 TL"),
     ]);
 }
@@ -184,6 +186,8 @@ fn numbers_after_their_keyword_are_masked() {
         ("en", "account number 41270863 1500 GBP", "account number [number] 1500 GBP"),
         ("en", "tax id 12-3456789, passport no U12345678", "tax id [number], passport no [national-id]"),
         ("en", "Account number:\n41270863", "Account number:\n[number]"),
+        ("en", "sort code\n12-34-56\n41270863 boxes", "sort code\n[number]\n41270863 boxes"),
+        ("en", "the account number is new\n41270863 boxes", "the account number is new\n41270863 boxes"),
         ("tr", "SSN: 536-22-8145", "SSN: [tckn]"),
         ("tr", "Vergi no: 1234567890", "Vergi no: [no]"),
         ("tr", "TC kimlik no: 100 000 000 78", "TC kimlik no: [tckn]"),
