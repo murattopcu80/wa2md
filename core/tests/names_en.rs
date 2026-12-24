@@ -143,6 +143,42 @@ fn lower_case_words_of_a_trade_name_stay_masked() {
     assert!(r["msgs"][0]["parts"][0][1].as_str().unwrap().ends_with("[firma] Nakliyat Ltd gelecek"), "{r}");
 }
 
+/// The Turkish pack alone never runs the rules of issue #5: every text of the frozen corpus that it masked gives the same
+/// result with and without them. (The replay of tests/parity.rs has them switched off, so it does not show this.)
+#[test]
+fn the_turkish_pack_alone_does_not_change() {
+    use std::io::BufRead;
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/corpus.jsonl.gz");
+    let rd = std::io::BufReader::new(flate2::read::GzDecoder::new(std::fs::File::open(path).expect("corpus")));
+    let (mut texts, mut wrong) = (0usize, Vec::new());
+    for line in rd.lines() {
+        let r: Value = serde_json::from_str(&line.expect("line")).expect("record");
+        let key = r["init"]["pack"].as_str().unwrap_or("");
+        if r["t"] != "anon" || !r["exc"].is_null() || key.split('@').next() != Some("tr") {
+            continue;
+        }
+        let run = |off: bool| -> Vec<Value> {
+            wa2md_core::engine::patterns::english_names_off_for_test(off);
+            let lang = key.split('@').nth(1).unwrap_or("en");
+            assert!(call(json!({"op": "config", "lang": lang, "packs": ["tr"], "pinned": null, "missing": []}))["error"].is_null());
+            let a = call(json!({"op": "anon_new", "chat": r["chat"], "msgs": r["msgs"], "chat_no": r["chat_no"], "code": r["code"],
+                                "extra": r["extra"], "group": r["group"]}));
+            assert_eq!(a["pack"].as_str().and_then(|p| p.split('@').next()), Some("tr"), "{a}");
+            let out = r["calls"].as_array().unwrap().iter().filter(|c| c["f"] == "text")
+                .map(|c| call(json!({"op": "anon_text", "id": a["id"], "s": c["s"], "m": c["m"], "mx": c["mx"], "title": c["title"],
+                                     "cred": c["cred"], "count": c["count"]}))["r"].clone()).collect();
+            call(json!({"op": "anon_free", "id": a["id"]}));
+            out
+        };
+        let (without, with) = (run(true), run(false));
+        texts += with.len();
+        wrong.extend(without.into_iter().zip(with).filter(|(x, y)| x != y));
+    }
+    println!("Turkish pack alone, with and without the rules of issue #5: {texts} texts, {} differ", wrong.len());
+    assert!(texts >= 15000, "too few Turkish texts: {texts}");
+    assert!(wrong.is_empty(), "{:#?}", &wrong[..wrong.len().min(10)]);
+}
+
 // ---- a surname alone after words that ask for a person
 
 #[test]
