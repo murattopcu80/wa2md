@@ -230,6 +230,11 @@ MSG = {
                                  "other way round. Check the dates.",
                            "tr": "tarihler {order} olarak okundu, ama mesajlar böyle öteki sıradakinden daha çok geriye "
                                  "gidiyor. Tarihleri denetle."},
+    "jumps_back": {"en": "{n} large jump(s) back in time (more than {days} days), the first to {date}: the .txt may hold "
+                         "pasted older lines, which are read as messages of their own. Check the chat around these dates.",
+                   "tr": "zamanda {n} büyük geri sıçrama ({days} günden fazla), ilki {date} tarihine: .txt içinde "
+                         "yapıştırılmış eski satırlar olabilir, bunlar ayrı mesaj olarak okunur. Bu tarihlerin "
+                         "çevresini denetle."},
     "dates_invalid": {"en": "{n} record(s) with an invalid date.", "tr": "tarihi geçersiz {n} kayıt."},
     "dates_invalid_kept": {"en": "{n} record(s) with an invalid date are not messages of their own: their text is kept "
                                  "in the message before them (at the top when there is none). Check these dates.",
@@ -762,6 +767,12 @@ INVISIBLE = re.compile("[\u200e\u200f\u202a-\u202e\ufeff]")
 DATE = r"(?:(\d{4})[./-](\d{1,2})[./-](\d{1,2})|(\d{1,2})[./-](\d{1,2})[./-](\d{2,4}))"
 
 
+# A message that much older than the one before it is worth a warning: it can be a pasted line of the file's own
+# format, which nothing tells apart from a message. A true export steps back less: a clock change is hours, and
+# WhatsApp keeps a message it cannot deliver for up to 30 days (https://www.whatsapp.com/legal/privacy-policy).
+BACK_LIMIT = dt.timedelta(days=30)
+
+
 def _build_export():
     """Reading an export with the active pack: time markers of a message line, chat-name strip patterns (the words
     are the same in every pack set). Attachment and omitted-media markers are the core's (split_line)."""
@@ -1270,9 +1281,11 @@ def parse(text, notes=None, twin=False):
         if mine or (m and not m.group(1) and "-" not in line[m.start(4):m.end(6)]):
             cur.setdefault("inner", []).append(len(cur["lines"]))
         cur["lines"].append(line)
+    back = [b["dt"] for a, b in zip(msgs, msgs[1:]) if a["dt"] - b["dt"] > BACK_LIMIT]
     if msgs and top["lines"]:
         msgs.insert(0, dict(top, raw=msgs[0]["raw"], dt=msgs[0]["dt"]))
-    notes.update(ios=bool(own and own[0].re is IOS_RE and not web), web=web, other_format=other, invalid=invalid, before=len(unparsed))
+    notes.update(ios=bool(own and own[0].re is IOS_RE and not web), web=web, other_format=other, invalid=invalid, before=len(unparsed),
+                 jumps_back=back)
     return msgs, unparsed
 
 
@@ -1711,6 +1724,8 @@ def report_input(export, notes, who, red, found):
         warn(t("dates_by_time", order=order))
     if notes["against_time"]:
         warn(t("dates_against_time", order=order))
+    if notes["jumps_back"]:
+        warn(t("jumps_back", n=len(notes["jumps_back"]), days=BACK_LIMIT.days, date=f"{notes['jumps_back'][0]:%Y-%m-%d}"))
     if notes["invalid"]:
         warn(t("dates_invalid_kept", n=notes["invalid"]) if found else t("dates_invalid", n=notes["invalid"]))
     if notes["before"] and found:

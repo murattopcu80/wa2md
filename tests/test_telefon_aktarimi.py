@@ -493,5 +493,43 @@ class GroupNameFromTheLines(Base):
         self.stays(text, "Odalys Fenwick")
 
 
+def lines(*stamps):
+    return "".join(f"{s} - Brin Tamsel: line {i}\n" for i, s in enumerate(stamps))
+
+
+class JumpsBackInTime(Base):
+    """Review of #25: a pasted line of the file's own shape is a message like any other; a large jump back says so."""
+
+    TEXT = ("13.11.2026 09:00 - Brin Tamsel: see this\n"
+            "05.02.2024 11:00 - Odalys Fenwick: forwarded A\n"
+            "13.11.2026 09:05 - Brin Tamsel: real\n"
+            "07.03.2023 11:00 - Odalys Fenwick: forwarded B\n"
+            "13.11.2026 09:06 - Brin Tamsel: real again\n")
+
+    def test_pasted_lines_of_the_own_shape_are_warned_about(self):
+        inp = self.folder("in", {"WhatsApp Chat with Brin Tamsel.txt": self.TEXT})
+        code, out, err, md, _ = self.run_tool(inp)
+        self.assertEqual(code, 0)
+        self.assertIn("5 messages", out)        # they cannot be told apart: messages as before
+        self.assertIn("2 large jump(s) back in time", err)
+        self.assertIn("the first to 2024-02-05", err)
+        code, out, err, md, _ = self.run_tool(inp, "--lang", "tr", anon=True)
+        self.assertIn("zamanda 2 büyük geri sıçrama", err)
+        self.assertIn("2024-02-05", err)
+        for word in ("Brin", "Tamsel", "Odalys", "Fenwick", "forwarded"):
+            self.assertNotIn(word, out + err)
+
+    def test_small_steps_back_give_no_warning(self):
+        # one hour (clock change) and 30 days (the longest WhatsApp holds an undelivered message); 31 days is more
+        for i, (old, warned) in enumerate((("14.11.2026 08:00", False), ("15.10.2026 09:00", False),
+                                           ("14.10.2026 09:00", True))):
+            with self.subTest(old=old):
+                text = lines("14.11.2026 09:00", old, "14.11.2026 09:05")
+                inp = self.folder(f"in{i}", {"WhatsApp Chat with Brin Tamsel.txt": text})
+                code, out, err, md, _ = self.run_tool(inp)
+                self.assertEqual(code, 0)
+                self.assertEqual("jump(s) back in time" in err, warned)
+
+
 if __name__ == "__main__":
     unittest.main()

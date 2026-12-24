@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- Phone export: pasted lines of the file's own format were read as messages without a word; a jump back in time of more than 30 days is now counted and reported with its first date ([#25](../../issues/25)).
 - Two chats of one name in a run (also through `--name`, and in `wa2md-web import --no-anonymize`) overwrote each other without a word; the second one is now written to `Name (2)` ([#16](../../issues/16)).
 - Two chats in folders of one zip: one `_chat.txt` replaced the other without a word. Every chat folder is now converted, with its own attachments ([#16](../../issues/16)).
 - Phone export with several `.txt` files: a small `_chat.txt` was read instead of the full chat, without a word. The file with the most message lines is read, the console names what was read and skipped, `--chat-file` picks one; a sent `.txt` document is an attachment again instead of missing ([#25](../../issues/25)).
