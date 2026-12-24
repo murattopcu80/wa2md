@@ -29,7 +29,7 @@ fn phone_rest_6() {
         "07700 900123", "07700900123", "07700 900 123", "0770 090 0123", "077 0090 0123", "(07700) 900123", "07911\u{2013}234568",
         "07700\u{a0}900123", "071 {}", "0730 {}", "0712 {}", "07700 {}", "(0771) {}", "07700 900 {}", "{} 07700 900123",
         "07700 900123 {}", "Sipariş {} 07700 900123", "Ref {} 07700900123",
-    ], PHONE07).except(62, "web round: the rest of a digit run beside the new phone label", digits_of_a_run_in_the_web_round));
+    ], PHONE07));
 }
 
 /// The tracking parameters of links are taken out (issues #10 and #47)
@@ -41,7 +41,7 @@ fn tracking_47() {
         "instagram.com/p/x/?igsh=abc12", "https://example.com/s/5?igsh=abc,{}", "https://example.com/{}?igsh=abc12",
         "https://example.com/s?igsh={}", "https://example.com/s?igsh=abc12&n={}", "https://example.com/s?n={}&gclid=abc12",
         "https://example.com/s?igsh=abc12&fbclid=abc34 {}", "{} https://example.com/s?gclid=12",
-    ], TRACK).except(62, "web round: the rest of a digit run beside a removed parameter", digits_of_a_run_in_the_web_round)
+    ], TRACK).except(62, "web round: the rest of a digit run whose head went with a removed parameter", digits_of_a_run_in_the_web_round)
         .except(64, "web round: the rest of a name in capitals glued to a removed value", tail_of_a_name_behind_a_removed_parameter));
 }
 
@@ -70,8 +70,7 @@ fn plain_forms_37() {
         "Zor\u{200b}van Quell", "0532\u{200b}111 22 33", "Que\u{301}ll", "tavro\u{ad}.kaplo@example.com", "Z\u{200c}orvan",
         "0\u{200e}532 111\u{200b}22 33", "{}\u{200b}", "\u{200e}{}", "Zor\u{200b}van {}", "{} Que\u{301}ll", "\u{ff10}532 111 22 33",
         "Zorvan\u{a0}Quell {}", "Zo\u{34f}rvan {}",
-    ], HIDDEN).except(62, "web round: the rest of a digit run beside a number that only the plain form shows", digits_of_a_run_in_the_web_round)
-        .except(63, "a participant's ASCII surname glued by _ is readable on main in any chat", bare_surname_glued_by_underscore));
+    ], HIDDEN).except(63, "a participant's ASCII surname glued by _ or a digit is readable on main in any chat", bare_surname_glued_by_underscore));
 }
 
 /// Surnames as they are typed: a listed surname in lower case or one in `-oğlu` directly after a first name, and the
@@ -85,6 +84,15 @@ fn typed_surnames_58() {
         "Selin yılmaz {}", "Ayşe demiroğlu {}", "{} yılmaz", "{} zorvanoğlu", "zorvanoğulları {}", "{} zorvanoğullarından",
         "Selin yılmaz 12345678 {}", "https://example.com/s?igsh=abc-Selin yılmaz {}",
     ], NAME).except(65, "web round: the rest of a digit run whose start was glued to a surname", digits_behind_a_surname_with_glued_digits));
+}
+
+/// [wip] the learn run: both sides for the smallest inputs of what is open of #62 (taken out again with the pinned lists)
+#[test]
+fn wip_both_sides_of_the_rows_of_the_tracking_issue() {
+    for text in ["https://example.com/a?igsh=12 34567", "https://example.com/s?igsh=07700/900/123", "https://example.com/s?igsh=abc12&fbclid=abc34 07700 900",
+                 "https://example.com/a?igsh=12\n34567"] {
+        common::only_adds::show_both("tracking", wa2md_core::engine::tracking::off_for_test, &[(None, text)]);
+    }
 }
 
 // ---------------------------------------------------------------- the comparison can fail (without this it proves nothing)

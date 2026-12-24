@@ -92,7 +92,8 @@ impl Out {
 
 /// An exclusion with a name: a known finding on main that has an issue of its own. It leaves out findings, not chats:
 /// every other finding of the same chat still counts. A filter matches the SHAPE of its issue and nothing else, and the
-/// number of findings it leaves out is asserted per call (`EXCLUDED_<issue>` in the block of the issue, `asserted`).
+/// SET of findings it leaves out is asserted per call, finding by finding (`EXCLUDED_<issue>` in the block of the issue,
+/// `asserted`, `set_error`): one finding gained and one lost do not cancel.
 pub struct Except {
     pub issue: u32,
     pub why: &'static str,
@@ -128,46 +129,84 @@ fn opened_in_the_web_round(f: &Finding, each: impl Fn(usize) -> bool) -> bool {
     f.kind == "opened" && f.path == "web round" && !f.at.is_empty() && f.at.iter().all(|&i| each(i))
 }
 
-// ==================== issue #63: ONE block (its filter and its asserted counts) ====================
-/// How many findings the filter of #63 leaves out, per call. Fewer: the issue may be fixed, lower the number or remove
-/// the filter. More: a new finding hides behind the filter, look at it. A count of 0: the issue is open, but the chats
-/// of the generator do not hit it now (the first hit fails with "more", then look at it).
-pub const EXCLUDED_63: &[(&str, usize)] = &[("plain forms (#37)", 0)];
+/// Character `k` of the message is not there with the rule on: not readable and under no label
+fn absent(f: &Finding, k: usize) -> bool {
+    !f.on_readable[k] && f.on_label[k].is_none()
+}
+
+/// Character `k` of the message was TAKEN OUT by the rule: there with the rule off (readable or under a label), not
+/// there with it on (`absent`)
+fn taken(f: &Finding, k: usize) -> bool {
+    absent(f, k) && (f.off_readable[k] || f.off_label[k].is_some())
+}
+
+/// Character `k` of the message stands in the value of a query parameter that the rule took out with everything from its
+/// sign: before `k` nothing but characters of a value (ASCII letters, digits, `_-.%`; a hidden character or mark does
+/// not end it), then `=`, a name (ASCII letters, digits, `_`), then `?`, `&` or the full-width `？`; and every character
+/// from that sign to `k` is taken out (`taken`; a hidden character or mark only has to be absent). Returns the place of
+/// the sign.
+fn in_a_removed_value(f: &Finding, k: usize) -> Option<usize> {
+    let a = &f.input;
+    let value = |c: char| c.is_ascii_alphanumeric() || "_-.%".contains(c) || is_hidden(c) || is_mark(c);
+    let mut q = k;
+    while q > 0 && value(a[q - 1]) {
+        q -= 1;
+    }
+    if q == 0 || a[q - 1] != '=' {
+        return None;
+    }
+    let eq = q - 1;
+    let mut p = eq;
+    while p > 0 && (a[p - 1].is_ascii_alphanumeric() || a[p - 1] == '_') {
+        p -= 1;
+    }
+    if p == eq || p == 0 || !"?&\u{ff1f}".contains(a[p - 1]) {
+        return None;
+    }
+    let all_out = (p - 1..=k).all(|x| taken(f, x) || ((is_hidden(a[x]) || is_mark(a[x])) && absent(f, x)));
+    if all_out { Some(p - 1) } else { None }
+}
+
+// ==================== issue #63: ONE block (its filter and its asserted findings) ====================
+/// The findings that the filter of #63 leaves out, per call (`Finding::mark` of each; `set_error` compares). An empty
+/// list: the issue is open, but the chats of the generator do not hit it now (the first hit fails as NEW: look at it).
+pub const EXCLUDED_63: &[(&str, &[&str])] = &[("plain forms (#37)", &[])];
 
 /// The parts of the participants' names that have a letter outside ASCII, by their bare letters (`demiroglu`)
 fn spelled_parts(case: &Case) -> Vec<Vec<char>> {
     case.people.iter().flat_map(|p| p.split(' ')).filter(|w| !w.is_ascii()).map(|w| chars(&bare(w))).filter(|w| w.len() >= 3).collect()
 }
 
-fn glues(c: char) -> bool {
-    c == '_' || c.is_alphanumeric()
+/// The shape of #63 at place `j` of a lower-cased text: the `len` characters there are glued by `_` or an ASCII digit on at
+/// least one side, and no letter stands directly beside them (`demiroglu_a`, `demiroglu34`, `x_demiroglu`; not
+/// `demiroglunun`, not `xdemiroglu_a`, not the part standing alone)
+fn glued_by_underscore_or_digit(a: &[char], j: usize, len: usize) -> bool {
+    let before = if j > 0 { Some(a[j - 1]) } else { None };
+    let after = a.get(j + len).copied();
+    let letter = |c: Option<char>| c.map_or(false, |c| c.is_alphabetic());
+    let glue = |c: Option<char>| c.map_or(false, |c| c == '_' || c.is_ascii_digit());
+    !letter(before) && !letter(after) && (glue(before) || glue(after))
 }
 
-/// The exclusion of issue #63: a part of a participant's name, typed in ASCII letters (`demiroglu` for `Demiroğlu`) inside
-/// a word that glues it by `_`, a digit or a letter, goes out readable on main in any chat; the comparison sees it where
-/// a round goes out only with the rule (`sent`). Nothing else of a sent round is left out: a number, an address, the
-/// name as it is written, the ASCII spelling standing alone and a name of somebody else stay findings.
+/// The exclusion of issue #63: a part of a PARTICIPANT's name, typed in ASCII letters (`demiroglu` for `Demiroğlu`) and
+/// glued inside a word by `_` or a digit (`glued_by_underscore_or_digit`), goes out readable on main in any chat; the
+/// comparison sees it where a round goes out only with the rule (`sent`). Nothing else of a sent round is left out: a
+/// number, an address, the name as it is written, the ASCII spelling standing alone or glued by letters
+/// (`demiroglunun`), and a name of somebody who is no participant stay findings.
 pub fn bare_surname_glued_by_underscore(case: &Case, f: &Finding) -> bool {
     if f.kind != "sent" || f.path != "web round" {
         return false;
     }
     let parts = spelled_parts(case);
     if f.class == "file" {
-        // read against the file path: every opened character stands in ONE word of the message, and inside the ASCII
-        // spelling of a participant's name part that the word glues
+        // read against the file path: every opened character stands inside ONE such glued spelling of the message
         if f.at.is_empty() {
             return false;
         }
         let a: Vec<char> = f.input.iter().map(|c| c.to_ascii_lowercase()).collect();
-        let (mut s, mut e) = (f.at[0], f.at[0] + 1);
-        while s > 0 && glues(a[s - 1]) {
-            s -= 1;
-        }
-        while e < a.len() && glues(a[e]) {
-            e += 1;
-        }
-        return parts.iter().any(|p| (s..e).any(|j| j + p.len() <= e && a[j..j + p.len()] == p[..] && e - s > p.len()
-                                                   && f.at.iter().all(|&i| i >= j && i < j + p.len())));
+        return parts.iter().any(|p| (0..a.len()).any(|j| j + p.len() <= a.len() && a[j..j + p.len()] == p[..]
+                                                     && glued_by_underscore_or_digit(&a, j, p.len())
+                                                     && f.at.iter().all(|&i| i >= j && i < j + p.len())));
     }
     if f.class != "name" {
         return false;
@@ -176,7 +215,7 @@ pub fn bare_surname_glued_by_underscore(case: &Case, f: &Finding) -> bool {
     if f.token.is_ascii() || !parts.contains(&part) {
         return false;
     }
-    // read by the list of names: every place where the name is readable is its ASCII spelling, glued
+    // read by the list of names: EVERY place where the name is readable is its ASCII spelling in the shape of the issue
     let out = chars(&f.out);
     let low: Vec<char> = out.iter().map(|c| c.to_ascii_lowercase()).collect();
     let mut rest = out.clone();
@@ -188,7 +227,7 @@ pub fn bare_surname_glued_by_underscore(case: &Case, f: &Finding) -> bool {
             continue;
         }
         let e = j + part.len();
-        if !((j > 0 && glues(low[j - 1])) || (e < low.len() && glues(low[e]))) {
+        if !glued_by_underscore_or_digit(&low, j, part.len()) {
             return false;
         }
         for x in rest[j..e].iter_mut() {
@@ -202,121 +241,171 @@ pub fn bare_surname_glued_by_underscore(case: &Case, f: &Finding) -> bool {
 }
 // ==================== end of issue #63 ====================
 
-// ==================== issue #64: ONE block (its filter and its asserted counts) ====================
-/// How many findings the filter of #64 leaves out, per call (fewer / more: see `EXCLUDED_63`)
-pub const EXCLUDED_64: &[(&str, usize)] = &[("tracking (#10, #47)", 4)];
+// ==================== issue #64: ONE block (its filter and its asserted findings) ====================
+/// The findings that the filter of #64 leaves out, per call (see `EXCLUDED_63`)
+pub const EXCLUDED_64: &[(&str, &[&str])] = &[("tracking (#10, #47)", &[])];
 
-/// The exclusion of issue #64: the tracking removal takes a parameter and, with its value, the ASCII head of a word that
-/// is glued to the value (`?igsh=AYŞE`: `?igsh=AY` goes, `ŞE` stays); the leak check of the web round does not know the
-/// rest. The shape: the opened characters are letters of ONE word; the word stands in the value of a query parameter
-/// (`?name=` / `&name=` before it, nothing but ASCII letters, digits and `_-.%` between); and with the rule on nothing
-/// from the `=` to the first opened letter is readable (the parameter and the head of the word are gone).
-pub fn tail_of_a_name_behind_a_removed_parameter(_: &Case, f: &Finding) -> bool {
+/// The exclusion of issue #64, in the shape the issue gives: a PARTICIPANT's name in CAPITALS with a letter outside ASCII
+/// is glued to the value of a tracking parameter; the removal takes the parameter and, with its value, the ASCII HEAD of
+/// the name, and stops at the first letter outside ASCII (`?igsh=AYŞE`: `?igsh=AY` goes, `ŞE` stays); the leak check of
+/// the web round does not know the rest. Required, all of it:
+/// - every opened character is a letter of ONE word, and the first of them is no ASCII letter (where the removal stopped);
+/// - the word has a head before it: at least one letter, ASCII letters only, each TAKEN OUT by the rule (`taken`: gone,
+///   not put under a label);
+/// - the word is in capitals and is, by its bare letters, a part of a participant's name;
+/// - the head stands in the value of a query parameter that the rule took out from its `?` / `&` on
+///   (`in_a_removed_value`).
+/// A whole name that stays behind a removed parameter (`?igsh=Zorvan` -> `Zorvan`: no head is gone), a name that is no
+/// participant's, a name in lower case and a head that a label took are no findings of this issue.
+pub fn tail_of_a_name_behind_a_removed_parameter(case: &Case, f: &Finding) -> bool {
     let a = &f.input;
     if !opened_in_the_web_round(f, |i| a[i].is_alphabetic()) {
         return false;
     }
     let first = f.at[0];
+    let in_word = |c: char| c.is_alphabetic() || is_hidden(c) || is_mark(c);
     let (mut s, mut e) = (first, first + 1);
-    // (a character that shows nothing does not end the word)
-    while s > 0 && (a[s - 1].is_alphabetic() || shows_nothing(a[s - 1])) {
+    while s > 0 && in_word(a[s - 1]) {
         s -= 1;
     }
-    while e < a.len() && (a[e].is_alphabetic() || shows_nothing(a[e])) {
+    while e < a.len() && in_word(a[e]) {
         e += 1;
     }
-    if !f.at.iter().all(|&i| i >= s && i < e) {
+    if a[first].is_ascii() || !f.at.iter().all(|&i| i >= s && i < e) {
         return false;
     }
-    let mut q = s;
-    while q > 0 && (a[q - 1].is_ascii_alphanumeric() || "_-.%".contains(a[q - 1])) {
-        q -= 1;
-    }
-    if q == 0 || a[q - 1] != '=' {
+    let head: Vec<usize> = (s..first).filter(|&k| a[k].is_alphabetic()).collect();
+    if head.is_empty() || !head.iter().all(|&k| a[k].is_ascii() && taken(f, k)) {
         return false;
     }
-    let eq = q - 1;
-    let mut p = eq;
-    while p > 0 && (a[p - 1].is_ascii_alphanumeric() || a[p - 1] == '_') {
-        p -= 1;
-    }
-    p < eq && p > 0 && "?&\u{ff1f}".contains(a[p - 1]) && (eq..first).all(|k| !f.on_readable[k])
+    let word: String = a[s..e].iter().collect();
+    let capitals = a[s..e].iter().filter(|c| c.is_alphabetic()).all(|c| c.is_uppercase());
+    let of_a_participant = case.people.iter().flat_map(|p| p.split(' ')).any(|part| bare(part).chars().count() >= 3 && bare(part) == bare(&word));
+    capitals && of_a_participant && in_a_removed_value(f, first - 1).is_some()
 }
 // ==================== end of issue #64 ====================
 
-// ==================== issue #62: ONE block (its filter and its asserted counts) ====================
-/// How many findings the filter of #62 leaves out, per call (fewer / more: see `EXCLUDED_63`)
-pub const EXCLUDED_62: &[(&str, usize)] = &[("phone_rest (#6)", 65), ("tracking (#10, #47)", 24), ("plain forms (#37)", 13)];
+// ==================== issue #62 (the part of it that is open): ONE block ====================
+/// The findings that the filter of this block leaves out, per call (see `EXCLUDED_63`)
+pub const EXCLUDED_62: &[(&str, &[&str])] = &[("tracking (#10, #47)", &[])];
 
-/// The exclusion of issue #62: in the web round, digits that the leak check cleared as one run with the rule off are
-/// readable with it on, because a label or a removal of the rule ends or shortens the run. The shape: every opened
-/// character is a digit that stood under the CLEARED-number label (`[no]`, `[number]`) with the rule off, and in the same
-/// raw run of digits another digit that stood under that label is not readable with the rule on (the part the rule took).
-/// "Under the cleared-number label" includes a label directly beside one in the same run (`[no] [telefon]`: the reading
-/// cannot tell which of the two stood for a digit). A digit that a label of a rule (`[telefon]`) alone covered with the
-/// rule off is no finding of this issue.
+/// The exclusion of what is left of issue #62 after its fix on main (the leak check now reads the labels that stand for
+/// digits as digits, `LeakRx::beside`): the TRACKING REMOVAL takes the head of a digit run that the leak check of the
+/// web round cleared as one number, and the rest of the run, shorter than a number now, is readable
+/// (`?igsh=12 34567` -> ` 34567`; `&fbclid=abc34 07700 900` -> ` 07700 900`). No label is involved. Required, all of it:
+/// - every opened character is an ASCII digit whose own cover with the rule off was the cleared-number label of the leak
+///   check (`[no]`, `[number]`): `Opened::off_cleared`, which is false as soon as a mask of another rule (`[telefon]`,
+///   `[iban]`, ...) stands in the same stretch of labels, because the output does not say which of two neighbouring
+///   labels stood for a digit;
+/// - in the same raw run of digits, BEFORE the opened digit, stands a digit under that label that the rule took out
+///   (`taken`: gone, not put under a label) as a part of the value of a query parameter that it removed from its `?` /
+///   `&` on (`in_a_removed_value`).
+/// The tail of a phone beside another rule's label, digits beside a label that a rule put where a part of the run stood
+/// (the fixed part of #62) and digits whose head is gone without a removed parameter are no findings of this issue.
 pub fn digits_of_a_run_in_the_web_round(_: &Case, f: &Finding) -> bool {
+    let a = &f.input;
     opened_in_the_web_round(f, |i| {
-        if !f.input[i].is_ascii_digit() || !f.off_cleared[i] {
+        if !a[i].is_ascii_digit() || !f.off_cleared[i] {
             return false;
         }
-        let (lo, hi) = run_of(&f.input, i);
-        (lo..hi).any(|k| f.input[k].is_numeric() && f.off_cleared[k] && !f.on_readable[k])
+        let (lo, _) = run_of(a, i);
+        (lo..i).any(|k| a[k].is_ascii_digit() && f.off_cleared[k] && in_a_removed_value(f, k).is_some())
     })
 }
 // ==================== end of issue #62 ====================
 
-// ==================== issue #65: ONE block (its filter and its asserted counts) ====================
-/// How many findings the filter of #65 leaves out, per call (fewer / more: see `EXCLUDED_63`)
-pub const EXCLUDED_65: &[(&str, usize)] = &[("typed surnames (#58)", 0)];
+// ==================== issue #65: ONE block (its filter and its asserted findings) ====================
+/// The findings that the filter of #65 leaves out, per call (see `EXCLUDED_63`)
+pub const EXCLUDED_65: &[(&str, &[&str])] = &[("typed surnames (#58)", &[])];
 
 /// The surname forms that the rule of #58 masks, by their bare letters
 const SURNAME_FORMS_58: &[&str] = &["ogullari", "oglu", "yilmaz", "ozturk"];
 
-/// The exclusion of issue #65: the surname rule takes the digits glued to a surname (`zorvanoğulları12 34567`); in the web
-/// round the rest of the run that the leak check cleared stays readable. The shape: every opened character is a digit
-/// that stood under the cleared-number label with the rule off; the head of its raw run of digits is glued (no blank) to
-/// a word that holds a surname form of #58; and that head is not readable with the rule on.
+/// The exclusion of issue #65: the surname rule takes the digits glued to a surname into the person label
+/// (`zorvanoğulları12 34567` -> `Kişi 3 34567`); in the web round the rest of the run that the leak check cleared stays
+/// readable. Required, all of it:
+/// - every opened character is an ASCII digit whose own cover with the rule off was the cleared-number label
+///   (`Opened::off_cleared`, see the block of #62);
+/// - the first digit of its raw run of digits is glued (no blank) to a word that holds a surname form of #58;
+/// - with the rule on, ONE person label stands for that word and for the first digit of the run, and no other label
+///   stands anywhere in the word or the run: the engine wrote no phone label (or any other mask) there.
+/// The tail of a phone behind a surname form (`zorvanoğulları0532 111 22 33` -> `Kişi 3[telefon] 22 33`) is no finding
+/// of this issue.
 pub fn digits_behind_a_surname_with_glued_digits(_: &Case, f: &Finding) -> bool {
+    let a = &f.input;
     opened_in_the_web_round(f, |i| {
-        if !f.input[i].is_ascii_digit() || !f.off_cleared[i] {
+        if !a[i].is_ascii_digit() || !f.off_cleared[i] {
             return false;
         }
-        let (lo, _) = run_of(&f.input, i);
+        let (lo, hi) = run_of(a, i);
         let mut s = lo;
-        while s > 0 && (f.input[s - 1].is_alphabetic() || f.input[s - 1] == '_') {
+        while s > 0 && (a[s - 1].is_alphabetic() || a[s - 1] == '_') {
             s -= 1;
         }
-        let word = bare(&f.input[s..lo].iter().collect::<String>());
-        s < lo && !f.on_readable[lo] && SURNAME_FORMS_58.iter().any(|x| word.contains(x))
+        let word = bare(&a[s..lo].iter().collect::<String>());
+        if s == lo || !SURNAME_FORMS_58.iter().any(|x| word.contains(x)) {
+            return false;
+        }
+        let own = f.on_label[lo - 1];
+        own.map_or(false, |l| f.is_numbered_label(l)) && f.on_label[lo] == own && (s..hi).all(|k| f.on_label[k].is_none() || f.on_label[k] == own)
     })
 }
 // ==================== end of issue #65 ====================
 
-/// The asserted number of findings that the filter of `issue` leaves out in the call `name` (a new issue: its block above
-/// and its line here)
-pub fn asserted(issue: u32, name: &str) -> Option<usize> {
-    let table: &[(&str, usize)] = match issue {
+/// The asserted findings that the filter of `issue` leaves out in the call `name` (a new issue: its block above and its
+/// line here)
+pub fn asserted(issue: u32, name: &str) -> Option<&'static [&'static str]> {
+    let table: &[(&str, &[&str])] = match issue {
         62 => EXCLUDED_62,
         63 => EXCLUDED_63,
         64 => EXCLUDED_64,
         65 => EXCLUDED_65,
         _ => &[],
     };
-    table.iter().find(|(call, _)| *call == name).map(|(_, n)| *n)
+    table.iter().find(|(call, _)| *call == name).map(|(_, list)| *list)
 }
 
-/// What is wrong with the number of findings a filter left out, if anything
-pub fn count_error(issue: u32, name: &str, got: usize) -> Option<String> {
+/// The set of findings a filter left out (`got`: the mark and the full text of each) against the asserted list `want`:
+/// None when they are the same set. Else a text with EVERY finding the filter left out, each marked `new` (not asserted:
+/// a new finding hides behind the filter) or `asserted`, the asserted ones that are `missing`, the full text of each new
+/// one, and the list as it stands now. The count alone would let one gained and one lost finding cancel.
+pub fn compare_sets(want: &[&str], got: &[(String, String)]) -> Option<String> {
+    let mut have: Vec<&str> = got.iter().map(|g| g.0.as_str()).collect();
+    have.sort();
+    let mut wanted: Vec<&str> = want.to_vec();
+    wanted.sort();
+    if have == wanted {
+        return None;
+    }
+    let new: Vec<&(String, String)> = got.iter().filter(|g| !wanted.contains(&g.0.as_str())).collect();
+    let missing: Vec<&str> = wanted.iter().filter(|w| !have.contains(*w)).copied().collect();
+    let mut lines = vec![format!("left out {} findings, asserted are {}: {} NEW (not asserted: a new finding hides behind this filter, look at \
+                                  each before adding it), {} MISSING (asserted and not found: the issue may be fixed or the generator \
+                                  changed; take them out, and remove the filter when the issue is closed). Every finding the filter left out:",
+                                 got.len(), want.len(), new.len(), missing.len())];
+    for g in got {
+        lines.push(format!("  {} {}", if wanted.contains(&g.0.as_str()) { "asserted" } else { "new     " }, g.0));
+    }
+    for m in &missing {
+        lines.push(format!("  missing  {m}"));
+    }
+    for g in &new {
+        lines.push(format!("new: {}\n{}", g.0, g.1));
+    }
+    lines.push("the list as it stands now:".to_string());
+    for h in &have {
+        lines.push(format!("    {h:?},"));
+    }
+    Some(lines.join("\n"))
+}
+
+/// What is wrong with the set of findings that the filter of `issue` left out in the call `name`, if anything
+pub fn set_error(issue: u32, name: &str, got: &[(String, String)]) -> Option<String> {
     match asserted(issue, name) {
-        None => Some(format!("the filter of #{issue} has no asserted count for the call {name:?}: add (\"{name}\", {got}) to \
-                              EXCLUDED_{issue} in tests/common/only_adds.rs after looking at what it leaves out")),
-        Some(want) if got < want => Some(format!("the filter of #{issue} left out {got} findings in {name:?}, asserted are {want}: \
-                              FEWER, so issue #{issue} may be fixed (or the generator changed): lower the number in EXCLUDED_{issue}; remove \
-                              the filter when the issue is closed")),
-        Some(want) if got > want => Some(format!("the filter of #{issue} left out {got} findings in {name:?}, asserted are {want}: \
-                              MORE, so a new finding hides behind this filter: look at it before raising the number in EXCLUDED_{issue}")),
-        _ => None,
+        None => Some(format!("the filter of #{issue} has no asserted list for the call {name:?}: add (\"{name}\", &[...]) to \
+                              EXCLUDED_{issue} in tests/common/only_adds.rs after looking at what it leaves out\n{}",
+                             compare_sets(&[], got).unwrap_or_default())),
+        Some(want) => compare_sets(want, got).map(|e| format!("the filter of #{issue} in {name:?} (EXCLUDED_{issue} in tests/common/only_adds.rs): {e}")),
     }
 }
 
@@ -332,12 +421,15 @@ pub struct Seeds {
     pub except: Vec<Except>,
     /// `extra` of the request, given only with the rule on (for a rule that an entry switches, not a hook)
     pub extra_on: Option<Value>,
+    /// labels that the rule under test writes and no pack has yet (`label`): see THE DEFINITION of a label
+    pub labels: Vec<String>,
 }
 
 impl Seeds {
     pub fn new(shapes: &[&str], own: u32) -> Seeds {
         assert!(!shapes.is_empty(), "a rule gives at least one shape");
-        Seeds { shapes: shapes.iter().map(|s| s.to_string()).collect(), own, chats: 900, seed: 61, except: Vec::new(), extra_on: None }
+        Seeds { shapes: shapes.iter().map(|s| s.to_string()).collect(), own, chats: 900, seed: 61, except: Vec::new(), extra_on: None,
+                labels: Vec::new() }
     }
 
     pub fn chats(mut self, n: usize) -> Seeds {
@@ -355,17 +447,28 @@ impl Seeds {
         self.extra_on = Some(extra);
         self
     }
+
+    /// Declare a label that the rule under test writes and no pack of core/data/packs.json has yet: letters, blanks and
+    /// hyphens in square brackets (`[kart]`). Without this the comparison does not read it as a label: it fails with the
+    /// finding `unknown label`.
+    pub fn label(mut self, label: &str) -> Seeds {
+        let c = chars(label);
+        assert!(c.len() >= 3 && c[0] == '[' && c[c.len() - 1] == ']' && c[1..c.len() - 1].iter().all(|x| x.is_alphabetic() || *x == ' ' || *x == '-'),
+                "a declared label is letters, blanks and hyphens in square brackets: {label:?}");
+        self.labels.push(label.to_string());
+        self
+    }
 }
 
 // ---------------------------------------------------------------- labels and separators, read from the packs
 struct Vocab {
-    /// `[telefon]`, `[no]`, ...
+    /// the masks and the cleared labels of the ACTIVE packs: `[telefon]`, `[no]`, ...
     marks: Vec<Vec<char>>,
-    /// `Kişi `, `Person `, `Sohbet-`, `Chat-`: a number follows
+    /// of the active packs: `Kişi `, `Kişi-`, `Sohbet-` (`Person `, `Person-`, `Chat-`): a number follows
     words: Vec<Vec<char>>,
-    /// every character a phone pattern of a pack allows between two groups of digits
+    /// every character a phone pattern of ANY pack allows between two groups of digits (the generator writes them all)
     seps: Vec<char>,
-    /// `[no]`, `[number]`: what the leak check of the web round puts where it cleared a number
+    /// of the active packs: `[no]`, `[number]`: what the leak check of the web round puts where it cleared a number
     cleared: Vec<Vec<char>>,
 }
 
@@ -373,49 +476,69 @@ fn chars(s: &str) -> Vec<char> {
     s.chars().collect()
 }
 
+/// The pack selections of the comparison, as `Finding::pack` names them
+const SELECTIONS: [&str; 3] = ["tr", "en", "tr+en"];
+
+/// The labels of a pack selection (`tr`, `en`, `tr+en`), read from core/data/packs.json
+fn vocab_of(selection: &str) -> &'static Vocab {
+    static V: OnceLock<Vec<Vocab>> = OnceLock::new();
+    let all = V.get_or_init(|| SELECTIONS.iter().map(|s| read_vocab(s)).collect());
+    let k = SELECTIONS.iter().position(|s| *s == selection).unwrap_or_else(|| panic!("no pack selection {selection:?} (tr, en, tr+en)"));
+    &all[k]
+}
+
+/// With every pack active: for the generator (the separators) and for the texts that are read without a pack selection
 fn vocab() -> &'static Vocab {
-    static V: OnceLock<Vocab> = OnceLock::new();
-    V.get_or_init(|| {
-        let data: Value = serde_json::from_str(include_str!("../../data/packs.json")).expect("packs.json");
-        let (mut marks, mut words, mut seps, mut cleared) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
-        for (_, pack) in data["packs"].as_object().expect("packs") {
-            let l = &pack["labels"];
-            for (_, m) in l["masks"].as_object().expect("labels.masks") {
-                marks.push(chars(m.as_str().expect("mask")));
-            }
-            for k in ["cleared_group", "cleared_message", "cleared_name", "cleared_number"] {
-                marks.push(chars(l[k].as_str().expect(k)));
-            }
-            cleared.push(chars(l["cleared_number"].as_str().expect("cleared_number")));
-            words.push(chars(&format!("{}{}", l["person_word"].as_str().expect("person_word"), l["person_sep"].as_str().expect("person_sep"))));
-            // inside an address or a handle the engine writes the label without a blank: `Kişi-2`
-            words.push(chars(&format!("{}-", l["person_word"].as_str().expect("person_word"))));
-            words.push(chars(l["chat"].as_str().expect("chat").split("{n}").next().unwrap_or("")));
-            for field in ["phone_mobile", "phone_national", "phone_rest"] {
-                let rxs: Vec<String> = match &pack[field] {
-                    Value::Array(a) => a.iter().filter_map(|x| x.as_str()).map(|x| x.to_string()).collect(),
-                    Value::String(s) => vec![s.clone()],
-                    _ => Vec::new(),
-                };
-                for rx in rxs {
-                    for c in separators(&rx) {
-                        if !seps.contains(&c) {
-                            seps.push(c);
-                        }
+    vocab_of("tr+en")
+}
+
+fn read_vocab(selection: &str) -> Vocab {
+    let data: Value = serde_json::from_str(include_str!("../../data/packs.json")).expect("packs.json");
+    let active: Vec<&str> = selection.split('+').collect();
+    let (mut marks, mut words, mut seps, mut cleared) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+    let mut found = 0;
+    for (name, pack) in data["packs"].as_object().expect("packs") {
+        for field in ["phone_mobile", "phone_national", "phone_rest"] {
+            let rxs: Vec<String> = match &pack[field] {
+                Value::Array(a) => a.iter().filter_map(|x| x.as_str()).map(|x| x.to_string()).collect(),
+                Value::String(s) => vec![s.clone()],
+                _ => Vec::new(),
+            };
+            for rx in rxs {
+                for c in separators(&rx) {
+                    if !seps.contains(&c) {
+                        seps.push(c);
                     }
                 }
             }
         }
-        marks.sort();
-        marks.dedup();
-        words.retain(|w| !w.is_empty());
-        words.sort();
-        words.dedup();
-        assert!(seps.contains(&' ') && seps.contains(&'-') && seps.contains(&'\u{2013}') && seps.contains(&'\u{a0}'),
-                "the phone patterns of core/data/packs.json are read for their separators: none of blank, hyphen, en dash and \
-                 no-break space may be missing ({seps:?}); the patterns changed their form, adapt `separators`");
-        Vocab { marks, words, seps, cleared }
-    })
+        if !active.contains(&name.as_str()) {
+            continue;
+        }
+        found += 1;
+        let l = &pack["labels"];
+        for (_, m) in l["masks"].as_object().expect("labels.masks") {
+            marks.push(chars(m.as_str().expect("mask")));
+        }
+        for k in ["cleared_group", "cleared_message", "cleared_name", "cleared_number"] {
+            marks.push(chars(l[k].as_str().expect(k)));
+        }
+        cleared.push(chars(l["cleared_number"].as_str().expect("cleared_number")));
+        words.push(chars(&format!("{}{}", l["person_word"].as_str().expect("person_word"), l["person_sep"].as_str().expect("person_sep"))));
+        // inside an address or a handle the engine writes the label without a blank: `Kişi-2`
+        words.push(chars(&format!("{}-", l["person_word"].as_str().expect("person_word"))));
+        words.push(chars(l["chat"].as_str().expect("chat").split("{n}").next().unwrap_or("")));
+    }
+    assert_eq!(found, active.len(), "core/data/packs.json has not every pack of the selection {selection:?}");
+    marks.sort();
+    marks.dedup();
+    words.retain(|w| !w.is_empty());
+    words.sort();
+    words.dedup();
+    assert!(seps.contains(&' ') && seps.contains(&'-') && seps.contains(&'\u{2013}') && seps.contains(&'\u{a0}'),
+            "the phone patterns of core/data/packs.json are read for their separators: none of blank, hyphen, en dash and \
+             no-break space may be missing ({seps:?}); the patterns changed their form, adapt `separators`");
+    Vocab { marks, words, seps, cleared }
 }
 
 /// The separators of a phone pattern: the characters of every character class that holds a blank or a hyphen and no
@@ -505,25 +628,101 @@ fn shows_nothing(c: char) -> bool {
     !c.is_ascii() && !c.is_alphanumeric()
 }
 
-/// The labels that can start at each place of an output: (length, has a number). `suffix`: a suffix behind a label may
-/// be a part of it.
-fn labels_at(a: &[char], b: &[char], suffix: bool) -> Vec<Vec<(usize, bool)>> {
-    let v = vocab();
+/// A hidden character: it has no width (soft hyphen, zero-width space and joiners, direction marks, word joiner, byte
+/// order mark, variation selectors). The harness's own list; nothing of the engine is called.
+fn is_hidden(c: char) -> bool {
+    matches!(c, '\u{ad}' | '\u{34f}' | '\u{61c}' | '\u{180e}' | '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{2064}'
+                | '\u{2066}'..='\u{206f}' | '\u{fe00}'..='\u{fe0f}' | '\u{feff}')
+}
+
+/// A combining mark (the blocks of combining marks; a letter with its mark apart is the letter and this)
+fn is_mark(c: char) -> bool {
+    matches!(c, '\u{300}'..='\u{36f}' | '\u{483}'..='\u{489}' | '\u{1ab0}'..='\u{1aff}' | '\u{1dc0}'..='\u{1dff}' | '\u{20d0}'..='\u{20ff}'
+                | '\u{fe20}'..='\u{fe2f}')
+}
+
+/// The plain reading of a text, the harness's own: without hidden characters and combining marks, a no-break space
+/// (U+00A0, the figure space U+2007, the narrow one U+202F) read as a blank. Both sides of a comparison "does this text
+/// stand in the message" are read this way (`stands_in`), so that a character the web round drops or a mark the plain
+/// forms take away does not make a text of the message look like something the engine wrote.
+pub fn plain_reading(c: &[char]) -> Vec<char> {
+    c.iter().filter(|x| !is_hidden(**x) && !is_mark(**x)).map(|x| if matches!(*x, '\u{a0}' | '\u{2007}' | '\u{202f}') { ' ' } else { *x }).collect()
+}
+
+/// Does `piece` stand in `text`, both in the plain reading?
+fn stands_in(text: &[char], piece: &[char]) -> bool {
+    let (t, p) = (plain_reading(text), plain_reading(piece));
+    !p.is_empty() && t.windows(p.len()).any(|w| w == &p[..])
+}
+
+// ================================================================ THE DEFINITION of a label
+// The reading (`reading`) lets a label stand for any stretch of the message, so what is read as a label is never
+// compared with the message. A label is EXACTLY one of these, and nothing else:
+//   1. a mask of an ACTIVE pack: a value of `labels.masks` in core/data/packs.json of a pack of the round's pack
+//      selection (`[telefon]`, `[konum]`, ... with tr; `[phone]`, `[location]`, ... with en; both with tr+en);
+//   2. a cleared label of an active pack: its `labels.cleared_name`, `cleared_number`, `cleared_group`,
+//      `cleared_message` (`[ad]`, `[no]`, `[başlık]`, `[gizlendi]`);
+//   3. a person label of an active pack: `labels.person_word` with `person_sep` or `-` (inside an address), then one or
+//      two ASCII digits (`Kişi 3`, `Kişi-12`), or `?` (`Kişi ?`, a name two people share), or a label of 1 or 2 where
+//      the number stood (`Kişi [no]`);
+//   4. a chat label of an active pack: `labels.chat` up to its `{n}`, then one or two ASCII digits (`Sohbet-12`);
+//   5. a label that the CALLER declared (`Seeds::label`, `Labels::declared`: a rule under test that writes a label no
+//      pack has yet), unless its text stands in the message (`stands_in`: then it is text there);
+//   6. in the output with the rule ON only: one of 1 to 5 with an apostrophe and up to six letters behind it (the suffix
+//      that issue #38 refits to the label).
+// ANYTHING ELSE IN BRACKETS IS TEXT and is compared as text. There is no guess: letters in square brackets that no line
+// above names are never a label. When such a text is no text of the message either (`stands_in`), the engine wrote
+// something the comparison does not know; it does not judge that message, it reports the finding `unknown label`
+// (`unknown_brackets`), and the rule under test declares its label.
+// ================================================================
+
+/// The pack selection of a round and the labels the caller declared: what THE DEFINITION of a label needs
+#[derive(Clone, Copy)]
+pub struct Labels<'a> {
+    /// `tr`, `en` or `tr+en`
+    pub pack: &'a str,
+    pub declared: &'a [String],
+}
+
+/// Every pack active, nothing declared: for a text that is read without a round (the cases built by hand)
+pub const EVERY_PACK: Labels<'static> = Labels { pack: "tr+en", declared: &[] };
+
+/// The declared labels that are labels in a message with the input `a` (line 5 of the definition)
+fn declared_in(by: &Labels, a: &[char]) -> Vec<Vec<char>> {
+    by.declared.iter().map(|l| chars(l)).filter(|l| !stands_in(a, l)).collect()
+}
+
+/// The texts in square brackets of an output that the comparison cannot judge: letters, blanks and hyphens (at most 24)
+/// between `[` and `]` where no label of the definition starts, and which are no text of the message (`stands_in`)
+pub fn unknown_brackets(by: &Labels, input: &str, out: &str) -> Vec<String> {
+    let (a, b) = (chars(input), chars(out));
+    let v = vocab_of(by.pack);
+    let declared = declared_in(by, &a);
+    let mut all = Vec::new();
+    for j in 0..b.len() {
+        if b[j] != '[' || v.marks.iter().chain(&declared).any(|m| b[j..].starts_with(m)) {
+            continue;
+        }
+        let inner = b[j + 1..].iter().take(24).take_while(|c| c.is_alphabetic() || **c == ' ' || **c == '-').count();
+        let end = j + inner + 2;
+        if inner > 0 && end <= b.len() && b[end - 1] == ']' && !stands_in(&a, &b[j..end]) {
+            all.push(b[j..end].iter().collect());
+        }
+    }
+    all
+}
+
+/// The labels (THE DEFINITION above) that can start at each place of an output: (length, has a number). `suffix`: line 6
+/// of the definition.
+fn labels_at(a: &[char], b: &[char], suffix: bool, by: &Labels) -> Vec<Vec<(usize, bool)>> {
+    let v = vocab_of(by.pack);
+    let declared = declared_in(by, a);
     let mut all = vec![Vec::new(); b.len() + 1];
     for j in 0..b.len() {
         if b[j] == '[' {
-            for m in &v.marks {
+            for m in v.marks.iter().chain(&declared) {
                 if b[j..].starts_with(m) {
                     all[j].push((m.len(), false));
-                }
-            }
-            // a mask that no pack names (a label of a rule that is not exported yet): letters, blanks and hyphens in
-            // square brackets that do not stand in the input
-            if all[j].is_empty() {
-                let inner = b[j + 1..].iter().take(24).take_while(|c| c.is_alphabetic() || **c == ' ' || **c == '-').count();
-                let len = inner + 2;
-                if inner > 0 && j + len <= b.len() && b[j + len - 1] == ']' && !a.windows(len).any(|w| w == &b[j..j + len]) {
-                    all[j].push((len, false));
                 }
             }
         }
@@ -570,9 +769,9 @@ fn labels_at(a: &[char], b: &[char], suffix: bool) -> Vec<Vec<(usize, bool)>> {
 /// labels: `[x] 22 33 [y]` does not show the `22 33` that stood before everything). Of the readings with the fewest
 /// steps, the one with the fewest labels that a digit is glued to counts, and of those the one with the smallest sum of
 /// `weight` over the readable characters. `suffix`: see `labels_at`.
-fn reading(a: &[char], b: &[char], weight: &[i64], suffix: bool) -> Read {
+fn reading(a: &[char], b: &[char], weight: &[i64], suffix: bool, by: &Labels) -> Read {
     let (n, m) = (a.len(), b.len());
-    let labels = labels_at(a, b, suffix);
+    let labels = labels_at(a, b, suffix, by);
     const INF: i64 = i64::MAX / 4;
     const STEP: i64 = 1 << 40;
     const GLUE: i64 = 1 << 20;
@@ -680,39 +879,62 @@ fn reading(a: &[char], b: &[char], weight: &[i64], suffix: bool) -> Read {
 
 /// What of `input` is readable in `out`, read as generously as the output allows: of the cheapest readings the one with
 /// the MOST readable letters and digits (a typed `Person 5550147` that is still there is text, not a label)
-pub fn read(input: &str, out: &str) -> Read {
+pub fn read_with(by: &Labels, input: &str, out: &str) -> Read {
     let a = chars(input);
     let weight: Vec<i64> = a.iter().map(|c| -(c.is_alphanumeric() as i64)).collect();
-    reading(&a, &chars(out), &weight, false)
+    reading(&a, &chars(out), &weight, false, by)
 }
 
-/// What `opened_at` gives
+/// `read_with` for a text without a round: every pack active, no declared label
+pub fn read(input: &str, out: &str) -> Read {
+    read_with(&EVERY_PACK, input, out)
+}
+
+/// What `opened_with` gives
 pub struct Opened {
     /// the opened letters and digits and their places in the input
     pub text: String,
     pub at: Vec<usize>,
     /// `on` has more labels with a glued digit than `off`
     pub glued: bool,
-    /// per character of the input: readable in `on`; under a cleared-number label (`[no]`, `[number]`) in `off`
+    /// per character of the input: readable in `off` / in `on`
+    pub off_readable: Vec<bool>,
     pub on_readable: Vec<bool>,
+    /// per character of the input: the label that stands for it in `off` / in `on` (start and end in that output)
+    pub off_label: Vec<Option<(usize, usize)>>,
+    pub on_label: Vec<Option<(usize, usize)>>,
+    /// per character of the input: its own cover in `off` was the cleared-number label of the leak check (`[no]`,
+    /// `[number]`, also behind a label word: `Kişi [no]`). The output does not say which of two neighbouring labels
+    /// stood for a character, so this is decided per STRETCH of labels (labels with nothing but characters of a digit
+    /// run between them): true under a label of a stretch that holds a cleared-number label and NO mask of a rule
+    /// (`[telefon]`, `[iban]`, `[konum]`, `[ad]`, ...: then the cover may have been that rule's label, and the answer
+    /// is no). A person or chat label in the stretch does not change the answer (`[no] Kişi 3`: it stands for a name).
     pub off_cleared: Vec<bool>,
 }
 
 /// The letters and digits of `input` that are masked in `off` and readable in `on`, and whether `on` has more labels
-/// with a glued digit than `off`. `off` is read as generously as it allows (`read`); `on` is read so that as FEW
+/// with a glued digit than `off`. `off` is read as generously as it allows (`read_with`); `on` is read so that as FEW
 /// characters as possible are opened: what is reported is readable in every cheapest reading of `on`. Only there a
 /// suffix behind a label may be a part of the label: with the rule off it is read as the text it is, so its letters count
-/// as readable before.
-pub fn opened_at(input: &str, off: &str, on: &str) -> Opened {
+/// as readable before. `by`: what counts as a label (THE DEFINITION of a label).
+pub fn opened_with(by: &Labels, input: &str, off: &str, on: &str) -> Opened {
     let a = chars(input);
     let b = chars(off);
-    let before = read(input, off);
+    let v = vocab_of(by.pack);
+    let before = read_with(by, input, off);
     let weight: Vec<i64> = a.iter().enumerate().map(|(i, c)| (c.is_alphanumeric() && !before.readable[i]) as i64).collect();
-    let after = reading(&a, &chars(on), &weight, true);
+    let after = reading(&a, &chars(on), &weight, true, by);
     let at: Vec<usize> = (0..a.len()).filter(|i| weight[*i] == 1 && after.readable[*i]).collect();
-    // under a cleared-number label: also under a label that stands beside one with nothing but characters of a digit run
-    // between them (which of two neighbouring labels stood for a digit cannot be read from the output)
-    let is_cleared = |l: &(usize, usize)| vocab().cleared.iter().any(|m| b[l.0..l.1].ends_with(m));
+    // 2: a cleared-number label; 1: a person or chat label; 0: the mask of a rule
+    let class = |l: &(usize, usize)| {
+        if v.cleared.iter().any(|m| b[l.0..l.1].ends_with(m)) {
+            2
+        } else if v.words.iter().any(|w| b[l.0..l.1].starts_with(w)) {
+            1
+        } else {
+            0
+        }
+    };
     let mut off_cleared = vec![false; a.len()];
     let mut i = 0;
     while i < a.len() {
@@ -720,22 +942,30 @@ pub fn opened_at(input: &str, off: &str, on: &str) -> Opened {
             i += 1;
             continue;
         }
-        let (start, mut end, mut any, mut k) = (i, i, false, i);
+        let (start, mut end, mut cleared, mut other, mut k) = (i, i, false, false, i);
         while k < a.len() && (before.label[k].is_some() || in_run(a[k])) {
             if let Some(l) = &before.label[k] {
-                any |= is_cleared(l);
+                cleared |= class(l) == 2;
+                other |= class(l) == 0;
                 end = k + 1;
             }
             k += 1;
         }
-        if any {
+        if cleared && !other {
             for x in start..end {
                 off_cleared[x] = before.label[x].is_some();
             }
         }
         i = k.max(i + 1);
     }
-    Opened { text: at.iter().map(|i| a[*i]).collect(), at, glued: after.glued > before.glued, on_readable: after.readable, off_cleared }
+    let glued = after.glued > before.glued;
+    Opened { text: at.iter().map(|i| a[*i]).collect(), at, glued, off_readable: before.readable, on_readable: after.readable,
+             off_label: before.label, on_label: after.label, off_cleared }
+}
+
+/// `opened_with` for a text without a round: every pack active, no declared label
+pub fn opened_at(input: &str, off: &str, on: &str) -> Opened {
+    opened_with(&EVERY_PACK, input, off, on)
 }
 
 pub fn opened(input: &str, off: &str, on: &str) -> (String, bool) {
@@ -842,11 +1072,15 @@ pub fn shown(case: &Case, out: &str) -> Option<String> {
 
 pub struct Finding {
     /// `opened` (masked without the rule, readable with it), `glued` (a label number with a digit glued on), `differs`
-    /// (a chat without a place of the rule is not identical), `sent` (refused without the rule, sent with raw data)
+    /// (a chat without a place of the rule is not identical), `sent` (refused without the rule, sent with raw data),
+    /// `unknown label` (an output holds a text in square brackets that is no label of THE DEFINITION and no text of the
+    /// message: the message cannot be judged)
     pub kind: &'static str,
     /// "file path" or "web round"
     pub path: &'static str,
     pub pack: String,
+    /// the place of the chat in the generated list (`cases`); set by `check`
+    pub chat: usize,
     /// for `opened`: the letters and digits
     pub opened: String,
     pub key: String,
@@ -860,13 +1094,32 @@ pub struct Finding {
     pub msg: usize,
     pub input: Vec<char>,
     pub at: Vec<usize>,
-    /// per character of `input`: readable with the rule on; under a cleared-number label with the rule off
+    /// per character of `input`, as `Opened` gives them: readable with the rule off / on; the label that stood for it
+    /// with the rule off (in `before`) / on (in `out`); its own cover with the rule off was the cleared-number label
+    pub off_readable: Vec<bool>,
     pub on_readable: Vec<bool>,
+    pub off_label: Vec<Option<(usize, usize)>>,
+    pub on_label: Vec<Option<(usize, usize)>>,
     pub off_cleared: Vec<bool>,
     /// the output with the rule on: of the message, for `sent` by a list of every message
     pub out: String,
     /// the output of the message that `out` is compared with (the rule off, or the file path)
     pub before: String,
+}
+
+impl Finding {
+    /// The mark of a finding in the asserted list of a filter (`EXCLUDED_<issue>`): the pack selection, the path, the
+    /// place of the chat in the generated list, the message, the kind and what is readable
+    pub fn mark(&self) -> String {
+        let what = if self.class.is_empty() || self.class == "file" { self.opened.clone() } else { format!("{} {}", self.class, self.token) };
+        format!("{} / {} / chat {} / message {} / {} {}", self.pack, self.path, self.chat, self.msg + 1, self.kind, what)
+    }
+
+    /// Is the label `l` of the output with the rule on (`out`) a label with a number: a person or chat label?
+    fn is_numbered_label(&self, l: (usize, usize)) -> bool {
+        let text: Vec<char> = self.out.chars().skip(l.0).take(l.1 - l.0).collect();
+        vocab_of(&self.pack).words.iter().any(|w| text.starts_with(w))
+    }
 }
 
 fn show(case: &Case, pack: &str, off: &Out, on: &Out, what: String) -> String {
@@ -879,14 +1132,17 @@ fn show(case: &Case, pack: &str, off: &Out, on: &Out, what: String) -> String {
 }
 
 fn finding(case: &Case, pack: &str, off: &Out, on: &Out, kind: &'static str, open: &str, what: String) -> Finding {
-    Finding { kind, path: on.path, pack: pack.to_string(), opened: open.to_string(), key: format!("{kind} {} {}", on.path, case.what),
+    Finding { kind, path: on.path, pack: pack.to_string(), chat: 0, opened: open.to_string(), key: format!("{kind} {} {}", on.path, case.what),
               text: show(case, pack, off, on, what), class: "", token: String::new(), msg: 0, input: Vec::new(), at: Vec::new(),
-              on_readable: Vec::new(), off_cleared: Vec::new(), out: String::new(), before: String::new() }
+              off_readable: Vec::new(), on_readable: Vec::new(), off_label: Vec::new(), on_label: Vec::new(), off_cleared: Vec::new(),
+              out: String::new(), before: String::new() }
 }
 
 /// Message by message: what `on` shows that `before` masks. `kind` is `opened` (the same path, rule off against on) or
 /// `sent` (the file path against a round that went out only with the rule; `said` names the side of the file path).
-fn beside(case: &Case, pack: &str, before: &Out, on: &Out, kind: &'static str, said: &str) -> Vec<Finding> {
+/// A message whose output on either side holds an unknown text in square brackets is not judged: it is the finding
+/// `unknown label` (THE DEFINITION of a label).
+fn beside(case: &Case, by: &Labels, before: &Out, on: &Out, kind: &'static str, said: &str) -> Vec<Finding> {
     let mut found = Vec::new();
     if before.msgs.len() != case.msgs.len() || on.msgs.len() != case.msgs.len() {
         return found;       // counted by `check` (`unaligned`)
@@ -895,37 +1151,55 @@ fn beside(case: &Case, pack: &str, before: &Out, on: &Out, kind: &'static str, s
         if before.msgs[k] == on.msgs[k] {
             continue;
         }
-        let o = opened_at(&m.input(), &before.msgs[k], &on.msgs[k]);
         let later = if k > 0 { " (a later message)" } else { "" };
+        let mut unknown = unknown_brackets(by, &m.input(), &before.msgs[k]);
+        unknown.extend(unknown_brackets(by, &m.input(), &on.msgs[k]));
+        if !unknown.is_empty() {
+            unknown.sort();
+            unknown.dedup();
+            let what = format!("message {}{later}: {unknown:?} in square brackets is no label of the packs {} and no text of the message, so the \
+                                message cannot be judged. A rule that writes a new label declares it: `Seeds::label`", k + 1, by.pack);
+            let mut f = finding(case, by.pack, before, on, "unknown label", "", what);
+            f.msg = k;
+            f.token = unknown.join(" ");
+            found.push(f);
+            continue;
+        }
+        let o = opened_with(by, &m.input(), &before.msgs[k], &on.msgs[k]);
         if !o.text.is_empty() {
             let what = if kind == "opened" {
                 format!("message {}{later}: masked with the rule off, readable with it on: {:?}", k + 1, o.text)
             } else {
                 format!("{said}; message {}{later}: masked on the file path, readable in the round: {:?}", k + 1, o.text)
             };
-            let mut f = finding(case, pack, before, on, kind, &o.text, what);
+            let mut f = finding(case, by.pack, before, on, kind, &o.text, what);
             f.class = if kind == "sent" { "file" } else { "" };
             f.msg = k;
             f.input = chars(&m.input());
             f.at = o.at.clone();
+            f.off_readable = o.off_readable.clone();
             f.on_readable = o.on_readable.clone();
+            f.off_label = o.off_label.clone();
+            f.on_label = o.on_label.clone();
             f.off_cleared = o.off_cleared.clone();
             f.out = on.msgs[k].clone();
             f.before = before.msgs[k].clone();
             found.push(f);
         }
         if o.glued && kind == "opened" {
-            found.push(finding(case, pack, before, on, "glued", "", format!("message {}{later}: a digit is glued to the number of a label", k + 1)));
+            let mut f = finding(case, by.pack, before, on, "glued", "", format!("message {}{later}: a digit is glued to the number of a label", k + 1));
+            f.msg = k;
+            found.push(f);
         }
     }
     found
 }
 
-/// One chat on one path, rule off against rule on
-pub fn judge(case: &Case, pack: &str, off: &Out, on: &Out) -> Vec<Finding> {
+/// One chat on one path, rule off against rule on. `by`: the pack selection of the round and the declared labels.
+pub fn judge_with(case: &Case, by: &Labels, off: &Out, on: &Out) -> Vec<Finding> {
     let mut found = Vec::new();
     if !case.shape && off.reply != on.reply {
-        found.push(finding(case, pack, off, on, "differs", "", "no shape of the rule stands in this chat, but the replies differ".to_string()));
+        found.push(finding(case, by.pack, off, on, "differs", "", "no shape of the rule stands in this chat, but the replies differ".to_string()));
     }
     if !on.sent() {
         return found;       // nothing goes out
@@ -934,7 +1208,7 @@ pub fn judge(case: &Case, pack: &str, off: &Out, on: &Out) -> Vec<Finding> {
         // no "before" on this path: the round is read for the raw data of the chat (and by `check` against the file path)
         let all = on.msgs.join("\n");
         for s in shown_all(case, &all) {
-            let mut f = finding(case, pack, off, on, "sent", "", format!("refused without the rule ({}), sent with it, and {} is readable", off.state, s.text));
+            let mut f = finding(case, by.pack, off, on, "sent", "", format!("refused without the rule ({}), sent with it, and {} is readable", off.state, s.text));
             f.class = s.class;
             f.token = s.token;
             f.out = all.clone();
@@ -942,14 +1216,19 @@ pub fn judge(case: &Case, pack: &str, off: &Out, on: &Out) -> Vec<Finding> {
         }
         return found;
     }
-    found.extend(beside(case, pack, off, on, "opened", ""));
+    found.extend(beside(case, by, off, on, "opened", ""));
     found
+}
+
+/// `judge_with` without a declared label; `pack` is `tr`, `en` or `tr+en`
+pub fn judge(case: &Case, pack: &str, off: &Out, on: &Out) -> Vec<Finding> {
+    judge_with(case, &Labels { pack, declared: &[] }, off, on)
 }
 
 /// A web round that goes out only with the rule (`web_off` is refused, `web_on` is sent) has no "before" of its own. Its
 /// "before" is the file path, which refuses nothing: what the file path masks, with the rule off or on, must not be
 /// readable in the round. This sees a name or a number in the rule's own shapes without a list of them.
-pub fn sent_against_the_file_path(case: &Case, pack: &str, web_off: &Out, web_on: &Out, file_off: &Out, file_on: &Out) -> Vec<Finding> {
+pub fn sent_against_the_file_path_with(case: &Case, by: &Labels, web_off: &Out, web_on: &Out, file_off: &Out, file_on: &Out) -> Vec<Finding> {
     let mut found: Vec<Finding> = Vec::new();
     if web_off.sent() || !web_on.sent() {
         return found;
@@ -959,13 +1238,18 @@ pub fn sent_against_the_file_path(case: &Case, pack: &str, web_off: &Out, web_on
             continue;
         }
         let said = format!("refused without the rule ({}), sent with it, read against the file path with the rule {side}", web_off.state);
-        for f in beside(case, pack, file, web_on, "sent", &said) {
-            if !found.iter().any(|x| x.msg == f.msg && x.at == f.at) {
+        for f in beside(case, by, file, web_on, "sent", &said) {
+            if !found.iter().any(|x| x.kind == f.kind && x.msg == f.msg && x.at == f.at) {
                 found.push(f);
             }
         }
     }
     found
+}
+
+/// `sent_against_the_file_path_with` without a declared label
+pub fn sent_against_the_file_path(case: &Case, pack: &str, web_off: &Out, web_on: &Out, file_off: &Out, file_on: &Out) -> Vec<Finding> {
+    sent_against_the_file_path_with(case, &Labels { pack, declared: &[] }, web_off, web_on, file_off, file_on)
 }
 
 // ---------------------------------------------------------------- the engine, on a thread of its own per side
@@ -1067,12 +1351,17 @@ pub struct Report {
     /// per path (file path, web round) and pack selection (tr, en, tr+en): the chats whose two sides both went out and
     /// were compared message by message. A path on which nothing goes out compares nothing: `verdict` asks a minimum.
     pub pairs: [[usize; 3]; 2],
+    /// per path: the comparisons in which NEITHER side went out (refused or failed with the rule off and on): nothing
+    /// of them is compared, and `least_pairs` lets up to a tenth of the chats pass like this
+    pub refused_both: [usize; 2],
     /// web rounds (rule on) that went out with a transcript part, and the chats that have one
     pub transcripts: usize,
     pub spoken: usize,
     pub excluded: Vec<String>,
     /// per exclusion of the seeds: its issue and how many findings it left out
     pub left: Vec<(u32, usize)>,
+    /// per exclusion of the seeds: every finding it left out, as its mark (`Finding::mark`) and its full text
+    pub left_sets: Vec<Vec<(String, String)>>,
     /// one finding of each exclusion, so that the log shows what is left out
     pub left_out: Vec<String>,
     pub findings: Vec<Finding>,
@@ -1093,11 +1382,19 @@ impl Report {
         [self.chats * 9 / 10, self.chats * 9 / 10]
     }
 
+    /// The share of the comparisons in which neither side went out, in percent (of all paths and pack selections)
+    pub fn refused_both_share(&self) -> f64 {
+        100.0 * (self.refused_both[0] + self.refused_both[1]) as f64 / self.compared.max(1) as f64
+    }
+
     pub fn summary(&self) -> String {
         format!("only_adds {}: {} chats, {} comparisons (3 pack selections, file path and web round), compared message by \
-                 message with tr/en/tr+en: file path {:?} web round {:?} (at least {:?}), {} of {} x 3 with a transcript, {} changed by the rule, \
+                 message with tr/en/tr+en: file path {:?} web round {:?} (at least {:?}), refused or failed on both sides (nothing \
+                 compared): file path {} web round {} = {:.1} % of the comparisons (up to 10 % of the chats of a path pass), \
+                 {} of {} x 3 with a transcript, {} changed by the rule, \
                  {} control chats, {} rounds sent only with the rule, {} refused only with it, {} not aligned, excluded {:?}, \
                  {} findings, {:.1} s", self.name, self.chats, self.compared, self.pairs[0], self.pairs[1], self.least_pairs(),
+                self.refused_both[0], self.refused_both[1], self.refused_both_share(),
                 self.transcripts, self.spoken, self.changed, self.controls,
                 self.sent_after_refusal, self.refused_with, self.unaligned, self.excluded, self.findings.len(), self.secs)
     }
@@ -1117,13 +1414,9 @@ impl Report {
         groups.iter().map(|(g, n)| format!("{n} x {g}")).collect::<Vec<_>>().join(", ")
     }
 
-    /// One short line per finding (at most sixty): for seeing the classes of many findings at once
+    /// One short line per finding (at most a hundred and twenty): for seeing the classes of many findings at once
     pub fn lines(&self) -> String {
-        let bits = |v: &[bool]| v.iter().map(|x| if *x { '1' } else { '.' }).collect::<String>();
-        self.findings.iter().take(60).map(|f| format!("  - {} / {} / {} / {}{:?} {:?} in message {} {:?}: {:?} -> {:?} (under a cleared-number label with the rule off {}, readable with it on {})",
-                                                       f.kind, f.path, f.pack, f.class, f.opened, f.token, f.msg + 1, f.input.iter().collect::<String>(),
-                                                       f.before, f.out, bits(&f.off_cleared), bits(&f.on_readable)))
-            .collect::<Vec<_>>().join("\n")
+        self.findings.iter().take(120).map(short).collect::<Vec<_>>().join("\n")
     }
 
     /// At most ten cases: one of each kind on each path first, then chats built in different ways
@@ -1176,6 +1469,16 @@ impl Report {
     }
 }
 
+/// One short line for a finding: its mark, the message and both outputs, and per character of the message what the
+/// filters read (`c`: its own cover with the rule off was the cleared-number label; `r`: readable with the rule on; `l`:
+/// under a label with the rule on; `.`: gone)
+fn short(f: &Finding) -> String {
+    let n = f.input.len();
+    let off: String = (0..n).map(|i| if f.off_cleared[i] { 'c' } else if f.off_readable[i] { 'r' } else if f.off_label[i].is_some() { 'l' } else { '.' }).collect();
+    let on: String = (0..n).map(|i| if f.on_readable[i] { 'r' } else if f.on_label[i].is_some() { 'l' } else { '.' }).collect();
+    format!("  - {} {:?} in {:?}: {:?} -> {:?} (rule off {off}, rule on {on})", f.mark(), f.token, f.input.iter().collect::<String>(), f.before, f.out)
+}
+
 /// The comparison for one rule. `hook(true)` switches the rule off (the `*_off_for_test` function of the rule).
 /// `tamper` (the harness's own tests only) changes an output of the "on" side before it is compared.
 pub fn check<H>(name: &str, hook: H, seeds: &Seeds, tamper: Option<fn(&Case, &mut Out)>) -> Report
@@ -1192,14 +1495,14 @@ where H: Fn(bool) + Copy + Send + 'static {
     }
     let results: Vec<Vec<[Out; 2]>> = threads.into_iter().map(|t| t.join().expect("masking thread")).collect();
     let mut r = Report { name: name.to_string(), chats: all.len(), compared: 0, changed: 0, controls: 0, sent_after_refusal: 0,
-                         refused_with: 0, unaligned: 0, pairs: [[0; 3]; 2], transcripts: 0, spoken: 0, excluded: Vec::new(), left: Vec::new(),
-                         left_out: Vec::new(), findings: Vec::new(), secs: 0.0 };
-    let mut left_out = vec![0usize; seeds.except.len()];
+                         refused_with: 0, unaligned: 0, pairs: [[0; 3]; 2], refused_both: [0; 2], transcripts: 0, spoken: 0, excluded: Vec::new(),
+                         left: Vec::new(), left_sets: vec![Vec::new(); seeds.except.len()], left_out: Vec::new(), findings: Vec::new(), secs: 0.0 };
     for (ci, case) in all.iter().enumerate() {
         r.controls += !case.shape as usize;
         r.spoken += transcript_at(case).is_some() as usize;
         for (p, packs) in PACKS.iter().enumerate() {
             let pack = packs.join("+");
+            let by = Labels { pack: &pack, declared: &seeds.labels };
             let mut ons: Vec<Out> = Vec::new();
             for path in 0..2 {
                 let off = &results[2 * p][ci][path];
@@ -1211,21 +1514,23 @@ where H: Fn(bool) + Copy + Send + 'static {
                 r.changed += (*off != on) as usize;
                 r.sent_after_refusal += (!off.sent() && on.sent()) as usize;
                 r.refused_with += (off.sent() && !on.sent()) as usize;
+                r.refused_both[path] += (!off.sent() && !on.sent()) as usize;
                 let aligned = off.msgs.len() == case.msgs.len() && on.msgs.len() == case.msgs.len();
                 r.unaligned += (on.sent() && off.sent() && !aligned) as usize;
                 r.pairs[path][p] += (on.sent() && off.sent() && aligned) as usize;
                 r.transcripts += (path == 1 && on.sent() && transcript_at(case).is_some() && on.reply.contains("\"transcript\"")) as usize;
-                let mut found = judge(case, &pack, off, &on);
+                let mut found = judge_with(case, &by, off, &on);
                 if path == 1 {
-                    found.extend(sent_against_the_file_path(case, &pack, off, &on, &results[2 * p][ci][0], &ons[0]));
+                    found.extend(sent_against_the_file_path_with(case, &by, off, &on, &results[2 * p][ci][0], &ons[0]));
                 }
-                for f in found {
+                for mut f in found {
+                    f.chat = ci;
                     match seeds.except.iter().position(|e| (e.is)(case, &f)) {
                         Some(e) => {
-                            left_out[e] += 1;
-                            if left_out[e] == 1 {
+                            if r.left_sets[e].is_empty() {
                                 r.left_out.push(format!("left out for #{}: {}", seeds.except[e].issue, f.text));
                             }
+                            r.left_sets[e].push((f.mark(), format!("{}\n{}", f.text, short(&f))));
                         }
                         None => r.findings.push(f),
                     }
@@ -1234,8 +1539,8 @@ where H: Fn(bool) + Copy + Send + 'static {
             }
         }
     }
-    r.excluded = seeds.except.iter().zip(&left_out).map(|(e, n)| format!("#{}: {n} findings ({})", e.issue, e.why)).collect();
-    r.left = seeds.except.iter().zip(&left_out).map(|(e, n)| (e.issue, *n)).collect();
+    r.excluded = seeds.except.iter().zip(&r.left_sets).map(|(e, set)| format!("#{}: {} findings ({})", e.issue, set.len(), e.why)).collect();
+    r.left = seeds.except.iter().zip(&r.left_sets).map(|(e, set)| (e.issue, set.len())).collect();
     r.secs = start.elapsed().as_secs_f64();
     r
 }
@@ -1268,7 +1573,7 @@ where H: Fn(bool) + Copy + Send + 'static {
 
 /// THE line of a rule: with the rule on, nothing is readable that is masked with it off, in any message of a generated
 /// chat, on the file path and in the web round, with the packs tr, en and tr+en. The findings that a named filter leaves
-/// out are counted, and the count must be the asserted one of the issue (`count_error`).
+/// out must be exactly the asserted ones of its issue, finding by finding (`set_error`).
 pub fn only_adds<H>(name: &str, off: H, seeds: Seeds)
 where H: Fn(bool) + Copy + Send + 'static {
     assert!(every_class_has_a_turn(&seeds), "only_adds {name}: {} chats give not every class of neighbour a turn beside a shape", seeds.chats);
@@ -1277,7 +1582,7 @@ where H: Fn(bool) + Copy + Send + 'static {
     for l in &r.left_out {
         println!("{l}");
     }
-    let mut wrong: Vec<String> = r.left.iter().filter_map(|(issue, n)| count_error(*issue, name, *n)).collect();
+    let mut wrong: Vec<String> = seeds.except.iter().zip(&r.left_sets).filter_map(|(e, set)| set_error(e.issue, name, set)).collect();
     if let Err(e) = r.verdict() {
         wrong.push(e);
     }
