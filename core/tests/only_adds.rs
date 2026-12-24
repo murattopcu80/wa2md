@@ -75,13 +75,21 @@ fn plain_forms_37() {
 /// A participant's name typed without its marks (`Demiroğlu` -> `demiroglu`): the leak check of the web round reads the
 /// names by their bare letters in every text, not only in one with a combining mark (issue #63). The hook is the check
 /// as it was. The people of the generator whose names have marks: Şölen Demiroğlu, Ayşe Yılmaz, Deniz Çelik, Karakoç.
+/// The reading may clear words, it never refuses a round: no round of these chats, the control chats among them, goes
+/// out without it and is refused with it (review of round 1; the label words are in tests/spelled_names.rs).
 #[test]
 fn spelled_names_63() {
-    only_adds("spelled names (#63)", wa2md_core::tab::spelled_names_off_for_test, Seeds::new(&[
+    let seeds = Seeds::new(&[
         "demiroglu_a burada", "solen_a", "Demiroglu_a", "DEMIROGLU_A", "a_demiroglu", "demiroglu34", "34demiroglu", "xdemiroglu",
         "solen.demiroglu_a", "demiroglu.a", "demiroğlu_a", "şölen34", "celik_a", "x_celik.1", "karakoc_1", "ayse_a", "ayse34",
         "ayse.yilmaz_1", "demiroglu_{}", "{}_solen", "solen5{}", "celik.{}", "{} demiroglu_a", "karakoc{}",
-    ], NAME).chats(1500));
+    ], NAME).chats(1500);
+    let r = check("spelled names (#63)", wa2md_core::tab::spelled_names_off_for_test, &seeds, None);
+    println!("{}", r.summary());
+    assert_eq!(r.refused_with, 0, "a round that goes out without the reading is refused with it: {}", r.summary());
+    if let Err(e) = r.verdict() {
+        panic!("{e}");
+    }
 }
 
 /// Surnames as they are typed: a listed surname in lower case or one in `-oğlu` directly after a first name, and the
