@@ -450,24 +450,38 @@ fn hunks(s: &[char], out: &[char], ts: &[Token], to: &[Token]) -> Vec<[usize; 4]
     r
 }
 
-/// `s` with all places replaced; places that overlap are one, with the replacement of the longest.
-pub fn unite(s: &[char], mut all: Vec<Sub>) -> Vec<char> {
-    all.sort_by_key(|x| (x.st, std::cmp::Reverse(x.en)));
+/// The places of `all` in the order of the text; places that overlap are one, with the replacement of the longest.
+/// -> (place, the index in `all` of the one that names it). The ONE union of masks: the readers of the plain forms
+/// (`unite`) and the number rules of issue #57 (`Anonymizer::with_numbers`) both go through it, so a mask never ends
+/// inside another one.
+pub fn united(all: Vec<Sub>) -> Vec<(Sub, usize)> {
+    let mut all: Vec<(usize, Sub)> = all.into_iter().enumerate().collect();
+    all.sort_by_key(|(_, x)| (x.st, std::cmp::Reverse(x.en)));
     let numbers = |t: &[char]| t.split(|c| !uni::is_decimal(*c)).filter(|x| !x.is_empty()).count();
-    let mut one: Vec<(Sub, usize)> = Vec::new();
-    for x in all {
+    let mut one: Vec<(Sub, usize, usize)> = Vec::new();
+    for (i, x) in all {
         let n = x.en - x.st;
         match one.last_mut() {
-            Some((y, len)) if x.st < y.en || (x.st == y.st && x.en == y.en) => {
+            Some((y, len, by)) if x.st < y.en || (x.st == y.st && x.en == y.en) => {
                 y.en = y.en.max(x.en);
                 // the longer one names it; of two over the same place the one that sees fewer people (`Mehmet Yılmaz` as one)
                 if (n > *len && !x.to.is_empty()) || y.to.is_empty() || (n == *len && !x.to.is_empty() && numbers(&x.to) < numbers(&y.to)) {
-                    (y.to, *len) = (x.to, n);
+                    (y.to, *len, *by) = (x.to, n, i);
                 }
             }
-            _ => one.push((x, n)),
+            _ => one.push((x, n, i)),
         }
     }
+    one.into_iter().map(|(x, _, by)| (x, by)).collect()
+}
+
+/// `s` with all places replaced; places that overlap are one, with the replacement of the longest.
+pub fn unite(s: &[char], all: Vec<Sub>) -> Vec<char> {
+    put(s, united(all))
+}
+
+/// `s` with the places of `united` replaced
+pub fn put(s: &[char], one: Vec<(Sub, usize)>) -> Vec<char> {
     let (mut out, mut pos) = (Vec::with_capacity(s.len()), 0);
     for (x, _) in one {
         out.extend_from_slice(&s[pos..x.st]);

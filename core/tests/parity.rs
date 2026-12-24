@@ -228,7 +228,8 @@ fn the_number_rules_only_mask_numbers() {
 
 /// `now` is `was` with numbers replaced by labels: the texts between the labels of `now` stand in `was` in the same order, and
 /// what a label took the place of is that label itself or a number of five digits or more (with letters and separators; a
-/// part of it may have been a label before).
+/// part of it may have been a label before). A number takes the whole digit run it stands in, so the brackets and the
+/// plus sign of such a run can be in it.
 fn only_numbers(was: &str, now: &str) -> bool {
     const LABELS: [&str; 7] = ["[card]", "[kart]", "[iban]", "[tckn]", "[national-id]", "[number]", "[no]"];
     let (mut a, mut b) = (was, now);
@@ -251,7 +252,7 @@ fn only_numbers(was: &str, now: &str) -> bool {
         let end = if until == 0 && b.is_empty() { a.len() } else { a.find(&b[..until]).unwrap_or(0) };
         let gone = &a[..end];
         if gone.chars().filter(|c| c.is_ascii_digit()).count() < 5 || gone.chars().count() > 60
-            || !gone.chars().all(|c| c.is_ascii_alphanumeric() || " .-/[]".contains(c))
+            || !gone.chars().all(|c| c.is_ascii_alphanumeric() || " .-/[]()+".contains(c))
         {
             return false;
         }

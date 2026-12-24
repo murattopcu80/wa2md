@@ -3,12 +3,23 @@
 //! - `iban_num`: country code and length of an IBAN, in any case, with single spaces, dots or hyphens. The older rule
 //!   (`patterns::IBAN_ANY` with `iban_valid`) stays for countries that are not in `LENGTHS`.
 //! - `card_num`: 13 to 19 digits in the groups of a card, or one run of digits with the start and length of a card brand.
-//! - `Active::keyword_numbers`: the number after a card, IBAN, identity, tax or bank account word (pack fields
+//! - `Active::number_finds`: the number after a card, IBAN, identity, tax or bank account word (pack fields
 //!   `card_words`, `id_words`, `account_words`).
 //!
-//! The first two are alternatives of the chat pattern (`Anonymizer::compile`), so an address or link that starts at the same
-//! place goes first. The third runs before that pattern: it replaces the number only, and the words between the keyword and
-//! the number go through all other rules.
+//! None of them replaces text: `Active::number_finds` gives places, and `Anonymizer::with_numbers` unites them with the
+//! finds of the chat pattern, which are computed as without these rules (`plain::united`: places that overlap are one,
+//! the longest names it). So a number never ends inside a phone, a plate or a link and leaves the rest readable; with
+//! these rules everything is masked that is masked without them (tests/numbers.rs, `nothing_is_masked_less`).
+//!
+//! A number takes the whole digit run it stands in, as the leak check of the web path reads a run (`LeakRx::digits` in
+//! crate::tab: digits with spaces, dots, hyphens, slashes, brackets and line breaks between them), also on into the
+//! next line of the message (`carry`): without the label that check masked the run as a whole, so a piece of it left
+//! next to the label would be readable only because of the label. For the same reason a number at the start of a line
+//! is left to the older rules when the line above ends in a readable digit (`digit_above`).
+//!
+//! Three rules know an IBAN, and the union decides between them: `iban` of the pack (its own country, check sum not
+//! computed), `IBAN_ANY` with `iban_valid` (any country, the check sum must fit), `iban_num` here (the length of the
+//! country, any writing, no check sum). All three give the same label.
 
 use super::anonymizer::iban_valid;
 use super::patterns::{Active, IBAN_ANY};
@@ -86,10 +97,8 @@ fn card_num() -> String {
 }
 
 pub struct Numbers {
-    /// alternatives of the chat pattern
-    pub iban: String,
-    pub card: String,
     iban_rx: Rx,
+    card_rx: Rx,
     iban_any: Rx,
     /// the keywords; the group that matched is one of `KINDS`
     word: Rx,
@@ -138,46 +147,111 @@ impl Numbers {
         for v in [iban, card, id, id] {
             value.push(Rx::new(&fill(&format!("{gap}(?P<v>{v})"), &parts))?);
         }
-        let iban = iban_num();
-        Ok(Numbers { iban_rx: Rx::new(&iban)?, iban_any: Rx::new(IBAN_ANY)?, iban, card: card_num(), word: Rx::new(&word)?, value })
+        Ok(Numbers { iban_rx: Rx::new(&iban_num())?, card_rx: Rx::new(&card_num())?, iban_any: Rx::new(IBAN_ANY)?, word: Rx::new(&word)?, value })
     }
 }
 
+/// A number that these rules found: start, end and the key of its label (one of `KINDS`)
+pub type Find = (usize, usize, &'static str);
+
+/// Does the leak check of the web path read this character as part of a digit run (`LeakRx::digits` in crate::tab)?
+pub fn joins(c: char) -> bool {
+    uni::is_space(c) || matches!(c, '(' | ')' | '.' | '-' | '/')
+}
+
 impl Active {
-    /// The text with every number after its keyword replaced, and the kind (label key) of each. `above` is the text above it
-    /// in the same message: a keyword at its end names the number at the start of this one.
-    pub fn keyword_numbers(&self, s: &[char], above: &[char]) -> (Vec<char>, Vec<&'static str>) {
-        let (mut out, mut kinds, mut pos) = (Vec::with_capacity(s.len()), Vec::new(), 0);
+    /// The numbers of a text: the IBANs, the cards and the numbers after a keyword, each with the whole digit run it
+    /// stands in. Nothing is replaced here. `above` is the text above it in the same message (a keyword at its end
+    /// names the number at the start of this one), `carry` the kind of the number that reached the end of that text (it
+    /// goes on at the start of this one), `digit_above`: what is shown of the text above ends in a digit. `taken[i]`:
+    /// character i is masked by another rule or stands in a label; a run ends there.
+    /// -> (the finds, the kind of the number that reaches the end of this text)
+    pub fn number_finds(&self, s: &[char], above: &[char], carry: Option<&'static str>, digit_above: bool, taken: &[bool])
+        -> (Vec<Find>, Option<&'static str>)
+    {
         let n = &self.numbers;
-        if on() && s.iter().filter(|c| uni::is_decimal(**c)).take(5).count() == 5 {
+        let mut finds: Vec<Find> = Vec::new();
+        if !on() {
+            return (finds, None);
+        }
+        let digit = |i: usize| !taken[i] && uni::is_decimal(s[i]);
+        let join = |i: usize| !taken[i] && joins(s[i]);
+        if let (Some(k), Some(i)) = (carry, s.iter().position(|c| !joins(*c))) {
+            if digit(i) {
+                finds.push((i, i + 1, k));
+            }
+        }
+        if s.iter().filter(|c| uni::is_decimal(**c)).take(5).count() == 5 {
+            finds.extend(n.iban_rx.find_iter(s).iter().map(|m| (m.start(), m.end(), KINDS[0])));
+            finds.extend(n.card_rx.find_iter(s).iter().map(|m| (m.start(), m.end(), KINDS[1])));
             let blank = |c: &[char]| !c.iter().any(|x| uni::is_alnum(*x));
-            let mut finds = Vec::new();
             if let Some(k) = n.word.find_iter(above).iter().filter(|m| blank(&above[m.end()..])).find_map(|m| n.kind(m)) {
-                finds.extend(self.value_after(k, s, 0).filter(|v| blank(&s[..v.0])).map(|v| (k, v)));
+                finds.extend(self.value_after(k, s, 0).filter(|v| blank(&s[..v.0])).map(|v| (v.0, v.1, KINDS[k])));
             }
             for m in n.word.find_iter(s) {
                 if let Some(k) = n.kind(&m) {
-                    finds.extend(self.value_after(k, s, m.end()).map(|v| (k, v)));
+                    finds.extend(self.value_after(k, s, m.end()).map(|v| (v.0, v.1, KINDS[k])));
                 }
-            }
-            for (k, (a, b)) in finds {
-                if a < pos {
-                    continue;
-                }
-                out.extend_from_slice(&s[pos..a]);
-                out.extend(self.p.labels.mask(KINDS[k]).chars());
-                kinds.push(KINDS[k]);
-                pos = b;
             }
         }
-        out.extend_from_slice(&s[pos..]);
-        (out, kinds)
+        finds.retain(|f| f.0 < f.1 && f.1 <= s.len());
+        for f in finds.iter_mut() {
+            // to the right: separators and the digits after them, as often as there are any
+            if uni::is_decimal(s[f.1 - 1]) {
+                let mut end = f.1;
+                loop {
+                    let mut k = end;
+                    while k < s.len() && join(k) {
+                        k += 1;
+                    }
+                    if k == s.len() || !digit(k) {
+                        break;
+                    }
+                    while k < s.len() && digit(k) {
+                        k += 1;
+                    }
+                    end = k;
+                }
+                f.1 = end;
+            }
+            // to the left, with the plus sign of a country code
+            if uni::is_decimal(s[f.0]) {
+                let mut start = f.0;
+                loop {
+                    let mut k = start;
+                    while k > 0 && join(k - 1) {
+                        k -= 1;
+                    }
+                    if k == 0 || !digit(k - 1) {
+                        break;
+                    }
+                    while k > 0 && digit(k - 1) {
+                        k -= 1;
+                    }
+                    start = k;
+                }
+                if start > 0 && s[start - 1] == '+' && !taken[start - 1] {
+                    start -= 1;
+                }
+                f.0 = start;
+            }
+        }
+        if digit_above {
+            // the check reads the digits above and this number as one run and masks both; a label here would end that
+            finds.retain(|f| !(uni::is_decimal(s[f.0]) && s[..f.0].iter().all(|c| joins(*c))));
+        }
+        let open = finds.iter().find(|f| uni::is_decimal(s[f.1 - 1]) && s[f.1..].iter().all(|c| joins(*c))).map(|f| f.2);
+        (finds, open)
     }
 
     /// The number of this kind that follows at `from`. What the chat pattern masks as a whole IBAN or phone is left to it.
     fn value_after(&self, k: usize, s: &[char], from: usize) -> Option<(usize, usize)> {
         let n = &self.numbers;
         let (a, b) = n.value[k].match_at(s, from).and_then(|v| n.value[k].named(&v, "v"))?;
+        // an IBAN without its country code has 13 characters or more: a plate or a short number after the word is none
+        if k == 0 && s[a..b].iter().filter(|c| uni::is_alnum(**c)).count() < 13 {
+            return None;
+        }
         let whole = n.iban_rx.match_at(s, a).is_some() || self.iban_rx.match_at(s, a).is_some()
             || n.iban_any.match_at(s, a).map_or(false, |x| iban_valid(self, &st(&s[x.start()..x.end()])))
             || self.phone_rx.match_at(s, a).map_or(false, |x| x.end() >= b);

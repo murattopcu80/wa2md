@@ -66,6 +66,10 @@ pub struct Anonymizer {
     pend: u8,
     /// the text above in the same message (a message is masked line by line): a keyword at its end names a number below it
     above: Vec<char>,
+    /// the kind of the number that reached the end of that text: it goes on at the start of the next one (numbers.rs)
+    carry: Option<&'static str>,
+    /// what is shown of the text above ends in a digit
+    digit_above: bool,
     secrets: Sink,
     cand: HashMap<usize, u32>,
     own: HashMap<usize, HashSet<String>>,
@@ -296,7 +300,7 @@ impl Anonymizer {
             labels: IndexMap::new(), found: IndexMap::new(), found_cap: IndexMap::new(), ctx_labels: IndexMap::new(),
             label_counts: HashMap::new(), origin: HashMap::new(), by_key: HashMap::new(), people: HashSet::new(),
             single: HashSet::new(), media: IndexMap::new(), stats: IndexMap::new(), review: IndexMap::new(),
-            counting: false, cur: None, pend: 0, above: Vec::new(), secrets: BTreeSet::new(), cand: HashMap::new(), own: HashMap::new(),
+            counting: false, cur: None, pend: 0, above: Vec::new(), carry: None, digit_above: false, secrets: BTreeSet::new(), cand: HashMap::new(), own: HashMap::new(),
             cand_code: HashSet::new(), route_keys: HashSet::new(), mstart: HashSet::new(), compiled: false,
             lazy: HashSet::new(), quiet: HashSet::new(), pkeys: HashSet::new(), capk: HashSet::new(), title_only: HashSet::new(),
             capparts: HashMap::new(), contact_keys: HashSet::new(), adctx: HashMap::new(), sigs: HashMap::new(),
@@ -607,10 +611,6 @@ impl Anonymizer {
         let names = sorted_len_desc(names.iter().map(|x| nfc(x)).filter(|n| !strip(n).is_empty()).collect());
         let mut alts = vec![format!("(?P<wame>{WAME})"), format!("(?P<social>{})", social()), format!("(?P<iban>{})", a.iban),
                             format!("(?P<ibanx>{IBAN_ANY})"), format!("(?P<email>{EMAIL})")];
-        if numbers::on() {
-            alts.insert(3, format!("(?P<ibann>{})", a.numbers.iban));       // before the IBAN whose check sum must fit
-            alts.push(format!("(?P<card>{})", a.numbers.card));
-        }
         // py set order
         let cats = sorted_len_desc(forms.iter().map(|f| {
             f.iter().enumerate().map(|(i, p)| format!("{}{}", a.name_regex(p, false), if i == f.len() - 1 { "" } else { r"[._\-]?" }))
@@ -991,31 +991,43 @@ impl Anonymizer {
         if hit { ls.join("\n") } else { text.to_string() }
     }
 
-    fn sub_one(&mut self, rx: &Rx, m: &M, s: &[char]) -> Vec<char> {
+    /// The replacement of one match; what is counted for it is added to `cats`
+    fn sub_one(&mut self, rx: &Rx, m: &M, s: &[char], cats: &mut Vec<String>) -> Vec<char> {
         let (out, cat) = self.mask(rx, m, s);
         if self.counting {
             if let Some(c) = cat {
                 self.bump(&c, 1);
+                cats.push(c);
             }
         }
         out
+    }
+
+    /// Take back one count
+    fn unbump(&mut self, cat: &str) {
+        if let Some(x) = self.stats.get_mut(cat) {
+            *x -= 1;
+            if *x <= 0 {
+                self.stats.shift_remove(cat);
+            }
+        }
     }
 
     fn truthy(rx: &Rx, m: &M, name: &str) -> bool {
         rx.named(m, name).map_or(false, |(a, b)| b > a)
     }
 
-    /// `_rx_sub`
-    fn rx_sub(&mut self, rx: &Rc<Rx>, s: &[char]) -> Vec<char> {
+    /// `_rx_sub` as places: what the chat pattern masks in `s`, in the order of the text, each with what was counted for
+    /// it. A match that keeps its text is no place.
+    fn rx_finds(&mut self, rx: &Rc<Rx>, s: &[char]) -> Vec<(Sub, Vec<String>)> {
         let a = self.a.clone();
+        let mut finds: Vec<(Sub, Vec<String>)> = Vec::new();
         let mut cur = match rx.search(s) {
             Some(m) => Some(m),
-            None => return s.to_vec(),
+            None => return finds,
         };
         let names: Vec<&str> = ["name", "nsfx"].into_iter().filter(|g| rx.gi(g).is_some()).collect();
         let caprx = self.caprx.clone();
-        let mut out: Vec<char> = Vec::new();
-        let mut pos = 0;
         while let Some(m0) = cur.take() {
             let mut m = m0;
             let mut mrx: &Rx = rx;
@@ -1029,7 +1041,8 @@ impl Anonymizer {
                     }
                 }
             }
-            let mut rep = self.sub_one(mrx, &m, s);
+            let mut cats = Vec::new();
+            let mut rep = self.sub_one(mrx, &m, s, &mut cats);
             let mut end = m.end();
             let gn = names.iter().find(|g| Self::truthy(mrx, &m, g)).map(|g| if *g == "name" { "nm" } else { "nn" });
             let mut p = end;
@@ -1056,7 +1069,7 @@ impl Anonymizer {
                     Some(e) => e,
                     None => break,
                 };
-                let tail = self.sub_one(rx, &ext, s);
+                let tail = self.sub_one(rx, &ext, s, &mut cats);
                 if tail[..] == s[ext.start()..ext.end()] {
                     break;
                 }
@@ -1067,13 +1080,71 @@ impl Anonymizer {
                 p = ext.start();
                 end = ext.end();
             }
-            out.extend_from_slice(&s[pos.min(m.start())..m.start()]);
-            out.extend(rep);
-            pos = end;
-            cur = if pos < s.len() { rx.search_in(s, pos, s.len()) } else { None };
+            let part = Self::truthy(mrx, &m, "ibanx") && end == m.end() && !iban_valid(&a, &mrx.text(&m, s, "ibanx"));
+            if part {
+                // no IBAN: only the phones in it were replaced (`mask`), each is a place of its own
+                let (x0, x1) = mrx.named(&m, "ibanx").unwrap_or((m.start(), m.end()));
+                for p in a.phone_rx.find_iter(&s[x0..x1]) {
+                    finds.push((Sub { st: x0 + p.start(), en: x0 + p.end(), to: cv(&a.tel) }, std::mem::take(&mut cats)));
+                }
+            } else if rep[..] != s[m.start()..end] {
+                finds.push((Sub { st: m.start(), en: end, to: rep }, cats));
+            }
+            cur = if end < s.len() { rx.search_in(s, end, s.len()) } else { None };
         }
-        out.extend_from_slice(&s[pos.min(s.len())..]);
-        out
+        finds
+    }
+
+    /// The text with the finds of the chat pattern (`rx_finds`) and the numbers of issue #57 (numbers.rs) replaced. The
+    /// pattern's finds are those of the engine without the number rules; a number that overlaps one of them is united
+    /// with it (`plain::united`: one place, named by the longest), so with the rules everything is masked that is
+    /// masked without them. A united place is counted once, for the label it got.
+    fn with_numbers(&mut self, c: &[char], found: Vec<(Sub, Vec<String>)>) -> Vec<char> {
+        let a = self.a.clone();
+        let (mut subs, cats): (Vec<Sub>, Vec<Vec<String>>) = found.into_iter().unzip();
+        let own = subs.len();
+        let mut kinds: Vec<&'static str> = Vec::new();
+        if c.iter().any(|x| !numbers::joins(*x)) {
+            let mut taken = vec![false; c.len()];
+            if numbers::on() && c.iter().any(|x| uni::is_decimal(*x)) {
+                for x in &subs {
+                    taken[x.st..x.en].fill(true);
+                }
+                for (i, j, label) in plain::tokens(c, &self.label_shapes()) {
+                    if label {
+                        taken[i..j].fill(true);
+                    }
+                }
+            }
+            let (finds, carry) = a.number_finds(c, &self.above, self.carry, self.digit_above, &taken);
+            for (st, en, kind) in finds {
+                // a number over several lines: every line keeps its label, the text keeps its lines
+                let label = a.p.labels.mask(kind);
+                let lines: Vec<String> = c[st..en].split(|x| *x == '\n')
+                    .map(|l| if l.iter().any(|x| uni::is_alnum(*x)) { label.to_string() } else { l.iter().collect() }).collect();
+                subs.push(Sub { st, en, to: cv(&lines.join("\n")) });
+                kinds.push(kind);
+            }
+            self.above = c.to_vec();
+            self.carry = carry;
+        }
+        let one = plain::united(subs);
+        if self.counting && !kinds.is_empty() {
+            let named: HashSet<usize> = one.iter().map(|(_, by)| *by).collect();
+            for (i, cs) in cats.iter().enumerate() {
+                if !named.contains(&i) {
+                    for cat in cs {
+                        self.unbump(cat);
+                    }
+                }
+            }
+            for i in own..own + kinds.len() {
+                if named.contains(&i) {
+                    self.bump(kinds[i - own], 1);
+                }
+            }
+        }
+        plain::put(c, one)
     }
 
     /// `_web`
@@ -1168,7 +1239,7 @@ impl Anonymizer {
         if t("social") {
             return (cv(&format!("{}{}", rx.text(m, s, "sp"), l.mask("user"))), some("username"));
         }
-        if t("iban") || t("ibann") {
+        if t("iban") {
             return (cv(l.mask("iban")), some("iban"));
         }
         if t("ibanx") {
@@ -1186,9 +1257,6 @@ impl Anonymizer {
         }
         if t("email") {
             return (cv(l.mask("email")), some("email"));
-        }
-        if t("card") {
-            return (cv(l.mask("card")), some("card"));
         }
         if t("cat") {
             let (cs, ce) = rx.named(m, "cat").unwrap();
@@ -1392,11 +1460,8 @@ impl Anonymizer {
             };
             if n > 0 {
                 self.bump(&cat, n);
-            } else if let Some(x) = self.stats.get_mut(&cat) {
-                *x += n;
-                if *x <= 0 {
-                    self.stats.shift_remove(&cat);
-                }
+            } else {
+                self.unbump(&cat);
             }
         }
     }
@@ -1438,9 +1503,9 @@ impl Anonymizer {
                     if !(self.by_key.contains_key(&k) || self.a.lists.g.contains(&k) || self.a.lists.f.contains(&k)) {
                         continue;
                     }
-                    let (pend, cur, above) = (self.pend, self.cur, std::mem::take(&mut self.above));
+                    let (pend, cur, above, carry, digit) = (self.pend, self.cur, std::mem::take(&mut self.above), self.carry, self.digit_above);
                     let masked = cv(&self.text_as(&one, None, title, false, false));
-                    (self.pend, self.cur, self.above) = (pend, cur, above);
+                    (self.pend, self.cur, self.above, self.carry, self.digit_above) = (pend, cur, above, carry, digit);
                     out.extend(plain::subs(&p.c[x..y], &masked, shapes).into_iter().map(|d| Sub { st: x + d.st, en: x + d.en, to: d.to }));
                 }
             }
@@ -1456,6 +1521,7 @@ impl Anonymizer {
             self.cur = m;
             self.pend = 0;
             self.above.clear();
+            (self.carry, self.digit_above) = (None, false);
         }
         let cand: u32 = m.and_then(|i| self.cand.get(&i).copied()).unwrap_or(0);
         let mut out: Vec<String> = Vec::new();
@@ -1583,18 +1649,10 @@ impl Anonymizer {
                 self.bump("username", n);
             }
         }
-        // the numbers a keyword names (issue #57) before the pattern of the chat, which sees the rest of the line
+        // the pattern of the chat as without the number rules of issue #57, then its finds and theirs united
         let c = cv(&joined);
-        let (named, kinds) = a.keyword_numbers(&c, &self.above);
-        if c.iter().any(|x| !uni::is_space(*x)) {
-            self.above = c;
-        }
-        if self.counting {
-            for k in kinds {
-                self.bump(k, 1);
-            }
-        }
-        let masked = st(&self.rx_sub(&rx, &named));
+        let found = self.rx_finds(&rx, &c);
+        let masked = st(&self.with_numbers(&c, found));
         let mut res = self.ctx(&masked, Some(&joined));
         if (res.contains(a.person_word.as_str()) || res.contains(a.firma.as_str()) || res.contains(self.code.as_str()))
             && a.k.url_q.has_s(&res)
@@ -1603,6 +1661,9 @@ impl Anonymizer {
             res = st(&self.url_rx.sub(&c, |mm| self.url_rest(mm, &c)));
         }
         self.counting = false;
+        if let Some(last) = res.chars().rev().find(|x| !numbers::joins(*x)) {
+            self.digit_above = uni::is_decimal(last);
+        }
         res
     }
 
