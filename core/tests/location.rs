@@ -201,11 +201,13 @@ fn a_number_on_the_line_beside_a_location_is_cleared_in_a_tab_round() {
         assert_eq!(out, [label, number]);
         let out = round_parts(lang, "123 45\n12.345678, 65.432109");
         assert_eq!(out, [number, label]);
-        // The check cannot tell the number of a label from a typed one ('Person 5550147'), so it reads both as digits, as it
-        // does without the rule beside coordinates: the label of a person loses its number here.
-        let me = if lang == "tr" { "Kişi" } else { "Person" };
+        // The number of a label that the engine gave in this round is no digit of the chat (issue #62, review round 1:
+        // `engine_number` in src/tab.rs): the label of a person keeps it. A typed one ('Person 5550147') is cleared, see
+        // `a_tab_round_with_a_location_shows_no_digit_it_masked_before`.
+        let me = if lang == "tr" { "Kişi " } else { "Person " };
         let out = round_parts(lang, "Naime Xandor\nhttps://maps.google.com/?q=12.345678,65.432109");
-        assert_eq!(out, [format!("{me} {number}"), label.to_string()]);
+        let n = out[0].strip_prefix(me).unwrap_or("");
+        assert!(!n.is_empty() && n.chars().all(|c| c.is_ascii_digit()) && out[1] == label, "{lang}: {out:?}");
     }
 }
 

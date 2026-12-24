@@ -8,6 +8,7 @@
 //! its `?` or `&` stays between them (issue #47).
 
 use super::patterns::Active;
+use crate::packs::Pack;
 use crate::plain::{self, Change, LabelShapes};
 use crate::uni;
 
@@ -124,11 +125,26 @@ fn carried(changes: &[Change], a: usize, b: usize, len: usize, masked_len: usize
 
 /// Is the first character of `text` that does not stand inside a number a digit? None without such a character. Inside a
 /// number stand the characters of a digit run of the tab round's leak check (`crate::tab`, `LeakRx::digits`), dashes and
-/// what shows nothing.
-fn digit_first<'a>(mut text: impl Iterator<Item = &'a char>) -> Option<bool> {
+/// what shows nothing. With each character comes whether it stands in a label that the leak check reads as digits
+/// (`digit_labels`): such a character is a digit here too.
+fn digit_first<'a>(mut text: impl Iterator<Item = (&'a char, &'a bool)>) -> Option<bool> {
     let inside = |x: char| uni::is_space(x) || "().-/\u{ff08}\u{ff09}\u{ff0d}\u{ff0e}\u{ff0f}".contains(x)
         || ('\u{2010}'..='\u{2015}').contains(&x) || plain::is_hidden(x) || plain::is_mark(x);
-    text.find(|x| !inside(**x)).map(|x| uni::is_decimal(*x))
+    text.find(|(x, _)| !inside(**x)).map(|(x, label)| *label || uni::is_decimal(*x))
+}
+
+/// `label[i]`: character i of the masked text `m` stands in a label that the leak check of the tab round reads as digits
+/// (`crate::tab::digit_labels`, the one list of those labels). Digits brought next to such a label would be cleared there
+/// as the rest of its number, so a cut treats the label as the number it stands for.
+fn digit_labels(m: &[char], p: &Pack) -> Vec<bool> {
+    let marks: Vec<Vec<char>> = crate::tab::digit_labels(p).iter().map(|l| l.chars().collect()).collect();
+    let mut label = vec![false; m.len()];
+    for i in 0..m.len() {
+        if let Some(l) = marks.iter().find(|l| m[i] == l[0] && m[i..].starts_with(l.as_slice())) {
+            label[i..i + l.len()].fill(true);
+        }
+    }
+    label
 }
 
 /// Does a label start in `a..=b` and go on behind `b`? In the output of a run that is a mask that went on behind a value,
@@ -192,9 +208,11 @@ impl Active {
         let cuts: Vec<_> = cuts.into_iter().filter_map(|(a, b)| place(a, b)).collect();
         // does a number go on behind each cut, in the text without the later cuts? From right to left, so that every
         // character is looked at once however many cuts there are
+        let label = if cuts.is_empty() { Vec::new() } else { digit_labels(&m, &self.p) };
+        let read = |a: usize, b: usize| m[a..b].iter().zip(&label[a..b]);
         let (mut after, mut next, mut end) = (vec![false; cuts.len()], false, m.len());
         for (n, &(_, _, (from, to))) in cuts.iter().enumerate().rev() {
-            next = digit_first(m[to.min(end)..end].iter()).unwrap_or(next);
+            next = digit_first(read(to.min(end), end)).unwrap_or(next);
             after[n] = next;
             end = from;
         }
@@ -203,13 +221,13 @@ impl Active {
         for (&(a, b, (from, to)), after) in cuts.iter().zip(after) {
             let kept = &m[pos..from.max(pos)];
             out.extend(kept);
-            before = digit_first(kept.iter().rev()).unwrap_or(before);
+            before = digit_first(read(pos, from.max(pos)).rev()).unwrap_or(before);
             pos = to.max(pos);
             // a removal that would bring two numbers together leaves its `?` or `&` between them (issue #47)
             if before && after {
                 let sign = &m[from..(from + 1).min(m.len())];
                 out.extend(sign);
-                before = digit_first(sign.iter()).unwrap_or(before);
+                before = digit_first(read(from, (from + 1).min(m.len()))).unwrap_or(before);
             }
             gone.extend(changes[changes.partition_point(|x| x.st < a)..].iter().take_while(|x| x.en <= b).filter(|x| x.en > x.st)
                 .map(|x| m[x.to_st..x.to_en].to_vec()));

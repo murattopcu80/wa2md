@@ -194,7 +194,8 @@ fn the_number_of_a_label_the_engine_wrote_stays_beside_a_phone() {
 fn a_typed_number_behind_the_label_word_is_cleared_beside_a_phone() {
     let mut cases: Vec<(Option<&str>, String)> = Vec::new();
     for word in ["Kişi ", "Person ", "Kişi-", "Person-"] {
-        for n in ["5550147", "555014", "99", "07", "0"] {
+        // (`3` and `1` are numbers the engine gives in this chat of five; typed, they are numbers of the chat)
+        for n in ["5550147", "555014", "99", "07", "0", "3", "1"] {
             cases.push((None, format!("{word}{n} 0532 111 22 33")));
             cases.push((None, format!("{word}{n}\n07700 900123")));
         }
