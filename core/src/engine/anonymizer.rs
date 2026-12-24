@@ -1,7 +1,7 @@
 //! `class Anonymizer` of wa2md.py: construction (people, first scan, patterns), learning, masking (`text`, `sender`,
 //! `media_name`). Message identity (`id(m)`) is the message index; texts without a message use the key `S(text)`.
 
-use super::extra::{self, Entry, Firms};
+use super::extra::{self, Entry};
 use super::names::{Dec, Lm, TITLE_BARE};
 use super::patterns::*;
 use super::rx::{Rx, M};
@@ -101,8 +101,13 @@ pub struct Anonymizer {
     readers: Vec<Reader>,
     /// the labels made for people that only a reader knows, by the key of the name
     reader_labels: HashMap<String, String>,
-    /// the `company:` entries of `extra` (crate::engine::extra): found and masked beside the names of people
-    firms: Option<Firms>,
+    /// the names of the `company:` entries of `extra` (crate::engine::extra): a reader of their own finds them
+    companies: Vec<String>,
+    /// in the reader of the company names: the person labels that stand for a company, and the keys of the whole names
+    firm_labels: HashSet<String>,
+    firm_keys: HashSet<String>,
+    /// the labels of the participants and of the person entries: a name of theirs stays theirs beside a company name
+    entry_people: HashSet<String>,
 }
 
 struct Seed {
@@ -116,9 +121,13 @@ struct Seed {
 /// The language packs of a plain form and its dominant language
 pub type ReaderPacks = (Form, Rc<Active>, Option<String>);
 
-/// The chat in one of its plain forms (crate::plain, issue #37): a second engine that sees the text as a person reads it
+/// The chat in one of its plain forms (crate::plain, issue #37): a second engine that sees the text as a person reads it.
+/// The reader of the company names (issue #11, `firm`) is a second engine too: in it every `company:` entry is a person,
+/// so the person rules find the name; its label for that person is the company label here. It reads the chat as it is
+/// (`form` None) and in each plain form.
 struct Reader {
-    form: Form,
+    form: Option<Form>,
+    firm: bool,
     an: Box<Anonymizer>,
     /// its person labels -> the labels of the engine it belongs to
     labels: HashMap<String, String>,
@@ -137,6 +146,11 @@ pub fn plain_forms_off_for_test(off: bool) {
 /// A name or text as `form` reads it (the text itself when it has no such form)
 fn read(s: &str, form: Form) -> String {
     plain::reading(&cv(s), form).map_or_else(|| s.to_string(), |p| st(&p.c))
+}
+
+/// A message as a reader gets it
+fn read_msg_as(m: &Msg, form: Option<Form>) -> Msg {
+    form.map_or_else(|| m.clone(), |f| read_msg(m, f))
 }
 
 pub fn read_msg(m: &Msg, form: Form) -> Msg {
@@ -237,23 +251,33 @@ impl Anonymizer {
     pub fn new(a: Rc<Active>, dom: Option<String>, args: AnonArgs, readers: Vec<ReaderPacks>) -> Result<Anonymizer, String> {
         // kept because a text that comes later without its message (a file name, a quote) can have a plain form too
         let seed = Seed { msgs: args.msgs.to_vec(), extra: args.extra.clone(), group: args.group, packs: readers };
-        let mut z = Anonymizer::as_is(a, dom, args)?;
+        let mut z = Anonymizer::as_is(a, dom, args, false)?;
         let forms: Vec<Form> = seed.packs.iter().map(|x| x.0).collect();
         z.seed = Some(seed);
+        if !z.companies.is_empty() {
+            z.add_reader(None, true)?;
+        }
         for f in forms {
-            z.add_reader(f)?;
+            z.add_readers(f)?;
         }
         Ok(z)
     }
 
-    fn add_reader(&mut self, form: Form) -> Result<(), String> {
+    /// The readers of a plain form: the chat in that form, and the same with the company names as people
+    fn add_readers(&mut self, form: Form) -> Result<(), String> {
+        self.add_reader(Some(form), false)?;
+        if self.companies.is_empty() { Ok(()) } else { self.add_reader(Some(form), true) }
+    }
+
+    fn add_reader(&mut self, form: Option<Form>, firm: bool) -> Result<(), String> {
         let seed = self.seed.as_ref().ok_or("a reader has no reader")?;
-        let mut msgs: Vec<Msg> = seed.msgs.iter().map(|m| read_msg(m, form)).collect();
-        let extra: Vec<String> = seed.extra.iter().map(|x| read(x, form)).collect();
+        let rd = |s: &str| form.map_or_else(|| s.to_string(), |f| read(s, f));
+        let mut msgs: Vec<Msg> = seed.msgs.iter().map(|m| read_msg_as(m, form)).collect();
+        let extra: Vec<String> = seed.extra.iter().map(|x| rd(x.as_str())).collect();
         let names: Vec<(String, String)> = self.labels.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
         // `Bare`: only the words with a mark lose it in a text; a name is known by its letters alone as well, so the reader
         // meets every sender once more under that name (a message without a text)
-        if form == Form::Bare {
+        if form == Some(Form::Bare) {
             for (real, _) in &names {
                 let b = plain::bare_name(real);
                 if b != *real {
@@ -261,16 +285,17 @@ impl Anonymizer {
                 }
             }
         }
-        let chat = read(&self.chat, form);
-        let (a, dom) = seed.packs.iter().find(|x| x.0 == form).map_or((self.a.clone(), self.dom.clone()), |x| (x.1.clone(), x.2.clone()));
+        let chat = rd(self.chat.as_str());
+        let (a, dom) = seed.packs.iter().find(|x| Some(x.0) == form).map_or((self.a.clone(), self.dom.clone()), |x| (x.1.clone(), x.2.clone()));
         let mut an = Anonymizer::as_is(a, dom, AnonArgs { chat: &chat, msgs: &msgs, chat_no: String::new(),
-            code: Some(self.code.clone()), extra, group: seed.group })?;
+            code: Some(self.code.clone()), extra, group: seed.group }, firm)?;
         for (id, ps) in &self.extra_msgs {
-            an.register_msg(*id, &read_msg(&Msg { sender: None, parts: Some(ps.to_vec()), lines: None, system: false }, form));
+            an.register_msg(*id, &read_msg_as(&Msg { sender: None, parts: Some(ps.to_vec()), lines: None, system: false }, form));
         }
         let mut labels = HashMap::new();
         // a name that reads the same in both comes before one that only its plain form gives, and that before the bare one
-        let ways: [fn(&str, Form) -> String; 3] = [|s, _| s.to_string(), |s, f| join_ws(&read(s, f)), |s, _| join_ws(&plain::bare_name(s))];
+        let ways: [fn(&str, Option<Form>) -> String; 3] = [|s, _| s.to_string(),
+            |s, f| f.map_or_else(|| s.to_string(), |f| join_ws(&read(s, f))), |s, _| join_ws(&plain::bare_name(s))];
         for way in ways {
             for (real, lab) in &names {
                 if let Some(l) = an.labels.get(&way(real, form)) {
@@ -278,12 +303,17 @@ impl Anonymizer {
                 }
             }
         }
-        self.readers.push(Reader { form, an: Box::new(an), labels });
+        // the person that a company name is in this reader has the company label here
+        for l in &an.firm_labels {
+            labels.insert(l.clone(), self.a.firma.clone());
+        }
+        self.readers.push(Reader { form, firm, an: Box::new(an), labels });
         Ok(())
     }
 
-    /// `Anonymizer.__init__` (after `select_packs`: `a` is the active pack set, `dom` the dominant language)
-    fn as_is(a: Rc<Active>, dom: Option<String>, args: AnonArgs) -> Result<Anonymizer, String> {
+    /// `Anonymizer.__init__` (after `select_packs`: `a` is the active pack set, `dom` the dominant language). `firm`: the
+    /// reader of the company names, in which each of them is a person.
+    fn as_is(a: Rc<Active>, dom: Option<String>, args: AnonArgs, firm: bool) -> Result<Anonymizer, String> {
         let msgs = args.msgs;
         let chat = nfc(args.chat);
         let code = match args.code {
@@ -304,7 +334,7 @@ impl Anonymizer {
             pre_keys: HashSet::new(), quiet_m: HashSet::new(), partof: HashMap::new(), prev_line: None,
             cat_keys: HashMap::new(), rx_t: never.clone(), rx: never, caprx: None, url_rx: Rx::new(&a.never)?,
             mparts: Vec::new(), extra_msgs: HashMap::new(), seed: None, readers: Vec::new(), reader_labels: HashMap::new(),
-            firms: None,
+            companies: Vec::new(), firm_labels: HashSet::new(), firm_keys: HashSet::new(), entry_people: HashSet::new(),
         };
         let mparts: Vec<Rc<Vec<Part>>> = msgs.iter()
             .map(|m| Rc::new(if m.has_body() { a.message_parts(m) } else { Vec::new() })).collect();
@@ -329,22 +359,33 @@ impl Anonymizer {
                 }
             }
         }
-        let mut firm_names = Vec::new();
+        let mut companies = Vec::new();
         for entry in &args.extra {
             match extra::parse(entry).map_err(|e| e.text())? {
                 Entry::Person(real) => z.person(&real, "extra_name", None),
-                Entry::Company(name) => firm_names.push(name),
+                Entry::Company(name) => companies.push(name),
             }
         }
-        if !firm_names.is_empty() {
-            // before the chat name: a company may be the other side of a one-to-one chat
-            let mut persons: HashSet<String> = z.labels.keys().map(|r| a.key(r)).collect();
-            for real in z.labels.keys() {
-                persons.extend(split_ws(&nfc(real)).iter().enumerate()
-                    .filter(|(i, t)| clen(t) >= if *i == 0 { 2 } else { 4 }).map(|(_, t)| a.key(t)));
+        // before the chat name: a company may be the other side of a one-to-one chat
+        z.entry_people = z.labels.values().cloned().collect();
+        if firm {
+            // a name that a participant or a person entry has stays that person's
+            for name in &companies {
+                let known = z.labels.contains_key(name) || z.by_key.contains_key(&a.key(name));
+                z.person(name, "extra_name", None);
+                let bare = extra::bare(&a, name);
+                if !bare.is_empty() && bare != *name {
+                    z.person(&bare, "extra_name", Some(name.as_str()));
+                }
+                if let (false, Some(lab)) = (known, z.labels.get(name).cloned()) {
+                    z.firm_labels.insert(lab);
+                    for n in [name.clone(), bare, join_ws(&a.k.clean_name.sub_lit(name, " "))] {
+                        z.firm_keys.insert(a.key(&n));
+                    }
+                }
             }
-            z.firms = Firms::build(&a, &firm_names, &persons)?;
         }
+        z.companies = companies;
         if !z.group {
             z.person(&chat, "chat_name", None);
         }
@@ -1270,7 +1311,7 @@ impl Anonymizer {
         let parts = if m.has_body() { self.a.message_parts(m) } else { Vec::new() };
         self.extra_msgs.insert(id, Rc::new(parts));
         for r in &mut self.readers {
-            r.an.register_msg(id, &read_msg(m, r.form));
+            r.an.register_msg(id, &read_msg_as(m, r.form));
         }
     }
 
@@ -1294,55 +1335,110 @@ impl Anonymizer {
         out
     }
 
-    /// The places of `c` that hold a company name of `extra`
-    fn firm_subs(&self, c: &[char]) -> Vec<Sub> {
-        self.firms.as_ref().map_or_else(Vec::new, |f| f.subs(c))
+    /// In the reader of the company names: the label in `to` when it is nothing but that of a company name (with the
+    /// apostrophe of an ending)
+    fn firm_label(&self, to: &[char]) -> Option<String> {
+        let l = &self.a.p.labels;
+        let t = st(to);
+        let rest = t.trim_end_matches(['\'', '\u{2019}']).strip_prefix(self.a.person_word.as_str())?;
+        let mut number = rest.chars();
+        number.next()?;
+        let lab = format!("{}{}{}", l.person_word, l.person_sep, number.as_str());
+        if self.firm_labels.contains(&lab) { Some(lab) } else { None }
+    }
+
+    /// In the reader of the company names: its places `found` in the text `c`, as a company entry masks them. This is
+    /// all a company entry does besides the person rules. The words of a name that the person rules mask one by one
+    /// are one place (`Kargo Lojistikten`). A dot ends the name: an ending that the person rules took after it stays in
+    /// the text (the host of a link), and an apostrophe without its ending goes. A place of sector, legal and everyday
+    /// words alone is none (crate::engine::extra::alone): the only thing that a person entry masks and this does not.
+    fn firm_places(&self, c: &[char], found: Vec<Sub>) -> Vec<Sub> {
+        let mut out: Vec<Sub> = Vec::with_capacity(found.len());
+        for x in found {
+            let lab = self.firm_label(&x.to);
+            if let (Some(y), Some(l)) = (out.last_mut(), lab.as_ref()) {
+                if y.en <= x.st && c[y.en..x.st].iter().all(|ch| *ch == ' ' || *ch == '\t') && self.firm_label(&y.to).as_ref() == Some(l) {
+                    y.en = x.en;
+                    y.to = x.to;
+                    continue;
+                }
+            }
+            out.push(x);
+        }
+        for x in out.iter_mut() {
+            let ending = x.to.last().is_some_and(|ch| *ch == '\'' || *ch == '\u{2019}');
+            if !ending || self.firm_label(&x.to).is_none() {
+                continue;
+            }
+            if x.en > x.st + 1 && c[x.en - 1] == '.' {
+                x.en -= 1;
+                x.to.pop();
+            } else if !c.get(x.en).is_some_and(|ch| uni::is_alnum(*ch)) {
+                x.to.pop();
+            }
+        }
+        out.retain(|x| self.firm_label(&x.to).is_none() || !extra::alone(&self.a, &st(&c[x.st..x.en]), &self.firm_keys));
+        out
+    }
+
+    /// Is the replacement `to` the label of a participant or of a person entry?
+    fn entry_label(&self, to: &[char], shapes: &LabelShapes) -> bool {
+        plain::tokens(to, shapes).into_iter().any(|(i, j, label)| label && self.entry_people.contains(&st(&to[i..j]).replace('-', " ")))
     }
 
     /// The masks of `Anonymizer.text`. In a chat with characters that hide what a person reads (crate::plain, issue #37) the readers mask
     /// the text too, and every place that the engine or one of them masks is masked; the rest of the text keeps its
     /// characters. The engine itself never sees the plain forms, so nothing it masks depends on them. The company names
-    /// of `extra` (issue #11) are places of their own, united with these in the same way.
+    /// of `extra` (issue #11) are found by readers too (`Reader`), and their places are united with these in the same way.
     fn masked(&mut self, s: &str, m: Option<usize>, title: bool, cred: bool, count: bool) -> String {
         let res = self.text_as(s, m, title, cred, count);
         let read = self.seed.is_some() && !PLAIN_OFF.with(|x| x.get());
         if read && !s.is_ascii() {
             for f in plain::FORMS {
-                if self.readers.iter().all(|r| r.form != f) && plain::plain_str(s, f).is_some() && self.add_reader(f).is_err() {
+                if self.readers.iter().all(|r| r.form != Some(f)) && plain::plain_str(s, f).is_some() && self.add_readers(f).is_err() {
                     // no engine for the plain form: nothing of the text is shown
                     return self.a.unknown.clone();
                 }
             }
         }
-        let c = cv(s);
-        let firms = self.firm_subs(&c);
-        if firms.is_empty() && (!read || self.readers.is_empty()) {
+        // the plain forms can be off (the frozen corpus); the reader of the company names reads the chat as it is
+        if self.readers.iter().all(|r| r.form.is_some() && !read) {
             return res;
         }
         let shapes = self.label_shapes();
+        let c = cv(s);
         let own = plain::subs(&c, &cv(&res), &shapes);
-        let named = !firms.is_empty();
+        let named = !self.companies.is_empty();
         // next to a company name the engine's places stay apart: joined, a longer company name would take the label of
         // a person beside it
         let mut all = if named { own } else { plain::neighbours(&c, own) };
         let own = all.len();
-        for x in firms {
-            if count && !all.iter().any(|o| o.st < x.en && x.st < o.en) {
-                self.bump("company", 1);
-            }
-            all.push(x);
-        }
-        let mut readers = if read { std::mem::take(&mut self.readers) } else { Vec::new() };
+        let mut readers = std::mem::take(&mut self.readers);
         for r in &mut readers {
-            let p = plain::reading(&c, r.form).unwrap_or_else(|| Plain { c: c.clone(), at: (0..c.len()).collect() });
+            if r.form.is_some() && !read {
+                continue;
+            }
+            let p = r.form.and_then(|f| plain::reading(&c, f)).unwrap_or_else(|| Plain { c: c.clone(), at: (0..c.len()).collect() });
             let out = cv(&r.an.text_as(&st(&p.c), m, title, cred, false));
             let mut found: Vec<Sub> = plain::subs(&p.c, &out, &shapes);
-            found.extend(r.an.firm_subs(&p.c));
-            found.extend(r.an.glued(&c, &p, title, &found, &shapes));
+            if r.form.is_some() {
+                found.extend(r.an.glued(&c, &p, title, &found, &shapes));
+            }
             found.sort_by_key(|x| (x.st, x.en));
+            if r.firm {
+                found = r.an.firm_places(&p.c, found);
+            }
             let mut mine = Vec::with_capacity(found.len());
             for x in found {
                 let (a, b) = plain::origin(&c, &p, x.st, x.en);
+                if r.firm {
+                    // what the engine masks itself needs no second label; a name of a participant or of a person entry
+                    // stays theirs, any other place of a company name gets the company label
+                    let firm = r.an.firm_label(&x.to).is_some();
+                    if all[..own].iter().any(|o| o.st <= a && b <= o.en && (!firm || self.entry_label(&o.to, &shapes))) {
+                        continue;
+                    }
+                }
                 let to = self.own_labels(r, &x.to, &shapes);
                 if count && a < b && !all.iter().any(|o| o.st < b && a < o.en) {
                     self.count_label(&to, &shapes, 1);
@@ -1351,9 +1447,7 @@ impl Anonymizer {
             }
             all.extend(plain::neighbours(&c, mine));
         }
-        if read {
-            self.readers = readers;
-        }
+        self.readers = readers;
         if all.len() == own {
             return res;
         }
@@ -1464,15 +1558,13 @@ impl Anonymizer {
                     }
                     let one = st(&p.c[x..y]);
                     let k = self.a.key(&one);
-                    let firms = self.firm_subs(&p.c[x..y]);
-                    if !(self.by_key.contains_key(&k) || self.a.lists.g.contains(&k) || self.a.lists.f.contains(&k) || !firms.is_empty()) {
+                    if !(self.by_key.contains_key(&k) || self.a.lists.g.contains(&k) || self.a.lists.f.contains(&k)) {
                         continue;
                     }
                     let (pend, cur) = (self.pend, self.cur);
                     let masked = cv(&self.text_as(&one, None, title, false, false));
                     (self.pend, self.cur) = (pend, cur);
-                    out.extend(plain::subs(&p.c[x..y], &masked, shapes).into_iter().chain(firms)
-                        .map(|d| Sub { st: x + d.st, en: x + d.en, to: d.to }));
+                    out.extend(plain::subs(&p.c[x..y], &masked, shapes).into_iter().map(|d| Sub { st: x + d.st, en: x + d.en, to: d.to }));
                 }
             }
         }

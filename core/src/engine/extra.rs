@@ -1,14 +1,15 @@
 //! The entries of `--extra-names` (request field `extra`). An entry is a person's name; `company:<name>` is a business or
-//! brand name (issue #11) and gets the company label. Such a name never enters the name rules: its places are found here
-//! and united with the masks of the engine (`plain::unite`, as the masks of the readers are). So it takes no person number,
-//! is in no people list and changes nothing else that is masked.
+//! brand name (issue #11) and gets the company label. Such a name never enters the name rules of the chat's engine: a
+//! second engine, in which the name is a person's (a reader, `Anonymizer::add_reader`), finds its places with the person
+//! rules, and they are united with the masks of the engine as those of every reader are. So the name takes no person
+//! number, is in no people list and hides what a person entry hides. This file reads the entries and knows the one
+//! thing a company entry leaves readable: sector, legal and everyday words standing alone (`alone`).
 
-use super::patterns::{part_combos, sorted_len_desc, Active};
-use super::rx::Rx;
-use crate::plain::{self, Sub};
+use super::patterns::Active;
+use crate::plain;
 use crate::pystr::*;
 use crate::uni;
-use std::collections::{BTreeSet, HashSet};
+use std::collections::HashSet;
 
 /// The one kind marker, the same in every language
 const COMPANY: &str = "company";
@@ -66,8 +67,10 @@ pub fn parse(entry: &str) -> Result<Entry, Bad> {
     }
 }
 
-/// Is `w`, a word of a name as it is written, a sector, legal or everyday word? The signs around it and its dots do not
-/// count (`Ltd.`, `A.Ş.`, `Ltd.Şti.`); a word with another sign in it (`D&R`, `Vex-lund`) is in no list.
+/// Is `w`, a word of a text as it is written, a sector, legal or everyday word? The signs around it do not count (`Ltd.`).
+/// A word with a dot inside is one only as a legal form (`A.Ş.`) or as listed words with dots between them (`Ltd.Şti.`):
+/// initials are a name, whatever word their letters spell (`D.R.`, `B.İ.Z.`). A word with another sign in it (`D&R`,
+/// `Vex-lund`) is in no list.
 fn generic(a: &Active, w: &str) -> bool {
     let word = |c: char| uni::is_alnum(c) || c == '_';
     let listed = |w: &str| {
@@ -78,81 +81,22 @@ fn generic(a: &Active, w: &str) -> bool {
     if !w.chars().all(|c| word(c) || c == '.') {
         return false;
     }
-    w.is_empty() || listed(&w.replace('.', "")) || a.as_.full_s(w)
-        || (w.contains('.') && w.split('.').all(|p| p.chars().count() > 1 && listed(p)))
+    if w.is_empty() {
+        return true;
+    }
+    if !w.contains('.') {
+        return listed(w) || a.as_.full_s(w);
+    }
+    a.as_.full_s(w) || w.split('.').all(|p| p.chars().count() > 1 && listed(p))
 }
 
-/// The finder of the company names of a chat
-pub struct Firms {
-    rx: Rx,
-    label: Vec<char>,
+/// Does the place `text`, which the person rules mask for a company name, hold nothing but sector, legal and everyday
+/// words standing alone? `names`: the keys of the whole names, which are masked whatever their words are.
+pub fn alone(a: &Active, text: &str, names: &HashSet<String>) -> bool {
+    !names.contains(&a.key(&join_ws(text))) && split_ws(text).iter().all(|w| generic(a, w))
 }
 
-impl Firms {
-    /// What is masked for `names`: each whole name, and of its words and word combinations what a person entry would
-    /// mask and is no sector, legal or everyday word. `persons` (keys of person names and of their words) stays theirs.
-    pub fn build(a: &Active, names: &[String], persons: &HashSet<String>) -> Result<Option<Firms>, String> {
-        let own = |w: &str| !generic(a, w);
-        let free = |w: &str| !persons.contains(&a.key(w));
-        let (mut phrases, mut joined) = (BTreeSet::new(), BTreeSet::new());
-        for name in names {
-            // a name with an emoji is also written without it
-            let clean = join_ws(&a.k.clean_name.sub_lit(name, " "));
-            for n in [name, &clean] {
-                if !n.chars().any(uni::is_alnum) || !free(n) {
-                    continue;
-                }
-                phrases.insert(n.clone());
-                // the words as they are written, which is what a person entry looks for, and also without their signs
-                let raw = split_ws(n);
-                let bare: Vec<String> = raw.iter().map(|t| a.k.not_word.sub_lit(t, "")).filter(|t| !t.is_empty()).collect();
-                for toks in [&raw, &bare] {
-                    for (i, t) in toks.iter().enumerate() {
-                        if t.chars().count() >= if i == 0 { 2 } else { 4 } && first_alpha(t) && own(t) && free(t) {
-                            phrases.insert(t.clone());
-                        }
-                    }
-                    if toks.len() > 2 {
-                        phrases.extend(part_combos(toks).into_iter().filter(|w| w.iter().any(|t| own(t))).map(|w| w.join(" "))
-                            .filter(|w| free(w)));
-                    }
-                }
-                let own_bare: HashSet<String> = raw.iter().filter(|t| own(t)).map(|t| a.k.not_word.sub_lit(t, "")).collect();
-                // written as one word, as a file name or a handle has it
-                for f in a.concat_forms(n) {
-                    if f.len() == bare.len() || f.iter().any(|t| own_bare.contains(t)) {
-                        joined.insert(f.iter().enumerate()
-                            .map(|(i, p)| format!("{}{}", a.name_regex(p, false), if i == f.len() - 1 { "" } else { r"[._\-]?" }))
-                            .collect::<String>());
-                    }
-                }
-            }
-        }
-        let mut alts = Vec::new();
-        if !joined.is_empty() {
-            alts.push(format!("(?P<cat>{})", sorted_len_desc(joined).join("|")));
-        }
-        if !phrases.is_empty() {
-            // the endings as for a person: after an apostrophe, without one only after a word of 4 characters and more,
-            // signs included (`K-Pop`), and not after a dot, which in a link is no part of the name
-            alts.push(format!(r"(?<!\w)@?(?P<nm>{})(?:['\u2019]\w+|(?<=\S{{3}}\w)(?P<sx>{}))?(?!\w)",
-                              a.first_alt(&phrases.into_iter().collect::<Vec<_>>()), a.sfx_rx));
-        }
-        if alts.is_empty() {
-            return Ok(None);
-        }
-        Ok(Some(Firms { rx: Rx::new(&alts.join("|"))?, label: cv(&a.firma) }))
-    }
-
-    /// The places of `c` that hold a company name. An ending after an apostrophe stays where it is.
-    pub fn subs(&self, c: &[char]) -> Vec<Sub> {
-        self.rx.find_iter(c).iter().map(|m| {
-            let en = self.rx.named(m, "nm").filter(|(x, y)| y > x).map_or(m.end(), |(_, y)| y);
-            let mut to = self.label.clone();
-            if self.rx.named(m, "sx").is_some_and(|(x, y)| y > x) {
-                to.push('\'');
-            }
-            Sub { st: m.start(), en, to }
-        }).collect()
-    }
+/// A company name without the signs of its words (`Vex-lund Lojistik` -> `Vexlund Lojistik`): it is written so as well
+pub fn bare(a: &Active, name: &str) -> String {
+    split_ws(name).iter().map(|t| a.k.not_word.sub_lit(t, "")).filter(|t| !t.is_empty()).collect::<Vec<_>>().join(" ")
 }
