@@ -1,8 +1,7 @@
 //! Issue #62: in the web round the rest of a raw digit run stays masked when a rule wrote a label over a part of it.
 //! The leak check reads every label that stands where digits stood as digits (`tab::digit_labels`, `LeakRx::beside`), so
 //! what is left of the run beside the label is a find, as the whole run was one before the rule took its part.
-//! The generated comparison of the same class is the shared one of #61 (`phone_rest_6` in tests/only_adds.rs, with that
-//! harness). Invented numbers only.
+//! The generated comparison of the same class is the shared only-adds test of #61 (not yet on main). Invented numbers only.
 
 mod common;
 
@@ -151,6 +150,27 @@ fn the_rest_of_a_run_beside_each_label_of_the_list_is_masked() {
         println!("label62 {text:?} -> {} {out:?} cleared {} hidden {}", r["state"], r["cleared"], r["hidden"]);
         assert!(r["state"] == "new" && out.contains(label) && !out.chars().any(|c| c.is_ascii_digit()), "{text:?} ({label}): {out:?}");
     }
+}
+
+/// A removed tracking parameter between digits and a label (review round 2): no digit is readable that main (35325ae)
+/// masks. Beside a location main clears the digits, so the removal leaves no sign between them that would end the run.
+/// Beside the other labels main shows the digits; there the `?` of the parameter may stay, and nothing else differs.
+#[test]
+fn a_removed_parameter_before_a_label_opens_no_digit() {
+    let mut bad = Vec::new();
+    for (behind, main, sign) in [("41.0082, 28.9784", "https://ornek.com/ilan/[no] [konum]", false),
+                                 ("0532 111 22 33", "https://ornek.com/ilan/48213 [telefon]", true),
+                                 ("10000000146", "https://ornek.com/ilan/48213 [tckn]", true),
+                                 ("34 ABC 123", "https://ornek.com/ilan/48213 [plaka]", true)] {
+        let text = format!("https://ornek.com/ilan/48213?fbclid=abc {behind}");
+        let r = round("tr", None, &text);
+        let out = shown(&r);
+        println!("param62 {text:?} -> {} {out:?} main {main:?}", r["state"]);
+        if r["state"] != "new" || out != main && !(sign && out == main.replace("48213 ", "48213? ")) {
+            bad.push(format!("{text:?} -> {out:?}, main {main:?}"));
+        }
+    }
+    assert!(bad.is_empty(), "less is masked than on main:\n{}", bad.join("\n"));
 }
 
 /// The password label stands for digits too: a token of digits is taken as a password, the digits behind it are the rest

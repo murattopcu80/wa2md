@@ -621,13 +621,16 @@ fn clear_texts(rx: &LeakRx, head: &str, texts: &mut [Option<String>], input: &Le
 /// stood: the location label of the pack (issue #56) and, issue #62, every other label of its `masks` that a rule
 /// writes over digits and so over a PART of a raw run (`DIGIT_RUN_MASKS`). A rule whose label takes the place of digits
 /// adds its label here and nowhere else.
-/// The removal of tracking parameters reads the same list (crate::engine::tracking: a digit is not brought next to such
-/// a label).
-pub(crate) fn digit_labels(pack: &Pack) -> Vec<&str> {
-    let mut all = vec![pack.labels.mask("location")];
-    all.extend(DIGIT_RUN_MASKS.iter().map(|k| pack.labels.mask(k)));
-    all.retain(|l| !l.is_empty());
+fn digit_labels(pack: &Pack) -> Vec<&str> {
+    let mut all = digit_run_labels(pack);
+    all.extend(Some(pack.labels.mask("location")).filter(|l| !l.is_empty()));
     all
+}
+
+/// The labels of `DIGIT_RUN_MASKS`: `digit_labels` without the location label. The removal of tracking parameters reads
+/// these (crate::engine::tracking: a digit is not brought next to such a label).
+pub(crate) fn digit_run_labels(pack: &Pack) -> Vec<&str> {
+    DIGIT_RUN_MASKS.iter().map(|k| pack.labels.mask(k)).filter(|l| !l.is_empty()).collect()
 }
 
 /// The keys of a pack's `masks` (next to `location`) whose label stands where digits of a raw run stood:
