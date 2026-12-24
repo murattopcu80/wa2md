@@ -1069,7 +1069,7 @@ impl Active {
     }
 
     /// The part of `ordinary` that the word lists decide, without its endings.
-    fn ordinary_word(&self, k: &str) -> bool {
+    pub fn ordinary_word(&self, k: &str) -> bool {
         self.ord_w.contains(k) || self.hon_stop.contains(k) || self.filler.contains(k) || self.filler_pfx_hit(k)
             || self.contact.contains(k) || self.legal_k.contains(k) || self.takvim.contains(k) || self.capword.contains(k)
             || self.sayin_stop.contains(k) || self.hon.full_s(k) || self.inst(k) || self.is_sector(k)

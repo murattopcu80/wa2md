@@ -31,7 +31,7 @@ python wa2md.py "C:\Users\kullanici\Downloads\WhatsApp Chat with Ali Veli.zip" -
 
 ## Anonimleştirme
 
-Varsayılan olarak açıktır (kapatmak için `--no-anonim`). Adlar, telefon numaraları, e-posta adresleri, bağlantılar, gizli değerler ve benzeri doğrudan tanımlayıcılar `Chat-N`, `Person N` ve `[phone]` gibi etiketlerle değiştirilir; bir inceleme dosyası metinde kalan şüpheli sözcükleri listeler. Sezgiseldir ve elinden geleni yapar: sohbeti hukuki anlamda anonim yapmaz, bazı şeyleri kaçırır ve medyayı hiçbir zaman anonimleştirmez. Neyi maskelediği, neyi bulamadığı ve sonucun nasıl gözden geçirileceği: [docs/tr/anonymization.md](docs/tr/anonymization.md).
+Varsayılan olarak açıktır (kapatmak için `--no-anonim`). Adlar, telefon numaraları, e-posta adresleri, bağlantılar, gizli değerler ve benzeri doğrudan tanımlayıcılar `Chat-N`, `Person N` ve `[phone]` gibi etiketlerle değiştirilir; bir inceleme dosyası metinde kalan şüpheli sözcükleri listeler. Aracın bulamadığı bir ad `--ek-adlar` ile verilebilir; işletme ya da marka adı orada `company:AD` diye yazılır ve firma etiketini alır ([docs/tr/options.md](docs/tr/options.md#i̇şletme-ve-marka-adları)). Sezgiseldir ve elinden geleni yapar: sohbeti hukuki anlamda anonim yapmaz, bazı şeyleri kaçırır ve medyayı hiçbir zaman anonimleştirmez. Neyi maskelediği, neyi bulamadığı ve sonucun nasıl gözden geçirileceği: [docs/tr/anonymization.md](docs/tr/anonymization.md).
 
 ## Dil desteği
 

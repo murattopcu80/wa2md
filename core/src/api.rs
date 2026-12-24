@@ -235,6 +235,8 @@ pub fn unit(q: &Value) -> R {
             }
             "_sources" => json!(a.sources().into_iter().map(|(n, s)| json!([n, s])).collect::<Vec<_>>()),
             // ---- what the Python host and its tests ask besides the recorded oracles
+            // why an entry of `extra` is refused ("kind" | "name"), or null: the host words the argument error
+            "extra_entry" => json!(crate::engine::extra::parse(&s0).err().map(|bad| bad.code())),
             "_first_alt" => json!(a.first_alt(&strs_of(&arg(0)))),
             "message_parts" => json!(a.message_parts(&Msg::from_json(&arg(0))).iter().map(|(k, v)| json!([k, v])).collect::<Vec<_>>()),
             // the parts of every message as `render()` walks them: [kind, value, title line? (text parts)]

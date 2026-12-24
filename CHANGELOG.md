@@ -20,6 +20,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- `--extra-names` (and `@file`, and the request field `extra` of the core): an entry `company:NAME` is a business or brand name and gets the company label instead of a person number; its sector, legal and everyday words are not masked on their own. An unknown marker or a missing name is an argument error ([#11](../../issues/11)).
 - `tab_round` with `attachments`: the reason `viewer_stuck` for the rest of an album whose viewer does not move.
 - `tab_round` with `attachments`: `collect.failed` counts the attachments that failed by the step at which they ended.
 - `wa_web.tab_round(attachments=...)` also reads documents, voice messages, audio, video and stickers; files get neutral names (`media-<n>.<ext>`), the original name never leaves the tab, and every message says why an attachment was not saved. Text taken from an attachment goes back in with `transcripts=` and is masked and checked like the message itself. Off by default; the files themselves are not anonymized ([#34](../../issues/34)).

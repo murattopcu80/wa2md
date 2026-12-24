@@ -31,7 +31,7 @@ python wa2md.py "C:\Users\user\Downloads\WhatsApp Chat with Ali Veli.zip" --out 
 
 ## Anonymization
 
-On by default (turn it off with `--no-anonymize`). Names, phone numbers, e-mail addresses, links, secrets and similar direct identifiers are replaced by labels such as `Chat-N`, `Person N` and `[phone]`, and a review file lists suspicious words that stayed in the text. It is heuristic and best-effort: it does not make a chat anonymous in the legal sense, it misses things, and media is never anonymized. What it masks, what it does not find and how to review the result: [docs/anonymization.md](docs/anonymization.md).
+On by default (turn it off with `--no-anonymize`). Names, phone numbers, e-mail addresses, links, secrets and similar direct identifiers are replaced by labels such as `Chat-N`, `Person N` and `[phone]`, and a review file lists suspicious words that stayed in the text. A name that the tool did not find can be given with `--extra-names`; a business or brand name is written `company:NAME` there and gets the company label ([docs/options.md](docs/options.md#business-and-brand-names)). It is heuristic and best-effort: it does not make a chat anonymous in the legal sense, it misses things, and media is never anonymized. What it masks, what it does not find and how to review the result: [docs/anonymization.md](docs/anonymization.md).
 
 ## Language support
 

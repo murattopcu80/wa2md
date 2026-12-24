@@ -1,6 +1,7 @@
 //! `class Anonymizer` of wa2md.py: construction (people, first scan, patterns), learning, masking (`text`, `sender`,
 //! `media_name`). Message identity (`id(m)`) is the message index; texts without a message use the key `S(text)`.
 
+use super::extra::{self, Entry, Firms};
 use super::names::{Dec, Lm, TITLE_BARE};
 use super::patterns::*;
 use super::rx::{Rx, M};
@@ -100,6 +101,8 @@ pub struct Anonymizer {
     readers: Vec<Reader>,
     /// the labels made for people that only a reader knows, by the key of the name
     reader_labels: HashMap<String, String>,
+    /// the `company:` entries of `extra` (crate::engine::extra): found and masked beside the names of people
+    firms: Option<Firms>,
 }
 
 struct Seed {
@@ -301,6 +304,7 @@ impl Anonymizer {
             pre_keys: HashSet::new(), quiet_m: HashSet::new(), partof: HashMap::new(), prev_line: None,
             cat_keys: HashMap::new(), rx_t: never.clone(), rx: never, caprx: None, url_rx: Rx::new(&a.never)?,
             mparts: Vec::new(), extra_msgs: HashMap::new(), seed: None, readers: Vec::new(), reader_labels: HashMap::new(),
+            firms: None,
         };
         let mparts: Vec<Rc<Vec<Part>>> = msgs.iter()
             .map(|m| Rc::new(if m.has_body() { a.message_parts(m) } else { Vec::new() })).collect();
@@ -325,8 +329,21 @@ impl Anonymizer {
                 }
             }
         }
-        for real in &args.extra {
-            z.person(strip(&nfc(real)), "extra_name", None);
+        let mut firm_names = Vec::new();
+        for entry in &args.extra {
+            match extra::parse(entry).map_err(|e| e.text())? {
+                Entry::Person(real) => z.person(&real, "extra_name", None),
+                Entry::Company(name) => firm_names.push(name),
+            }
+        }
+        if !firm_names.is_empty() {
+            // before the chat name: a company may be the other side of a one-to-one chat
+            let mut persons: HashSet<String> = z.labels.keys().map(|r| a.key(r)).collect();
+            for real in z.labels.keys() {
+                persons.extend(split_ws(&nfc(real)).iter().enumerate()
+                    .filter(|(i, t)| clen(t) >= if *i == 0 { 2 } else { 4 }).map(|(_, t)| a.key(t)));
+            }
+            z.firms = Firms::build(&a, &firm_names, &persons)?;
         }
         if !z.group {
             z.person(&chat, "chat_name", None);
@@ -1277,15 +1294,19 @@ impl Anonymizer {
         out
     }
 
+    /// The places of `c` that hold a company name of `extra`
+    fn firm_subs(&self, c: &[char]) -> Vec<Sub> {
+        self.firms.as_ref().map_or_else(Vec::new, |f| f.subs(c))
+    }
+
     /// The masks of `Anonymizer.text`. In a chat with characters that hide what a person reads (crate::plain, issue #37) the readers mask
     /// the text too, and every place that the engine or one of them masks is masked; the rest of the text keeps its
-    /// characters. The engine itself never sees the plain forms, so nothing it masks depends on them.
+    /// characters. The engine itself never sees the plain forms, so nothing it masks depends on them. The company names
+    /// of `extra` (issue #11) are places of their own, united with these in the same way.
     fn masked(&mut self, s: &str, m: Option<usize>, title: bool, cred: bool, count: bool) -> String {
         let res = self.text_as(s, m, title, cred, count);
-        if self.seed.is_none() || PLAIN_OFF.with(|x| x.get()) {
-            return res;
-        }
-        if !s.is_ascii() {
+        let read = self.seed.is_some() && !PLAIN_OFF.with(|x| x.get());
+        if read && !s.is_ascii() {
             for f in plain::FORMS {
                 if self.readers.iter().all(|r| r.form != f) && plain::plain_str(s, f).is_some() && self.add_reader(f).is_err() {
                     // no engine for the plain form: nothing of the text is shown
@@ -1293,19 +1314,28 @@ impl Anonymizer {
                 }
             }
         }
-        if self.readers.is_empty() {
+        let c = cv(s);
+        let firms = self.firm_subs(&c);
+        if firms.is_empty() && (!read || self.readers.is_empty()) {
             return res;
         }
         let shapes = self.label_shapes();
-        let c = cv(s);
         let own = plain::subs(&c, &cv(&res), &shapes);
         let mut all = plain::neighbours(&c, own);
         let own = all.len();
-        let mut readers = std::mem::take(&mut self.readers);
+        let named = !firms.is_empty();
+        for x in firms {
+            if count && !all.iter().any(|o| o.st < x.en && x.st < o.en) {
+                self.bump("company", 1);
+            }
+            all.push(x);
+        }
+        let mut readers = if read { std::mem::take(&mut self.readers) } else { Vec::new() };
         for r in &mut readers {
             let p = plain::reading(&c, r.form).unwrap_or_else(|| Plain { c: c.clone(), at: (0..c.len()).collect() });
             let out = cv(&r.an.text_as(&st(&p.c), m, title, cred, false));
             let mut found: Vec<Sub> = plain::subs(&p.c, &out, &shapes);
+            found.extend(r.an.firm_subs(&p.c));
             found.extend(r.an.glued(&c, &p, title, &found, &shapes));
             found.sort_by_key(|x| (x.st, x.en));
             let mut mine = Vec::with_capacity(found.len());
@@ -1319,8 +1349,15 @@ impl Anonymizer {
             }
             all.extend(plain::neighbours(&c, mine));
         }
-        self.readers = readers;
-        if all.len() == own { res } else { st(&plain::unite(&c, all)) }
+        if read {
+            self.readers = readers;
+        }
+        if all.len() == own {
+            return res;
+        }
+        let out = st(&plain::unite(&c, all));
+        // the path of a link whose host is a company name goes too, as after a name that the engine masks
+        if named { self.url_paths(out) } else { out }
     }
 
     fn label_shapes(&self) -> LabelShapes {
@@ -1425,13 +1462,15 @@ impl Anonymizer {
                     }
                     let one = st(&p.c[x..y]);
                     let k = self.a.key(&one);
-                    if !(self.by_key.contains_key(&k) || self.a.lists.g.contains(&k) || self.a.lists.f.contains(&k)) {
+                    let firms = self.firm_subs(&p.c[x..y]);
+                    if !(self.by_key.contains_key(&k) || self.a.lists.g.contains(&k) || self.a.lists.f.contains(&k) || !firms.is_empty()) {
                         continue;
                     }
                     let (pend, cur) = (self.pend, self.cur);
                     let masked = cv(&self.text_as(&one, None, title, false, false));
                     (self.pend, self.cur) = (pend, cur);
-                    out.extend(plain::subs(&p.c[x..y], &masked, shapes).into_iter().map(|d| Sub { st: x + d.st, en: x + d.en, to: d.to }));
+                    out.extend(plain::subs(&p.c[x..y], &masked, shapes).into_iter().chain(firms)
+                        .map(|d| Sub { st: x + d.st, en: x + d.en, to: d.to }));
                 }
             }
         }
@@ -1573,14 +1612,21 @@ impl Anonymizer {
             }
         }
         let masked = st(&self.rx_sub(&rx, &cv(&joined)));
-        let mut res = self.ctx(&masked, Some(&joined));
+        let res = self.ctx(&masked, Some(&joined));
+        let res = self.url_paths(res);
+        self.counting = false;
+        res
+    }
+
+    /// In a link whose host holds a label the path goes as well
+    fn url_paths(&self, res: String) -> String {
+        let a = &self.a;
         if (res.contains(a.person_word.as_str()) || res.contains(a.firma.as_str()) || res.contains(self.code.as_str()))
             && a.k.url_q.has_s(&res)
         {
             let c = cv(&res);
-            res = st(&self.url_rx.sub(&c, |mm| self.url_rest(mm, &c)));
+            return st(&self.url_rx.sub(&c, |mm| self.url_rest(mm, &c)));
         }
-        self.counting = false;
         res
     }
 

@@ -177,6 +177,9 @@ MSG = {
                          "tr": "ad sözlüğü (adlar/) eksik; sözlüksüz çalışmak için --sozluksuz"},
     "json_error": {"en": "JSON error (line {line}, column {col})", "tr": "JSON hatası (satır {line}, sütun {col})"},
     "names_unreadable": {"en": "Name file could not be read ({kind})", "tr": "Ad dosyası okunamadı ({kind})"},
+    "extra_bad_kind": {"en": "unknown kind marker before ':' in a name entry (only company: is known)",
+                       "tr": "bir ad girdisinde ':' öncesindeki tür imi bilinmiyor (yalnız company: tanınır)"},
+    "extra_bad_name": {"en": "a name entry has no name after company:", "tr": "bir ad girdisinde company: sonrasında ad yok"},
     "bad_date": {"en": "Invalid date '{value}' (expected YYYY-MM-DD)",
                  "tr": "Geçersiz tarih '{value}' (YYYY-AA-GG olmalı)"},
     "bad_packs": {"en": "Invalid --packs value '{value}' (auto or a list of: {packs})",
@@ -424,10 +427,12 @@ MSG = {
                              "yerler ve yazım üslubu kişiyi yine belli edebilir"},
     "help_extra_names": {"en": 'NOT needed in a normal run (names are found automatically). Backup only: names you saw '
                                'in the review file are real, or names that are not in the dictionary, comma-separated '
-                               '("First Last,Nickname") or @file (one name per line). Masked in every form like a participant',
+                               '("First Last,Nickname") or @file (one name per line). Masked in every form like a participant. '
+                               'A business or brand name is written company:NAME and gets the company label',
                          "tr": 'normal çalıştırmada GEREKMEZ (adlar otomatik bulunur). Yalnız yedek: inceleme dosyasında '
                                'gerçek ad olduğunu gördüğün ya da sözlükte olmayan adlar, virgülle ("Ad Soyad,Takma") veya '
-                               '@dosya (satır başına bir ad). Katılımcı gibi her biçimiyle maskelenir'},
+                               '@dosya (satır başına bir ad). Katılımcı gibi her biçimiyle maskelenir. İşletme ya da marka '
+                               'adı company:AD diye yazılır ve firma etiketini alır'},
     "help_review_dir": {"en": "folder for the suspect-remaining words file (default: the user state folder, e.g. "
                               "~/.local/state/wa2md/inceleme/<time>-<digest>; outside the output folder). The inside of a "
                               "git work tree is not accepted",
@@ -1412,7 +1417,8 @@ def add_anonim_args(p):
 
 
 def parse_names(s):
-    """'Ad Soyad,Ad2' veya '@dosya' (satir basina bir ad, # aciklama) -> [ad]."""
+    """'Ad Soyad,Ad2' veya '@dosya' (satir basina bir ad, # aciklama) -> [ad]. 'company:<ad>' bir isletme adidir; hangi
+    girdinin gecersiz oldugunu cekirdek soyler (core/src/engine/extra.rs)."""
     if s.startswith("@"):
         try:
             with open(s[1:], encoding="utf-8-sig") as f:
@@ -1421,7 +1427,14 @@ def parse_names(s):
             raise argparse.ArgumentTypeError(t("names_unreadable", kind=type(e).__name__))
     else:
         items = [x.strip() for x in s.split(",") if x.strip()]
-    return [nfc(x) for x in items]
+    items = [nfc(x) for x in items]
+    marked = [x for x in items if ":" in x]
+    if marked and not wa2md_core.available():       # without the engine check_packs_env stops the run
+        for x in marked:
+            bad = wa2md_core.unit("extra_entry", x)
+            if bad:
+                raise argparse.ArgumentTypeError(t("extra_bad_" + bad))
+    return items
 
 
 def parse_date(s):
