@@ -199,9 +199,11 @@ first.
   pattern: the combined pattern of all names, phones and links entered each alternative at each character. With the
   prefilters `mask_chat` on 50,000 invented lines takes 192 million steps instead of 531 (Turkish) and 345 instead of
   1,036 (English); tests/api.rs `ordinary_text_stays_cheap` holds the steps per byte.
+- `resolve_when` differs from the port below the last dated row (issue #55): the clock is compared with the row above, and one that went back means today; `unsure_days` names the messages whose day is not proved.
 - Two short date functions exist on both sides: `wa2md.detect_mdy` / `to_datetime` read the dates of a phone export
   (`parse`), `web.rs` has the same rules for the rows of the tab. The phone export is parsed in Python and never
   reaches `web.rs`; not unified in this fix.
+- Since #25 `wa2md.detect_mdy` counts both sides and then uses the time order; `web.rs` `detect_mdy` keeps "first number above 12 wins" (tab stamps have no pasted lines), and the year-first and `-` dates are phone-export only.
 
 ## Tab round (issue #26, step R5a)
 
@@ -295,6 +297,22 @@ with a date refuse every round; any hit left (for example a title word that is p
 labels) is `leak` as before. The reply of such a round has `cleared` (replacements) and `hidden` (messages left out); a
 round without a hit has neither field and is unchanged. `tab::round_uncleared_for_test` is the check alone: the recorded
 rounds are compared with it, and the full round may differ from it only where the check counted something.
+
+### A column of amounts is no number (issue #54; deliberate difference from the reader)
+The digit pattern of the check crosses line breaks, so that a number split over lines is one run. Three amounts under each
+other (`120`, `150`, `180`) were therefore one number of nine digits: counted, and replaced by the number label. `amounts`
+(tab.rs) takes such a run out for the raw rows, the count and the clearing step alike (`LeakRx::finds`, the one reading of a
+digit run). A run is a column only when every line it covers holds one number of at most four ASCII digits without a leading
+zero and nothing else, and then: under ten digits in all unless pieces next to each other anywhere in the column are those of
+a short number (`SPLIT_SHAPES`: 3-2-2, 3-4, 3-1-3, 3-2-4; so `150` above `1800` is masked too); with ten digits or more only
+when every piece has three digits, there are at least three and none starts with 90. The
+minutes of the time line above a message are no piece of the column. Everything else is one run as before: a piece with a
+leading zero or a plus sign, a line with a second group or a dot, pieces of different length with ten digits or more (so four
+amounts of two, three, three and three digits are still masked: they cannot be told from an identity number). Known cost,
+one bare piece per line each: a number of seven to nine digits in other pieces (4-4, 3-3-3, 4-3) and a number of twelve
+digits or more in threes only without a plus sign (a country code other than 90) are read as amounts. `tools/reader_ref.py` does not
+know the rule; none of the recorded rounds has such a column (tab parity is unchanged), a new record with one would differ.
+tests/tab_options.rs: `short_numbers_on_separate_lines_stay`, `a_number_split_over_lines_is_still_masked`.
 
 ### Plain form (issue #37; deliberate difference from the Python engine)
 `plain.rs`: characters that show nothing, combining marks and NFKC look-alikes inside or next to a word are left out or
