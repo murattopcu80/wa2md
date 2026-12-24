@@ -136,7 +136,9 @@ fn an_entry_without_the_marker_is_a_person() {
         ("Lojistik ekibi", "Kişi 2 ekibi"),
     ]);
     check(&["Dr. Zorbek: Tuvaq"], &[("Zorbek geldi", "Kişi 2 geldi")]);
-    check(&["Mertoğlu Lojistik", NAME], &[("Mertoğlu Lojistik ile", "[firma] ile"), ("Lojistik ekibi", "Kişi 2 ekibi")]);
+    // given both ways, the person entry wins; a person who only shares a word with the company keeps that word
+    check(&["Mertoğlu Lojistik", NAME], &[("Mertoğlu Lojistik ile", "Kişi 2 ile")]);
+    check(&["Mertoğlu", NAME], &[("Mertoğlu Lojistik ile", "[firma] ile"), ("Mertoğlu geldi", "Kişi 2 geldi")]);
 }
 
 #[test]
