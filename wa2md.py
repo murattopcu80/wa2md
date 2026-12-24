@@ -971,8 +971,11 @@ def _record(m):
 
 def _people_of(sender, body):
     """Who a line names that was a message line of its own (its sender, or the people of a system line). Such a line
-    does not start a message, so these must be given to the anonymizer by name."""
-    return [sender] if sender else [x for x, _ in system_people(body)]
+    does not start a message, so these must be given to the anonymizer by name. With a sender, the people in the text
+    count too when it is an event only a group has (iOS writes the group's name as the sender of such a line)."""
+    if sender and not is_group([{"sender": sender, "lines": [body]}], sender):
+        return [sender]
+    return ([sender] if sender else []) + [x for x, _ in system_people(body)]
 
 
 def _as_text(line, body):
@@ -1404,8 +1407,8 @@ def copy_media(export, names, dest, rename=None):
 
 def report_input(export, notes, who, red, found):
     """What reading the export did that the user has to know. Anonymous mode: counts and sizes, no names, no text."""
-    def warn(key, **kw):
-        print(f"{t('warn')} [{who}]: " + t(key, **kw), file=sys.stderr)
+    def warn(text):
+        print(f"{t('warn')} [{who}]: {text}", file=sys.stderr)
 
     rest = export.txts
     if rest:
@@ -1413,26 +1416,27 @@ def report_input(export, notes, who, red, found):
             what = t("txt_size", lines=lines, kb=(size + 1023) // 1024)
             return what if red else f"{name} ({what})"
 
-        def names(found):
-            return "" if red else ": " + ", ".join(found)
+        def names(files):
+            return "" if red else ": " + ", ".join(files)
 
         if rest["chats"]:
-            warn("several_chats", n=len(rest["chats"]) + 1, read=item(*rest["read"]),
-                 skipped="; ".join(item(*c) for c in rest["chats"]))
-        for key in ("attached", "other"):
-            if rest[key]:
-                warn("txt_" + key, n=len(rest[key]), names=names(rest[key]))
+            warn(t("several_chats", n=len(rest["chats"]) + 1, read=item(*rest["read"]),
+                   skipped="; ".join(item(*c) for c in rest["chats"])))
+        if rest["attached"]:
+            warn(t("txt_attached", n=len(rest["attached"]), names=names(rest["attached"])))
+        if rest["other"]:
+            warn(t("txt_other", n=len(rest["other"]), names=names(rest["other"])))
     if notes["other_format"]:
-        warn("other_format", n=notes["other_format"])
-    order = t("month_day" if notes["mdy"] else "day_month")
+        warn(t("other_format", n=notes["other_format"]))
+    order = t("month_day") if notes["mdy"] else t("day_month")
     if notes["day_first"] and notes["month_first"]:
-        warn("dates_conflict", dmy=notes["day_first"], mdy=notes["month_first"], order=order)
+        warn(t("dates_conflict", dmy=notes["day_first"], mdy=notes["month_first"], order=order))
     if notes["by_time"]:
-        warn("dates_by_time", order=order)
+        warn(t("dates_by_time", order=order))
     if notes["invalid"]:
-        warn("dates_invalid_kept" if found else "dates_invalid", n=notes["invalid"])
+        warn(t("dates_invalid_kept", n=notes["invalid"]) if found else t("dates_invalid", n=notes["invalid"]))
     if notes["before"] and found:
-        warn("lines_before", n=notes["before"])
+        warn(t("lines_before", n=notes["before"]))
 
 
 def process(export, out_dir, args, chat_no=1, ref=None):
@@ -1456,7 +1460,7 @@ def process(export, out_dir, args, chat_no=1, ref=None):
         print(f"{t('err')} [{who}]: " + t("no_messages_lines"), file=sys.stderr)
         for l in unparsed[:3]:
             print(f"   > {l}", file=sys.stderr)
-        if not unparsed:
+        if not unparsed and not notes["invalid"]:
             print(t("file_empty"), file=sys.stderr)
         return False
     quoted = list(dict.fromkeys(n for m in msgs for n in m.get("quoted", ())))   # pasted lines: masked like senders

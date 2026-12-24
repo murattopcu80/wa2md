@@ -108,7 +108,7 @@ class SeveralTxtFiles(Base):
 
     def test_sent_txt_document_is_an_attachment_even_if_it_looks_like_a_longer_chat(self):
         chat = ("14.11.2026 10:00 - Brin Tamsel: old.txt (file attached)\n"
-                "14.11.2026 10:01 - Brin Tamsel: and notes.txt (file attached)\n")
+                "14.11.2026 10:01 - Brin Tamsel: notes.txt (file attached)\n")
         for make in (self.folder, self.zip):
             with self.subTest(make=make.__name__):
                 name = "in.zip" if make == self.zip else "in"
@@ -253,6 +253,7 @@ class InvalidDates(Base):
         code, out, err, md, _ = self.run_tool(inp)
         self.assertEqual(code, 1)
         self.assertIn("1 record(s) with an invalid date", err)
+        self.assertNotIn("looks empty", err)
 
 
 class ExportVariants(Base):
