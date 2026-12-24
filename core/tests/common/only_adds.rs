@@ -99,9 +99,10 @@ pub struct Except {
     pub is: fn(&Case, &Finding) -> bool,
 }
 
-/// What the leak check of the web round reads as one run of digits: digits and what may stand between them
+/// What the leak check of the web round reads as one run of digits: digits (also those outside ASCII, `０`) and what may
+/// stand between them
 fn in_run(c: char) -> bool {
-    c.is_ascii_digit() || " -.()/+\n\t".contains(c) || (!c.is_ascii() && !c.is_alphanumeric())
+    c.is_numeric() || " -.()/+\n\t".contains(c) || (!c.is_ascii() && !c.is_alphanumeric())
 }
 
 /// The raw run of digits around place `i` of a text: from its first to behind its last digit
@@ -113,10 +114,10 @@ fn run_of(a: &[char], i: usize) -> (usize, usize) {
     while hi < a.len() && in_run(a[hi]) {
         hi += 1;
     }
-    while lo < i && !a[lo].is_ascii_digit() {
+    while lo < i && !a[lo].is_numeric() {
         lo += 1;
     }
-    while hi > i + 1 && !a[hi - 1].is_ascii_digit() {
+    while hi > i + 1 && !a[hi - 1].is_numeric() {
         hi -= 1;
     }
     (lo, hi)
@@ -129,8 +130,9 @@ fn opened_in_the_web_round(f: &Finding, each: impl Fn(usize) -> bool) -> bool {
 
 // ==================== issue #63: ONE block (its filter and its asserted counts) ====================
 /// How many findings the filter of #63 leaves out, per call. Fewer: the issue may be fixed, lower the number or remove
-/// the filter. More: a new finding hides behind the filter, look at it.
-pub const EXCLUDED_63: &[(&str, usize)] = &[("plain forms (#37)", 2)];
+/// the filter. More: a new finding hides behind the filter, look at it. A count of 0: the issue is open, but the chats
+/// of the generator do not hit it now (the first hit fails with "more", then look at it).
+pub const EXCLUDED_63: &[(&str, usize)] = &[("plain forms (#37)", 0)];
 
 /// The parts of the participants' names that have a letter outside ASCII, by their bare letters (`demiroglu`)
 fn spelled_parts(case: &Case) -> Vec<Vec<char>> {
@@ -216,10 +218,11 @@ pub fn tail_of_a_name_behind_a_removed_parameter(_: &Case, f: &Finding) -> bool 
     }
     let first = f.at[0];
     let (mut s, mut e) = (first, first + 1);
-    while s > 0 && a[s - 1].is_alphabetic() {
+    // (a character that shows nothing does not end the word)
+    while s > 0 && (a[s - 1].is_alphabetic() || shows_nothing(a[s - 1])) {
         s -= 1;
     }
-    while e < a.len() && a[e].is_alphabetic() {
+    while e < a.len() && (a[e].is_alphabetic() || shows_nothing(a[e])) {
         e += 1;
     }
     if !f.at.iter().all(|&i| i >= s && i < e) {
@@ -243,27 +246,29 @@ pub fn tail_of_a_name_behind_a_removed_parameter(_: &Case, f: &Finding) -> bool 
 
 // ==================== issue #62: ONE block (its filter and its asserted counts) ====================
 /// How many findings the filter of #62 leaves out, per call (fewer / more: see `EXCLUDED_63`)
-pub const EXCLUDED_62: &[(&str, usize)] = &[("phone_rest (#6)", 126), ("tracking (#10, #47)", 25), ("plain forms (#37)", 13)];
+pub const EXCLUDED_62: &[(&str, usize)] = &[("phone_rest (#6)", 65), ("tracking (#10, #47)", 24), ("plain forms (#37)", 13)];
 
 /// The exclusion of issue #62: in the web round, digits that the leak check cleared as one run with the rule off are
 /// readable with it on, because a label or a removal of the rule ends or shortens the run. The shape: every opened
 /// character is a digit that stood under the CLEARED-number label (`[no]`, `[number]`) with the rule off, and in the same
 /// raw run of digits another digit that stood under that label is not readable with the rule on (the part the rule took).
-/// A digit that a label of a rule (`[telefon]`) covered with the rule off is no finding of this issue.
+/// "Under the cleared-number label" includes a label directly beside one in the same run (`[no] [telefon]`: the reading
+/// cannot tell which of the two stood for a digit). A digit that a label of a rule (`[telefon]`) alone covered with the
+/// rule off is no finding of this issue.
 pub fn digits_of_a_run_in_the_web_round(_: &Case, f: &Finding) -> bool {
     opened_in_the_web_round(f, |i| {
         if !f.input[i].is_ascii_digit() || !f.off_cleared[i] {
             return false;
         }
         let (lo, hi) = run_of(&f.input, i);
-        (lo..hi).any(|k| f.input[k].is_ascii_digit() && f.off_cleared[k] && !f.on_readable[k])
+        (lo..hi).any(|k| f.input[k].is_numeric() && f.off_cleared[k] && !f.on_readable[k])
     })
 }
 // ==================== end of issue #62 ====================
 
 // ==================== issue #65: ONE block (its filter and its asserted counts) ====================
 /// How many findings the filter of #65 leaves out, per call (fewer / more: see `EXCLUDED_63`)
-pub const EXCLUDED_65: &[(&str, usize)] = &[("typed surnames (#58)", 2)];
+pub const EXCLUDED_65: &[(&str, usize)] = &[("typed surnames (#58)", 0)];
 
 /// The surname forms that the rule of #58 masks, by their bare letters
 const SURNAME_FORMS_58: &[&str] = &["ogullari", "oglu", "yilmaz", "ozturk"];
@@ -307,7 +312,8 @@ pub fn count_error(issue: u32, name: &str, got: usize) -> Option<String> {
         None => Some(format!("the filter of #{issue} has no asserted count for the call {name:?}: add (\"{name}\", {got}) to \
                               EXCLUDED_{issue} in tests/common/only_adds.rs after looking at what it leaves out")),
         Some(want) if got < want => Some(format!("the filter of #{issue} left out {got} findings in {name:?}, asserted are {want}: \
-                              FEWER, so issue #{issue} may be fixed: lower the number in EXCLUDED_{issue}, or remove the filter when it is 0")),
+                              FEWER, so issue #{issue} may be fixed (or the generator changed): lower the number in EXCLUDED_{issue}; remove \
+                              the filter when the issue is closed")),
         Some(want) if got > want => Some(format!("the filter of #{issue} left out {got} findings in {name:?}, asserted are {want}: \
                               MORE, so a new finding hides behind this filter: look at it before raising the number in EXCLUDED_{issue}")),
         _ => None,
@@ -704,10 +710,31 @@ pub fn opened_at(input: &str, off: &str, on: &str) -> Opened {
     let weight: Vec<i64> = a.iter().enumerate().map(|(i, c)| (c.is_alphanumeric() && !before.readable[i]) as i64).collect();
     let after = reading(&a, &chars(on), &weight, true);
     let at: Vec<usize> = (0..a.len()).filter(|i| weight[*i] == 1 && after.readable[*i]).collect();
-    let off_cleared = before.label.iter().map(|l| match l {
-        Some((s, e)) => vocab().cleared.iter().any(|m| b[*s..*e].ends_with(m)),
-        None => false,
-    }).collect();
+    // under a cleared-number label: also under a label that stands beside one with nothing but characters of a digit run
+    // between them (which of two neighbouring labels stood for a digit cannot be read from the output)
+    let is_cleared = |l: &(usize, usize)| vocab().cleared.iter().any(|m| b[l.0..l.1].ends_with(m));
+    let mut off_cleared = vec![false; a.len()];
+    let mut i = 0;
+    while i < a.len() {
+        if before.label[i].is_none() {
+            i += 1;
+            continue;
+        }
+        let (start, mut end, mut any, mut k) = (i, i, false, i);
+        while k < a.len() && (before.label[k].is_some() || in_run(a[k])) {
+            if let Some(l) = &before.label[k] {
+                any |= is_cleared(l);
+                end = k + 1;
+            }
+            k += 1;
+        }
+        if any {
+            for x in start..end {
+                off_cleared[x] = before.label[x].is_some();
+            }
+        }
+        i = k.max(i + 1);
+    }
     Opened { text: at.iter().map(|i| a[*i]).collect(), at, glued: after.glued > before.glued, on_readable: after.readable, off_cleared }
 }
 
@@ -838,6 +865,8 @@ pub struct Finding {
     pub off_cleared: Vec<bool>,
     /// the output with the rule on: of the message, for `sent` by a list of every message
     pub out: String,
+    /// the output of the message that `out` is compared with (the rule off, or the file path)
+    pub before: String,
 }
 
 fn show(case: &Case, pack: &str, off: &Out, on: &Out, what: String) -> String {
@@ -852,7 +881,7 @@ fn show(case: &Case, pack: &str, off: &Out, on: &Out, what: String) -> String {
 fn finding(case: &Case, pack: &str, off: &Out, on: &Out, kind: &'static str, open: &str, what: String) -> Finding {
     Finding { kind, path: on.path, pack: pack.to_string(), opened: open.to_string(), key: format!("{kind} {} {}", on.path, case.what),
               text: show(case, pack, off, on, what), class: "", token: String::new(), msg: 0, input: Vec::new(), at: Vec::new(),
-              on_readable: Vec::new(), off_cleared: Vec::new(), out: String::new() }
+              on_readable: Vec::new(), off_cleared: Vec::new(), out: String::new(), before: String::new() }
 }
 
 /// Message by message: what `on` shows that `before` masks. `kind` is `opened` (the same path, rule off against on) or
@@ -882,6 +911,7 @@ fn beside(case: &Case, pack: &str, before: &Out, on: &Out, kind: &'static str, s
             f.on_readable = o.on_readable.clone();
             f.off_cleared = o.off_cleared.clone();
             f.out = on.msgs[k].clone();
+            f.before = before.msgs[k].clone();
             found.push(f);
         }
         if o.glued && kind == "opened" {
@@ -1057,10 +1087,10 @@ impl Report {
         k
     }
 
-    /// The fewest compared pairs a path must have with each pack selection: the file path refuses nothing (nine of ten
-    /// chats), the web round refuses a part of the chats by design (one of four)
+    /// The fewest compared pairs a path must have with each pack selection: nine of ten chats on each path (on main
+    /// every generated chat goes out on both paths with the rule off and on)
     pub fn least_pairs(&self) -> [usize; 2] {
-        [self.chats * 9 / 10, self.chats / 4]
+        [self.chats * 9 / 10, self.chats * 9 / 10]
     }
 
     pub fn summary(&self) -> String {
@@ -1089,8 +1119,10 @@ impl Report {
 
     /// One short line per finding (at most sixty): for seeing the classes of many findings at once
     pub fn lines(&self) -> String {
-        self.findings.iter().take(60).map(|f| format!("  - {} / {} / {} / {}{:?} {:?} in message {} {:?} -> {:?}", f.kind, f.path, f.pack, f.class,
-                                                       f.opened, f.token, f.msg + 1, f.input.iter().collect::<String>(), f.out))
+        let bits = |v: &[bool]| v.iter().map(|x| if *x { '1' } else { '.' }).collect::<String>();
+        self.findings.iter().take(60).map(|f| format!("  - {} / {} / {} / {}{:?} {:?} in message {} {:?}: {:?} -> {:?} (under a cleared-number label with the rule off {}, readable with it on {})",
+                                                       f.kind, f.path, f.pack, f.class, f.opened, f.token, f.msg + 1, f.input.iter().collect::<String>(),
+                                                       f.before, f.out, bits(&f.off_cleared), bits(&f.on_readable)))
             .collect::<Vec<_>>().join("\n")
     }
 
