@@ -153,10 +153,69 @@ const SUFFIX_RUNS: [(&str, &str); 30] = [
     ("yi", "i u yı ü"), ("yu", "i yi"), ("yı", "i u yi ü"), ("ı", "i yi ü"), ("ım", "m"), ("ın", "in nin nın un ün"),
 ];
 
-/// The two texts differ in suffixes after labels only
+/// The two texts differ in suffixes after labels only, each a listed one in a form that fits its label
 fn only_suffixes(was: &str, now: &str) -> bool {
     suffix_changes(was, now).is_some_and(|runs| {
-        runs.iter().all(|(w, n)| SUFFIX_RUNS.iter().any(|(typed, forms)| *typed == w.as_str() && forms.split(' ').any(|f| f == n.as_str())))
+        runs.iter().all(|(label, w, n)| {
+            SUFFIX_RUNS.iter().any(|(typed, forms)| *typed == w.as_str() && forms.split(' ').any(|f| f == n.as_str()))
+                && form_fits(label_word(label), n)
+        })
+    })
+}
+
+/// The word that ends a label as it is read aloud: the last word of its number (`40`: kırk; `?`: as `bir`), or the word
+/// of a mask in brackets
+fn label_word(label: &str) -> &str {
+    if let Some(mask) = label.strip_suffix(']') {
+        return mask.rsplit('[').next().unwrap_or(mask);
+    }
+    const ONES: [&str; 10] = ["sıfır", "bir", "iki", "üç", "dört", "beş", "altı", "yedi", "sekiz", "dokuz"];
+    const TENS: [&str; 10] = ["sıfır", "on", "yirmi", "otuz", "kırk", "elli", "altmış", "yetmiş", "seksen", "doksan"];
+    if label.ends_with('?') {
+        return ONES[1];
+    }
+    let digits: Vec<usize> = label.chars().rev().map_while(|c| c.to_digit(10)).map(|d| d as usize).collect();
+    let zeros = digits.iter().take_while(|d| **d == 0).count();
+    match (zeros, digits.get(zeros)) {
+        (_, None) => ONES[0],
+        (0, Some(d)) => ONES[*d],
+        (1, Some(d)) => TENS[*d],
+        (2, _) => "yüz",
+        (3..=5, _) => "bin",
+        (6..=8, _) => "milyon",
+        _ => "milyar",
+    }
+}
+
+/// `form` can follow `word`: a buffer y, n or a bare m after a vowel only and a vowel after a consonant only, t/ç after a
+/// voiceless consonant and d/c elsewhere, and every vowel in two- or four-way harmony with the one before it
+fn form_fits(word: &str, form: &str) -> bool {
+    let vowel = |c: char| "aeıioöuü".contains(c);
+    let form: Vec<char> = form.chars().map(|c| match c {
+        'I' => 'ı',
+        'İ' => 'i',
+        _ => c.to_lowercase().next().unwrap_or(c),
+    }).collect();
+    let open = word.ends_with(vowel);
+    let hard = word.ends_with(|c| "çfhkpsşt".contains(c));
+    let starts = match form[0] {
+        'y' | 'n' | 'm' => open,
+        'd' | 'c' => !hard,
+        't' | 'ç' => hard,
+        'l' => true,
+        c => vowel(c) && !open,
+    };
+    let mut last = word.chars().rev().find(|c| vowel(*c)).unwrap_or('e');
+    starts && form.iter().filter(|c| vowel(**c)).all(|v| {
+        let two = if "aıou".contains(last) { 'a' } else { 'e' };
+        let four = match last {
+            'a' | 'ı' => 'ı',
+            'e' | 'i' => 'i',
+            'o' | 'u' => 'u',
+            _ => 'ü',
+        };
+        last = *v;
+        *v == two || *v == four
     })
 }
 
@@ -185,8 +244,8 @@ fn a_form_of_another_number_is_no_suffix_difference() {
 }
 
 /// The two texts are equal except for runs of letters right after a label (and its apostrophe): those runs, as
-/// (recorded, now). None: the texts differ in something else.
-fn suffix_changes(was: &str, now: &str) -> Option<Vec<(String, String)>> {
+/// (the text that ends with the label, recorded, now). None: the texts differ in something else.
+fn suffix_changes(was: &str, now: &str) -> Option<Vec<(String, String, String)>> {
     let (a, b): (Vec<char>, Vec<char>) = (was.chars().collect(), now.chars().collect());
     let apostrophe = |c: char| "'\u{2019}\u{2bc}\u{2018}\u{b4}\u{2032}".contains(c);
     let unseen = |c: char| matches!(c, '\u{ad}' | '\u{200b}'..='\u{200f}' | '\u{2060}' | '\u{feff}') || plain::is_mark(c);
@@ -199,9 +258,10 @@ fn suffix_changes(was: &str, now: &str) -> Option<Vec<(String, String)>> {
         let head: String = a[e.saturating_sub(24)..e].iter().collect();
         let person = head.trim_end_matches('?').trim_end_matches(|c: char| c.is_ascii_digit());
         // `Pers` and `<ph>`: the labels of a custom pack of the corpus
-        head.ends_with(']') || head.ends_with("<ph>")
+        let label = head.ends_with(']') || head.ends_with("<ph>")
             || (person.len() < head.len() && ["Kişi ", "Kişi-", "Person ", "Person-", "Pers ", "Pers-", "Sohbet-", "Chat-"]
-                .iter().any(|w| person.ends_with(w)))
+                .iter().any(|w| person.ends_with(w)));
+        label.then_some(head)
     };
     let (mut i, mut j, mut found) = (0, 0, Vec::new());
     loop {
@@ -219,10 +279,10 @@ fn suffix_changes(was: &str, now: &str) -> Option<Vec<(String, String)>> {
         }
         let run = |c: &[char], from: usize| from + c[from..].iter().take_while(|x| part(**x)).count();
         let (x, y) = (run(&a, i), run(&b, j));
-        if a[i..x] == b[j..y] || x == i || y == j || x - i > 40 || y - j > 40 || !label_before(i) {
+        if a[i..x] == b[j..y] || x == i || y == j || x - i > 40 || y - j > 40 {
             return None;
         }
-        found.push((a[i..x].iter().collect(), b[j..y].iter().collect()));
+        found.push((label_before(i)?, a[i..x].iter().collect(), b[j..y].iter().collect()));
         (i, j) = (x, y);
     }
 }

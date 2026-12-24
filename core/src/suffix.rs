@@ -216,9 +216,10 @@ const COPULA: &[Move] = &[("YDI", "YDI", At::Past), ("YmIŞ", "YmIş", At::Told)
 const QUESTION: &[Move] = &[("mI", "mI", At::Question)];
 /// written onto a case: `'deler` (they are at …), and after a dative, accusative, ablative or instrumental `de` (too): `'yede`.
 /// After the genitive that particle would read as the locative of a possessive (`'ında`). `de mi` (`'yedemi`, `'adamı`: to …
-/// too?) ends the chain: `'adamım` and `'adamlar` are words.
+/// too?) ends the chain: `'adamım` and `'adamlar` are words. Its `d` is literal: the particle is never `te` or `ta`, so
+/// `'sitemi` is a word.
 const PLURAL_COPULA: &[Move] = &[("lAr", "lAr", At::End)];
-const TOO: &[Move] = &[("DA", "DA", At::End), ("DAmI", "DAmI", At::End)];
+const TOO: &[Move] = &[("DA", "DA", At::End), ("dAmI", "DAmI", At::End)];
 const AFTER_PAST: &[Move] = &[("m", "m", At::End), ("n", "n", At::End), ("k", "k", At::End), ("nIz", "nIz", At::End),
                               ("lAr", "lAr", At::End), ("YsA", "YsA", At::Past)];
 const AFTER_TOLD: &[Move] = &[("YIm", "YIm", At::End), ("sIn", "sIn", At::End), ("YIz", "YIz", At::End),
@@ -251,14 +252,17 @@ fn moves(at: At, glued: bool) -> &'static [&'static [Move]] {
     }
 }
 
-/// Common words that the grammar reads as a chain that next to no name takes (`din`: you were; `ne`: to your). A word of
+/// Common words that the grammar reads as a chain that next to no name takes (`din`: you were). A word of
 /// this list stays as it is. Words that are also an ordinary suffix of a name (`de`, `den`, `in`, `ya`) are not on it.
 const WORDS: &[&str] = &[
     "aydın", "ayduk", "aysan", "aytun", "cami", "cici", "cide", "cin", "cindi", "cuda", "cuma", "çami", "deniz", "dik", "diler", "din",
-    "dün", "esin", "ince", "insan", "lice", "müdür", "nadir", "ne", "nedir", "nedirler", "neler", "nesin", "nesiniz", "neydi", "neyim",
-    "neyiz", "neyken", "neymiş", "neyse", "sak", "sam", "san", "sen", "sina", "sizin", "takım", "tim", "tin", "tüm", "tün", "yasin", "yüz",
-    "ünaydın",
+    "dün", "esin", "ince", "insan", "lice", "müdür", "nadir", "sak", "sam", "san", "sen", "sina", "sizin", "takım", "tim", "tin",
+    "tüm", "tün", "yasin", "yüz", "ünaydın",
 ];
+
+/// The question word `ne` (what) stays with whatever is written onto it (`neler`, `neydiler`, `nemi`). The only chains
+/// that begin so are the dative after the `n` of a possessive (`Ayşe'ne`: to your Ayşe) with more endings: the word wins.
+const QUESTION_WORD: [char; 2] = ['n', 'e'];
 
 /// The places of `s` where a match of the template `t` from `i` can end. A buffer letter stands exactly where the letter
 /// before it asks for one (`'deydi`, never `'dedi`); right after the apostrophe the stem is unknown and it may be there.
@@ -383,12 +387,12 @@ fn settle(chain: &mut Vec<&'static str>) {
 }
 
 /// The suffix `typed` as it stands after a label with `sound`, in the case of the typed letters; None when it is no suffix
-/// (also a word of `WORDS`, or one in mixed case as a glued `Aradı`)
+/// (also `ne …` and a word of `WORDS`, or one in mixed case as a glued `Aradı`)
 fn refit(typed: &[char], sound: Sound, glued: bool) -> Option<Vec<char>> {
     let low: Vec<char> = typed.iter().map(|c| lower(*c)).collect();
     let capitals = typed.iter().zip(&low).all(|(a, b)| a != b);
     if typed.is_empty() || typed.len() > MAX_SUFFIX || !(capitals || low == typed)
-        || WORDS.iter().any(|w| w.chars().eq(low.iter().copied())) {
+        || low.starts_with(&QUESTION_WORD) || WORDS.iter().any(|w| w.chars().eq(low.iter().copied())) {
         return None;
     }
     let mut chain = Vec::new();
