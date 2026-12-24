@@ -360,6 +360,21 @@ class Review(Base):
                 self.assertIsNone(re.search(r"\b%s\b" % name, md, re.I), md)
                 self.assertIn("are you there", md)
 
+    def test_a_name_that_is_also_a_word_of_the_system_rows(self):
+        """"Can" and "Will" are names too: WhatsApp's own word is exempt only as WhatsApp writes it."""
+        rows = {'You added Can to the group "Trip: Part 2"': "Can", 'You added Can Yurtsev to the group "Trip: Part 2"': "Can",
+                "Brin Tamsel added Can: welcome": "Can", "Will created group 'Trip: Part 2'": "Will",
+                "can added you to the group 'Trip: Part 2'": "can", "You removed will from 'Trip: Part 2'": "will",
+                "You added qorvex and can to the group 'Trip: Part 2'": "can"}
+        for row, name in rows.items():
+            with self.subTest(row=row):
+                shutil.rmtree(self.out, ignore_errors=True)
+                lines = [*WEB_GROUP, "[11/14/26, 9:10:00 AM] - " + row, "[11/14/26, 9:11:00 AM] You: hi there"]
+                _, md = self.one(self.web("Trip.zip", lines), anonymize=True)
+                line = [x for x in md.splitlines() if "09:10" in x]
+                self.assertEqual(len(line), 1, md)
+                self.assertIsNone(re.search(r"\b%s\b" % name, line[0]), line[0])
+
     def test_words_of_a_web_system_row_stay_readable(self):
         """What the row itself says is no name."""
         lines = [*WEB_GROUP, '[11/14/26, 9:10:00 AM] - You added qorvex to the group "Trip: Part 2"',

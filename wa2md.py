@@ -224,16 +224,16 @@ MSG = {
                      "tr": "başka bir dışa aktarım biçimindeki {n} satır, içine yapıştırıldığı mesajın parçası sayıldı."},
     "not_read": {"en": "THE CHAT WAS NOT READ PROPERLY: {n} line(s) in another export format outnumber the {own} "
                        "line(s) in the format of the first message line, which decides the format of the file; the {n} "
-                       "line(s) are only text inside other messages. Look at the top of the .txt: if the first message "
+                       "line(s) are only text inside other messages, and names in them can still be readable. Look at the top of the .txt: if the first message "
                        "line is a note or a pasted line, remove it in a copy and convert the copy; if two exports stand "
                        "in one file, convert them one by one.",
                  "tr": "SOHBET DOĞRU OKUNMADI: başka bir dışa aktarım biçimindeki {n} satır, ilk mesaj satırının "
                        "biçimindeki {own} satırdan çok. Dosyanın biçimini ilk mesaj satırı belirler; o {n} satır başka "
-                       "mesajların içinde yalnız metin olarak duruyor. .txt dosyasının başına bak: ilk mesaj satırı not "
+                       "mesajların içinde yalnız metin olarak duruyor, içlerindeki adlar okunur kalmış olabilir. .txt dosyasının başına bak: ilk mesaj satırı not "
                        "ya da yapıştırılmış bir satırsa bir kopyasında onu sil ve kopyayı dönüştür; tek dosyada iki "
                        "dışa aktarım duruyorsa ayrı ayrı dönüştür."},
-    "no_sender": {"en": "no message with a sender was found (system lines only at most): nothing was written.",
-                  "tr": "gönderenli hiçbir mesaj bulunamadı (en çok sistem satırı var): hiçbir şey yazılmadı."},
+    "no_sender": {"en": "no message with a sender was found: nothing was written.",
+                  "tr": "gönderenli hiçbir mesaj bulunamadı: hiçbir şey yazılmadı."},
     "day_month": {"en": "day/month", "tr": "gün/ay"},
     "month_day": {"en": "month/day", "tr": "ay/gün"},
     "dates_conflict": {"en": "the dates disagree: {dmy} date(s) only work as day/month, {mdy} only as month/day; read "
@@ -1296,6 +1296,12 @@ WEB_ROW_WORDS = frozenset(
     "out phone photo picture pinned removed request requested reset secured security send settings started subject tap "
     "that the their them these they this to turned unblocked updated using via video view voice was were who will with you "
     "you're your".split())
+# Some of them are names too ("Can", "Will", "Link"). As WhatsApp's own word they stand in lower case; these begin a
+# sentence or a button. After a verb with a person (WEB_ROW_PERSON) only the words of WEB_ROW_NOBODY are no name.
+WEB_ROW_CAPITAL = frozenset("Admins All Allow Calls Disappearing Group Learn Messages Missed Only Security Tap The These "
+                            "This Video Voice You You're Your".split())
+WEB_ROW_PERSON = frozenset("added removed invited by with".split())
+WEB_ROW_NOBODY = frozenset("a all an and as from in the them this to using via you your".split())
 
 
 def web_row_names(line):
@@ -1310,9 +1316,17 @@ def web_row_names(line):
         return []
     names, run = [who for who, _ in system_people(line)], []
     capital = lambda w: re.sub(r"^\W+", "", w)[:1].isupper()
+    before = None                               # the word before; None: the row begins, where WhatsApp writes no lower case
+    people = False                              # inside "added X and Y"
     for word in [*head.split(), "", *(w if capital(w) else "" for w in tail.split()), ""]:
         opens, bare, closes = re.match(r"(\W*)(.*?)(['\u2019]s|\W*)$", word).groups()
-        name = bare and not {bare.lower(), word.lower()} & WEB_ROW_WORDS and not re.fullmatch(r"\d{1,3}", bare)
+        own = (bare in WEB_ROW_CAPITAL or word in WEB_ROW_CAPITAL if capital(word) or before is None
+               else bool({bare, word} & WEB_ROW_WORDS))
+        people = people or before in WEB_ROW_PERSON
+        if people and bare != "and":
+            own = bare in WEB_ROW_NOBODY
+            people = not own                    # "to the group": the people are over
+        name = bare and not own and not re.fullmatch(r"\d{1,3}", bare)
         if run and (opens or not name):         # a quote or bracket opens something new
             names.append(" ".join(run))
             run = []
@@ -1322,6 +1336,7 @@ def web_row_names(line):
             if closes:                          # and one closes it; so does "'s"
                 names.append(" ".join(run))
                 run = []
+        before = bare
     return names
 
 
@@ -1885,7 +1900,7 @@ def read_messages(export, chat, who, args, real):
     if notes["web"] and red:
         named.extend(x for m in own if m["sender"] is None for x in web_row_names(m["lines"][0]))
         msgs = [dict(m, sender=OWNER_MASKED) if m["sender"] == WEB_OWNER and "tail" not in m else m for m in msgs]
-    if not any(m["sender"] and "tail" not in m for m in msgs):     # nobody wrote anything: not a converted chat
+    if notes["other_format"] and not any(m["sender"] and "tail" not in m for m in msgs):    # only a stray line was read
         print(f"{t('err')} [{who}]: " + t("no_sender"), file=sys.stderr)
         return None
     return msgs, group, named, name

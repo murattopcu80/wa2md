@@ -567,10 +567,15 @@ class NotReadProperly(Base):
         self.assertNotIn("NOT READ PROPERLY", err)
         self.assertIn("2 line(s) in another export format", err)
 
-    def test_only_system_lines_is_an_error(self):
+    def test_only_system_lines_of_a_healthy_export_are_converted(self):
         code, out, err, md, _ = self.chat("14.11.2026 09:00 - Messages and calls are end-to-end encrypted.\n")
-        self.assertEqual((code, md), (1, ""))
-        self.assertIn("nothing was written", err)
+        self.assertEqual(code, 0)
+        self.assertIn("end-to-end encrypted", md)
+        self.assertNotIn("nothing was written", err)
+
+    def test_the_warning_says_that_names_can_be_readable(self):
+        code, out, err, md, _ = self.chat("28.04.2020 19:00 - Old Phone: a note\n" + self.REAL, anon=True)
+        self.assertIn("names in them can still be readable", err)
 
 
 class DayPartBeforeTheTime(Base):

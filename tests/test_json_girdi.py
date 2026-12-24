@@ -408,6 +408,12 @@ class Review(CommandLine):
         self.assertNotRegex(md.lower(), "qorvex|velm|zalvi|dorvak")
         self.assertIn("join the group", md)
 
+    def test_a_name_that_is_also_a_word_of_the_system_rows(self):
+        md, _ = self.masked({GROUP: chat("Crew", [
+            msg(0, "You added Can to the group &#39;Trip: x&#39;", meta=True, message_type=7),
+            msg(1, "hello there", sender="Halvor Prenk")])})
+        self.assertNotRegex(md, r"\bCan\b")
+
     def test_turkish_letters_in_an_english_chat(self):
         """The packs follow the messages: read with the English one alone, "\u0131" is not "i"."""
         texts = ["hello there, I will be with you and the others in the morning", "are you going to see them at the harbour"]
