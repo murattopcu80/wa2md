@@ -8,7 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
-- Tracking parameters in a link: a second run over the result could remove more. A tracking parameter behind a further `?` now goes in the first run (`?igsh=abc?fbclid=x`), as does a value with other text whose following parameters all go themselves (`?fbclid=x'y&igsh=z`), and a label glued to a value keeps the parameter as the mask did ([#47](../../issues/47)).
+- Tracking parameters in a link: a second run over the result could remove more (`?igsh=abc?fbclid=x`, `?fbclid=x'y&igsh=z`). The removal is now repeated until nothing more goes, and a label glued to a value keeps the parameter as the mask did ([#47](../../issues/47)).
 - Tracking parameters in a link: the removal could bring a number of the link and the digits behind it together (`…/123456?igsh=abc 10.30`), and the masked round of the WhatsApp Web tab then masked both as one long number. The `?` or `&` of the removed parameter now stays between them (`…/123456? 10.30`) ([#47](../../issues/47)).
 - WhatsApp Web collector: very long messages were saved without their end. They are now opened step by step, and those that stay cut are counted (`collect.cutRows`) and reported ([#53](../../issues/53)).
 - WhatsApp Web collector: of a picture that had just arrived, the rough preview was saved and counted as fetched. The collector now takes the picture itself, and one that does not get beyond its preview counts as missing ([#52](../../issues/52)).

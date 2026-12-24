@@ -329,13 +329,15 @@ readers use; a parameter with a mask over one of its ends stays. Labels inside a
 statistics (`count_label`); the review words are not. Message hashes, boundaries and `raw` renders read the raw text and
 do not change. Test hook: `tracking::off_for_test` (tests/tracking.rs compares random texts with the masking alone).
 
-Issue #47, two things the removal keeps true. A second run over its result removes nothing: a value with other text
-glued to it goes only when no parameter behind it stays (decided from the back); when no query is left, a tracking
-parameter behind a `?` of that glued text goes too, as it would open the next query; and a label that starts in a value
-and goes on behind it (the mask of the first run) keeps the parameter as the mask did. And a cut never makes one number
-of two: where a digit would follow a digit across it (with only what a digit run of the leak check crosses in between),
-the `?` or `&` of the parameter stays, else `clear_leaks` of the tab round masks both. The random test checks both, that
-no ordinary parameter or path is deleted, and runs the same texts through `tab_round`.
+Issue #47, two things the removal keeps true. A second run over its result removes nothing: `drop_tracking` runs the one
+pass (`drop_once`) again on its own result until nothing more goes (at most 8 times). What shows only then: a `?` behind
+a removed value opens the next query, a value with other text goes once the parameters behind it have gone, and a label
+with a blank ends the link. A label that starts in a value and goes on behind it (the mask of the first pass) keeps the
+parameter as the mask did. And a cut never makes one number of two: where a digit would follow a digit across it (with
+only what a digit run of the leak check crosses in between), the `?` or `&` of the parameter stays, else `clear_leaks`
+of the tab round masks both. Open: a text is masked line by line, so the pass cannot see a number that the next line
+starts with. The random test checks both, that no ordinary parameter or path is deleted, and runs the same texts through
+`tab_round`.
 
 ### Order and state (kept as in Python)
 `config(lang, packs)` (= `init_lang`) -> `build_messages`, hashes, cut, `is_group`, `mark_system_lines` on the pack
