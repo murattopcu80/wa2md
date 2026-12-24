@@ -241,6 +241,8 @@ PACK = LanguagePack(
     unit_after=(),
     unit_before=(),
     contraction_suffixes=frozenset({"t"}),   # don't, can't, won't, ain't, shan't (never a name + suffix)
+    letter_words=("plan option vitamin hepatitis exit entrance section type class grade part unit gate group team block door bay "
+                  "terminal platform size appendix version level zone row series point building wing schedule annex").split(),
     # ---- listings and routes
     listing_places=("usa us uk america britain england scotland wales ireland canada australia europe asia africa "
                     "mexico midwest east west north south coast").split(),

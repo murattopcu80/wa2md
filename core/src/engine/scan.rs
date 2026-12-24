@@ -826,7 +826,15 @@ impl Anonymizer {
                 }
                 continue;
             }
-            if cap && f.contains(&k) && !a.lcc && !is_upper(&base) && s >= 3 {
+            // an initial before a listed surname, and before a word of no list (issue #5); in a chat of several languages
+            // unless a language whose names can be lower case prevails
+            let surname = if a.cap_rules() && !self.dom.as_ref().map_or(false, |d| a.lists.lcc.contains(d)) {
+                // 'plan B. Invoices follow': the letter (token i - 2) belongs to the word before it
+                f.contains(&k) || (a.unlisted(&k) && !(i >= 3 && a.letter_words.contains(&sc.keys[i - 3])))
+            } else {
+                f.contains(&k) && !a.lcc
+            };
+            if cap && surname && !is_upper(&base) && s >= 3 {
                 if let Some(ib) = a.k.initial_before.search_in(line, 0, s) {
                     let s0 = ib.span(1).map_or(ib.start(), |x| x.0);
                     let disp = st(&line[s0..s + blen]);
