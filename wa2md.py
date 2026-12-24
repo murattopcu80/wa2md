@@ -187,6 +187,8 @@ MSG = {
                           "tr": "--chat-file ile verilen dosya bu girdide yok: '{name}' ('{path}')."},
     "chat_file_missing_red": {"en": "the file named with --chat-file is not in this input.",
                               "tr": "--chat-file ile verilen dosya bu girdide yok."},
+    "other_format": {"en": "{n} line(s) in the other export format are part of the message they were pasted into.",
+                     "tr": "öteki dışa aktarım biçimindeki {n} satır, içine yapıştırıldığı mesajın parçası sayıldı."},
     "txt_size": {"en": "{lines} message lines, {kb} KB", "tr": "{lines} mesaj satırı, {kb} KB"},
     "several_chats": {"en": "{n} chat files in the input. Read: {read}. Skipped: {skipped}. To read another one: "
                             "--chat-file NAME.",
@@ -786,20 +788,6 @@ def line_format(lines):
     return fmt, IOS_RE if fmt is ANDROID_RE else ANDROID_RE, n[fmt]
 
 
-def _record(m):
-    """A matched message line -> (raw, sender or None, the line's text after date and time, the text of the message)."""
-    a, b, y, H, M, S, ap, rest = m.groups()
-    sender, body = None, rest
-    if ": " in rest:
-        n, t = rest.split(": ", 1)
-        if len(n) <= 60:
-            sender, body = n.strip(), t
-    elif rest.endswith(":"):
-        if len(rest) - 1 <= 60:
-            sender, body = rest[:-1].strip(), ""
-    return (int(a), int(b), int(y), int(H), int(M), int(S or 0), ap), sender, rest, body
-
-
 def scan_txt(text):
     """One .txt of an input -> (number of message lines, lower-case names of the .txt files it sends as attachments)."""
     lines = text.split("\n")
@@ -947,29 +935,64 @@ def decode(data):
     return INVISIBLE.sub("", text).replace("\r\n", "\n").replace("\r", "\n")
 
 
-def parse(text):
-    """-> (messages, unparsed_lines). message = dict(raw=(a,b,y,H,M,S,ampm), sender, lines)"""
-    msgs, unparsed = [], []
+def _record(m):
+    """A matched message line -> (raw, sender or None, the line's text after date and time, the text of the message)."""
+    a, b, y, H, M, S, ap, rest = m.groups()
+    sender, body = None, rest
+    if ": " in rest:
+        n, t = rest.split(": ", 1)
+        if len(n) <= 60:
+            sender, body = n.strip(), t
+    elif rest.endswith(":"):
+        if len(rest) - 1 <= 60:
+            sender, body = rest[:-1].strip(), ""
+    return (int(a), int(b), int(y), int(H), int(M), int(S or 0), ap), sender, rest, body
+
+
+def _people_of(sender, body):
+    """Who a line names that was a message line of its own (its sender, or the people of a system line). Such a line
+    does not start a message, so these must be given to the anonymizer by name."""
+    return [sender] if sender else [x for x, _ in system_people(body)]
+
+
+def _as_text(line, body):
+    """A message line that does not start a message -> the lines it adds to the message it goes into. One line, as it
+    stands; with an attachment, date and sender go on a line of their own so that the file is still found."""
+    if body and line.endswith(body) and any(k == "file" for k, _ in split_line(body)):
+        return [line[:-len(body)].rstrip(), body]
+    return [line]
+
+
+def parse(text, notes=None):
+    """-> (messages, unparsed_lines). message = dict(raw=(a,b,y,H,M,S,ampm), sender, lines, quoted)
+    The line format is decided once per file (line_format): a line of the other format is a line of the message it
+    was pasted into. quoted: the people named by such lines. notes (dict), when given, gets what the user has to know."""
+    notes = {} if notes is None else notes
+    lines = text.split("\n")
+    fmt, other, _ = line_format(lines)
+    msgs, unparsed, ahead = [], [], []
     cur = None
-    for line in text.split("\n"):
-        m = ANDROID_RE.match(line) or IOS_RE.match(line)
+    notes["other_format"] = 0
+    for line in lines:
+        m = fmt.match(line)
         if m:
-            a, b, y, H, M, S, ap, rest = m.groups()
-            sender, body = None, rest
-            if ": " in rest:
-                n, t = rest.split(": ", 1)
-                if len(n) <= 60:
-                    sender, body = n.strip(), t
-            elif rest.endswith(":"):
-                if len(rest) - 1 <= 60:
-                    sender, body = rest[:-1].strip(), ""
-            cur = {"raw": (int(a), int(b), int(y), int(H), int(M), int(S or 0), ap),
-                   "sender": sender, "lines": [body]}
+            raw, sender, _, body = _record(m)
+            cur = {"raw": raw, "sender": sender, "lines": [body], "head": line}
             msgs.append(cur)
-        elif cur is not None:
-            cur["lines"].append(line)
+            continue
+        m, names, added = other.match(line), [], [line]
+        if m:
+            _, sender, _, body = _record(m)
+            names, added = _people_of(sender, body), _as_text(line, body)
+        if cur is not None:
+            cur["lines"].extend(added)
+            if m:
+                notes["other_format"] += 1
+                cur.setdefault("quoted", []).extend(names)
         elif line.strip():
             unparsed.append(line)
+            ahead.extend(names)
+    notes["ios"] = fmt is IOS_RE
     resolve_dates(msgs)
     return msgs, unparsed
 
@@ -1303,6 +1326,8 @@ def report_input(export, notes, who, red):
         for key in ("attached", "other"):
             if rest[key]:
                 warn("txt_" + key, n=len(rest[key]), names=names(rest[key]))
+    if notes["other_format"]:
+        warn("other_format", n=notes["other_format"])
 
 
 def process(export, out_dir, args, chat_no=1, ref=None):
@@ -1317,7 +1342,7 @@ def process(export, out_dir, args, chat_no=1, ref=None):
     red = redact_console(args)
     who = ref if red else chat
     notes = {}
-    msgs, unparsed = parse(decode(export.txt_bytes))
+    msgs, unparsed = parse(decode(export.txt_bytes), notes)
     report_input(export, notes, who, red)
     if not msgs:
         if red:  # yalniz sayi; ayrintili tani icin --no-anonim
@@ -1329,6 +1354,7 @@ def process(export, out_dir, args, chat_no=1, ref=None):
         if not unparsed:
             print(t("file_empty"), file=sys.stderr)
         return False
+    quoted = list(dict.fromkeys(n for m in msgs for n in m.get("quoted", ())))   # pasted lines: masked like senders
     group = is_group(msgs, chat)          # TUM dosyadan, tarih suzgecinden ONCE: --from olaylari/karsi tarafi disarida biraksa da
     msgs = mark_system_lines(chat, msgs, group)
     if args.date_from:
@@ -1338,9 +1364,10 @@ def process(export, out_dir, args, chat_no=1, ref=None):
     if not msgs:
         print(f"{t('warn')} [{who}]: " + t("empty_range"), file=sys.stderr)
         return False
+    extra = (getattr(args, "extra_names", None) or []) + quoted
     write_chat(chat, msgs, export, out_dir, anonim=getattr(args, "anonim", True), chat_no=chat_no,
                label=args.name, no_media=getattr(args, "no_media", False),
-               copy_docs=getattr(args, "copy_docs", False), extra_names=getattr(args, "extra_names", None),
+               copy_docs=getattr(args, "copy_docs", False), extra_names=extra or None,
                group=group, review_dir=getattr(args, "review_dir", None), no_dict=getattr(args, "no_dict", False))
     return True
 
