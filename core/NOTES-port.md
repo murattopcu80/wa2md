@@ -185,9 +185,18 @@ first.
 `honorific_name_unsure` (title + next word, 'beyin ameliyatı'): only a name with other evidence counts there.
 
 ## Cards, IBANs and numbers after a keyword (issue #57)
-`engine/numbers.rs`. `iban_num` (country and length) and `card_num` are alternatives of the chat pattern; `keyword_numbers` runs
-directly before it and replaces only the number, so a name between keyword and number is still masked. No check digit takes part;
-`iban_valid` stays only for countries that are not in `LENGTHS`. The number label is `cleared_number` of the pack, read as the mask
+`engine/numbers.rs`. Nothing there replaces text: `Active::number_finds` gives places (`iban_num`: country and length, `card_num`,
+the value after a keyword), `Anonymizer::rx_finds` gives the places of the chat pattern, which is the pattern without these rules,
+and `Anonymizer::with_numbers` puts both through `plain::united`, the union that the readers of the plain forms use: places that
+overlap are one, the longest names it. Never make one of these rules an alternative of the chat pattern or a replacement before
+it again: a label that ends inside a phone, a plate or a link leaves the rest readable (review round 1, findings 1 to 5;
+`tests/numbers.rs` `nothing_is_masked_less` and `nothing_is_masked_less_in_the_tab` compare every text with the rules off).
+A number takes the whole digit run it stands in, as `LeakRx::digits` of the web path reads a run, and goes on at the start of
+the next line (`carry`); a number at the start of a line whose line above ends in a readable digit is left alone
+(`digit_above`): the leak check would mask both as one run, and a label would end that run.
+Three rules know an IBAN and the union decides: `iban` of the pack (its own country, no check sum), `IBAN_ANY` with `iban_valid`
+(any country, the check sum must fit; it is what masks a country that is not in `LENGTHS`), `iban_num` (the length of the country,
+any writing, no check sum). All three give `[iban]`; where two match, the longer place names the union. No check digit takes part. The number label is `cleared_number` of the pack, read as the mask
 `number`. A number that is a phone or an IBAN as a whole keeps that label. The corpus is older than the rules and replays with
 `numbers::off_for_test`; `tests/parity.rs` replays it with the rules on as well, allows only numbers that became one of their
 labels and prints each. The recorded tab rounds have no such number.
