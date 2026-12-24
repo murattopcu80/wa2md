@@ -725,7 +725,8 @@ IMAGE_EXT = wa2md_masked.IMAGE_EXT
 # eslesmesinde sozcuk siniridir); telefon kalibi rakamlar arasindakileri atlar (_ZWP). Bolunmus adlar kapsam disi.
 INVISIBLE = re.compile("[\u200e\u200f\u202a-\u202e\ufeff]")
 
-DATE = r"(\d{1,2})[./](\d{1,2})[./](\d{2,4})"
+# day/month/year or month/day/year, or year first (then always month, day); . / or - between the numbers
+DATE = r"(?:(\d{4})[./-](\d{1,2})[./-](\d{1,2})|(\d{1,2})[./-](\d{1,2})[./-](\d{2,4}))"
 
 
 def _build_export():
@@ -954,7 +955,9 @@ def decode(data):
 
 def _record(m):
     """A matched message line -> (raw, sender or None, the line's text after date and time, the text of the message)."""
-    a, b, y, H, M, S, ap, rest = m.groups()
+    year, month, day, a, b, y, H, M, S, ap, rest = m.groups()
+    if year:
+        a, b, y = month, day, year
     sender, body = None, rest
     if ": " in rest:
         n, t = rest.split(": ", 1)
@@ -994,7 +997,7 @@ def parse(text, notes=None):
         m = fmt.match(line)
         if m:
             raw, sender, _, body = _record(m)
-            cur = {"raw": raw, "sender": sender, "lines": [body], "head": line}
+            cur = {"raw": raw, "sender": sender, "lines": [body], "head": line, "ymd": m.group(1) is not None}
             msgs.append(cur)
             continue
         m, names, added = other.match(line), [], [line]
@@ -1063,11 +1066,11 @@ def resolve_dates(msgs, notes=None, ahead=(), ahead_names=()):
     """Sets "dt". Nothing is dropped: a record whose date is invalid is no message of its own, its lines go into the
     message before it. ahead: the lines before the first message (ahead_names: the people they name); they and records
     without a message before them become one line without a sender at the top."""
-    mdy = detect_mdy([m["raw"] for m in msgs], notes)
+    mdy = detect_mdy([m["raw"] for m in msgs if not m["ymd"]], notes)
     kept, top, names, bad = [], list(ahead), list(ahead_names), 0
     for m in msgs:
-        m["dt"] = to_datetime(m["raw"], mdy)
-        head = m.pop("head")
+        ymd, head = m.pop("ymd"), m.pop("head")
+        m["dt"] = to_datetime(m["raw"], mdy or ymd)
         if m["dt"] is not None:
             kept.append(m)
             continue
