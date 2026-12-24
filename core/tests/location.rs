@@ -262,14 +262,15 @@ fn a_custom_pack_without_the_label_is_told_which_one_is_missing() {
 }
 
 /// Review round 1, finding 4: many places and many masks in one line take linear time. Four times the text takes about
-/// four times the time (sixty-four times when every place looks at every mask along every run; the best of three).
+/// four times the time (sixty-four times when every place walks the whole run and asks every mask at each step; the best
+/// of three).
 #[test]
 fn a_long_line_of_places_and_masks_takes_linear_time() {
     let lines: [(&str, fn(usize) -> String); 2] = [
-        // the line of the review at its largest: 400 pairs and 800 e-mail addresses
-        ("pairs and addresses", |n| "41.0123 28.9765 ab@cd.com ef@gh.com ".repeat(100 * n)),
-        // every pair stands in a digit run with a mask at both ends
-        ("pairs between plates", |n| "41.0123 28.9765 34 ABC 123 ".repeat(100 * n)),
+        // the line of the review at its largest (13,600 characters): 400 pairs in one digit run, then 800 e-mail addresses
+        ("pairs, then addresses", |n| "41.0123 28.9765 ".repeat(100 * n) + &"ab@cd.co ".repeat(200 * n)),
+        // the masks first, and the pairs of one run with a sign between them
+        ("addresses, then pairs with slashes", |n| "ab@cd.co ".repeat(200 * n) + &"41.0123 28.9765 / ".repeat(100 * n)),
     ];
     let mut slow = Vec::new();
     for (name, line) in lines {
