@@ -330,7 +330,9 @@ fn leaks_digits_in_the_web_round(case: &Case, on: &mut Out) {
     for (k, m) in case.msgs.iter().enumerate() {
         let input: Vec<char> = m.input().chars().collect();
         let n = input.len();
-        if (on.msgs[k].ends_with("[telefon]") || on.msgs[k].ends_with("[phone]")) && n >= 4 && input[n - 4..].iter().all(|c| c.is_ascii_digit()) {
+        // (not beside a cleared-number label: there the leak would have the shape of #62, see its filter)
+        let cleared = on.msgs[k].contains("[no]") || on.msgs[k].contains("[number]");
+        if !cleared && (on.msgs[k].ends_with("[telefon]") || on.msgs[k].ends_with("[phone]")) && n >= 4 && input[n - 4..].iter().all(|c| c.is_ascii_digit()) {
             let tail: String = input[n - 4..].iter().collect();
             on.msgs[k].push('\n');
             on.msgs[k].push_str(&tail);
