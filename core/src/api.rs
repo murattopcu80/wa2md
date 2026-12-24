@@ -3,7 +3,7 @@
 
 use crate::engine::anonymizer::{iban_valid, AnonArgs};
 use crate::engine::patterns::{dg, dg0, dl, gs, gs0, gs_t, part_combos, SEP};
-use crate::engine::system::{pv, Msg};
+use crate::engine::system::{pv, Msg, Part};
 use crate::engine::Engine;
 use crate::pystr::*;
 use serde_json::{json, Map, Value};
@@ -364,8 +364,9 @@ pub(crate) fn mask_chat_with(q: &Value, raw: bool) -> R {
             let mut rendered = Vec::new();
             let mut kinds: Vec<&str> = Vec::new();
             let found = qf.get(pos).and_then(|x| x.as_array()).unwrap_or(&empty);
-            for (kind, val) in &parts {
+            for (k, (kind, val)) in parts.iter().enumerate() {
                 let v = val.as_deref().unwrap_or("");
+                e.anon(id)?.set_beside(digits_beside(&parts, k));
                 match kind.as_str() {
                     "text" | "quote" | "note" if raw => rendered.push(json!([kind, v])),
                     "text" => {
@@ -383,6 +384,7 @@ pub(crate) fn mask_chat_with(q: &Value, raw: bool) -> R {
                     }
                 }
             }
+            e.anon(id)?.set_beside((false, false));
             let s = if sysline { None } else { e.anon(id)?.sender(m.sender.as_deref()) };
             let mut o = json!({"s": s, "parts": rendered});
             if !kinds.is_empty() {
@@ -401,6 +403,26 @@ pub(crate) fn mask_chat_with(q: &Value, raw: bool) -> R {
         }
         Ok(r)
     })
+}
+
+/// Do the texts around part `k` of a message run on into it in digits, as the leak check of the tab round reads a number
+/// (`tab::DIGIT_RUN`: across blanks, line breaks and `().-/`; hidden characters and marks count as nothing)?
+/// -> (above, below)
+fn digits_beside(parts: &[Part], k: usize) -> (bool, bool) {
+    fn digit<'a>(texts: impl Iterator<Item = &'a Part>, from_end: bool) -> bool {
+        for (kind, val) in texts {
+            if !matches!(kind.as_str(), "text" | "quote" | "note") {
+                return false;
+            }
+            let seen = |x: &char| !(x.is_whitespace() || "().-/".contains(*x) || crate::plain::is_hidden(*x) || crate::plain::is_mark(*x));
+            let v = val.as_deref().unwrap_or("");
+            if let Some(x) = if from_end { v.chars().rev().find(seen) } else { v.chars().find(seen) } {
+                return crate::uni::is_decimal(x);
+            }
+        }
+        false
+    }
+    (digit(parts[..k].iter().rev(), true), digit(parts[k + 1..].iter(), false))
 }
 
 /// The engine of this thread, for the modules that build on it (`web`, `tab`).
