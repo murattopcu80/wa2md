@@ -26,6 +26,7 @@ import json
 import os
 import posixpath
 import re
+import unicodedata
 from dataclasses import dataclass, field
 
 import wa2md
@@ -283,15 +284,44 @@ def _check(data):
 
 
 def _known_names(data):
-    """Every contact name and phone number the JSON knows (chats without messages are the address book)."""
-    known = set()
+    """Every contact name and phone number the JSON knows (chats without messages are the address book), and the titles
+    of its groups -> (people, titles)."""
+    people, titles = set(), set()
     for jid, chat in data.items():
         if isinstance(chat.get("name"), str):
-            known.add(wa2md.nfc(_number(chat["name"])))
+            (titles if jid.endswith("@g.us") else people).add(wa2md.nfc(_number(chat["name"])))
         user = jid.split("@")[0]
         if jid.endswith("@s.whatsapp.net") and jid != CALLS_CHAT and user.isdigit():
-            known.add(user)
-    return known
+            people.add(user)
+    return people, titles
+
+
+def _folding():
+    """Letters that some language pack reads as one ("\u0131" and "\u0130" as "i", "\u00f8" as "o"), for str.translate."""
+    packs = [wa2md.wa2md_lang.load_pack(code) for code in wa2md.wa2md_lang.PACKS]
+    table = {c: "i" for p in packs for c in p.fold_i}
+    table.update((c, base) for p in packs for base, cs in p.fold_pairs.items() for c in cs)
+    return str.maketrans(table)
+
+
+def _bare(text, table):
+    """Only the letters and digits of a text, without case, accents and look-alikes."""
+    text = unicodedata.normalize("NFKC", text).translate(table)
+    return "".join(filter(str.isalnum, unicodedata.normalize("NFKD", text).casefold()))
+
+
+def _named_in(text, known, table):
+    """The known names a chat needs: with a whole address book the engine takes seconds per chat. It decides what is
+    masked, so this only leaves out a name that it cannot find: no word of it is in the text, in any spelling (a title
+    of a group is no person: only the whole of it counts)."""
+    text = _bare(text, table)
+    for name in known[0]:
+        words = [_bare(w, table) for w in name.split()]
+        if any(w in text for w in [w for w in words if len(w) > 1] or words if w):
+            yield name
+    for title in known[1]:
+        if _bare(title, table) in text:
+            yield title
 
 
 def _worth_masking(name):
@@ -323,15 +353,14 @@ def read_json(path, anonymize=True, zipped=None):
         raise JsonInputError("bad_json") from None
     _check(data)
     root = _Zipped(zipped, posixpath.dirname(path)) if zipped else _Folder(os.path.dirname(os.path.abspath(path)))
-    known = _known_names(data)
+    known, table = _known_names(data), _folding()
     result = Result()
     for jid, chat in data.items():
         if not chat["messages"]:
             result.skipped_empty += 1
             continue
         name, msgs, export, group, people = _chat(jid, chat, root, result, anonymize)
-        text = "\n".join(v for m in msgs for _, v in m["parts"] if v).casefold()
-        people.update(k for k in known if k.casefold() in text)
+        people.update(_named_in("\n".join(v for m in msgs for _, v in m["parts"] if v), known, table))
         senders = {m["sender"] for m in msgs}
         extra = sorted(p for p in people - senders if _worth_masking(p))
         result.messages += len(msgs)
