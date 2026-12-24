@@ -1,7 +1,7 @@
 //! `class Anonymizer` of wa2md.py: construction (people, first scan, patterns), learning, masking (`text`, `sender`,
 //! `media_name`). Message identity (`id(m)`) is the message index; texts without a message use the key `S(text)`.
 
-use super::names::{Dec, Lm, TITLE_BARE};
+use super::names::{Dec, Lm, INITIAL, TITLE_BARE};
 use super::patterns::*;
 use super::rx::{Rx, M};
 use super::secrets::Sink;
@@ -895,7 +895,7 @@ impl Anonymizer {
                     "company" => self.a.firma.clone(),
                     _ => d.k.clone(),
                 };
-                if self.counting {
+                if self.counting && d.why != INITIAL {
                     let cat = self.origin.get(&lab).cloned().unwrap_or_else(|| d.why.clone());
                     self.bump(&cat, 1);
                 }

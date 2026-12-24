@@ -2,7 +2,7 @@
 //! The nested closures of the Python methods are methods here; their shared locals live in `Sc` / `Sp`.
 
 use super::anonymizer::Anonymizer;
-use super::names::{dec, Dec, Lm, Tok, TITLE_BARE};
+use super::names::{dec, Dec, Lm, Tok, INITIAL, TITLE_BARE};
 use super::patterns::DASH_CH;
 use crate::pystr::*;
 use std::collections::HashSet;
@@ -692,8 +692,12 @@ impl Anonymizer {
         let (mut end, mut j, mut unsure) = (s, x, !asked);
         while j < sc.n && j < x + 3 {
             let (t, b, k) = (&sc.toks[j], &sc.bases[j], &sc.keys[j]);
+            // a later word before a title is left to the title rule, which finds and learns it alone ('Zabrowski Bey')
+            let titled = j > x && sc.toks.get(j + 1).map_or(false, |t2| {
+                blank(&sc.line[t.en.min(t2.st)..t2.st]) && a.hon.full_s(&a.key(apos_head(&t2.w)))
+            });
             if (j > x && !is_sp(sc.line, end, t.st)) || t.men || !first_upper(b) || clen(b) < 3 || a.lists.g.contains(k)
-                || self.by_key.contains_key(k) || a.name_ask_stop.contains(k)
+                || self.by_key.contains_key(k) || a.name_ask_stop.contains(k) || titled
             {
                 break;
             }
@@ -755,6 +759,27 @@ impl Anonymizer {
             || (a.name_verbs_unsure.contains(&v) && next(x + 1).is_some() && a.lists.c.contains(&sc.keys[x + 2]))
     }
 
+    /// The initial before a person label ('j. Person 3', issue #5) goes under that label: a "join" over both. The name got its
+    /// label from whatever found it (the learned names, a find of the line), so this adds to a mask and decides nothing.
+    fn initials(&self, sc: &mut Sc, spec: &[Dec]) {
+        let a = &self.a;
+        for lm in a.label_at.find_iter(sc.line) {
+            let (ls, le) = (lm.start(), lm.end());
+            let lab = st(&sc.line[ls..le]);
+            let s0 = match a.k.initial_any.search_in(sc.line, 0, ls) {
+                Some(ib) if self.origin.contains_key(&lab) || self.people.contains(&lab) => ib.span(1).map_or(ib.start(), |x| x.0),
+                _ => continue,
+            };
+            // 'plan B. Person 3': the letter belongs to the word before it
+            let letter = sc.toks.iter().position(|t| t.st == s0).map_or(false, |t| t >= 1 && a.letter_words.contains(&sc.keys[t - 1]));
+            if letter || sc.out.iter().chain(spec.iter()).any(|d| d.st < le && s0 < d.en) {
+                continue;
+            }
+            let at = sc.out.partition_point(|d| d.st < s0);
+            sc.out.insert(at, dec(s0, le, &lab, &lab, "join", INITIAL));
+        }
+    }
+
     /// `_scan` -> decisions of one line
     pub fn scan(&mut self, line: &[char]) -> Vec<Dec> {
         let a = self.a.clone();
@@ -768,6 +793,8 @@ impl Anonymizer {
         let mut sc = Sc { line, toks, bases, keys, n, out: Vec::new(), sec: None, tcl: None };
         let spec = self.special(&sc);
         let cal = |k: &str| a.takvim.contains(k) || a.capword.contains(k);
+        // the initial of issue #5: in a chat of several languages unless a language whose names can be lower case prevails
+        let ini_rule = a.cap_rules() && !self.dom.as_ref().map_or(false, |d| a.lists.lcc.contains(d));
 
         let mut mo: Option<(usize, usize)> = None;
         if let Some(sign_off) = &a.sign_off {
@@ -917,25 +944,31 @@ impl Anonymizer {
                 }
                 continue;
             }
-            // an initial before a listed surname, and before a word of no list (issue #5); in a chat of several languages
-            // unless a language whose names can be lower case prevails
-            let surname = if a.cap_rules() && !self.dom.as_ref().map_or(false, |d| a.lists.lcc.contains(d)) {
-                // 'plan B. Invoices follow': the letter (token i - 2) belongs to the word before it
-                f.contains(&k) || (a.unlisted(&k) && !(i >= 3 && a.letter_words.contains(&sc.keys[i - 3])))
-            } else {
-                f.contains(&k) && !a.lcc
-            };
-            if cap && surname && !is_upper(&base) && s >= 3 {
-                let initial = if a.cap_rules() { &a.k.initial_any } else { &a.k.initial_before };
-                if let Some(ib) = initial.search_in(line, 0, s) {
+            // an initial before a listed surname where no pack reads lower case as a name: one find of the line, as ever
+            if cap && f.contains(&k) && !a.lcc && !is_upper(&base) && s >= 3 {
+                if let Some(ib) = a.k.initial_before.search_in(line, 0, s) {
                     let s0 = ib.span(1).map_or(ib.start(), |x| x.0);
                     let disp = st(&line[s0..s + blen]);
                     self.emit(&mut sc, s0, s + blen, &a.key(&disp), &disp, "ctx", "dictionary");
                     continue;
                 }
             }
+            // issue #5: also an initial in lower case, a word of no list, and a chat of several languages. The initial only
+            // adds: the name keeps the find it has without the rule, under its own key (a listed given name is learned as
+            // ever); a name that has none, or is only listed for review, gets a find of the line; the initial itself joins
+            // the label when the text is masked (`initials`)
+            let init = cap && !is_upper(&base) && s >= 3 && ini_rule
+                // 'plan B. Invoices follow': the letter (token i - 2) belongs to the word before it
+                && (f.contains(&k) || (a.unlisted(&k) && !(i >= 3 && a.letter_words.contains(&sc.keys[i - 3]))))
+                && a.k.initial_any.search_in(line, 0, s).is_some();
+            if init && !g.contains(&k) {
+                self.emit(&mut sc, s, s + blen, &k, &base, "ctx", "dictionary");
+                continue;
+            }
             if cap && !g.contains(&k) && a.cap_rules() {
-                if let Some((end, j, unsure)) = self.asked_name(&sc, i - 1) {
+                // not where a find of `special` crosses its edge: `merge` would key both as one name
+                let crossed = |end: usize| spec.iter().any(|d| d.act != "mark" && d.st < end && s < d.en && !(s <= d.st && d.en <= end));
+                if let Some((end, j, unsure)) = self.asked_name(&sc, i - 1).filter(|x| !crossed(x.0)) {
                     let disp = join_ws_c(&line[s..end]);
                     let (act, why) = if unsure { ("ctx", "dictionary") } else { ("rx", TITLE_BARE) };
                     self.emit(&mut sc, s, end, &a.key(&disp), &disp, act, why);
@@ -946,6 +979,9 @@ impl Anonymizer {
             if !g.contains(&k) || a.takvim.contains(&k)
                 || (w != base && a.contraction.contains(&a.key(&w.chars().skip(blen + 1).collect::<String>())))
             {
+                if init {
+                    self.emit(&mut sc, s, s + blen, &k, &base, "ctx", "dictionary");
+                }
                 continue;
             }
             if self.duration(&sc, i - 1, nxt) {
@@ -969,13 +1005,16 @@ impl Anonymizer {
                 self.emit(&mut sc, s, s + blen, &k, &base, "rx", "dictionary");
             } else if cap && !is_upper(&base) && (w != base || (!ini && !titled && !dom_x.contains(&k))) {
                 self.emit(&mut sc, s, s + blen, &k, &base, "ctx", "dictionary");
-            } else if cap && !is_upper(&base) && a.cap_rules() && (self.joined_name(&sc, i - 1) || self.before_verb(&sc, i - 1)) {
+            } else if cap && !is_upper(&base) && a.cap_rules() && (init || self.joined_name(&sc, i - 1) || self.before_verb(&sc, i - 1)) {
                 self.emit(&mut sc, s, s + blen, &k, &base, "ctx", "dictionary");
             } else if !cap && (w != base || (a.lcc && !a.lists.x.contains(&k) && near_known(self, &sc))) {
                 self.emit(&mut sc, s, s + blen, &k, &base, "ctx", "dictionary");
             } else {
                 self.emit(&mut sc, s, s + blen, &k, &base, "review", "dictionary");
             }
+        }
+        if ini_rule {
+            self.initials(&mut sc, &spec);
         }
         if spec.is_empty() { sc.out } else { a.merge(line, &spec, &sc.out) }
     }

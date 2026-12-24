@@ -33,6 +33,10 @@ pub fn dec(st: usize, en: usize, k: &str, disp: &str, act: &'static str, why: &s
 /// forms only, and the first scan learns it after all other evidence, so no other label changes
 pub const TITLE_BARE: &str = "honorific_bare";
 
+/// `why` of the "join" that puts an initial under the person label after it (issue #5): the name was counted when it got
+/// its label, the initial is not counted again
+pub const INITIAL: &str = "initial";
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Lm {
     Yes,
