@@ -390,59 +390,11 @@ const MASKS: &[&str] = &[
     "[konum]", "[phone]", "[company]", "[path]", "[email]", "[user]", "[password]", "[code]", "[national-id]", "[plate]",
     "[location]", "[ad]", "[başlık]", "[no]", "[gizlendi]", "[name]", "[title]", "[number]", "[hidden]",
 ];
-const NUMBERED: &[&str] = &["Kişi ", "Kişi-", "Person ", "Person-", "Sohbet-", "Chat-"];
-
-/// The pieces of a masked text between its labels
-fn visible(out: &str) -> Vec<String> {
-    let mut parts = vec![String::new()];
-    let mut rest = out;
-    while let Some(c) = rest.chars().next() {
-        if let Some(m) = MASKS.iter().find(|m| rest.starts_with(**m)) {
-            rest = &rest[m.len()..];
-            parts.push(String::new());
-            continue;
-        }
-        if let Some(tail) = NUMBERED.iter().find_map(|w| rest.strip_prefix(w)) {
-            let after = tail.trim_start_matches(|c: char| c.is_ascii_digit() || c == '?');
-            if after.len() < tail.len() {
-                rest = after;
-                parts.push(String::new());
-                continue;
-            }
-        }
-        parts.last_mut().unwrap().push(c);
-        rest = &rest[c.len_utf8()..];
-    }
-    parts
-}
-
-/// Every letter and digit that `off` masks is masked in `on` too: each visible piece of `on` stands inside one of `off`,
-/// in order. Signs and blanks are left out: the check of a tab round clears a bracket that stands between the minutes of
-/// the time line and a number, and no data is in it.
-fn never_less(off: &str, on: &str) -> bool {
-    let data = |x: &str| visible(x).iter().map(|p| p.chars().filter(|c| c.is_alphanumeric()).collect()).collect::<Vec<String>>();
-    let old = data(off);
-    let (mut i, mut at) = (0, 0);
-    for piece in data(on).iter().filter(|x| !x.is_empty()) {
-        loop {
-            if i == old.len() {
-                return false;
-            }
-            if let Some(k) = old[i][at..].find(piece.as_str()) {
-                at += k + piece.len();
-                break;
-            }
-            (i, at) = (i + 1, 0);
-        }
-    }
-    true
-}
-
 fn compare(what: &str, inputs: &[(String, bool)], off: &[String], on: &[String]) {
     assert_eq!((off.len(), on.len()), (inputs.len(), inputs.len()), "{what}");
     let mut wrong = Vec::new();
     for ((input, apart), (off, on)) in inputs.iter().zip(off.iter().zip(on)) {
-        if !never_less(off, on) {
+        if !nothing_new(off, on) {
             wrong.push(format!("less is masked: {input:?}\n    without {off:?}\n    with    {on:?}"));
         }
         if *apart && PARTS.iter().any(|x| on.contains(x)) {
