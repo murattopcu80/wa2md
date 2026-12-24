@@ -462,7 +462,6 @@
   // Indirme dugmesine tiklayinca blob gelmeyen medya (sunucudan silinmis / telefon gerekli): bir daha denenmez
   // (yoksa her deneme ~15 sn kaybettirir ve eski bir sohbette saatler surer).
   const dead = new Set();
-  const PHOTO_WAIT_MS = 4000, PHOTO_SPIN_MAX_MS = 20000;      // a photo after its click: the usual wait; the most while its spinner still runs (issue #48)
   const lateOf = (kind) => state.att.late[kind] || 0;      // waits in vain, per kind
   /** Press the download button of a thumbnail and wait until it is gone -> the item with its new element | null. */
   async function loadThumb(item, button) {
@@ -520,11 +519,11 @@
         const rid = idEl ? idEl.getAttribute(SEL.row_id_attr) : null;
         const idx = rowEl ? qa(rowEl, "image_thumb").indexOf(item.el) : -1;
         click(dl);
-        // blob normalde ~1 sn'de gelir; sure pace'ten bagimsiz (ag beklemesi). Issue #48: while the spinner still runs after
-        // PHOTO_WAIT_MS the wait goes on up to PHOTO_SPIN_MAX_MS; the arrow back after a spinner, with no picture, is WhatsApp giving up.
-        const t0 = Date.now();
+        // blob normalde ~1 sn'de gelir; sure pace'ten bagimsiz (ag beklemesi). Issue #48: the arrow back after a spinner, with no
+        // picture, is WhatsApp giving up; a spinner that still runs after the wait is left to the second look.
+        const until = Date.now() + 4000;
         let spun = false;
-        while (Date.now() < t0 + PHOTO_WAIT_MS || (spun && Date.now() < t0 + PHOTO_SPIN_MAX_MS)) {
+        while (Date.now() < until) {
           await sleep(250);
           let th = item.el.isConnected ? item.el : null;
           if (!th && rid && idx >= 0) {
