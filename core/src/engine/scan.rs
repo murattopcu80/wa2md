@@ -885,6 +885,9 @@ impl Anonymizer {
                 self.emit(&mut sc, s, s + blen, &k, &base, "rx", "dictionary");
             } else if cap && !is_upper(&base) && (w != base || (!ini && !titled && !dom_x.contains(&k))) {
                 self.emit(&mut sc, s, s + blen, &k, &base, "ctx", "dictionary");
+            } else if cap && self.word_people.contains(&k) && !dom_x.contains(&k) && (self.dom.is_some() || !a.lists.x.contains(&k)) {
+                // issue #9: at the start of a sentence a capital says nothing, but the chat shows elsewhere that it is a person
+                self.emit(&mut sc, s, s + blen, &k, &base, "ctx", "dictionary");
             } else if !cap && (w != base || (a.lcc && !a.lists.x.contains(&k) && near_known(self, &sc))) {
                 self.emit(&mut sc, s, s + blen, &k, &base, "ctx", "dictionary");
             } else {

@@ -77,6 +77,9 @@ pub struct Anonymizer {
     /// keys that only the title after them shows (issue #40): no evidence for the word next to them
     pub title_only: HashSet<String>,
     pub capparts: HashMap<String, String>,
+    /// names that are everyday words too and are a person in this chat (issue #9): their capitalised forms are masked at the
+    /// start of a sentence as well
+    pub word_people: HashSet<String>,
     pub contact_keys: HashSet<String>,
     adctx: HashMap<CtxKey, bool>,
     sigs: HashMap<CtxKey, HashSet<String>>,
@@ -296,7 +299,7 @@ impl Anonymizer {
             counting: false, cur: None, pend: 0, secrets: BTreeSet::new(), cand: HashMap::new(), own: HashMap::new(),
             cand_code: HashSet::new(), route_keys: HashSet::new(), mstart: HashSet::new(), compiled: false,
             lazy: HashSet::new(), quiet: HashSet::new(), pkeys: HashSet::new(), capk: HashSet::new(), title_only: HashSet::new(),
-            capparts: HashMap::new(), contact_keys: HashSet::new(), adctx: HashMap::new(), sigs: HashMap::new(),
+            capparts: HashMap::new(), word_people: HashSet::new(), contact_keys: HashSet::new(), adctx: HashMap::new(), sigs: HashMap::new(),
             actx: (CtxKey::None, Src::Text(String::new())), ad_used: false, sigok: false, pre: HashMap::new(),
             pre_keys: HashSet::new(), quiet_m: HashSet::new(), partof: HashMap::new(), prev_line: None,
             cat_keys: HashMap::new(), rx_t: never.clone(), rx: never, caprx: None, url_rx: Rx::new(&a.never)?,
@@ -467,6 +470,7 @@ impl Anonymizer {
                         }
                     }
                     for d in &dec {
+                        z.note_word_person(d);
                         if d.why == TITLE_BARE {
                             bare.push(d.disp.clone());
                         } else if d.act == "rx" || d.act == "learn" {
@@ -807,6 +811,15 @@ impl Anonymizer {
         self.sigs[&self.actx.0].contains(line)
     }
 
+    /// Remember a name that is an everyday word too when this decision shows that it is a person (issue #9)
+    fn note_word_person(&mut self, d: &Dec) {
+        if matches!(d.act, "rx" | "ctx" | "learn") {
+            if let Some(k) = self.a.word_person(&d.disp, d.why == "dictionary") {
+                self.word_people.insert(k);
+            }
+        }
+    }
+
     /// `_ctx_label`
     pub fn ctx_label(&mut self, k: &str, why: &str, disp: Option<&str>) -> String {
         if let Some(l) = self.by_key.get(k) {
@@ -882,6 +895,7 @@ impl Anonymizer {
             let mut rev: Vec<(String, String, String)> = Vec::new();
             let mut subs: Vec<(usize, usize, String)> = Vec::new();
             for d in dec.iter().rev() {
+                self.note_word_person(d);
                 if d.act == "review" {
                     rev.push((d.k.clone(), d.disp.clone(), d.why.clone()));
                     continue;

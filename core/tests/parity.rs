@@ -55,7 +55,7 @@ fn parity() {
     replay(false, false);
 }
 
-/// Issues #40 and #49: with the name rules made after the recording, the replay of the whole corpus differs from the record
+/// Issues #40, #49 and #9: with the name rules made after the recording, the replay of the whole corpus differs from the record
 /// only where a name is a person label now (or a later label has a new number, or a label covers the capitalised words after
 /// it too); prints every newly masked name of the invented corpus, by kind.
 #[test]
@@ -217,13 +217,14 @@ fn only_suffixes(was: &str, now: &str) -> bool {
     }
 }
 
-/// Replay the corpus. `later`: with the name rules made since (issues #40, #49), returned like `fit` (its stats and review words are not
+/// Replay the corpus. `later`: with the name rules made since (issues #40, #49, #9), returned like `fit` (its stats and review words are not
 /// compared). `fit`: with the suffix rewrite (issue #38), which the recorded engine did not have; the texts that
 /// then differ from the record are returned as (recorded, now) instead of counted as mismatches.
 fn replay(fit: bool, later: bool) -> Vec<(String, String)> {
     wa2md_core::suffix::off_for_test(!fit);
     wa2md_core::engine::patterns::title_names_off_for_test(!later);
     wa2md_core::engine::patterns::name_lines_off_for_test(!later);
+    wa2md_core::engine::patterns::word_names_off_for_test(!later);
     let mut changed = Vec::new();
     let path = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/corpus.jsonl.gz");
     let rd = BufReader::new(GzDecoder::new(std::fs::File::open(path).expect("corpus")));

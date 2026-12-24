@@ -246,6 +246,7 @@ impl Statics {
 thread_local! {
     static BARE_OFF: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     static LINES_OFF: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    static WORDS_OFF: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 /// Test hook like `title_names_off_for_test`: the engine without the rule of full names alone in a line (issue #49).
@@ -257,6 +258,12 @@ pub fn name_lines_off_for_test(off: bool) {
 /// frozen corpus of tests/parity.rs recorded it.
 pub fn title_names_off_for_test(off: bool) {
     BARE_OFF.with(|x| x.set(off));
+}
+
+/// Test hook like `title_names_off_for_test`: the engine that forgets the evidence for a name that is an everyday word
+/// outside its own place (issue #9).
+pub fn word_names_off_for_test(off: bool) {
+    WORDS_OFF.with(|x| x.set(off));
 }
 
 /// Everything derived from the active pack set (and its dictionaries).
@@ -1089,6 +1096,19 @@ impl Active {
                 _ => false,
             }
         })
+    }
+
+    /// The first word of a name that was found in the chat, when it is an everyday word too (issue #9): its key, if the place
+    /// is evidence that the word is a person here. `alone`: nothing but a capital or an apostrophe speaks for it; for a very
+    /// common word ('Güzel', 'Bilgi') and one that is always capitalised ('Ege', 'Türk') that is not enough.
+    pub fn word_person(&self, disp: &str, alone: bool) -> Option<String> {
+        if WORDS_OFF.with(|x| x.get()) || !self.lcc {
+            return None;
+        }
+        let words = split_ws(disp);
+        let k = self.key(words.first()?);
+        let common = alone && words.len() == 1 && (self.ordinary_word(&k) || self.hon_name_stop.contains(&k));
+        (self.lists.g.contains(&k) && self.lists.a.contains(&k) && !self.lists.gcap.contains(&k) && !common).then_some(k)
     }
 
     /// Are these words, alone in a line, a full name (issue #49)? `person`: is this key a name part of a participant? Yes when

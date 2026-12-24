@@ -136,3 +136,47 @@ fn ordinary_lines_measured() {
     let wrong: Vec<&String> = lines.iter().filter(|l| chat(&[l.as_str()])[0] != **l).collect();
     println!("issue 49 measurement: {} of 80 ordinary lines falsely masked: {wrong:?}", wrong.len());
 }
+
+// ---- a name that is also an everyday word, at the start of a sentence (issue #9)
+
+#[test]
+fn a_word_name_with_evidence_is_masked_at_the_start_of_a_sentence() {
+    for evidence in ["dün Deniz aradı", "Deniz abi geldi", "Deniz'e sor", "Deniz Kaya geldi", "deniz müdüre sor", "Sayın Deniz Tarvo"] {
+        // before and after the evidence: the whole chat is known when it is masked
+        let out = chat(&["Deniz yarın izinli", evidence, "tamam. Deniz gelmez"]);
+        assert!(!out.join("\n").to_lowercase().contains("deniz"), "{evidence:?}: {out:?}");
+        assert!(out[0].ends_with(" yarın izinli") && out[2].starts_with("tamam. Kişi "), "{evidence:?}: {out:?}");
+    }
+    assert_eq!(chat(&["Deniz yarın izinli", "dün Deniz aradı"]), ["Kişi 4 yarın izinli", "dün Kişi 4 aradı"]);
+}
+
+#[test]
+fn a_word_name_of_a_participant_is_masked_at_the_start_of_a_sentence() {
+    assert!(call(json!({"op": "config", "lang": "tr", "packs": ["tr"], "pinned": null, "missing": []}))["error"].is_null());
+    let msgs: Vec<Value> = [("Deniz Tarvo", "selam"), ("Velko Darsun", "Deniz yarın izinli"), ("Brin Tamsel", "tamam")].iter()
+        .map(|(s, t)| json!({"s": s, "p": [["text", t]]})).collect();
+    let r = call(json!({"op": "mask_chat", "chat": "Deneme Grubu", "msgs": msgs, "chat_no": 1, "code": null, "extra": null,
+                        "group": true, "no_media": true}));
+    assert_eq!(r["msgs"][1]["parts"][0][1], "Kişi 1 yarın izinli");
+}
+
+#[test]
+fn an_everyday_word_without_evidence_stays() {
+    stay(&["Deniz yarın izinli", "Deniz çok dalgalı", "deniz kenarı", "Umut var mı", "Güneş açtı", "tamam. Bahar geldi"]);
+    // another name is no evidence for this word
+    assert_eq!(chat(&["Deniz çok dalgalı", "dün Umut aradı", "Bahar geldi"]), ["Deniz çok dalgalı", "dün Kişi 4 aradı", "Bahar geldi"]);
+}
+
+#[test]
+fn the_lower_case_word_stays_also_with_evidence() {
+    assert_eq!(chat(&["dün Deniz aradı", "deniz kenarında oturduk", "Deniz yarın izinli"]),
+               ["dün Kişi 4 aradı", "deniz kenarında oturduk", "Kişi 4 yarın izinli"]);
+}
+
+#[test]
+fn a_stray_capital_is_no_evidence_for_a_common_word() {
+    // 'güzel', 'bilgi', 'türk': given names too, but a capital in mid-sentence is no person; a form of address is
+    assert_eq!(chat(&["bugün Güzel geçti", "Güzel bir gün"])[1], "Güzel bir gün");
+    assert_eq!(chat(&["Ege'ye gidiyoruz", "Ege çok sıcak"])[1], "Ege çok sıcak");
+    assert_eq!(chat(&["Ege abi aradı", "Ege yarın izinli"]), ["Kişi 4 abi aradı", "Kişi 4 yarın izinli"]);
+}
