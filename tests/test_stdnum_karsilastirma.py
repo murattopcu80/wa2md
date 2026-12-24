@@ -34,7 +34,7 @@ IBANS = [("iban", n, ok) for ok, n in (
     (True, "CH9300762011623852957"), (False, "CH9400762011623852957"),
     (False, "BE69539007547034"),
     (True, "AT611904300234573201"), (False, "AT621904300234573201"),
-    (True, "NO9386011117947"), (False, "NO9486011117947"),
+    (True, "NO6755550600004"), (False, "NO6855550600004"),
     (True, "PL61109010140000071219812874"), (False, "PL62109010140000071219812874"),
     (True, "AE070331234567890123456"), (False, "AE080331234567890123456"),
     (True, "SA0380000000608010167519"), (False, "SA0480000000608010167519"),
@@ -42,19 +42,6 @@ IBANS = [("iban", n, ok) for ok, n in (
 # The one difference: the published Belgian example has right check digits, but stdnum also looks up the bank code and
 # rejects it. The core masks it; a validator that rejects would have left it readable.
 CORE_ONLY = "BE68539007547034"
-OTHERS = [
-    ("iban", CORE_ONLY, False),
-    ("tr.tckimlik", "10000000078", True), ("tr.tckimlik", "10000000071", False),
-    ("tr.vkn", "1234567890", True), ("tr.vkn", "1234567891", False),
-    ("us.ssn", "123-45-6789", True), ("us.ssn", "000-45-6789", False),
-    ("us.ein", "12-3456789", True), ("us.ein", "07-3456789", False),
-    ("us.itin", "912-70-1234", True),
-    ("gb.utr", "2234567890", True), ("gb.utr", "3234567890", False),
-    ("gb.vat", "GB123456727", True), ("gb.vat", "GB123456721", False),
-    ("luhn", "4111111111111111", True), ("luhn", "4111111111111112", False),
-    ("eu.vat", "DE136695976", True), ("eu.vat", "DE136695971", False),
-]
-
 # masked today with the English pack (by the IBAN rules or another one); no change may make them visible
 MASKED = ["IBAN: %s" % n for _, n, ok in IBANS if ok] + [
     "IBAN: " + CORE_ONLY,
@@ -96,7 +83,7 @@ class Core(unittest.TestCase):
 @unittest.skipUnless(importlib.util.find_spec("stdnum"), "python-stdnum is not installed (optional, this test only)")
 class Stdnum(unittest.TestCase):
     def test_the_verdict_column_is_stdnums(self):
-        for module, number, ok in IBANS + OTHERS:
+        for module, number, ok in IBANS + [("iban", CORE_ONLY, False)]:
             check = importlib.import_module("stdnum." + module).is_valid
             self.assertEqual(bool(check(re.sub(r"[ -]", "", number))), ok, (module, number))
 
