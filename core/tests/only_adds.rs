@@ -5,7 +5,7 @@
 
 mod common;
 
-use common::only_adds::{check, judge, only_adds, opened, read, shown, Case, Msg, Out, Seeds, MAP};
+use common::only_adds::{check, judge, only_adds, opened, read, shown, Case, Msg, Out, Seeds, HIDDEN, MAP, PHONE07, SUFFIX, TITLE, TRACK};
 
 // ---------------------------------------------------------------- one line per rule
 /// Map links and pairs of coordinates (issue #56)
@@ -17,6 +17,56 @@ fn location_56() {
         "geo:41.0123,28.9765", "41.01° N, 28.97° E", "https://www.google.com/maps/place/{}/@41.0123,28.9765,17z",
         "https://maps.google.com/?q={}", "konum: {} 41.0123, 28.9765",
     ], MAP));
+}
+
+/// The phone shapes that read only what the other rules left: the UK mobile, 07 and nine digits (issue #6)
+#[test]
+fn phone_rest_6() {
+    only_adds("phone_rest (#6)", wa2md_core::engine::patterns::phone_rest_off_for_test, Seeds::new(&[
+        "07700 900123", "07700900123", "07700 900 123", "0770 090 0123", "077 0090 0123", "(07700) 900123", "07911\u{2013}234568",
+        "07700\u{a0}900123", "071 {}", "0730 {}", "0712 {}", "07700 {}", "(0771) {}", "07700 900 {}", "{} 07700 900123",
+        "07700 900123 {}", "Sipariş {} 07700 900123", "Ref {} 07700900123",
+    ], PHONE07));
+}
+
+/// The tracking parameters of links are taken out (issues #10 and #47)
+#[test]
+fn tracking_47() {
+    only_adds("tracking (#10, #47)", wa2md_core::engine::tracking::off_for_test, Seeds::new(&[
+        "https://www.example.com/a?igsh=abc12", "https://youtu.be/x?si=abc12&t=5", "https://example.com/s?a=12&fbclid=abc12",
+        "https://www.example.com/a\u{ff1f}igsh=abc12", "https://example.com/r?u=https://example.org/p?utm_source=x&igsh=abc12",
+        "instagram.com/p/x/?igsh=abc12", "https://example.com/s/5?igsh=abc,{}", "https://example.com/{}?igsh=abc12",
+        "https://example.com/s?igsh={}", "https://example.com/s?igsh=abc12&n={}", "https://example.com/s?n={}&gclid=abc12",
+        "https://example.com/s?igsh=abc12&fbclid=abc34 {}", "{} https://example.com/s?gclid=12",
+    ], TRACK));
+}
+
+/// The name that only a title shows: a word of no list before `Bey` / `Hanım` (issue #40)
+#[test]
+fn title_names_40() {
+    only_adds("title names (#40)", wa2md_core::engine::patterns::title_names_off_for_test, Seeds::new(&[
+        "Zorvan Bey", "Velmor Hanım", "zorvan bey", "Tavro Bey'e", "Dortel Hanım'ın", "ZORVAN BEY", "{} Bey", "{} Hanım",
+        "Dortel Bey ile {}", "Quell Hanım {}", "{} Zorvan Bey", "Sayın {} Bey",
+    ], TITLE));
+}
+
+/// The Turkish suffix after a label is rewritten to the form of the label (issue #38)
+#[test]
+fn suffix_fit_38() {
+    only_adds("suffix fit (#38)", wa2md_core::suffix::off_for_test, Seeds::new(&[
+        "Zorvan'ın", "Quell'e", "Tavro'dan", "Şölen'in", "Zorvan\u{2019}a", "0532 111 22 33'ü ara", "{}'nin", "{}'e", "{}'ye sor",
+        "{}'da", "{}\u{2019}nin", "Zorvan Quell'in {}", "{}'ın {}'si", "Zorvan'ınmış {}",
+    ], SUFFIX));
+}
+
+/// The plain forms: a text is also masked as a person reads it, without hidden characters and marks (issue #37)
+#[test]
+fn plain_forms_37() {
+    only_adds("plain forms (#37)", wa2md_core::engine::anonymizer::plain_forms_off_for_test, Seeds::new(&[
+        "Zor\u{200b}van Quell", "0532\u{200b}111 22 33", "Que\u{301}ll", "tavro\u{ad}.kaplo@example.com", "Z\u{200c}orvan",
+        "0\u{200e}532 111\u{200b}22 33", "{}\u{200b}", "\u{200e}{}", "Zor\u{200b}van {}", "{} Que\u{301}ll", "\u{ff10}532 111 22 33",
+        "Zorvan\u{a0}Quell {}", "Zo\u{34f}rvan {}",
+    ], HIDDEN));
 }
 
 // ---------------------------------------------------------------- the comparison can fail (without this it proves nothing)
@@ -52,6 +102,9 @@ fn the_reading_accepts_what_only_adds() {
         ("Zorvan'ın arabası", "Kişi 2'ın arabası", "Kişi 2'nin arabası"),
         ("Kişi 234 yazdı, Zorvan okudu", "Kişi 234 yazdı, Kişi 2 okudu", "Kişi 234 yazdı, Kişi 3 okudu"),
         ("Person 5550147 wrote", "Person 5550147 wrote", "Person [number] wrote"),
+        // the number of a label cleared beside a location: the word of the label is no text of the message
+        ("Mr Demiroğlu 41.0123, 28.9765", "Mr Person 2 41.0123, 28.9765", "Mr Person [number] [location]"),
+        ("Kaplo Tavro geo:41.0123,28.9765", "Kişi 1 Kişi 1 geo:41.0123,28.9765", "Kişi 1 Kişi [no] [konum]"),
     ] {
         assert_eq!(opened(input, off, on), (String::new(), false), "{input:?}");
     }

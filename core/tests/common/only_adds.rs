@@ -286,6 +286,12 @@ fn labels_at(b: &[char]) -> Vec<Vec<(usize, bool)>> {
                 for k in 1..=digits.min(2) {
                     all[j].push((w.len() + k, true));
                 }
+                // the web round's clearing step puts a mask where the number stood: `Kişi [no]` is one label
+                for m in &v.marks {
+                    if b[j + w.len()..].starts_with(m) {
+                        all[j].push((w.len() + m.len(), false));
+                    }
+                }
             }
         }
     }
