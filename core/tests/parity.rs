@@ -136,14 +136,26 @@ fn new_masks(was: &str, now: &str) -> Option<Vec<(String, String)>> {
 #[test]
 fn the_suffix_rewrite_changes_suffixes_only() {
     let changed = replay(true, false);
-    let wrong: Vec<&(String, String)> = changed.iter().filter(|(was, now)| !only_suffixes(was, now)).take(20).collect();
+    let mut runs: std::collections::BTreeMap<(String, String), usize> = Default::default();
+    let mut wrong = Vec::new();
+    for (was, now) in &changed {
+        match suffix_changes(was, now) {
+            Some(found) => found.into_iter().for_each(|x| *runs.entry(x).or_insert(0) += 1),
+            None => wrong.push((was, now)),
+        }
+    }
+    wrong.truncate(20);
     println!("suffix rewrite: {} recorded texts differ", changed.len());
+    for ((was, now), n) in &runs {
+        println!("suffix rewrite run: {was:?} {now:?} {n}");
+    }
     assert!(changed.len() > 100, "the corpus has Turkish suffixes after labels: {}", changed.len());
     assert!(wrong.is_empty(), "more than a suffix differs: {wrong:#?}");
 }
 
-/// The two texts are equal except for runs of letters right after a label (and its apostrophe)
-fn only_suffixes(was: &str, now: &str) -> bool {
+/// The two texts are equal except for runs of letters right after a label (and its apostrophe): those runs, as
+/// (recorded, now). None: the texts differ in something else.
+fn suffix_changes(was: &str, now: &str) -> Option<Vec<(String, String)>> {
     let (a, b): (Vec<char>, Vec<char>) = (was.chars().collect(), now.chars().collect());
     let apostrophe = |c: char| "'\u{2019}\u{2bc}\u{2018}\u{b4}\u{2032}".contains(c);
     let unseen = |c: char| matches!(c, '\u{ad}' | '\u{200b}'..='\u{200f}' | '\u{2060}' | '\u{feff}') || plain::is_mark(c);
@@ -160,14 +172,14 @@ fn only_suffixes(was: &str, now: &str) -> bool {
             || (person.len() < head.len() && ["Kişi ", "Kişi-", "Person ", "Person-", "Pers ", "Pers-", "Sohbet-", "Chat-"]
                 .iter().any(|w| person.ends_with(w)))
     };
-    let (mut i, mut j) = (0, 0);
+    let (mut i, mut j, mut found) = (0, 0, Vec::new());
     loop {
         while i < a.len() && j < b.len() && a[i] == b[j] {
             i += 1;
             j += 1;
         }
         if i == a.len() && j == b.len() {
-            return true;
+            return Some(found);
         }
         // back to the start of the letters in which they differ
         while i > 0 && j > 0 && part(a[i - 1]) && a[i - 1] == b[j - 1] {
@@ -177,8 +189,9 @@ fn only_suffixes(was: &str, now: &str) -> bool {
         let run = |c: &[char], from: usize| from + c[from..].iter().take_while(|x| part(**x)).count();
         let (x, y) = (run(&a, i), run(&b, j));
         if a[i..x] == b[j..y] || x == i || y == j || x - i > 40 || y - j > 40 || !label_before(i) {
-            return false;
+            return None;
         }
+        found.push((a[i..x].iter().collect(), b[j..y].iter().collect()));
         (i, j) = (x, y);
     }
 }
