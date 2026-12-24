@@ -336,5 +336,87 @@ class Faults(Base):
         self.assertIn("--chat-file", err)
 
 
+class Review(Base):
+    """Findings of the review of issue #16. The docstrings say what was wrong."""
+
+    def web(self, name, lines):
+        return self.make(name, {"chat.txt": txt(lines), "chat.md": MD_TWIN})
+
+    def test_people_of_web_system_rows_with_a_colon_are_masked_in_every_spelling(self):
+        """"You" or a quoted title was enough to call a row known: a lower-case name in it was not passed on."""
+        rows = {'You added qorvex to the group "Trip: Part 2"': "qorvex",
+                'Brin Tamsel added jo to the group "Trip: Part 2"': "jo",
+                "You added 'zalvi: home'": "zalvi",
+                "You removed velm harnok from 'Trip: Part 2'": "harnok",
+                "wendrik turned on disappearing messages: tap to change": "wendrik",
+                "You changed the group name from 'old' to 'dorvak: new'": "dorvak",
+                "You made ulmek an admin:": "ulmek"}
+        for row, name in rows.items():
+            with self.subTest(row=row):
+                shutil.rmtree(self.out, ignore_errors=True)
+                lines = [*WEB_GROUP, "[11/14/26, 9:10:00 AM] - " + row, "[11/14/26, 9:11:00 AM] You: hi %s, are you there" % name]
+                _, md = self.one(self.web("Trip.zip", lines), anonymize=True)
+                self.assertEqual(count_out(md), count_in(lines))
+                self.assertIsNone(re.search(r"\b%s\b" % name, md, re.I), md)
+                self.assertIn("are you there", md)
+
+    def test_words_of_a_web_system_row_stay_readable(self):
+        """What the row itself says is no name."""
+        lines = [*WEB_GROUP, '[11/14/26, 9:10:00 AM] - You added qorvex to the group "Trip: Part 2"',
+                 "[11/14/26, 9:11:00 AM] You: I added the link to the group"]
+        _, md = self.one(self.web("Trip.zip", lines), anonymize=True)
+        self.assertIn("I added the link to the group", md)
+
+    THREE = {"Orvan Keld/_chat.txt": txt(ios_lines("Orvan Keld", 5)), "Brin Tamsel/_chat.txt": txt(ios_lines("Brin Tamsel", 2)),
+             "Velko Darsun/_chat.txt": "14 Nov 2026 09.00 | Velko Darsun | hello\r\n"}
+
+    def test_a_chat_file_that_cannot_be_read_is_named(self):
+        """A and B were converted, C in an unknown date format was dropped without a word."""
+        for only in ((), ("--only", "brin")):
+            code, err, mds = self.run_main(self.make("three.zip", self.THREE), False, *only)
+            self.assertEqual(code, 0, err)
+            self.assertIn("Velko Darsun/_chat.txt", err)
+        code, err, mds = self.run_main(self.make("three.zip", self.THREE), True)
+        self.assertEqual((code, len(mds)), (0, 3), err)         # the folders "Orvan Keld" and "Brin Tamsel" are from above
+        self.assertIn("1 other .txt file(s)", err)
+        self.assertNotRegex(err, "Velko|Darsun|Orvan|Brin")
+
+    def test_an_unreadable_file_never_replaces_a_chat_of_the_same_name(self):
+        """Files are keyed by base name: the unreadable `_chat.txt` won and the chat was reported as empty."""
+        entries = {k: v for k, v in self.THREE.items() if not k.startswith("Brin")}
+        for names in (sorted(entries), sorted(entries, reverse=True)):
+            with self.subTest(names=names):
+                shutil.rmtree(self.out, ignore_errors=True)
+                code, err, mds = self.run_main(self.make("two.zip", {k: entries[k] for k in names}))
+                self.assertEqual((code, [count_out(md) for md in mds.values()]), (0, [5]), err)
+                self.assertIn("Velko Darsun/_chat.txt", err)
+
+    def test_contact_who_never_wrote_is_masked_with_and_without_name(self):
+        """--name hid the name of the contact from the engine: it stayed readable in the texts."""
+        who, text = "Qorvex Velm", "dear Qorvex, tell qorvex velm that Velm called"
+        web = txt(["[11/14/26, 9:00:00 AM] - " + NOTICE, "[11/14/26, 9:01:00 AM] You: " + text])
+        android = txt(["11/14/26, 09:00 - " + NOTICE, "11/14/26, 09:01 - Brin Tamsel: " + text])
+        ios = txt(["[11/14/26, 9:00:00 AM] %s: %s%s" % (who, LRM, NOTICE), "[11/14/26, 9:01:00 AM] Brin Tamsel: " + text])
+        inputs = {"%s.zip": {"chat.txt": web, "chat.md": MD_TWIN},
+                  "WhatsApp Chat with %s.zip": {"WhatsApp Chat with %s.txt" % who: android},
+                  "%s ile WhatsApp Sohbeti.zip": {"%s ile WhatsApp Sohbeti.txt" % who: android},
+                  "WhatsApp Chat - %s.zip": {"_chat.txt": ios},
+                  "WhatsApp Chat - %s (1).zip": {"_chat.txt": ios},
+                  "WhatsApp Chat with %s(2).zip": {"chat.txt": android}}
+        for name, entries in inputs.items():
+            for argv in ((), ("--name", "Pier")):
+                with self.subTest(name=name, argv=argv):
+                    shutil.rmtree(self.out, ignore_errors=True)
+                    code, err, mds = self.run_main(self.make(name % who, entries), True, *argv)
+                    self.assertEqual((code, len(mds)), (0, 1), err)
+                    self.assertNotRegex("".join(mds.values()).lower(), "qorvex|velm")
+
+    def test_group_title_given_up_for_name_is_no_person(self):
+        lines = android_lines("Orvan Keld", 2) + android_lines("Brin Tamsel", 2) + ["11/14/26, 09:20 - Orvan Keld: the harbour is open"]
+        _, _, mds = self.run_main(self.make("WhatsApp Chat with Harbour.zip", {"WhatsApp Chat with Harbour.txt": txt(lines)}),
+                                  True, "--name", "Pier")
+        self.assertIn("the harbour is open", mds["Pier"])
+
+
 if __name__ == "__main__":
     unittest.main()

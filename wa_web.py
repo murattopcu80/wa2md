@@ -378,7 +378,7 @@ def load_session(parts, staging, keys=None):
 
 def import_bundles(inputs, out_dir, date_from=None, date_to=None, max_messages=None, anonim=False,
                    chat_start=1, no_media=False, ref_start=1, extra_names=None, review_dir=None, no_dict=False,
-                   keep_bundles=False, seal_keys=None, keep_incomplete=True, taken=None):
+                   keep_bundles=False, seal_keys=None, keep_incomplete=True):
     """Paketleri Markdown'a cevir (wa2md.write_chat; wa2md ile ayni secenekler: ek adlar, inceleme klasoru, sozluksuz).
     Grup karari tarih/sayi suzgecinden ONCE tum paketten verilir (wa2md.is_group). Basariyla yazilan oturumun paket
     dosyalari silinir, son parcasi olmayan (yalniz ara kayit) oturumunki silinmez (maskelenmemis sohbeti tasirlar;
@@ -386,9 +386,7 @@ def import_bundles(inputs, out_dir, date_from=None, date_to=None, max_messages=N
     Muhurlu paketin anahtari seal_keys'te (CDP: yalniz bellekte) ya da kullanici durum
     klasorunde aranir; durum klasorundeki anahtar, kosunun HER oturumu son parcasiyla ice aktarilip paketleri silinince
     silinir (anahtar dosyasi kosunun oturum sayisini tutar; issue #21: eksik oturum ya da yalniz bir kismi verilen
-    kosuda anahtar kalir, onun paketleri hala o anahtarla acilir). taken: wa2md.free_name (None: only this call).
-    -> (yazilan, atlanan)"""
-    taken = set() if taken is None else taken
+    kosuda anahtar kalir, onun paketleri hala o anahtarla acilir). -> (yazilan, atlanan)"""
     sessions = find_bundle_files(inputs)
     seal_keys = seal_keys or {}
     if not sessions:
@@ -441,7 +439,7 @@ def import_bundles(inputs, out_dir, date_from=None, date_to=None, max_messages=N
                 continue
             export = wa2md.Export("web", "", b"", wa2md.scan_files(staging))
             wa2md.write_chat(title, msgs, export, out_dir, anonim=anonim, chat_no=chat_start + done, group=group,
-                             extra_names=extra_names, review_dir=review_dir, no_dict=no_dict, taken=taken)
+                             extra_names=extra_names, review_dir=review_dir, no_dict=no_dict)
             failed_note = _download_failed_rx()
             skipped = sum(1 for m in msgs for k, v in m["parts"] if k == "note" and failed_note.search(v))
             if skipped:
@@ -1030,7 +1028,7 @@ def _stop_pressed(page):
         return False
 
 
-def _salvage_staging(staging, args, chat_start, ref_no, seal_keys=None, taken=None):
+def _salvage_staging(staging, args, chat_start, ref_no, seal_keys=None):
     """Convert the parts of a collection that did not finish (issue #20): checkpoints keep what was collected.
     Parts that cannot be converted (no checkpoint yet) stay in the staging folder, whose
     path is printed so that `import` can be run on it later. -> number of chats written"""
@@ -1040,7 +1038,7 @@ def _salvage_staging(staging, args, chat_start, ref_no, seal_keys=None, taken=No
     d, _ = import_bundles([staging], args.out, args.date_from, args.date_to, args.max_messages,
                           anonim=getattr(args, "anonim", True), chat_start=chat_start,
                           no_media=bool(getattr(args, "no_media", False)), ref_start=ref_no, seal_keys=seal_keys,
-                          keep_incomplete=False, taken=taken, **anon_kwargs(args))
+                          keep_incomplete=False, **anon_kwargs(args))
     return d   # no final part follows in this path: import_bundles deleted the parts it converted
 
 
@@ -1067,7 +1065,6 @@ def cmd_export(args):
     masked = bool(getattr(args, "anonim", True))
     seal_cfg = new_seal(store=False)
     keys = {seal_cfg["kid"]: bytes.fromhex(seal_cfg["key"])}
-    taken = set()       # folder names of this run, over all chats
 
     def go(page):
         done = failed = 0
@@ -1112,14 +1109,14 @@ def cmd_export(args):
                 d, f = import_bundles([staging], args.out, args.date_from, args.date_to, args.max_messages,
                                       anonim=getattr(args, "anonim", True), chat_start=done + 1,
                                       no_media=bool(getattr(args, "no_media", False)),
-                                      ref_start=i, seal_keys=keys, taken=taken, **anon_kwargs(args))
+                                      ref_start=i, seal_keys=keys, **anon_kwargs(args))
                 done += d
                 failed += f
             finally:
                 # A failed or cut-short collection (tab closed, error) leaves checkpoints in the staging folder (issue #20):
                 # convert what was collected (masked as usual); whatever cannot be converted stays on disk and is announced.
                 if not collected:
-                    done += _salvage_staging(staging, args, done + 1, i, keys, taken)
+                    done += _salvage_staging(staging, args, done + 1, i, keys)
                 _remove_staging(staging)
             if stopped:   # "Stop and save" ends the whole run, not only the current chat (issue #20)
                 if i < len(wanted):

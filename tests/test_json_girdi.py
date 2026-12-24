@@ -368,5 +368,110 @@ class CommandLine(Base):
         self.assertTrue(os.path.isfile(os.path.join(self.out, "Velko Darsun", "Velko Darsun.md")))
 
 
+class Review(CommandLine):
+    """Findings of the review of issue #14. The docstrings say what was wrong."""
+
+    def masked(self, data, *argv):
+        code, out, err, mds = self.run_main(self.write("result.json", data), *argv, anonymize=True)
+        self.assertEqual(code, 0, err)
+        return "\n".join(mds.values()), out + err
+
+    def test_names_of_any_length_from_identity_fields_are_masked(self):
+        """Reactors and voters with two letters stayed readable."""
+        md, _ = self.masked({GROUP: chat("Crew", [
+            msg(0, "hello", sender="Velko Darsun", reactions={"Jo": "\U0001f44d", "\u674e\u96f7": "\u2764", "Q": "\U0001f602",
+                                                              "1907": "\U0001f602", "\U0001f33b": "\U0001f44d"}),
+            msg(1, None, sender="Velko Darsun", poll={"question": "When?", "options": [{"text": "now", "voters": ["Ez", "\u738b"]}]}),
+            msg(2, "yes", sender="Velko Darsun", reply="K3", quoted_data="ok"), msg(3, "ok", sender="Uy"),
+            msg(4, "ask Mo", sender="Velko Darsun")]), "905000009900@s.whatsapp.net": chat("Mo", [])})
+        for name in ("Jo", "\u674e\u96f7", "Q", "1907", "\U0001f33b", "Ez", "\u738b", "Uy", "Mo"):
+            self.assertNotRegex(md, r"(?<!\w)%s(?!\w)" % name)
+        self.assertIn("Reactions: \U0001f44d Person", md)
+
+    def test_address_book_names_are_masked_in_every_spelling(self):
+        """They were passed on only when the full name stood in the text under casefold()."""
+        book = {"905000009900@s.whatsapp.net": chat("\u0130pekx Y\u0131ld\u0131r\u0131mx", []),
+                "905000009901@s.whatsapp.net": chat("Zo\u00eb Bj\u00f8rnvik", [])}
+        texts = ("ipekx y\u0131ld\u0131r\u0131mx", "IPEKX YILDIRIMX", "\u0130pekx", "ipekx", "ask \u0130PEKX'e", "Yildirimx",
+                 "\u0130pekx\u00adYildirimx", "zoe bjornvik", "BJORNVIK", "\U0001d40f\U0001d428\U0001d41e zo\u00eb")
+        for text in texts:
+            with self.subTest(text=text):
+                md, _ = self.masked({**book, ONE: chat("Velko Darsun", [msg(0, text, from_me=True)])}, "--packs", "tr,en")
+                self.assertNotRegex(md.lower(), "ipekx|\u0131pekx|y[i\u0131]ld[i\u0131]r|zo[e\u00eb]|bj[o\u00f8]rn")
+
+    def test_group_titles_of_the_address_book_are_no_people(self):
+        md, _ = self.masked({"905000001122-1700000000@g.us": chat("Harbour crew", []),
+                             GROUP: chat("Pier", [msg(0, "the harbour is open", sender="Velko Darsun")])})
+        self.assertIn("the harbour is open", md)
+
+    IOS = "[11/14/26, 9:00:00 AM] Orvan Keld: hi\n[11/14/26, 9:01:00 AM] Brin Tamsel: ho\n"
+
+    def test_every_chat_beside_a_json_is_converted_or_named(self):
+        """Only the JSON at the top was converted; the others were left without a word."""
+        one, two = {ONE: chat("Velko Darsun", [msg(0, "a")])}, {GROUP: chat("Crew", [msg(0, "b", sender="Orvan Keld")])}
+        inputs = (({"result.json": one, "Halvor Prenk/_chat.txt": self.IOS}, "Halvor Prenk/_chat.txt", "Halvor Prenk"),
+                  ({"a/result.json": one, "b/c/result.json": two}, "b/c/result.json", "Crew"),
+                  ({"readme.txt": "no chat", "a/result.json": one, "b/c/_chat.txt": self.IOS}, "b/c/_chat.txt", "c"))
+        for entries, path, name in inputs:
+            for folder in (False, True):
+                with self.subTest(path=path, folder=folder):
+                    shutil.rmtree(self.export)
+                    for rel, data in entries.items():
+                        self.put(rel, (data if isinstance(data, str) else json.dumps(data)).encode("utf-8"))
+                    source = self.export if folder else self.zipped(entries)
+                    code, _, err, mds = self.run_main(source)
+                    self.assertEqual((code, "Velko Darsun" in mds), (0, True), err)
+                    self.assertTrue(name in mds or path in err, (sorted(mds), err))
+                    code, out, err, masked = self.run_main(source, anonymize=True)
+                    self.assertEqual((code, len(masked)), (0, len(mds)), err)
+                    self.assertTrue(name in mds or "1 more file(s) with a chat" in err, err)
+                    self.assertNotRegex(out + err, "Halvor|Prenk|result.json|Velko")
+
+    def test_a_chat_file_sent_in_a_json_chat_is_an_attachment(self):
+        rel = "Media/Documents/WhatsApp Chat with Brin Tamsel.txt"
+        data = {ONE: chat("Velko Darsun", [msg(0, rel, media=True, mime="text/plain")])}
+        entries = {"result.json": data, "WhatsApp/" + rel: self.IOS}
+        for name, content in entries.items():
+            self.put(name, (content if isinstance(content, str) else json.dumps(content)).encode("utf-8"))
+        for source in (self.export, self.zipped(entries)):
+            code, _, err, mds = self.run_main(source)
+            self.assertEqual((code, list(mds)), (0, ["Velko Darsun"]), err)
+            self.assertNotIn("more file(s)", err)
+
+    def test_a_broken_field_never_costs_the_chats(self):
+        """One field of an unexpected type raised an error that lost every chat of the file."""
+        poll = lambda options: {"poll": {"question": "Who?", "options": options}}
+        kept = {"text option": poll(["Halvor", {"text": "me", "voters": ["Orvan Keld"]}]), "number of voters": poll([{"text": "a", "voters": 3}]),
+                "no list": poll(7), "null option": poll([None]), "caption": {"caption": 5}, "reactions": {"reactions": ["x"]},
+                "reply": {"reply": {"a": 1}, "quoted_data": 5}, "time": {"time": [1]}, "mime": {"mime": {}, "media": 1},
+                "lone surrogate": {"caption": "cut \ud83d"}, "surrogate reactor": {"reactions": {"Orvan \ud83d": "x"}}, "sender": {"sender": ["x"]}}
+        lost = {"huge": {"timestamp": 10 ** 400}, "far": {"timestamp": 10 ** 12 * 5}, "nan": {"timestamp": float("nan")},
+                "inf": {"timestamp": float("inf")}, "word": {"timestamp": "x"}, "digits": {"timestamp": "DIGITS"}}
+        for what, broken in {**kept, **lost}.items():
+            with self.subTest(what=what):
+                data = {GROUP: chat("Crew", [msg(0, "first", sender="Velko Darsun"), msg(1, "odd", **{"sender": "Velko Darsun", **broken}),
+                                             msg(2, "last", sender="Velko Darsun")]), ONE: chat("Brin Tamsel", [msg(0, "other")])}
+                self.put("result.json", json.dumps(data).replace('"DIGITS"', "9" * 6000).encode("utf-8"))
+                for anonymize in (False, True):
+                    code, _, err, mds = self.run_main(os.path.join(self.export, "result.json"), anonymize=anonymize)
+                    self.assertEqual((code, sorted(self.counts(mds).values())), (0, [1, 2 if what in lost else 3]), err)
+                    self.assertIn("first", "".join(mds.values()))
+                if what in lost or what in ("number of voters", "no list", "null option", "caption", "reactions"):
+                    self.assertIn("1 message(s) or field(s) of the JSON are damaged", err)
+
+    def test_a_broken_chat_or_message_never_costs_the_others(self):
+        for broken in (5, None, {"name": "x"}, {"name": "x", "messages": [1]}, {"name": "x", "messages": {"1": 5, "2": {}}}):
+            with self.subTest(broken=broken):
+                path = self.write("result.json", {ONE: chat("Velko Darsun", [msg(0, "a")]), GROUP: broken})
+                code, _, err, mds = self.run_main(path)
+                self.assertEqual((code, self.counts(mds)), (0, {"Velko Darsun": 1}), err)
+                self.assertIn("of the JSON are damaged", err)
+
+    def test_the_contact_of_a_json_chat_is_masked_with_name(self):
+        data = {ONE: chat("Qorvex Velm", [msg(0, "dear Qorvex, tell qorvex velm", from_me=True)])}
+        for argv in ((), ("--name", "Pier")):
+            self.assertNotRegex(self.masked(data, *argv)[0].lower(), "qorvex|velm")
+
+
 if __name__ == "__main__":
     unittest.main()
