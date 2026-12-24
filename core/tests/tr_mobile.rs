@@ -63,7 +63,7 @@ fn a_turkish_mobile_beside_a_label_is_masked() {
 #[test]
 fn other_numbers_before_a_time_stay() {
     let same = ["0532 TL 15:00", "saat 15:00 0532", "tutar 0532 15:00", "sipariş 0532 111 15:00", "sipariş no 10532 111 22 33 15:00",
-                "ref SP-05321112233 15:00", "takip #05321112233 15:00", "oran 3.05321112233 15:00", "tutar 1500 TL 15:00",
+                "ref SP-05321112233 15:00", "takip #05321112233 15:00", "fiyat 3.05321112233 15:00", "tutar 1500 TL 15:00",
                 "kod A05321112233 15:00"];
     check(&[&["en"]], &same.map(|t| (t, t)));
     check(&[&["tr"], &["tr", "en"]], &same[..4].iter().map(|t| (*t, *t)).collect::<Vec<_>>());

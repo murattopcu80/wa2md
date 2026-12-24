@@ -48,13 +48,14 @@ def _mobile_rest(b):
       number ('0532 077 0090 0123');
     * in front: the leak check of the web round clears a whole run of digits, and a label in the middle would cut a
       short group off it ('123456 0532 111 22 33 15:00' would show 123456). No digits in front but a time and the
-      number of a label (which is no digit of the chat)."""
+      number of a label (which is no digit of the chat). The line above counts as well (Anonymizer.set_beside)."""
     S, run = b.SEP, r"[\s().\-/]"          # run: what tab.rs (DIGIT_RUN) reads as one number with the digits around it
     own = [rf"(?<={w}{n})" for w in (r"Kişi[ \-]", r"Person[ \-]", "Sohbet-", "Chat-")
            for n in (r"\d ", r"\d\d ", r"\d\d\d ")]
-    head = rf"(?:(?<!\d{run})(?<!\d{run}{run})(?<!\d{run}{run}{run})|(?<=[0-2]\d:[0-5]\d )|{'|'.join(own)})"
+    none = "".join(rf"(?<!\d{run * n})" for n in range(1, 6))
+    head = rf"(?:{none}|(?<=[0-2]\d:[0-5]\d )|{'|'.join(own)})"
     time = rf"{S}[0-2]?\d(?::[0-5]\d(?!\d)|\.[0-5]\d(?!\d)(?!{run}*\d))"
-    count = rf"{S}[1-9]\d{{0,2}}[ \u00a0][^\W\d_]+(?!\w)"
+    count = rf"{S}[1-9]\d{{0,2}}[ \u00a0][^\W\d_]+(?!\w|[ \u00a0]\d)"
     return [rf"{head}{_mobile_shape(b)}(?:(?!{S}?{b.DG0})|(?={time})|(?={count}))"]
 
 

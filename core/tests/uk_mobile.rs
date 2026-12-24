@@ -384,8 +384,8 @@ fn generated_lines_with_a_turkish_mobile_only_gain_masks() {
     }
     texts.sort();
     texts.dedup();
-    let (lines, changed) = only_adds(&texts, false);
-    println!("lines with a Turkish mobile: {lines} compared, {changed} changed by the shapes");
+    let (lines, changed) = adds_to(Rest::UkOnly, &texts, false);
+    println!("lines with a Turkish mobile: {lines} compared, {changed} changed by the Turkish shape");
     assert!(lines > 20_000 && changed > 100, "{lines} {changed}");
 }
 
@@ -413,11 +413,13 @@ fn web(packs: &[&str], texts: &[String], rest: Rest) -> Vec<Option<String>> {
 #[test]
 fn a_web_round_keeps_the_digits_around_a_turkish_mobile_masked() {
     let heads = ["", "5 ", "12 ", "123 ", "1234 ", "123456 ", "12-", "12 - ", "(12) ", "123 45 ", "1234567 ", "12345678 ", "oda 5 ",
-                 "oda 123456 ", "2026 ", "24.12.2026 ", "15:00 ", "Zorvan ", "John Quell ", "+44 7911 234568 ", "07911 234568 "];
+                 "oda 123456 ", "2026 ", "24.12.2026 ", "15:00 ", "Zorvan ", "John Quell ", "+44 7911 234568 ", "07911 234568 ",
+                 "123456\n", "12\n", "12 -\n", "123456\n\n", "150\n180\n", "tutar 1234\n", "12 \u{200b}\n", "geldi\n"];
     // (behind the number, how many characters of it may be readable now)
     let tails = [("", 0), (" 15:00", 6), (" 9.30", 5), (" 15:00 456789", 6), (" 15.00 456789", 0), (" 5 kişi", 2), (" 250 koli", 4),
                  (" 1234", 0), (" 1234 koli", 0), (" 456 789", 0), (" 123456", 0), (" 12", 0), (" 24.12.2026", 0),
-                 (" 0123 mi", 0), (" 12345678901", 0), (" 34 ABC 123", 0), (" 07911 234568", 0), ("\n123456", 0), (" 5 kişi 123456", 2)];
+                 (" 0123 mi", 0), (" 12345678901", 0), (" 34 ABC 123", 0), (" 07911 234568", 0), ("\n123456", 0), (" 5 kişi 123456", 2),
+                 (" 15.00\n12", 0), (" 15:00\n123456", 6), (" 5 kişi\n123456", 2)];
     let (mut texts, mut free) = (Vec::new(), Vec::new());
     for h in heads {
         for m in TR_MOBILES {

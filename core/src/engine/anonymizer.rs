@@ -67,6 +67,8 @@ pub struct Anonymizer {
     /// the rule for typed surnames is off for this pass: a piece of a word is being masked (`glued`; the rule needs the
     /// line), or a reader masks the plain form of a text that holds a combining mark (`persons_masked`)
     piece: bool,
+    /// the texts above and below the one being masked run on into it in digits (`set_beside`)
+    beside: (bool, bool),
     secrets: Sink,
     cand: HashMap<usize, u32>,
     own: HashMap<usize, HashSet<String>>,
@@ -297,7 +299,7 @@ impl Anonymizer {
             labels: IndexMap::new(), found: IndexMap::new(), found_cap: IndexMap::new(), ctx_labels: IndexMap::new(),
             label_counts: HashMap::new(), origin: HashMap::new(), by_key: HashMap::new(), people: HashSet::new(),
             single: HashSet::new(), media: IndexMap::new(), stats: IndexMap::new(), review: IndexMap::new(),
-            counting: false, cur: None, pend: 0, piece: false, secrets: BTreeSet::new(), cand: HashMap::new(), own: HashMap::new(),
+            counting: false, cur: None, pend: 0, piece: false, beside: (false, false), secrets: BTreeSet::new(), cand: HashMap::new(), own: HashMap::new(),
             cand_code: HashSet::new(), route_keys: HashSet::new(), mstart: HashSet::new(), compiled: false,
             lazy: HashSet::new(), quiet: HashSet::new(), pkeys: HashSet::new(), capk: HashSet::new(), title_only: HashSet::new(),
             capparts: HashMap::new(), contact_keys: HashSet::new(), adctx: HashMap::new(), sigs: HashMap::new(),
@@ -1073,17 +1075,31 @@ impl Anonymizer {
         out
     }
 
+    /// Do the texts above and below the next one end and begin with digits? A line of a message is a text of its own, but
+    /// the leak check of the web round reads one number across lines, and a phone label inside that run would leave the
+    /// other line readable (issue #59). The guards of the `phone_rest` shapes read such a neighbour as a digit.
+    pub fn set_beside(&mut self, beside: (bool, bool)) {
+        self.beside = beside;
+    }
+
     /// The phone shapes of `Active::rest` in a text that all other patterns have masked
     fn rest_sub(&mut self, s: String) -> String {
         let a = self.a.clone();
         let c = cv(&s);
         let Some(rest) = a.rest().filter(|_| a.k.phone_q.has(&c)) else { return s };
         let tel = cv(&a.tel);
-        let mut n = 0;
-        let out = rest.sub(&c, |_| {
+        // the text between a digit for the line above and one for the line below; no shape crosses a line break
+        let (above, below) = (if self.beside.0 { "0\n" } else { "" }, if self.beside.1 { "\n0" } else { "" });
+        let t = [cv(above), c, cv(below)].concat();
+        let (from, to) = (above.len(), t.len() - below.len());
+        let (mut out, mut pos, mut n) = (Vec::with_capacity(t.len()), from, 0);
+        for m in rest.find_iter(&t).iter().filter(|m| m.start() >= from && m.end() <= to) {
+            out.extend_from_slice(&t[pos..m.start()]);
+            out.extend_from_slice(&tel);
+            pos = m.end();
             n += 1;
-            tel.clone()
-        });
+        }
+        out.extend_from_slice(&t[pos..to]);
         if self.counting && n > 0 {
             self.bump("phone", n);
         }
@@ -1392,6 +1408,7 @@ impl Anonymizer {
         for r in &mut readers {
             let p = plain::reading(&c, r.form).unwrap_or_else(|| Plain { c: c.clone(), at: (0..c.len()).collect() });
             r.an.piece = marked;
+            r.an.beside = self.beside;
             let out = cv(&r.an.text_as(&st(&p.c), m, title, cred, false));
             r.an.piece = false;
             let mut found: Vec<Sub> = plain::subs(&p.c, &out, &shapes);
