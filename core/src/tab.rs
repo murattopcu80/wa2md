@@ -230,6 +230,53 @@ impl LeakInput {
     fn tokens(&self, form: Option<Form>) -> impl Iterator<Item = &String> {
         self.tokens.iter().chain(self.bare.iter().filter(move |_| form == Some(Form::Bare)))
     }
+
+    /// Issue #63: the names by their letters alone (`bare`) in a text that is NOT read in `Form::Bare`, that is a name
+    /// somebody typed without its marks (`demiroglu_a` beside a participant `Demiroğlu`). `Form::Bare` exists only for a
+    /// text with a combining mark, so in every other text the check knew a name in its own spelling only. These are read
+    /// by `name_at` with `spelled`: a short one counts as a whole run of letters only.
+    fn spelled(&self, form: Option<Form>) -> impl Iterator<Item = &String> {
+        let on = form != Some(Form::Bare) && !SPELLED_OFF.with(|x| x.get());
+        self.bare.iter().filter(move |_| on)
+    }
+}
+
+thread_local! {
+    static SPELLED_OFF: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Test hook (not reachable through `api::call` or the C ABI): the leak check without the reading of issue #63
+/// (`LeakInput::spelled`), that is the check as it was before: tests/only_adds.rs compares both.
+pub fn spelled_names_off_for_test(off: bool) {
+    SPELLED_OFF.with(|x| x.set(off));
+}
+
+/// From this many letters on, a name typed without its marks is a find anywhere inside a word, as a name in its own
+/// spelling is from three letters on (`xdemiroglu`). A shorter one (`Gül` -> `gul`, `Şen` -> `sen`, `Ömer` -> `omer`) is a
+/// find only where no letter stands directly before or behind it (`gul_a`, `omer34`, `sen`): its letters are too often
+/// those of another word (`uygulama`, `customer`, `insan`).
+const SPELLED_ANYWHERE: usize = 5;
+
+/// Where the name `want` stands in `folded` (both in the form of `norm`): the starts, from left to right, no two finds
+/// over the same characters. THE reading of a name for the clearing step, and for the count of a `spelled` name; with
+/// `spelled` a name of fewer than `SPELLED_ANYWHERE` characters needs a place without a letter on either side.
+fn name_at(folded: &[char], want: &[char], spelled: bool) -> Vec<usize> {
+    let mut out = Vec::new();
+    if want.is_empty() || want.len() > folded.len() {
+        return out;
+    }
+    let whole = spelled && want.len() < SPELLED_ANYWHERE;
+    let mut i = 0;
+    while i + want.len() <= folded.len() {
+        let e = i + want.len();
+        if folded[i..e] != want[..] || (whole && ((i > 0 && uni::is_alpha(folded[i - 1])) || (e < folded.len() && uni::is_alpha(folded[e])))) {
+            i += 1;
+            continue;
+        }
+        out.push(i);
+        i = e;
+    }
+    out
 }
 
 /// A text for the second reading of its digit runs (issue #58, review round 2): every digit of the number of a person
@@ -346,6 +393,9 @@ fn leak_count_in(rx: &LeakRx, md: &str, input: &LeakInput, form: Option<Form>) -
     let text = md.replace("\r\n", "\n").replace('\r', "\n");
     let nt = norm(&text);
     let hit_tok: usize = input.tokens(form).map(|t| count_sub(&nt, &norm(t))).sum();
+    // a name typed without its marks (issue #63), where the text is not read by its bare letters anyway
+    let folded = cv(&nt);
+    let hit_tok = hit_tok + input.spelled(form).map(|t| name_at(&folded, &cv(&norm(t)), true).len()).sum::<usize>();
     let c = cv(&text);
     // the numbers of the rows that a reading of the digit runs shows, and its runs of ten digits or more
     let numbers = |seqs: BTreeSet<String>| -> usize {
@@ -453,17 +503,11 @@ fn leak_spans<'a>(rx: &LeakRx, c: &[char], input: &LeakInput, form: Option<Form>
             at.push(i);
         }
     }
-    for t in input.tokens(form) {
+    // the names as the count reads them: in their own spelling anywhere, typed without their marks by `spelled` (issue #63)
+    let names = input.tokens(form).map(|t| (t, false)).chain(input.spelled(form).map(|t| (t, true)));
+    for (t, spelled) in names {
         let want: Vec<char> = norm(t).chars().collect();
-        if want.is_empty() || want.len() > folded.len() {
-            continue;
-        }
-        let mut i = 0;
-        while i + want.len() <= folded.len() {
-            if folded[i..i + want.len()] != want[..] {
-                i += 1;
-                continue;
-            }
+        for i in name_at(&folded, &want, spelled) {
             let (mut a, mut b) = (at[i], at[i + want.len() - 1] + 1);
             while a > 0 && word(c[a - 1]) {
                 a -= 1;
@@ -477,7 +521,6 @@ fn leak_spans<'a>(rx: &LeakRx, c: &[char], input: &LeakInput, form: Option<Form>
             }
             let label = if t.chars().any(uni::is_decimal) && !t.chars().any(uni::is_alpha) { l.number } else if input.title.contains(t) { l.group } else { l.name };
             spans.push((a, b, label));
-            i += want.len();
         }
     }
     spans

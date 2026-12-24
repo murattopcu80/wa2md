@@ -5,7 +5,7 @@
 
 mod common;
 
-use common::only_adds::{bare_surname_glued_by_underscore, check, digits_of_a_run_in_the_web_round, judge, only_adds, opened, read, shown,
+use common::only_adds::{check, digits_of_a_run_in_the_web_round, judge, only_adds, opened, read, shown,
                         tail_of_a_name_behind_a_removed_parameter, Case, Msg, Out, Seeds, HIDDEN, MAP, NAME, PHONE07, SUFFIX, TITLE, TRACK};
 
 // ---------------------------------------------------------------- one line per rule
@@ -68,8 +68,19 @@ fn plain_forms_37() {
         "Zor\u{200b}van Quell", "0532\u{200b}111 22 33", "Que\u{301}ll", "tavro\u{ad}.kaplo@example.com", "Z\u{200c}orvan",
         "0\u{200e}532 111\u{200b}22 33", "{}\u{200b}", "\u{200e}{}", "Zor\u{200b}van {}", "{} Que\u{301}ll", "\u{ff10}532 111 22 33",
         "Zorvan\u{a0}Quell {}", "Zo\u{34f}rvan {}",
-    ], HIDDEN).except(62, "web round: the rest of a digit run beside a number that only the plain form shows", digits_of_a_run_in_the_web_round)
-        .except(63, "a participant's ASCII surname glued by _ is readable on main in any chat", bare_surname_glued_by_underscore));
+    ], HIDDEN).except(62, "web round: the rest of a digit run beside a number that only the plain form shows", digits_of_a_run_in_the_web_round));
+}
+
+/// A participant's name typed without its marks (`Demiroğlu` -> `demiroglu`): the leak check of the web round reads the
+/// names by their bare letters in every text, not only in one with a combining mark (issue #63). The hook is the check
+/// as it was. The people of the generator whose names have marks: Şölen Demiroğlu, Ayşe Yılmaz, Deniz Çelik, Karakoç.
+#[test]
+fn spelled_names_63() {
+    only_adds("spelled names (#63)", wa2md_core::tab::spelled_names_off_for_test, Seeds::new(&[
+        "demiroglu_a burada", "solen_a", "Demiroglu_a", "DEMIROGLU_A", "a_demiroglu", "demiroglu34", "34demiroglu", "xdemiroglu",
+        "solen.demiroglu_a", "demiroglu.a", "demiroğlu_a", "şölen34", "celik_a", "x_celik.1", "karakoc_1", "ayse_a", "ayse34",
+        "ayse.yilmaz_1", "demiroglu_{}", "{}_solen", "solen5{}", "celik.{}", "{} demiroglu_a", "karakoc{}",
+    ], NAME).chats(1500));
 }
 
 /// Surnames as they are typed: a listed surname in lower case or one in `-oğlu` directly after a first name, and the
