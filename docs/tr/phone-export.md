@@ -27,7 +27,7 @@ Girdi dosyalarına dokunulmaz; tekrar çalıştırınca sadece kendi `.md` dosya
 ## Dışa aktarımdan ne okunur
 
 - **Birden çok `.txt`:** sohbet, mesaj satırı en çok olan dosyadır (eşitse büyüğü). Sohbetin ek olarak gönderdiği `.txt` sohbet sayılmaz; her ek gibi işlenir. Konsol hangi dosyanın okunduğunu, hangilerinin atlandığını yazar (anonim modda yalnız satır sayısı ve boyut). `--sohbet-dosyasi AD` dosyayı elle seçer.
-- **Tek zip ya da klasörün içinde, ayrı klasörlerde birden çok sohbet:** içinde sohbet dosyası olan her klasör kendi ekleriyle ayrı bir sohbet olarak dönüştürülür. `--sohbet-dosyasi "Klasör/_chat.txt"` yalnız birini okur. Aynı klasörde yan yana duran sohbet dosyaları ayrılmaz (eklerin hangisine ait olduğu bilinemez, biri gönderilmiş bir dosya olabilir): yukarıdaki kural geçerlidir.
+- **Tek zip ya da klasörün içinde, ayrı klasörlerde birden çok sohbet:** içinde sohbet dosyası olan her klasör kendi ekleriyle ayrı bir sohbet olarak dönüştürülür. `--sohbet-dosyasi "Klasör/_chat.txt"` yalnız birini okur. Aynı klasörde yan yana duran sohbet dosyaları ayrılmaz (eklerin hangisine ait olduğu bilinemez, biri gönderilmiş bir dosya olabilir): yukarıdaki kural geçerlidir. Girdideki ne okunan ne de ek olan bir `.txt` (örneğin tarih biçimi bilinmeyen) konsolda adıyla yazılır (anonim modda sayısı).
 - **Aynı adlı iki sohbet** bir çalıştırmada iki klasöre yazılır: `Ad`, `Ad (2)`. Yeni bir çalıştırma yine aynı klasörlere yazar.
 - **Dosya başına tek satır biçimi:** dışa aktarım bütün mesaj satırlarını aynı biçimde yazar; bu yüzden ilk mesaj satırı belirler: Android (`tarih, saat - `) ya da iOS (`[tarih, saat] `), ayırıcılar, yılın yeri ve basamak sayısı, saniye, ÖÖ/ÖS (AM/PM) ve virgül. Başka biçimdeki bir satır (örneğin başka sohbetten yapıştırılmış) içinde durduğu mesajın parçası kalır; içindeki maskeleme azalmaz. Konsol bu satırların sayısını yazar. Tek dosyaya yapıştırılmış iki dışa aktarım bu yüzden iki sohbet sayılmaz: sayı yüksekse ikincisi mesaj olarak okunmamıştır; onu ayrı dönüştür.
 - **Gün ve ay:** 12'den büyük sayı yalnız gün olabilir. Bu tarihler iki yönde sayılır, çok olan kazanır (çelişki ve mesajların zaman sırasına ters düşen sonuç konsola yazılır). Eşitlikte ya da 12'den büyük sayı yokken mesajların zamanda ileri gittiği sıra alınır (bu da yazılır); o da bir şey söylemezse: ÖÖ/ÖS (AM/PM) varsa ay/gün, yoksa gün/ay. `.`, `/` ya da `-` ile ayrılmış ve yıl başta (yıl, ay, gün) tarihler okunur.
@@ -39,7 +39,7 @@ Girdi dosyalarına dokunulmaz; tekrar çalıştırınca sadece kendi `.md` dosya
 [whatsapp-web.md](whatsapp-web.md) sayfasındaki toplayıcı değil, WhatsApp Web'in kendi dışa aktarması ([WhatsApp yardım](https://faq.whatsapp.com/1180414079177245/?cms_platform=web)): sohbetin adını taşıyan, içinde `chat.txt` ve `chat.md` olan medyasız bir zip. Telefon dışa aktarımı gibi `wa2md.py`'ye verilir; `chat.txt` okunur.
 
 - Dosya adı sohbeti söylemediği için sohbet adı zip'ten (ya da klasörden) alınır.
-- Gönderen yerinde `- ` olan satırlar sistem satırıdır. `You` dışa aktaran kişidir; anonim modda metinlerdeki "you" sözcüğü yerinde kalır.
+- Gönderen yerinde `- ` olan satırlar sistem satırıdır. `You` dışa aktaran kişidir; anonim modda metinlerdeki "you" sözcüğü yerinde kalır. İki nokta içeren bir sistem satırında WhatsApp'ın kendi sözcükleri dışındaki her sözcük ad sayılır ve mesajlarda da maskelenir.
 - Bu kurallar yalnız ilk mesaj satırı böyle bir sistem satırıysa ya da daha aşağıda bir tane varsa ve yön işareti taşımayan metnin yanında `chat.md` duruyorsa uygulanır. Yoksa dosya telefon dışa aktarımı gibi okunur; o yol daha çok maskeler.
 - **Doğrulanmadı:** bu dışa aktarımın gerçek bir dosyasını görmedik. Biçim, gerçek dosya okuyan başkalarının anlattığından alındı ([kaynak](https://github.com/AxiomLC/relate-comms-graph/blob/80ac197f325827d66464a4a9dd6737ce66c54fce/relate_comms/adapters/whatsapp.py)). Türkçe (ya da başka dildeki) WhatsApp Web'in `You` ve öteki sabit sözcükler yerine ne yazdığı bilinmiyor; orada kendi adın herhangi bir ad gibi işlenir. Mesaj sayısını sohbetle karşılaştır.
 
@@ -51,8 +51,9 @@ Girdi dosyalarına dokunulmaz; tekrar çalıştırınca sadece kendi `.md` dosya
 python wa2md.py result.json --out <klasör>
 ```
 
-- Girdi: `.json` dosyası ya da onu içeren klasör veya zip. Klasörde ve zip'te içeriğinden tanınır; başka `.json` dosyaları orada yok sayılır. Yanında bir sohbet `.txt`'si varsa `.txt` okunur ve konsol bunu yazar. Medya, JSON'un yanında exporter'ın klasör düzeninde duruyorsa kopyalanır; o klasörün dışından hiçbir şey alınmaz.
-- Mesajı olan her sohbet dönüştürülür; `--only` seçer. Mesajı olmayan sohbetler (adres defteri) atlanır ve sayılır; adları bir metinde geçerse maskelenir.
+- Girdi: `.json` dosyası ya da onu içeren klasör veya zip. Klasörde ve zip'te içeriğinden tanınır; başka `.json` dosyaları orada yok sayılır. Yanında bir sohbet `.txt`'si varsa `.txt` okunur ve konsol bunu yazar. Daha alttaki sohbetler (başka bir JSON, bir klasördeki sohbet `.txt`'si) dönüştürülmez, ama konsol adlarını yazar (anonim modda sayısını). Medya, JSON'un yanında exporter'ın klasör düzeninde duruyorsa kopyalanır; o klasörün dışından hiçbir şey alınmaz.
+- Mesajı olan her sohbet dönüştürülür; `--only` seçer. Mesajı olmayan sohbetler (adres defteri) atlanır ve sayılır; adları bir metinde geçerse `--ek-adlar` ile verilmiş gibi maskelenir: yalnız ilk ad da, her yazılışıyla. Bu yüzden aynı zamanda sözcük olan kısa bir kişi adı ("Al") o sözcüğü de maskeler.
+- Bozuk alanlar ve mesajlar dışarıda bırakılır ve sayılır; gerisi dönüştürülür.
 - Okunmayan türdeki mesajlar çıktıda "unsupported message" olarak durur; konsol sayısını yazar. `--telegram` biçimi okunmaz.
 - Kendi mesajlarının göndereni `Me` olur. Saatler exporter'ın yazdığı saatlerdir. Anonim modda paylaşılan konumun koordinatları yazılmaz.
 - **Doğrulanmadı:** exporter'ın kaynak koduna göre yazıldı ve uydurma JSON ile sınandı, gerçek bir telefonun dışa aktarımıyla değil.
