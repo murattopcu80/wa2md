@@ -45,6 +45,7 @@ fn tok(x: char) -> bool {
 
 /// The readable words and numbers of a masked text, and the numbers of its labels. Left out of the words: labels, and what
 /// follows a label after an apostrophe (its suffix). A label is `Kişi <digits>` with no word character behind the digits.
+/// A hidden character or a mark alone is no word.
 fn read(s: &str) -> (Vec<String>, Vec<u64>) {
     let c: Vec<char> = s.chars().collect();
     let (mut out, mut numbers, mut i, mut label) = (Vec::new(), Vec::new(), 0, false);
@@ -62,8 +63,12 @@ fn read(s: &str) -> (Vec<String>, Vec<u64>) {
             continue;
         }
         let n = c[i..].iter().take_while(|x| tok(**x)).count();
-        let w: String = c[i..i + n].iter().collect();
+        // marks and hidden characters at the ends of a word show nothing
+        let w = c[i..i + n].iter().collect::<String>().trim_matches(|x: char| !(x.is_alphanumeric() || x == '_')).to_string();
         i += n;
+        if w.is_empty() {
+            continue;
+        }
         if w == "Kişi" && matches!(c.get(i), Some(' ' | '-')) {
             let d = c[i + 1..].iter().take_while(|x| x.is_ascii_digit() || **x == '?').count();
             if d > 0 && !c.get(i + 1 + d).map_or(false, |x| tok(*x)) {
@@ -104,6 +109,9 @@ fn the_comparison_sees_a_word_that_comes_back() {
     // text glued to the surname, and digits that make another label of the label
     assert!(worse("Kişi 3_velmor geldi", "Kişi 3 [ad] geldi"));
     assert!(worse("Kişi 3\u{200b}x geldi", "Kişi 3 [ad] geldi"));
+    assert!(worse("Kişi 2Kişi 3 geldi", "Kişi 2 Kişi 3 geldi"));
+    // a hidden character alone shows nothing
+    assert!(!worse("\u{200b}Kişi 9 geldi", "[ad] geldi"));
     assert!(worse("Kişi 334 geldi", "Kişi 3 yılmaz34 geldi"));
     assert!(worse("Kişi 11985", "[ad]"));
     assert!(!worse("Kişi 234 geldi", "Kişi 234 geldi"));
@@ -157,6 +165,9 @@ fn glued_text_links_and_typed_labels() {
         ("Kişi 234 geldi", false),
         ("Kişi 2 yılmaz34", false),
         ("Kişi 2 zorvanoğulları1985", false),
+        ("Kişi 2 velmoroğullarının\u{301}", false),
+        ("Kişi 3 demiroğluna\u{301} sor", false),
+        ("\u{200b}xzorvanoğulları geldi", false),
         // a no-break space between the names
         ("Ayşe\u{a0}demiroğlu aradı", false),
         ("Selin\u{a0}yılmaz34 aradı", false),
@@ -286,7 +297,7 @@ fn no_word_is_readable_that_was_masked_without_the_rule() {
     }
     println!("surname rule: {chats} chats and {rounds} web rounds, {texts} texts compared, {more} with more masked, {} with a word readable again",
              wrong.len());
-    assert!(wrong.is_empty(), "{} of {texts}:\n{}", wrong.len(), wrong[..wrong.len().min(8)].join("\n"));
+    assert!(wrong.is_empty(), "{} of {texts}:\n{}", wrong.len(), wrong[..wrong.len().min(60)].join("\n"));
     assert!(chats == 2000 && rounds * 2 > chats && more * 10 > texts, "{chats} chats, {rounds} rounds, {more} of {texts}");
 }
 

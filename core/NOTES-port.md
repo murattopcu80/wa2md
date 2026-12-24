@@ -204,6 +204,8 @@ suffix from other letters, which go with the name. Three guards keep "only taken
   that grows over the end of a tracking value keeps the parameter, and a label with its blank inside a link ends the link
   for the second run of the removal.
 - The pieces of a word that `glued` masks on their own are not looked at: they have no line.
+- In a text with a label that somebody typed (`Kişi 3 demiroğlu`) no word goes with a label: there the word would go
+  without a replacement, and `plain::unite` glued two labels when another reader masked a part of that place.
 The corpus is older than the rule and replays with `typed_surnames_off_for_test`; `tests/parity.rs` replays it with the rule
 on as well, allows only such words to be gone and prints them. tests/surname_only_adds.rs compares generated chats on / off,
 through `mask_chat` and through `tab_round`.

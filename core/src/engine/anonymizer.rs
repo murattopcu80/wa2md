@@ -1683,12 +1683,19 @@ impl Anonymizer {
     ///   stays as it is;
     /// - a line of `src` (the text of this pass as it came in) that holds a link stays as it is: a mask that reaches a
     ///   tracking value, or a label with its blank inside a link, would keep what `crate::engine::tracking` removes;
-    /// - a piece of a word (`glued`) is not looked at.
+    /// - a piece of a word (`glued`) is not looked at;
+    /// - in a text with a label that somebody typed (`Kişi 3 demiroğlu`) no word goes with a label: next to a label that
+    ///   is no mask the word would go without a replacement, a place that `plain::unite` cannot name when another reader
+    ///   masks a part of it (`Kişi 2Kişi 3`). A family form gets its label there as everywhere.
     fn typed_surnames(&mut self, text: &str, src: &str) -> String {
         let a = self.a.clone();
         let c = cv(text);
         let person = cv(&a.person_prefix);
         let unknown = cv(&a.p.labels.unknown_mark);
+        let typed = src.match_indices(a.person_prefix.as_str()).any(|(k, p)| {
+            let rest = &src[k + p.len()..];
+            rest.starts_with(|x: char| uni::is_decimal(x)) || !unknown.is_empty() && rest.starts_with(a.p.labels.unknown_mark.as_str())
+        });
         let letters = |i: usize| c[i.min(c.len())..].iter().take_while(|x| uni::is_alpha(**x)).count();
         let breaks: Vec<usize> = c.iter().enumerate().filter(|x| *x.1 == '\n').map(|x| x.0).collect();
         // the lines of `src` with a link, and the plain forms of the text: made when the first surname is found
@@ -1720,7 +1727,8 @@ impl Anonymizer {
                     out.extend_from_slice(&c[i..end]);
                     i = end;
                     // at most three words, until one has a suffix or other text glued to it
-                    for _ in 0..3 {
+                    let words = if typed { 0 } else { 3 };
+                    for _ in 0..words {
                         let gap = c[i..].iter().take_while(|x| matches!(**x, ' ' | '\t' | '\u{a0}' | '\u{202f}')).count();
                         let st_w = i + gap;
                         let n = letters(st_w);
