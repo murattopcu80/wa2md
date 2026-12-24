@@ -2834,7 +2834,8 @@ mod tests {
 
     /// A random pattern of groups, alternatives, greedy and lazy repeats and look-around.
     fn random_pattern(depth: usize, rnd: &mut dyn FnMut(usize) -> usize) -> String {
-        const ATOMS: &[&str] = &["a", "b", "1", " ", "ı", "[ab]", r"\w", r"\d", r"\s", "[^a]", ".", "(?i:B)", "(?i:[a-c])"];
+        const ATOMS: &[&str] = &["a", "b", "1", " ", "ı", "[ab]", r"\w", r"\d", r"\s", "[^a]", ".", "(?i:B)", "(?i:[a-c])",
+                                 "(?i:k)", "(?i:[r-t])", "(?i:i)", "(?i:[^k])"];
         const LOOK: &[&str] = &[r"\b", "^", "$", "(?!)", "(?<!a)", r"(?<!\w)", "(?<=a)", "(?=b)", "(?=[ab]b)", "(?!b)", "(?<!a1)"];
         const REPEAT: &[&str] = &["", "", "", "*", "+", "?", "*?", "+?", "??", "{0,2}", "{1,2}?", "{2}"];
         let mut out = String::new();
@@ -2865,7 +2866,8 @@ mod tests {
             x ^= x << 17;
             (x >> 11) as usize % k
         };
-        let letters = ['a', 'b', '1', ' ', 'ı', 'B', 'c', '\n', 'é', '中'];
+        // the last three fold to a letter on the other side of the bit maps (LOW) or of ASCII: İ i, ſ s, Kelvin sign k
+        let letters = ['a', 'b', '1', ' ', 'ı', 'B', 'c', '\n', 'é', '中', 'İ', 'ſ', '\u{212A}'];
         let (mut compared, mut matched) = (0, 0);
         set_step_limit(200_000);
         for _ in 0..20_000 {
