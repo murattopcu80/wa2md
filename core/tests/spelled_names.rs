@@ -2,7 +2,7 @@
 //! out readable in a web round. The leak check of the round (tab.rs) knew a name by its bare letters only in a text with
 //! a combining mark (`Form::Bare`); now it reads them in the text of every message (`LeakInput::spelled`). Invented names
 //! only. The check with and without this reading is compared here (`as_before`: the test hook of the reading), also on
-//! generated chats; the shared comparison of issue #61 has a line for it as well (`spelled_names_63`).
+//! generated chats; the shared only-adds test of #61 (not yet on main) has a line for it as well.
 
 mod common;
 
@@ -299,6 +299,140 @@ fn a_round_that_goes_out_without_the_reading_goes_out_with_it() {
               {sent} sent before, {changed} changed by the reading, {} refused only with it", words.len(), bad.len());
     assert!(sent * 2 > rounds && changed > 0, "the comparison compares: {sent} of {rounds} rounds sent before, {changed} changed");
     assert!(bad.is_empty(), "{} rounds that went out are refused with the reading:\n{}", bad.len(), bad[..bad.len().min(20)].join("\n"));
+}
+
+// ---------------------------------------------------------------- the review of round 2 (red on 4715473)
+/// The label that takes the place of a find of the reading holds a name of the round itself (`nam` of a participant `Nam`
+/// in `[name]`): the check as it was counts that label, so the message became `[hidden]`, and with a second name in
+/// that label (`den` of `van den Berg`) the round was refused, though it goes out without the reading. Such a find gets
+/// the neutral label `[-]`.
+#[test]
+fn a_find_whose_label_holds_a_name_of_the_round_gets_the_neutral_label() {
+    for (people, title, text, want, name) in [
+        (["Nam Nguyễn", "Jan van den Berg"], "Deneme Grubu", "ask nguyen about it", "ask [-] about it", "nguyen"),
+        (["Naime Xandor", "Şölen Demiroğlu"], "Hidden Name Club", "demiroglu_a burada", "[-] burada", "demiroglu"),
+        // one such name alone: the message is not left out
+        (["Nam Nguyễn", "Naime Xandor"], "Deneme Grubu", "ask nguyen about it", "ask [-] about it", "nguyen"),
+    ] {
+        let was = as_before(|| round_of(&people, title, &[text], &["en"], false));
+        assert_eq!(was["state"], "new", "the round goes out with the check as it was: {was}");
+        let now = round_of(&people, title, &[text], &["en"], false);
+        assert_eq!((now["state"].as_str(), last(&now).as_deref(), now["cleared"].as_u64(), now["hidden"].as_u64()),
+                   (Some("new"), Some(want), Some(1), Some(0)), "{people:?} in {title:?}: {now}");
+        // every pack selection: sent as before, no message left out, the name typed without its marks not readable
+        for packs in PACKS {
+            let was = as_before(|| round_of(&people, title, &[text], packs, false));
+            let now = round_of(&people, title, &[text], packs, false);
+            let out = last(&now).unwrap_or_default().to_lowercase();
+            assert!(was["state"] == "new" && now["state"] == "new" && now["hidden"].as_u64().unwrap_or(0) == 0 && !out.contains(name),
+                    "[{}] {people:?} in {title:?}: {} -> {now}", packs.join("+"), was["state"]);
+        }
+    }
+}
+
+/// The runs of letters of a label (`[başlık]`: `başlık`) and every piece of three letters or more of each
+fn pieces(label: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    for w in label.split(|c: char| !c.is_alphabetic()).filter(|w| !w.is_empty()) {
+        let c: Vec<char> = w.chars().collect();
+        out.push(w.to_string());
+        for n in 3..c.len() {
+            for i in 0..=c.len() - n {
+                out.push(c[i..i + n].iter().collect());
+            }
+        }
+    }
+    out
+}
+
+/// A participant's name typed without its marks, glued and on its own, and a title word typed so
+const LABEL_TEXTS: [&str; 4] = ["demiroglu_a burada", "ask demiroglu about it", "kosesi7 de geldi", "merhaba"];
+
+/// A name part as a name is written: its first letter a capital
+fn cap(w: &str) -> String {
+    let mut c = w.chars();
+    c.next().map_or(String::new(), |f| f.to_uppercase().chain(c).collect())
+}
+
+/// The same property on the chats that the review of round 2 names: two name parts of the chat stand in the labels the
+/// clearing step writes, the first in the label of a name, a title word or a number (`Nam`, `Ame`, `Tit`, `Ad`, `Baş`,
+/// `Lık`), the second in the label of a message that is left out (`Den`, `Hid`, `Giz`, `Len`), each as it is written, in
+/// ASCII letters and with a mark, for the labels of both packs. They are two participants (of four), the two parts of
+/// one participant's name (of three), or two words of the title; the texts hold another participant's name typed
+/// without its marks, glued and on its own, and a title word typed so. A round that goes out with the check as it was
+/// goes out with the reading, and no message of it is left out only with the reading.
+#[test]
+fn a_round_whose_names_stand_in_the_cleared_labels_goes_out_as_before() {
+    let data: Value = serde_json::from_str(include_str!("../data/packs.json")).expect("packs.json");
+    let mut pairs: Vec<(String, String)> = Vec::new();
+    for (_, pack) in data["packs"].as_object().expect("packs") {
+        let label = |k: &str| pack["labels"][k].as_str().expect("a cleared label").to_string();
+        let mut written = Vec::new();
+        for w in ["cleared_name", "cleared_group", "cleared_number"].iter().flat_map(|k| pieces(&label(k))) {
+            written.extend([Some(w.clone()), Some(ascii(&w)), marked(&w)].into_iter().flatten());
+        }
+        let whole = pieces(&label("cleared_message"));
+        let mut left_out = Vec::new();
+        for w in whole.iter().filter(|w| w.chars().count() == 3 || **w == whole[0]) {
+            left_out.extend([w.clone(), ascii(w)]);
+        }
+        for a in &written {
+            for b in &left_out {
+                pairs.push((a.clone(), b.clone()));
+            }
+        }
+    }
+    pairs.sort();
+    pairs.dedup();
+    for (a, b) in [("nam", "den"), ("ame", "hid"), ("name", "hidden"), ("tit", "idd"), ("ad", "giz"), ("lık", "len"), ("lik", "gizlendi")] {
+        assert!(pairs.contains(&(a.to_string(), b.to_string())), "{a} and {b} are pieces of the cleared labels: {} pairs", pairs.len());
+    }
+    let mut threads = Vec::new();
+    for packs in PACKS {
+        let pairs = pairs.clone();
+        threads.push(std::thread::spawn(move || {
+            // (rounds, of them sent before, refused only with the reading, with a message left out only with the reading)
+            let (mut rounds, mut sent, mut refused, mut hidden) = (0usize, 0usize, Vec::new(), Vec::new());
+            for (a, b) in pairs.iter() {
+                let (a, b) = (cap(a), cap(b));
+                let (one, two, both, club) = (format!("Veli {a}"), format!("Orhan {b}"), format!("{a} {b}"), format!("{a} {b} Köşesi"));
+                let chats: [(Vec<&str>, &str); 3] = [
+                    (vec!["Naime Xandor", one.as_str(), two.as_str(), "Şölen Demiroğlu"], "Deneme Köşesi"),
+                    (vec!["Naime Xandor", both.as_str(), "Şölen Demiroğlu"], "Deneme Köşesi"),
+                    (vec!["Naime Xandor", "Veli Dorn", "Şölen Demiroğlu"], club.as_str()),
+                ];
+                for (people, title) in &chats {
+                    let was = as_before(|| round_of(people, title, &LABEL_TEXTS, packs, false));
+                    let now = round_of(people, title, &LABEL_TEXTS, packs, false);
+                    rounds += 1;
+                    if was["state"] != "new" {
+                        continue;
+                    }
+                    sent += 1;
+                    let what = format!("[{}] {people:?} in {title:?}: new -> {} leak {} hidden {}", packs.join("+"), now["state"], now["leak"], now["hidden"]);
+                    if now["state"] != "new" {
+                        refused.push(what);
+                    } else if now["hidden"].as_u64().unwrap_or(0) > was["hidden"].as_u64().unwrap_or(0) {
+                        hidden.push(what);
+                    }
+                }
+            }
+            (rounds, sent, refused, hidden)
+        }));
+    }
+    let (mut rounds, mut sent, mut refused, mut hidden) = (0usize, 0usize, Vec::new(), Vec::new());
+    for t in threads {
+        let (r, s, x, h) = t.join().expect("round thread");
+        (rounds, sent) = (rounds + r, sent + s);
+        refused.extend(x);
+        hidden.extend(h);
+    }
+    println!("names in the cleared labels: {} pairs of name parts, {rounds} rounds compared (two participants, one participant, \
+              title; 3 pack selections), {sent} sent before, {} refused only with the reading, {} with a message left out only with it",
+             pairs.len(), refused.len(), hidden.len());
+    assert!(sent * 2 > rounds, "the comparison compares: {sent} of {rounds} rounds sent before");
+    assert!(refused.is_empty(), "{} rounds that went out are refused with the reading:\n{}", refused.len(), refused[..refused.len().min(20)].join("\n"));
+    assert!(hidden.is_empty(), "{} rounds have a message left out only with the reading:\n{}", hidden.len(), hidden[..hidden.len().min(20)].join("\n"));
 }
 
 /// Not blocking in the review, pinned here: a name of five letters or more typed without its marks is a find inside a
