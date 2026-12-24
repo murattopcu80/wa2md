@@ -198,7 +198,8 @@ not fit the lists to those files.
 Cause: `scan` decided on such a word at each place alone; a find in context was kept in `ctx_labels` for its label only and no
 other place asked for it. Now `note_word_person` keeps the words that a place showed to be a person (`word_people`), and
 `scan` masks their capitalised forms everywhere. A line read before the evidence came has a `review` decision, so it is never
-`quiet` and is read again when it is masked. Not in packs without `lower_case_context` (English: `Will`, `Mark`).
+`quiet` and is read again when it is masked, after the learned names: masked in the first scan (`pre`), the word alone
+took the place of a full name that begins with it, and the surname stayed readable. Not in packs without `lower_case_context` (English: `Will`, `Mark`).
 
 The corpus is older than these rules and replays with `name_lines_off_for_test` and `word_names_off_for_test`; the second replay
 of `tests/parity.rs` runs with all of them and allows new person labels only.

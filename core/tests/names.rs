@@ -174,6 +174,13 @@ fn a_word_name_of_a_participant_is_masked_at_the_start_of_a_sentence() {
 }
 
 #[test]
+fn a_word_name_does_not_hide_the_full_name_that_begins_with_it() {
+    let out = chat(&["yarın Sivas yükü\nZümrüt Çervo\n0500 000 12 34", "Yetkili: Zümrüt\n0500 000 12 35", "dorse boş\nZümrüt Çervo\n0500 000 12 36",
+                     "ZÜMRÜT ÇERVO çıktı"]);
+    assert!(!out.join("\n").to_lowercase().contains("çervo") && !out.join("\n").to_lowercase().contains("zümrüt"), "{out:?}");
+}
+
+#[test]
 fn an_everyday_word_without_evidence_stays() {
     stay(&["Deniz yarın izinli", "Deniz çok dalgalı", "deniz kenarı", "Umut var mı", "Güneş açtı", "tamam. Bahar geldi"]);
     // another name is no evidence for this word
