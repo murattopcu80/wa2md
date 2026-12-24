@@ -240,7 +240,6 @@ PACK = LanguagePack(
     filler_words=("no number num nr for info information details only please call text office fax ext extension "
                   "direct main hours after before mobile cell business hotline name surname first last other "
                   "alternative alt home work landline").split(),
-    reference_words="order code barcode tracking reference ref".split(),
     filler_prefixes="number phone contact whatsapp".split(),
     ordinary_words=("thanks thank cheers regards best wishes hello hi hey okay yeah yep nope sorry please welcome "
                     "congrats congratulations").split(),

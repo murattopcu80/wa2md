@@ -518,8 +518,6 @@ PACK = LanguagePack(
                  "randevu rezervasyon business api phone contact call mobile number info only büro "
                  "ad adı soyad soyadı isim ismi unvan unvanı ünvan ünvanı diğer ikinci birinci alternatif yedek santral "
                  "dahili ofis").split(),
-    # numaranın ne olduğunu söyleyen sözcükler ('Sipariş 0532 ...'): telefonun yanında ad değildir, yanlarındaki ad maskelenir
-    reference_words="sipariş barkod kod takip referans".split(),
     filler_prefixes="numara telefon iletişim irtibat whatsapp".split(),
     ordinary_words=(
         "ola olsun olur gele kolaylıklar bereketli uğurlu geçmiş sevgiler saygılar selamlar teşekkürler rica ederim "
