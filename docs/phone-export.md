@@ -36,6 +36,8 @@ Input files are never touched; on a re-run only its own `.md` file is written an
 - **Invalid dates are not dropped:** a record whose date does not exist is no message of its own; its text stays in the message before it (at the top when there is none). The console says how many there were. This is a warning, the exit code stays 0; if no record has a valid date, nothing is written and the exit code is 1. Lines before the first message are kept at the top in the same way.
 - **iOS groups:** system lines carry the group name in place of a sender. When the file name does not say that name, it is found in the lines, so these lines are still written as system lines and the group is not counted as a participant.
 
+**At the end** every chat has one summary line with the number of messages (system lines not counted), the first and the last date written: compare them with the chat on the phone.
+
 ## The zip of WhatsApp Web / Desktop ("Export chat")
 
 Not the collector of [whatsapp-web.md](whatsapp-web.md), but the export that WhatsApp Web itself offers ([WhatsApp help](https://faq.whatsapp.com/1180414079177245/?cms_platform=web)): a zip named after the chat, with `chat.txt` and `chat.md`, without media. Give the zip to `wa2md.py` like a phone export; `chat.txt` is read.

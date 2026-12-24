@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- The summary line of a chat now gives the first and the last date, to compare with the phone ([#25](../../issues/25)).
 - Phone export with the day part before the time (`ÖS 1:05`, the Turkish 12-hour pattern of CLDR) was not read at all. No real export of this kind was seen ([#25](../../issues/25)).
 - Phone export: when the first message line was not the export's own, the whole chat became its text and the run ended with "0 messages" and exit code 0. More lines of another format than of the file's own are now reported as a chat that was not read properly, and a chat without any message with a sender is an error ([#25](../../issues/25)).
 - Phone export: pasted lines of the file's own format were read as messages without a word; a jump back in time of more than 30 days is now counted and reported with its first date ([#25](../../issues/25)).

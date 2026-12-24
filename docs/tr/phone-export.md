@@ -36,6 +36,8 @@ Girdi dosyalarına dokunulmaz; tekrar çalıştırınca sadece kendi `.md` dosya
 - **Geçersiz tarih atılmaz:** tarihi olmayan bir güne denk gelen kayıt ayrı mesaj sayılmaz; metni önceki mesajın içinde durur (yoksa en üstte). Konsol sayısını yazar. Bu bir uyarıdır, çıkış kodu 0 kalır; hiçbir kaydın tarihi geçerli değilse bir şey yazılmaz ve çıkış kodu 1 olur. İlk mesajdan önceki satırlar da aynı biçimde en üstte durur.
 - **iOS grupları:** sistem satırlarında gönderen yerinde grup adı yazar. Dosya adı bu adı söylemiyorsa satırlardan bulunur; böylece bu satırlar yine sistem satırı olarak yazılır ve grup katılımcı sayılmaz.
 
+**Sonda** her sohbet için bir özet satırı yazılır: mesaj sayısı (sistem satırları sayılmaz), yazılan ilk ve son tarih. Bunları telefondaki sohbetle karşılaştır.
+
 ## WhatsApp Web / Masaüstü zip'i ("Sohbeti dışa aktar")
 
 [whatsapp-web.md](whatsapp-web.md) sayfasındaki toplayıcı değil, WhatsApp Web'in kendi dışa aktarması ([WhatsApp yardım](https://faq.whatsapp.com/1180414079177245/?cms_platform=web)): sohbetin adını taşıyan, içinde `chat.txt` ve `chat.md` olan medyasız bir zip. Telefon dışa aktarımı gibi `wa2md.py`'ye verilir; `chat.txt` okunur.

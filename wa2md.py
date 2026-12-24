@@ -264,8 +264,10 @@ MSG = {
     "txt_other": {"en": "{n} other .txt file(s) that are not the chat were not read{names}",
                   "tr": "sohbet olmayan başka {n} .txt dosyası okunmadı{names}"},
     # ---- per-chat summary (stdout) ----
-    "summary": {"en": "[{shown}] {real} messages, {copied} media copied, {missing} media missing -> {path}",
-                "tr": "[{shown}] {real} mesaj, {copied} medya kopyalandı, {missing} medya eksik -> {path}"},
+    "summary": {"en": "[{shown}] {real} messages, {copied} media copied, {missing} media missing; "
+                      "first {first}, last {last} -> {path}",
+                "tr": "[{shown}] {real} mesaj, {copied} medya kopyalandı, {missing} medya eksik; "
+                      "ilk {first}, son {last} -> {path}"},
     "packs_auto": {"en": "   Language packs (auto, from the chat text): {codes} - {n} of {total}",
                    "tr": "   Dil paketleri (otomatik, sohbet metninden): {codes} - {total} paketten {n}"},
     "attach_warn": {"en": "   WARNING: attachments: {c} copied, manual check needed ({cd}); {s} not copied ({sd}) -> {path}",
@@ -1997,7 +1999,9 @@ def write_chat(chat, msgs, export, out_dir, anonim=False, chat_no=1, label=None,
     with open(md_path, "w", encoding="utf-8", newline="\n") as f:
         f.write(md)
     real = sum(1 for m in msgs if m["sender"] and "tail" not in m)
-    print(t("summary", shown=shown, real=real, copied=copied, missing=missing, path=md_path))
+    days = [m["dt"].strftime("%Y-%m-%d") for m in msgs]
+    print(t("summary", shown=shown, real=real, copied=copied, missing=missing, first=min(days), last=max(days),
+            path=md_path))
     if not _PINNED[0] and current_packs() == "auto":      # an explicit --packs / WA2MD_PACKS needs no report
         codes = _P.code.split("+")
         print(t("packs_auto", codes=", ".join(codes), n=len(codes), total=len(wa2md_lang.PACKS)))
