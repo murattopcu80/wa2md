@@ -504,7 +504,9 @@ fn clear_texts(rx: &LeakRx, head: &str, texts: &mut [Option<String>], input: &Le
 /// THE ONE LIST of the labels that the leak check reads as digits (`LeakRx::beside`), because each stands where digits
 /// stood: the location label of the pack (issue #56) and the labels of the number rules (issue #57, none with those
 /// rules off: `numbers::labels`). A rule whose label takes the place of digits adds its label here and nowhere else.
-fn digit_labels(pack: &Pack) -> Vec<&str> {
+/// The removal of tracking parameters reads the same list (crate::engine::tracking: a digit is not brought next to such
+/// a label).
+pub(crate) fn digit_labels(pack: &Pack) -> Vec<&str> {
     let mut all = vec![pack.labels.mask("location")];
     all.extend(crate::engine::numbers::labels(pack));
     all.retain(|l| !l.is_empty());
