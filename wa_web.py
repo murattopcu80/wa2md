@@ -423,6 +423,9 @@ def import_bundles(inputs, out_dir, date_from=None, date_to=None, max_messages=N
                 return [r for (r, _), ok in zip(at, inside) if ok]
             unread_rows = marked("unread")
             unread, cut = len(unread_rows), len(marked("cut"))
+            # messages whose day the page did not prove (issue #55), by the oldest and the newest day they can stand on
+            unsure = unread_in_range([[d[1], None] for d in core_web("unsure_days", rows, _iso(today)) if d and not (d_to and d[0] > _iso_day(d_to))],
+                                     [m["dt"].strftime("%Y-%m-%dT%H:%M") for m in msgs if m["sender"]], d_from, None, maxm)
             # how far the rows reach back: the topmost five with a stamp, as TOP_ROWS in wa_collect.js (a message that came
             # late is older than those around it); fewer than five say nothing
             days = [str(w[0]) for r, w in zip(rows, when) if r.get("stamp") and w[0]][:5]
@@ -430,7 +433,7 @@ def import_bundles(inputs, out_dir, date_from=None, date_to=None, max_messages=N
             # the start (issue #46; in a masked round: startFacts in wa_collect.js)
             reached = final.get("end") == "chat_start" or bool(d_from and oldest and oldest < _iso_day(d_from)) or \
                 bool(maxm and sum(1 for m in msgs if m["sender"]) >= maxm)
-            counts = {"emptyRows": final.get("emptyRows"), "unreadRows": unread, "cutRows": cut, "end": final.get("end"), "oldest": oldest,
+            counts = {"emptyRows": final.get("emptyRows"), "unreadRows": unread, "cutRows": cut, "unsureDays": unsure, "end": final.get("end"), "oldest": oldest,
                       "complete": reached, "unreadKinds": kind_counts(r.get("kinds") for r in unread_rows)}
             if not msgs:
                 print(f"{wa2md.t('warn')} [{ref if red else title}]: " + wa2md.t("empty_range_web"), file=sys.stderr)
@@ -571,7 +574,8 @@ END_WORDS = ("from", "boundary", "max", "chat_start", "waited", "phone", "stoppe
 
 def _warn_rows(counts, ref=None, gaps=0):
     """The warnings about messages that are not in the output. counts: a row part or a payload's `collect`: emptyRows (rows
-    never drawn), unreadRows (drawn but not read, issue #41), cutRows (long messages without their end, issue #53), end (why the scrolling ended; None: a checkpoint or an older
+    never drawn), unreadRows (drawn but not read, issue #41), cutRows (long messages without their end, issue #53),
+    unsureDays (messages whose day is not certain, issue #55), end (why the scrolling ended; None: a checkpoint or an older
     bundle), oldest and complete: the asked start was reached (issue #46)."""
     where = f"{wa2md.t('warn')} [{ref}]: " if ref else f"{wa2md.t('warn')}: "
     if counts.get("emptyRows") or gaps:
@@ -582,6 +586,8 @@ def _warn_rows(counts, ref=None, gaps=0):
             print(where + wa2md.t("web_rows_unread_kinds", kinds=kinds_text(counts["unreadKinds"])), file=sys.stderr)
     if counts.get("cutRows"):
         print(where + wa2md.t("web_rows_cut", n=counts["cutRows"]), file=sys.stderr)
+    if counts.get("unsureDays"):
+        print(where + wa2md.t("web_days_unsure", n=counts["unsureDays"]), file=sys.stderr)
     if counts.get("end") and not counts.get("complete"):
         print(where + wa2md.t("web_start_unsure", why=counts["end"] if counts["end"] in END_WORDS else "?", oldest=counts.get("oldest") or "-"), file=sys.stderr)
 
@@ -804,7 +810,8 @@ def _masked_payload(part, files, media_dir, lang, packs, complete):
     p["lang"], p["packs"] = lang, packs
     p["media_files"] = {k: files[k] for k in sorted(used) if k in files}
     p["collect"] = {"rows": part.get("rowCount") or 0, "emptyRows": part.get("emptyRows") or 0,
-                    "unreadRows": part.get("unreadRows") or 0, "cutRows": part.get("cutRows") or 0, "part": part.get("part"),
+                    "unreadRows": part.get("unreadRows") or 0, "cutRows": part.get("cutRows") or 0,
+                    "unsureDays": part.get("unsureDays") or 0, "part": part.get("part"),
                     "olderOnPhone": bool(part.get("olderOnPhone")), "stopped": bool(part.get("stopped")),
                     # the final part, and its rows reach back to the asked start (issue #46)
                     "complete": bool(complete and part.get("startReached")), "end": part.get("end"), "oldest": part.get("oldest"),

@@ -340,7 +340,7 @@ impl Anonymizer {
 
         // B: contact names
         let tel: Vec<(usize, usize)> = if phone {
-            (if self.compiled { &a.tel_mask } else { &a.phone_ctx }).find_iter(line).iter().map(|mo| (mo.start(), mo.end())).collect()
+            if self.compiled { a.tel_mask.find_iter(line).iter().map(|mo| (mo.start(), mo.end())).collect() } else { a.phones(line) }
         } else {
             Vec::new()
         };
@@ -608,7 +608,7 @@ impl Anonymizer {
         let cnext = j + 1 < sc.n && a.contact.contains(&sc.keys[j + 1]) && blank(&sc.line[e.min(sc.toks[j + 1].st)..sc.toks[j + 1].st]);
         if !(cnext || a.surname_pos.match_at(sc.line, e).is_some() || {
             let h = a.k.hws.match_at(sc.line, e).map_or(e, |m| m.end());
-            a.phone_ctx.match_at(sc.line, h).is_some()
+            a.phone_at(sc.line, h)
         }) {
             return 0;
         }

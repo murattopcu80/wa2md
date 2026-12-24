@@ -116,6 +116,56 @@ class Dividers(unittest.TestCase):
         self.assertEqual(m["dt"], dt.datetime(2026, 11, 14, 14, 5))
 
 
+class LastRowsWithoutStamp(unittest.TestCase):
+    """Issue #55: the last rows of a chat have no dated row below them. TODAY is 16 Nov 2026."""
+    VIDEO = [{"kind": "video", "key": None, "label": ""}]
+
+    def days(self, *rows):
+        return [m["dt"] for m in wa_web.messages_from_rows(list(rows), "G", TODAY, no_media=True)]
+
+    def test_the_clock_went_back_so_the_day_changed(self):
+        got = self.days(synth(1, stamp="[17:31, 15.11.2026] Naime: ", text="a"), synth(2, meta="09:23", media=self.VIDEO),
+                        synth(3, meta="09:23", media=self.VIDEO))
+        self.assertEqual(got[1:], [dt.datetime(2026, 11, 16, 9, 23)] * 2)
+
+    def test_the_clock_is_compared_with_the_row_above_also_when_that_has_no_stamp(self):
+        got = self.days(synth(1, stamp="[17:31, 15.11.2026] Naime: ", text="a"), synth(2, meta="23:10", media=self.VIDEO),
+                        synth(3, meta="19:02", media=self.VIDEO))
+        self.assertEqual(got[1:], [dt.datetime(2026, 11, 15, 23, 10), dt.datetime(2026, 11, 16, 19, 2)])
+
+    def test_a_small_step_back_is_a_message_that_came_late(self):
+        got = self.days(synth(1, stamp="[23:58, 15.11.2026] Naime: ", text="a"), synth(2, meta="23:57", media=self.VIDEO))
+        self.assertEqual(got[1], dt.datetime(2026, 11, 15, 23, 57))
+
+    def test_never_later_than_today_and_a_day_heading_wins(self):
+        late = self.days(synth(1, stamp="[09:23, 16.11.2026] Naime: ", text="a"), synth(2, meta="09:20", media=self.VIDEO))
+        self.assertEqual(late[1], dt.datetime(2026, 11, 16, 9, 20), "a message that came late, on the day itself")
+        for heading, day in (("BUGÜN", 16), ("Dün", 15)):
+            got = self.days(synth(1, stamp="[17:31, 15.11.2026] Naime: ", text="a"), synth(2, meta="09:23", divider=heading, media=self.VIDEO))
+            self.assertEqual(got[1], dt.datetime(2026, 11, day, 9, 23))
+
+
+    def test_a_day_the_page_did_not_prove_is_said(self):
+        """unsure_days: the oldest and the newest day such a message can stand on; None for the others."""
+        text = lambda i, stamp: synth(i, stamp=f"[{stamp}] Naime: ", text="a")
+        def unsure(*rows):
+            return wa_web.core_web("unsure_days", list(rows), TODAY.isoformat())
+        old, today = text(1, "08:10, 15.11.2026"), ["2026-11-15", "2026-11-16"]
+        self.assertEqual(unsure(old, synth(2, meta="09:23")), [None, today], "yesterday or today: the clock cannot tell")
+        self.assertEqual(unsure(old, synth(2, meta="07:00")), [None, today])
+        self.assertEqual(unsure(old, synth(2, meta="09:23"), text(3, "10:00, 15.11.2026")), [None] * 3)
+        self.assertEqual(unsure(old, synth(2, meta="09:23"), text(3, "10:00, 16.11.2026")), [None, today, None])
+        self.assertEqual(unsure(old, synth(2, meta="09:23", divider="Dün")), [None, None])
+        self.assertEqual(unsure(old, synth(2, meta="07:00", divider="Dün")), [None, today], "the clock contradicts the heading")
+        dun = [synth(i, meta=m, divider="Dün") for i, m in ((2, "07:00"), (3, "07:00"), (4, "09:00"))]
+        self.assertEqual(unsure(old, *dun), [None] + [today] * 3, "and all rows it dates below")
+        self.assertEqual(unsure(old, synth(2, meta="07:00"), synth(3, meta="07:00")), [None, today, today], "each from the last dated row on")
+        self.assertEqual(unsure(old, synth(2, meta="08:09")), [None, today], "a late message, or the next day")
+        self.assertEqual(unsure(text(1, "08:10, 16.11.2026"), synth(2, meta="09:23")), [None, None], "nothing is later than today")
+        self.assertEqual(unsure(synth(1, meta="09:23"), old), [None, None], "above all dated rows: only older")
+        self.assertEqual(unsure(old, synth(2, meta="09:23", unread=True), synth(3, system="x")), [None] * 3, "no message")
+
+
 class Build(unittest.TestCase):
     def test_sender_rules(self):
         rows = [synth(1, stamp="[14:05, 14.11.2026] Naime: ", text="a"),
@@ -272,6 +322,19 @@ class Bundles(unittest.TestCase):
         with open(os.path.join(self.out, name, name + ".md"), encoding="utf-8") as f:
             return f.read()
 
+    def test_a_chat_imported_again_stays_in_its_folder(self):
+        """Issue #16: the live readers import a kept checkpoint and later the complete session; they read one folder."""
+        rows = [synth(i, stamp="[14:0%d, 14.11.2026] Naime: " % i, text="mesaj %d" % i) for i in range(1, 6)]
+        half = self.part(1, rows=rows[:2], session="aaa1", snapshot=True, today="2026-11-16", opts={})
+        full = self.part(1, final=True, rows=rows, total=1, session="bbb2")
+        for paths in ([half, full], [half], [full]):
+            if not os.path.exists(full):
+                self.part(1, final=True, rows=rows, total=1, session="bbb2")
+            res, _, err = self.run_import(*paths)
+            self.assertEqual(res, (len(paths), 0), err)
+            self.assertEqual(os.listdir(self.out), ["Naime"])
+        self.assertEqual([i for i in range(1, 6) if "mesaj %d" % i in self.md()], [1, 2, 3, 4, 5])
+
     def test_import_warns_when_the_asked_start_is_not_shown(self):
         """Issue #46: the bundle says why the scrolling ended; its rows say how far it came."""
         rows = [synth(i, stamp="[14:0%d, 14.11.2026] Naime: " % i, text="Merhaba") for i in range(1, 6)]
@@ -420,6 +483,15 @@ class Bundles(unittest.TestCase):
             wa_web._export_masked(None, "Some Chat", args, 1, 1)
         self.assertEqual([l.split(": ", 1)[1] for l in e.getvalue().splitlines()],
                          [wa2md.t("web_rows_unread", n=3), wa2md.t("web_rows_unread_kinds", kinds="2 x %s; 1 x -" % tail)])
+
+    def test_import_warns_about_messages_whose_day_is_not_certain(self):
+        rows = [synth(1, stamp="[14:05, 15.11.2026] A: ", text="x"), synth(2, meta="15:00", text="y")]
+        self.assertIn(wa2md.t("web_days_unsure", n=1), self.run_import(self.part(1, True, rows, today="2026-11-16"))[2])
+        # it can stand on the last day asked for, although it was given today's date
+        rows = [synth(1, stamp="[10:00, 10.11.2026] A: ", text="x"), synth(2, meta="07:00", text="y"), synth(3, meta="07:00", text="z")]
+        for to, n in (("2026-11-12", 2), ("2026-11-09", 0)):
+            err = self.run_import(self.part(1, True, rows, today="2026-11-16", opts={"to": to}))[2]
+            self.assertEqual(wa2md.t("web_days_unsure", n=n or 2) in err, bool(n), to)
 
     def test_unsafe_media_key_ignored(self):
         evil = self.img("../evil")
@@ -1147,6 +1219,52 @@ class CollectorDom(unittest.TestCase):
             P.click = click0; return out;
         }""")
         self.assertEqual(out, [True, 0, True, 0, 1, True])
+
+    def test_a_downloaded_file_fits_the_kind_that_is_waited_for(self):
+        """Issue #39: fitsKind(kind, type the page shows for a document, mime, first bytes). Invented bytes."""
+        pdf, jpeg, png = b"%PDF-1.7", b"\xff\xd8\xff\xe0", b"\x89PNG\r\n\x1a\n"
+        ogg, mp3, frame, aac, amr = b"OggS\0\x02", b"ID3\x04\0", b"\xff\xfb\x90\x64", b"\xff\xf1\x50\x80", b"#!AMR\n"
+        mp4, m4a, mov = b"\0\0\0\x18ftypisom", b"\0\0\0\x20ftypM4A ", b"\0\0\0\x08wide\0\0\0\0mdat"
+        heic, webm, gif = b"\0\0\0\x18ftypheic", b"\x1a\x45\xdf\xa3\x01", b"GIF89a"
+        webp, wav, avi = b"RIFF\x10\0\0\0WEBPVP8 ", b"RIFF\x10\0\0\0WAVEfmt ", b"RIFF\x10\0\0\0AVI LIST"
+        zipped, ole, rar = b"PK\x03\x04\x14\0", b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1", b"Rar!\x1a\x07"
+        text, utf16, none = b"uydurma metin", b"\xff\xfeu\0y\0", "application/octet-stream"
+        voice = "audio/ogg; codecs=opus"
+        yes = [
+            # voice / audio: the bytes of an audio file, whatever the declared type says
+            ("audio", "", voice, ogg), ("audio", "", none, ogg), ("audio", "", "", ogg), ("audio", "", "audio/mp4", mp4),
+            ("audio", "", "video/mp4", m4a), ("audio", "", "audio/mpeg", mp3), ("audio", "", none, frame), ("audio", "", "audio/aac", aac),
+            ("audio", "", "audio/amr", amr), ("audio", "", "audio/wav", wav), ("audio", "", "audio/webm", webm), ("audio", "", "audio/x-ms-wma", text),
+            ("video", "", "video/mp4", mp4), ("video", "", none, mp4), ("video", "", "video/quicktime", mov), ("video", "", "video/webm", webm),
+            ("video", "", "video/x-msvideo", avi), ("video", "", "video/x-flv", text),
+            ("gif", "", "video/mp4", mp4), ("gif", "", "image/gif", gif), ("gif", "", none, mp4),
+            ("image", "", "image/jpeg", jpeg), ("image", "", none, png), ("image", "", "image/webp", webp), ("image", "", "image/heic", heic),
+            ("sticker", "", "image/webp", webp), ("sticker", "", "", png),
+            # a document whose type the page does not show: nothing to compare with
+            ("document", "", "application/pdf", pdf), ("document", "", none, text), ("document", "", "video/mp4", mp4), ("document", "", voice, ogg),
+            # a document of a known type, also a picture, a video or a sound sent "as document"
+            ("document", "pdf", "application/pdf", pdf), ("document", "pdf", none, text), ("document", "mp4", "video/mp4", mp4),
+            ("document", "mp3", "audio/mpeg", mp3), ("document", "m4a", "audio/mp4", mp4), ("document", "jpg", "image/jpeg", png),
+            ("document", "docx", none, zipped), ("document", "xlsx", none, ole), ("document", "xls", "application/vnd.ms-excel", ole),
+            ("document", "zip", none, zipped), ("document", "rar", none, rar), ("document", "txt", "text/plain", text),
+            ("document", "csv", "text/csv", utf16), ("document", "txt", "text/plain", b"The wide range"), ("document", "naime", none, pdf),
+        ]
+        no = [
+            ("audio", "", "application/pdf", pdf), ("audio", "", voice, pdf), ("audio", "", "video/mp4", mp4), ("audio", "", none, jpeg),
+            ("audio", "", none, zipped), ("audio", "", none, text), ("audio", "", "", text), ("audio", "", "application/pdf", text),
+            ("video", "", "application/pdf", pdf), ("video", "", voice, ogg), ("video", "", "audio/mp4", mp4), ("video", "", none, m4a),
+            ("video", "", "image/jpeg", jpeg), ("video", "", none, text),
+            ("gif", "", voice, ogg), ("gif", "", "application/pdf", pdf), ("gif", "", "", text),
+            ("image", "", "image/jpeg", pdf), ("image", "", "video/mp4", mp4), ("image", "", none, text),
+            ("sticker", "", none, pdf), ("sticker", "", "", text),
+            ("document", "pdf", "video/mp4", mp4), ("document", "pdf", voice, ogg), ("document", "pdf", "application/pdf", jpeg),
+            ("document", "xlsx", "application/pdf", pdf), ("document", "mp3", "application/pdf", pdf), ("document", "jpg", none, zipped),
+            ("document", "txt", "application/pdf", pdf),
+        ]
+        rows = [[k, t, m, list(b), ok] for ok, group in ((True, yes), (False, no)) for k, t, m, b in group]
+        wrong = self.page.evaluate("""(rows) => rows.filter(([k, t, m, b, ok]) => __waCollect.fitsKind(k, t, m, new Uint8Array(b)) !== ok)
+            .map(([k, t, m, b, ok]) => [k, t, m, String.fromCharCode(...b.slice(0, 8)), ok])""", rows)
+        self.assertEqual(wrong, [])
 
     def test_part_blob_equals_json_stringify(self):
         out = self.page.evaluate("""async () => {

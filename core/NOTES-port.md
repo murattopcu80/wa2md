@@ -166,7 +166,9 @@ line in tests/suffix.rs. Words must not change: the apostrophe stands directly a
 a name label inside a token (`moves(_, true)`, a smaller grammar), and `WORDS` lists the chains that are everyday words (add one there when a
 word is found to change). The recorded corpus and tab rounds are older than the rule and replay with
 `suffix::off_for_test`; `tests/parity.rs` replays the corpus with the rule on as well and allows a difference in
-suffixes after labels only.
+suffixes after labels only, and only the runs listed in its `SUFFIX_RUNS` (a new one is a new suffix or a rewritten
+word). `settle` drops empty templates (the third person possessive) first: what stands around them is read as
+neighbours, so a stem with a buffer (`'sinimi`) and one without (`'inimi`) give one form.
 
 ## The name only a title shows (issue #40)
 `patterns.rs` `name_before_title` (pack fields `honorific_name*`): a word of no list directly before `Bey` / `Hanım`.
@@ -199,9 +201,11 @@ first.
   pattern: the combined pattern of all names, phones and links entered each alternative at each character. With the
   prefilters `mask_chat` on 50,000 invented lines takes 192 million steps instead of 531 (Turkish) and 345 instead of
   1,036 (English); tests/api.rs `ordinary_text_stays_cheap` holds the steps per byte.
+- `resolve_when` differs from the port below the last dated row (issue #55): the clock is compared with the row above, and one that went back means today; `unsure_days` names the messages whose day is not proved.
 - Two short date functions exist on both sides: `wa2md.detect_mdy` / `to_datetime` read the dates of a phone export
   (`parse`), `web.rs` has the same rules for the rows of the tab. The phone export is parsed in Python and never
   reaches `web.rs`; not unified in this fix.
+- Since #25 `wa2md.detect_mdy` counts both sides and then uses the time order; `web.rs` `detect_mdy` keeps "first number above 12 wins" (tab stamps have no pasted lines), and the year-first and `-` dates are phone-export only.
 
 ## Tab round (issue #26, step R5a)
 
@@ -344,6 +348,19 @@ places are found in the text as written (one pass) and carried over with `plain:
 readers use; a parameter with a mask over one of its ends stays. Labels inside a removed place are taken back from the
 statistics (`count_label`); the review words are not. Message hashes, boundaries and `raw` renders read the raw text and
 do not change. Test hook: `tracking::off_for_test` (tests/tracking.rs compares random texts with the masking alone).
+
+Issue #47, two things the removal keeps true. A second run over its result removes nothing: `drop_tracking` runs the one
+pass (`drop_once`) again on its own result until nothing more goes, at most 8 times (`AGAIN`; nine passes in all, so a
+line that nests more than that keeps the rest: the bound keeps the time linear). What shows only then: a `?` behind
+a removed value opens the next query, a value with other text goes once the parameters behind it have gone, and a label
+with a blank ends the link. A label that starts in a value and goes on behind it (the mask of the first pass) keeps the
+parameter as the mask did. And a cut never makes one number of two: where a digit would follow a digit across it (with
+only what a digit run of the leak check crosses in between), the `?` or `&` of the parameter stays, else `clear_leaks`
+of the tab round masks both. A line break is one of the characters crossed: an export masks a message as a whole, so the
+sign also stays before a number on the next line. Open: a tab round masks line by line, so there the pass cannot see a
+number that the next line starts with. The check is one pass over the text from each side (the digit before is carried
+along, the digit behind each cut is computed from right to left), not a scan per cut. The random test checks both things,
+that no ordinary parameter or path is deleted, and runs the same texts through `tab_round`.
 
 ### Order and state (kept as in Python)
 `config(lang, packs)` (= `init_lang`) -> `build_messages`, hashes, cut, `is_group`, `mark_system_lines` on the pack

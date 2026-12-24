@@ -8,7 +8,7 @@
 
 > **Paylaşmadan önce ÇIKTININ TAMAMINI oku.** Buradaki anonimleştirme sezgiseldir: doğrudan tanımlayıcıları kaldırır ve bazılarını kaçırır ([Bu aracın otomatik bulamadıkları](docs/tr/anonymization.md) bölümüne bak). İnceleme dosyası yardımcıdır, garanti değildir. **Fotoğraflar, videolar ve ses kayıtları olduğu gibi kopyalanır ve anonimleştirilmez** (yüzler, kimlik belgeleri, banka kartları, ad içeren ekran görüntüleri): paylaşmadan önce `--medya-yok` kullan.
 
-WhatsApp sohbetlerini (kişi veya grup) fotoğrafları gömülü Markdown dosyasına çevirir ve varsayılan olarak anonimleştirir. İki girdi yolu var; ikisi de aynı Markdown yazıcısını (`wa2md.write_chat`) kullanır, çıktı biçimi aynıdır. Araç yalnız Python standart kütüphanesini kullanır. Çıktı düzeni ve biçimi: [docs/tr/output-format.md](docs/tr/output-format.md).
+WhatsApp sohbetlerini (kişi veya grup) fotoğrafları gömülü Markdown dosyasına çevirir ve varsayılan olarak anonimleştirir. İki girdi yolu var; ikisi de aynı Markdown yazıcısını (`wa2md.write_chat`) kullanır, çıktı biçimi aynıdır. Tek çalışma zamanı bağımlılığı `wasmtime` paketidir (bkz. Kurulum). Çıktı düzeni ve biçimi: [docs/tr/output-format.md](docs/tr/output-format.md).
 
 ## Hızlı başlangıç
 
@@ -16,7 +16,7 @@ WhatsApp sohbetlerini (kişi veya grup) fotoğrafları gömülü Markdown dosyas
 python wa2md.py "C:\Users\kullanici\Downloads\WhatsApp Chat with Ali Veli.zip" --out C:\Users\kullanici\wa-out
 ```
 
-Çıktı varsayılan olarak anonimleştirilir. Yalnız Python 3.9+ gerekir (ek paket yok). WhatsApp Web ve telefon dışa aktarması için bkz. "Girdi yolları".
+Çıktı varsayılan olarak anonimleştirilir. Python 3.9+ ve `wasmtime` paketi gerekir (`python -m pip install "wasmtime>=51"`). WhatsApp Web ve telefon dışa aktarması için bkz. "Girdi yolları".
 
 **Bir şey paylaşmadan önce:** fotoğraflar, videolar ve ses kayıtları `media/` klasörüne **olduğu gibi kopyalanır ve anonimleştirilmez** (yüzler, kimlik belgeleri, banka kartları, ad içeren ekran görüntüleri). Bunları dışarıda bırakmak için `--medya-yok` kullan ve Markdown çıktısının tamamını kendin oku:
 
@@ -27,7 +27,7 @@ python wa2md.py "C:\Users\kullanici\Downloads\WhatsApp Chat with Ali Veli.zip" -
 ## Girdi yolları
 
 1. **WhatsApp Web (önerilen):** telefonda dışa aktarma adımı yok. Giriş yapılmış WhatsApp Web sekmesinde bir JavaScript toplayıcı (`wa_collect.js`) çalışır; sonucu `wa_web.py import` Markdown'a çevirir. Kurulum, adımlar, sınırlar ve okundu bilgisi notu: [docs/tr/whatsapp-web.md](docs/tr/whatsapp-web.md).
-2. **Telefon dışa aktarması (alternatif):** WhatsApp'ın "Sohbeti dışa aktar" zip'ini ya da klasörünü `wa2md.py` ile çevirir. Ayrıntılar: [docs/tr/phone-export.md](docs/tr/phone-export.md).
+2. **Telefon dışa aktarması (alternatif):** WhatsApp'ın "Sohbeti dışa aktar" zip'ini ya da klasörünü `wa2md.py` ile çevirir. WhatsApp Web'in kendi "Sohbeti dışa aktar" zip'ini ve [WhatsApp-Chat-Exporter](https://github.com/KnugiHK/WhatsApp-Chat-Exporter) JSON'unu da okur (ikisi de gerçek bir dışa aktarımla henüz denenmedi). Ayrıntılar: [docs/tr/phone-export.md](docs/tr/phone-export.md).
 
 ## Anonimleştirme
 

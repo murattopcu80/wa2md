@@ -353,7 +353,7 @@ class TabRoundWithScriptedPage(unittest.TestCase):
         self.assertEqual(p["media_files"], {"media-2": "media-2.png", "media-5": "media-5.mp4"})
         self.assertEqual(sorted(os.listdir(media)), ["media-2.png", "media-5.mp4"])     # media-1: no message refers to it
         self.assertEqual(os.stat(os.path.join(media, "media-2.png")).st_mode & 0o077, 0 if os.name != "nt" else os.stat(os.path.join(media, "media-2.png")).st_mode & 0o077)
-        self.assertEqual(p["collect"], {"rows": 3, "emptyRows": 0, "unreadRows": 0, "cutRows": 0, "part": 1, "olderOnPhone": False,
+        self.assertEqual(p["collect"], {"rows": 3, "emptyRows": 0, "unreadRows": 0, "cutRows": 0, "unsureDays": 0, "part": 1, "olderOnPhone": False,
                                         "stopped": False, "complete": True, "end": "from", "oldest": "2026-11-13",
                                         "gaps": 0, "media": 2, "missing": 1, "run_stopped": False})
         (js, opts), = [c for c in page.calls if c[0] is wa_web._RUN_JS]
