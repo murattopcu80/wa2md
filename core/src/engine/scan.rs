@@ -341,7 +341,11 @@ impl Anonymizer {
                     let words = k.letters.find_iter(chain);
                     let key = |w: &super::rx::M| a.key_c(&chain[w.start()..w.end()]);
                     let form = words.iter().position(|w| a.legal_form.contains(&key(w))).unwrap_or(0);
-                    e += words[..form].iter().take_while(|w| a.firm_descriptive.contains(&key(*w))).last().map_or(0, |w| w.end());
+                    let n = words[..form].iter().take_while(|w| a.firm_descriptive.contains(&key(*w))).count();
+                    if n > 0 {
+                        // up to the legal form itself, so the dot of 'Trading Co. Ltd' is covered too
+                        e += if n == form { words[form].start() } else { words[n - 1].end() };
+                    }
                 }
                 while e > 0 && (line[e - 1] == ' ' || line[e - 1] == '\t' || DASH_CH.contains(line[e - 1])) {
                     e -= 1;
