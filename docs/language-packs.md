@@ -73,6 +73,10 @@ Phone shapes per pack:
   `(202) 555-0147`, `202-555-0147`, `202.555.0147`, `1-202-555-0147`; after a phone word (`call`, `tel`, `mobile`,
   `my number is`, `call me on`, ...) also `202 555 0147` and ungrouped `2025550147` / `01619460123`. Never inside a
   word or a link, after a decimal point, before a further digit group or before a unit (`250 300 1500 kg`).
+* Mobile shapes (`phone_mobile`), masked whatever the selection: Turkish mobile numbers with the trunk 0
+  (`0532 111 22 33`); UK mobile numbers, `07` and nine more digits (`07700 900123`, `07700 900 123`, `0770 090 0123`,
+  `(07700) 900123`, `07700900123`). The UK mobile shape has no guard on what follows: `07700 900123 mi?`, `... 15:00`,
+  `... 2 kişi` are masked, although the other English shapes refuse a unit or a further digit group.
 * A digit group inside a phone is never a one-time code (`+44 7700 900789 for the gate code`).
 * Every candidate of the phone pattern is masked, also a `+`/`00` number whose country code is unknown or whose
   length is impossible for that country (over-masking is the safe side). The optional `phonenumbers` validation
@@ -101,9 +105,10 @@ is called by `write_chat` and by `Anonymizer`):
 `wa2md_lang.merge(codes, labels=lang)` builds the pack set: words and sets are united, regexes are united by their
 top-level alternatives (first pack's text first), dictionary files of every pack are read, `phone_national` hooks
 are chained, bool switches are on when any pack needs them. `phone_mobile` (national mobile shapes with their own
-guards) is active from EVERY shipped pack whatever the selection; a pack names none when its shape would change
-another pack's established output (English: UK mobiles in Turkish chats). A selection whose merge changes nothing (Turkish alone
-with Turkish labels) returns the Turkish pack object itself, which is how Turkish output stays byte-identical.
+guards) is active from EVERY shipped pack whatever the selection, so a pack's mobile shape also changes the output of
+the other packs' chats. A selection whose merge changes nothing (Turkish alone with Turkish labels) returns the Turkish
+pack object itself, which is how Turkish output stays byte-identical apart from the deliberate changes named in the
+changelog.
 Library callers and tests can pin a pack with `wa2md.use_pack(code_or_pack)`; `wa2md.use_pack(None)` returns to the
 per-chat rule.
 
