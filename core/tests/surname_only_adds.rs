@@ -871,7 +871,8 @@ fn fill65(line: &str, below: &mut impl FnMut(usize) -> usize) -> String {
 /// - A round that goes out without the rule goes out with it.
 /// - A round that goes out only with the rule shows nothing of the raw rows (`readable`).
 /// - A chat in which the rule cannot act (no surname form, a digit in the word of every form, or the English pack alone)
-///   gives the same phone export and the same reply of the web round, byte for byte.
+///   gives the same phone export and the same reply of the web round, byte for byte. Not such a chat: one in which the
+///   engine masks the glued digits itself (a phone number glued to the form); it is compared text by text.
 #[test]
 fn glued_digits_in_generated_chats() {
     wa2md_core::suffix::off_for_test(true);
@@ -885,6 +886,7 @@ fn glued_digits_in_generated_chats() {
     let quiet: Vec<(&str, bool, bool)> = LINE65.iter().filter(|x| !x.1).copied().collect();
     let (mut chats, mut same, mut both_out, mut released, mut refused, mut only_off, mut compared, mut more) = (0, 0, 0, 0, 0, 0, 0, 0);
     let mut wrong: Vec<String> = Vec::new();
+    let mut taken = 0;
     for n in 0..1800 {
         // every third chat has no form that the rule can take
         let picked: Vec<(String, String, bool)> = (0..3 + below(4)).map(|_| {
@@ -902,7 +904,12 @@ fn glued_digits_in_generated_chats() {
         assert!(r0["error"].is_null() && r1["error"].is_null(), "{c:?}: {r0} {r1}");
         chats += 1;
         let what = format!("packs {packs:?}, labels {lang}, {c:?}");
-        if !acts {
+        // The rule reads the masked text: digits glued to a form that the engine masks itself (`demiroğullarından` +
+        // U+200B + `507700 0532 000 00 00` -> `demiroğullarından[telefon]`) are no digits of the word any more, and the
+        // rule takes the form as it does before any label. Only such a text may differ where the rule cannot act
+        // otherwise; it goes through the comparison below like every text of a chat in which the rule acts.
+        let masked_digits = m1.iter().zip(&m0).any(|(a, b)| a != b) && m1.iter().zip(&m0).all(|(a, b)| a == b || b.contains('['));
+        if !acts && !masked_digits {
             same += 1;
             if m1 != m0 {
                 wrong.push(format!("mask_chat differs where the rule cannot act, {what}\n    without {m0:?}\n    with    {m1:?}"));
@@ -912,6 +919,7 @@ fn glued_digits_in_generated_chats() {
             }
             continue;
         }
+        taken += !acts as usize;
         for (with, without) in m1.iter().zip(&m0) {
             compared += 1;
             more += (read(with).0.len() < read(without).0.len()) as usize;
@@ -945,7 +953,7 @@ fn glued_digits_in_generated_chats() {
         }
     }
     println!("surname rule, glued digits generated: {chats} chats and {chats} web rounds; {same} where the rule cannot act (export and \
-              reply equal), {both_out} rounds shown with and without the rule, {released} shown only with the rule, {refused} refused \
+              reply equal), {taken} more where the engine masked the glued digits itself, {both_out} rounds shown with and without the rule, {released} shown only with the rule, {refused} refused \
               both ways, {only_off} refused only with the rule, {compared} texts compared, {more} with more masked, {} wrong", wrong.len());
     assert!(wrong.is_empty(), "{}:\n{}", wrong.len(), wrong[..wrong.len().min(40)].join("\n"));
     assert!(chats == 1800 && same >= 600 && both_out >= 40 && more >= 50,"{chats} chats, {same} equal, {both_out} shown both ways, {more} with more masked");

@@ -204,7 +204,9 @@ suffix from other letters, which go with the name. Three guards keep "only taken
   (`zorvanoğulları12 34567`, the rest also on the next line or under a quote: `DIGIT_RUN` crosses both), and with the head
   in the label the rest was too short to be a run and stayed readable. A person label is no label of `digit_labels`, and
   must not become one: `beside` would then clear digits beside every person label (the over-masking that the review of
-  #62 took out). So the rule gives way and the check is unchanged. tests/surname_only_adds.rs has the class, the miss
+  #62 took out). So the rule gives way and the check is unchanged. The rule reads the masked text: digits that the
+  engine masked itself (a phone glued to the form behind a hidden character -> `demiroğullarından[telefon]`) are a label
+  of `digit_labels` by then, no digit of the word, and the form is taken as before. tests/surname_only_adds.rs has the class, the miss
   (output equal to the rule off) and generated chats with glued digits and runs behind them.
 - A line with a link (`Active::link_lines`, the reading of `tracking`, as written and in plain form) is not touched at all,
   not only the link: the masked text does not tell where a link was (`https://<name>/s?igsh=abc-<name> <surname>`), a mask
