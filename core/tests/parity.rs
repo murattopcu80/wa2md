@@ -19,8 +19,8 @@ const FIELDS_ADDED_SINCE: [&str; 12] = ["unit_names", "unit_subjects", "unit_aft
                                        "honorific_name_stop", "honorific_name_lookalike", "honorific_name_soft",
                                        "honorific_name_unit", "name_line_stop", "letter_words", "name_ask_stop"];
 /// The same for regex fields: they never match
-const RULES_ADDED_SINCE: [&str; 6] = ["honorific_name", "honorific_name_ending", "honorific_name_verb",
-                                      "honorific_name_unsure", "name_ask", "name_after"];
+const RULES_ADDED_SINCE: [&str; 7] = ["honorific_name", "honorific_name_ending", "honorific_name_verb",
+                                      "honorific_name_unsure", "name_ask", "name_after", "name_join"];
 
 struct Run {
     show: usize,

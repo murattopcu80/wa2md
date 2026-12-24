@@ -643,6 +643,7 @@
 "cortana",
 "bixby"
 ],
+"name_join": "[ \\t]+and[ \\t]+|[ \\t]*&[ \\t]*",
 "name_line_stop": [],
 "name_suffix_strip": "(?!)",
 "name_suffixes": [],
@@ -4305,6 +4306,7 @@
 "name_after": "(?!)",
 "name_ask": "(?!)",
 "name_ask_stop": [],
+"name_join": "(?!)",
 "name_line_stop": [
 "liste",
 "not",
@@ -6045,6 +6047,7 @@
 "cortana",
 "bixby"
 ],
+"name_join": "[ \\t]+and[ \\t]+|[ \\t]*&[ \\t]*",
 "name_line_stop": [],
 "name_suffix_strip": "['’][a-zçğıöşü]+$",
 "name_suffixes": [],
@@ -7145,6 +7148,7 @@
 "cortana",
 "bixby"
 ],
+"name_join": "[ \\t]+and[ \\t]+|[ \\t]*&[ \\t]*",
 "name_line_stop": [],
 "name_suffix_strip": "['’][a-zçğıöşü]+$",
 "name_suffixes": [],
@@ -11257,6 +11261,7 @@
 "cortana",
 "bixby"
 ],
+"name_join": "(?:[ \\t]+and[ \\t]+|[ \\t]*&[ \\t]*)",
 "name_line_stop": [
 "liste",
 "not",
@@ -16266,6 +16271,7 @@
 "cortana",
 "bixby"
 ],
+"name_join": "(?:[ \\t]+and[ \\t]+|[ \\t]*&[ \\t]*)",
 "name_line_stop": [
 "liste",
 "not",
@@ -20853,6 +20859,7 @@
 "name_after": "(?!)",
 "name_ask": "(?!)",
 "name_ask_stop": [],
+"name_join": "(?!)",
 "name_line_stop": [
 "liste",
 "not",
@@ -25181,6 +25188,7 @@
 "name_after": "(?!)",
 "name_ask": "(?!)",
 "name_ask_stop": [],
+"name_join": "(?!)",
 "name_line_stop": [
 "liste",
 "not",

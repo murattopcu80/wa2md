@@ -55,6 +55,29 @@ fn a_letter_at_the_end_of_a_sentence_is_no_initial() {
     stay(MIXED, &texts);
 }
 
+// ---- a name that is an ordinary word too, joined to a name
+
+#[test]
+fn a_word_name_joined_to_a_name_is_masked_at_the_start_of_a_sentence() {
+    let cases = [
+        ("Pat and Chris both said yes", "Person 3 and Person 4 both said yes"),
+        ("Grace & Emily will be late", "Person 3 & Person 4 will be late"),
+        ("All set. Mark and Emily will bring it", "All set. Person 3 and Person 4 will bring it"),
+        // the name of a participant
+        ("Pat and Harriet both said yes", "Person 3 and Person 1 both said yes"),
+    ];
+    check(EN, &cases);
+    check(MIXED, &cases);
+}
+
+#[test]
+fn a_word_name_without_a_name_next_to_it_stays_at_the_start_of_a_sentence() {
+    let texts = ["Mark the date on the calendar", "Will you come?", "Hope and pray", "Hope and patience help",
+                 "Will and testament are ready", "Mark and send it"];
+    stay(EN, &texts);
+    stay(MIXED, &texts);
+}
+
 // ---- a surname alone after words that ask for a person
 
 #[test]
