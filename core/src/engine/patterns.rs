@@ -1115,7 +1115,7 @@ impl Active {
     /// none is an everyday word, and one is a known name or all are in no list. An everyday word of the closed lists, also
     /// with an ending, makes the line a heading. A name that is a word too ('Nur', 'Kaya') is neither proof nor obstacle next to
     /// a known name; without one it counts as a name when it is a given name and on none of the lists of everyday words.
-    /// `sure`: only a line with a known name counts (a chat in several languages).
+    /// `sure`: only a line with a given name of a pack with this rule counts (a chat in several languages: 'Ask Emily Tarvo').
     pub fn name_line(&self, words: &[String], sure: bool, person: &dyn Fn(&str) -> bool) -> bool {
         if LINES_OFF.with(|x| x.get()) || self.line_stop.is_empty() || !words.iter().all(|w| first_upper(w)) {
             return false;
@@ -1133,12 +1133,19 @@ impl Active {
                 if words.len() == 2 {
                     return false;
                 }
-                known = true;
+                known |= !sure;
+                unknown = true;
             } else if al.contains(&k) {
                 word |= everyday || !g.contains(&k);
             } else if listed && !self.ordinary_word(&k) {
                 // 'Çoban', 'Terzi': a surname and a job
-                if everyday { word = true } else { known = true }
+                if everyday {
+                    word = true;
+                } else if sure && (!g.contains(&k) || self.lists.gcap.contains(&k)) {
+                    unknown = true;
+                } else {
+                    known = true;
+                }
             } else if self.hon_name_look.contains(&k) && !heading {
                 unknown = true;
             } else if everyday || self.hon_name_verb.fullmatch(&c).is_some()

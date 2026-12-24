@@ -358,9 +358,10 @@ ROWS = [
     ("ZM", None, ["Kelvor\u2060Yılmaz geldi", "Yetkili\u2060Kelvor\u2060Yılmaz"], ["Kelvor\u2060{L1} geldi", "Yetkili\u2060Kelvor\u2060{L1}"]),
     ("ZM", None, ["Mehmet\u2060-\u2060Yılmaz", "Tic. Ltd. Şti.\u2060Hüseyin", "LTD ŞTİ\u2060Demir"],
      ["{L1}\u2060-\u2060{L2}", "Tic. Ltd. Şti.\u2060{L3}", "LTD ŞTİ\u2060{L4}"]),
+    # issue #9: 'Yılmaz' bir yerde kisi ise buyuk harfli bicimi her yerde maskelenir; issue #49: satirda tek basina tam ad
     # onceki turlarin sifir genislikli vakalari: buyuk/kucuk harf, katilimci parcasi, ad icinde, noktalama ve il adi yaninda
     ("ZM", None, ["Mehmet\u200bYılmaz aradı", "mehmet\u200cyılmaz aradı", "MEHMET\u200dYILMAZ ARADI"],
-     ["{L1}\u200b{L2} aradı", "{L1}\u200cyılmaz aradı", "{L1}\u200dYILMAZ ARADI"]),
+     ["{L1}\u200b{L2} aradı", "{L1}\u200cyılmaz aradı", "{L1}\u200d{L2} ARADI"]),
     ("ZM", None, ["selam\u200bArvo", "selam\u2060arvo geldi", "SELAM\u200cARVO", "selam\u200dkestel geldi"],
      ["selam\u200b{P:Arvo Kestel}", "selam\u2060{P:Arvo Kestel} geldi", "SELAM\u200c{P:Arvo Kestel}", "selam\u200d{P:Arvo Kestel} geldi"]),
     ("ZM", ("Ali Veli", "Arvo", "Brin Tamsel"), ["selam\u200bArvo", "selam\u200barvo", "SELAM\u200bARVO"],
@@ -381,13 +382,13 @@ ROWS = [
     ("ZM", PEOPLE + ("KAP\u200bLO TAVRO",), ["Kaplo geldi", "KAP\u200bLO geldi", "Tavro geldi"],
      ["{P:KAP\u200bLO TAVRO} geldi", "{P:KAP\u200bLO TAVRO} geldi", "{P:KAP\u200bLO TAVRO} geldi"]),
     ("ZM", None, ["Mehmet\u200b, Yılmaz geldi", "(Mehmet\u200b) aradı", "Mehmet.\u200bYılmaz", "Hasan\u200c: geldi", "Naime!\u200dgeldi"],
-     ["{L1}\u200b, {L2} geldi", "({L1}\u200b) aradı", "{L1}.\u200bYılmaz", "{L3}\u200c: geldi", "{L4}!\u200dgeldi"]),
+     ["{L1}\u200b, {L2} geldi", "({L1}\u200b) aradı", "{L1}.\u200b{L2}", "{L3}\u200c: geldi", "{L4}!\u200dgeldi"]),
     ("ZM", None, ["KAYSERI - Ada\u200bna", "İstanbul\u200bKaya geldi", "Adana\u200bMehmet aradı"],
      ["KAYSERI - {L1}\u200bna", "İstanbul\u200b{L2} geldi", "Adana\u200b{L3} aradı"]),
     ("ZM", None, ["dün Zelvo\u200bbey aradı", "Sayın\u200bZelvo"], ["dün Zelvo\u200bbey aradı", "Sayın\u200bZelvo"]),
     ("ZM", None, ["dün Kap\u200blo Yılmaz geldi", "bugün Vel\u200bko Tunç ile konuştum"],
      ["dün Kap\u200blo {L1} geldi", "bugün Vel\u200bko {L2} ile konuştum"]),
-    ("ZM", None, [f"Selamlar\nFen\u200bna Yılmaz\n{PHONE}"], ["Selamlar", "Fen\u200bna {L1}", "[telefon]"]),
+    ("ZM", None, [f"Selamlar\nFen\u200bna Yılmaz\n{PHONE}"], ["Selamlar", "{L1}", "[telefon]"]),
     ("ZM", None, [f"Mehmet Yılmaz\u200b{PHONE}"], ["{L1} {L2}[telefon]"]),   # main ayni metinde, gizli karakter olmadan
     ("ZM", None, ["Ali\u200c\u0641\u0627\u0631\u0633\u06cc"], ["{P:Ali Veli}\u200c\u0641\u0627\u0631\u0633\u06cc"]),
     # ---- ZT: tek istisna: telefonun icinde rakamlar (ve ayraclar) arasindaki sifir genislikli karakter ve yumusak tire

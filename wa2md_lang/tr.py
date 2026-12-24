@@ -501,7 +501,7 @@ PACK = LanguagePack(
         "holding fabrika tesis tesisi şantiye maden atölye mağaza market otel restoran kafe hastane klinik okul okulu "
         "lise lisesi ilkokul ortaokul anaokulu kreş kolej dershane kurs üniversite fakülte enstitü yurt yurdu kampüs "
         "havalimanı liman istasyon terminal otogar garaj site sitesi apartman tesisleri vakıf dernek kulüp takım yardımcı "
-        "vekil sorumlu icra koordinasyon organizasyon etkinlik fuar kongre denetim risk uyum kontrol tahsilat hazine "
+        "vekil sorumlu koordinasyon organizasyon etkinlik fuar kongre denetim risk uyum kontrol tahsilat hazine "
         "yatırım portföy emlak gayrimenkul kiralama filo araç yedek parça montaj paketleme dağıtım bayi acente saha "
         "hesap özel resmi eş ortak kurucu kıdemli kısım birim bölüm departman daire vardiya gece").split(),
     # Issue #49: two or three capitalised words alone in a line are a full name ('1- Selvi Nur Tarvo') unless one is an everyday
@@ -519,7 +519,7 @@ PACK = LanguagePack(
         # goods and food
         "su çay kahve süt ekmek peynir zeytin yağ yağı tuz un pirinç makarna çorba salata pilav kebap döner köfte tavuk "
         "balık et sebze meyve domates biber patates soğan elma armut üzüm muz limon portakal salça bal reçel yumurta yoğurt "
-        "tereyağı çikolata bisküvi kek pasta tatlı içecek ayran kola meyve kuruyemiş baharat sirke mercimek nohut fasulye "
+        "tereyağı çikolata bisküvi kek pasta tatlı içecek ayran kola kuruyemiş baharat sirke mercimek nohut fasulye "
         "sabun şampuan deterjan krem kağıt havlu peçete mendil bez poşet pil ampul kablo priz boya fırça vida çivi tahta "
         "çimento cam kapı pencere masa sandalye koltuk dolap yatak halı perde lamba telefon tablet bilgisayar ekran klavye "
         "yazıcı kamera kulaklık şarj klima kombi soba buzdolabı fırın lastik akü motor filtre "
@@ -528,8 +528,8 @@ PACK = LanguagePack(
         "oda mutfak banyo salon balkon bahçe daire ev konut villa arsa tarla kiralık satılık sahibinden eşyalı "
         "temizlik bakım onarım tamir montaj tadilat nakliye taşıma kurye servis hizmet destek danışmanlık "
         "kira fatura elektrik doğalgaz internet aidat vergi sigorta kredi maaş para banka hesap "
-        "okul sınıf ders sınav ödev kurs kitap defter kalem öğrenci öğretmen matematik fizik kimya biyoloji tarih coğrafya "
-        "edebiyat türkçe ingilizce almanca fransızca müzik resim beden eğitim kültür bilim sanat tiyatro sinema konser film "
+        "okul sınıf ders sınav ödev kurs kitap defter kalem öğrenci öğretmen matematik fizik kimya biyoloji coğrafya "
+        "edebiyat türkçe ingilizce almanca fransızca müzik resim eğitim kültür bilim sanat tiyatro sinema konser film "
         "doktor hastane eczane ilaç aşı muayene randevu tahlil diyet spor yüzme koşu futbol basketbol voleybol yoga "
         "tatil tur gezi otel uçak otobüs tren bilet yol trafik araba araç park durak "
         # places

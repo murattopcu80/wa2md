@@ -165,9 +165,10 @@ class L5_SignatureLine(unittest.TestCase):
 
     def test_not_signature(self):
         out, a = run([("Ali Veli", f"YÜK VAR\n{PHONE}\nKonya Mersin\nTamam Abi\n🪪 Aras Kerimsay")])  # komsu degil
-        self.assertEqual(out[-3:], ["Konya Mersin", "Tamam Abi", "🪪 Aras Kerimsay"])
+        # imza kurali degil; satirda tek basina tam ad kurali maskeler (issue #49)
+        self.assertEqual(out[-3:], ["Konya Mersin", "Tamam Abi", f"🪪 {lab(out[-1], a)}"])
         out, a = run([("Ali Veli", "Aras Kerimsay"), ("Brin Tamsel", PHONE)])                  # baska mesaj
-        self.assertEqual(out[-2], "Aras Kerimsay")
+        self.assertEqual(out[-2], lab(out[-2], a))
 
 
 class L6_Domains(unittest.TestCase):
