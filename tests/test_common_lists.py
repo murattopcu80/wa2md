@@ -1,11 +1,15 @@
 """tools/build_common_lists.py (#13): book list, fetch step, input record, reproducible output. Offline: the fetch
 step gets a fake opener, the corpus is a few invented sentences."""
+import email.message
 import io
 import os
 import subprocess
 import sys
 import tempfile
 import unittest
+import urllib.request
+import urllib.response
+from unittest import mock
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TOOL = os.path.join(HERE, "tools", "build_common_lists.py")
@@ -87,6 +91,47 @@ class Fetch(Base):
         self.fetch()
         self.served["902"] = BOOK.replace("boat", "lamp")
         self.assertEqual(self.fetch(self.path("again")), ["changed: pg902.txt"])
+
+
+class Downloads(Base):
+    """What the server answers is not trusted. The real urllib opener runs; only its socket step is replaced."""
+
+    def serve(self, moved=None, page=None):
+        """Fetch with a server that sends a book request on to `moved`, or answers it with `page`."""
+        def answer(handler, request):
+            url, headers, code = request.full_url, email.message.Message(), 200
+            self.asked.append(url)
+            body = LEXEMES if "sparql" in url else (page or BOOK).encode("utf-8")
+            if moved and url.endswith("/pg901.txt") and len(self.asked) < 3:
+                headers["Location"], code = moved, 302
+            response = urllib.response.addinfourl(io.BytesIO(body), headers, url, code)
+            response.msg = "answer"
+            return response
+
+        with mock.patch.object(urllib.request.HTTPSHandler, "https_open", answer), \
+                mock.patch.object(urllib.request.HTTPHandler, "http_open", answer):
+            return tool.fetch(tool.read_books([self.books]), self.dl, self.sums, "2030-01-02", sleep=self.pauses.append)
+
+    def test_a_redirect_off_https_or_the_listed_hosts_is_refused(self):
+        for moved in ("http://mirror.cs.odu.edu/gutenberg-epub/901/pg901.txt", "https://elsewhere.invalid/pg901.txt"):
+            del self.asked[:]
+            with self.assertRaises(SystemExit) as caught:
+                self.serve(moved=moved)
+            self.assertIn("redirect", str(caught.exception))
+            self.assertNotIn(moved, self.asked)
+            self.assertNotIn("pg901.txt", os.listdir(self.dl))
+
+    def test_a_redirect_between_the_listed_hosts_over_https_is_followed(self):
+        moved = "https://mirror.cs.odu.edu/moved/pg901.txt"
+        self.serve(moved=moved)
+        self.assertIn(moved, self.asked)
+        self.assertEqual(get(self.path("dl", "pg901.txt")), BOOK.encode("utf-8"))
+
+    def test_a_page_without_the_start_line_is_not_saved_as_a_book(self):
+        with self.assertRaises(SystemExit) as caught:
+            self.serve(page="<html><body>503 Service Unavailable</body></html>\n")
+        self.assertIn("pg901.txt", str(caught.exception))
+        self.assertEqual(os.listdir(self.dl), ["lexemes-en.csv"])
 
 
 class Build(Base):

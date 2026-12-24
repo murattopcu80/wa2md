@@ -60,6 +60,7 @@ import re
 import sys
 import time
 import unicodedata
+import urllib.error
 import urllib.parse
 import urllib.request
 
@@ -70,6 +71,8 @@ DOC_SHARE_MIN = 0.30                # a word must occur in lower case in at leas
 MIN_LETTERS = 2
 MIRROR = "https://mirror.cs.odu.edu/gutenberg-epub/{0}/pg{0}.txt"   # a mirror listed in gutenberg.org/MIRRORS.ALL
 SPARQL = "https://query.wikidata.org/sparql?" + urllib.parse.urlencode({"query": QUERY_LEXEMES})
+HOSTS = {urllib.parse.urlsplit(u).hostname for u in (MIRROR, SPARQL)}   # a redirect may not leave these, or https
+START = re.compile(r"\*\*\* ?START OF (?:THE|THIS) PROJECT GUTENBERG EBOOK[^\n]*\n")
 LEXEMES_FILE = "lexemes-en.csv"
 USER_AGENT = "wa2md-list-builder/1.0"
 PAUSE = 2.0                         # seconds between two requests
@@ -143,7 +146,7 @@ def read_words(path):
 def book_text(path):
     with open(path, encoding="utf-8", errors="replace") as f:
         t = f.read()
-    a = re.search(r"\*\*\* ?START OF (?:THE|THIS) PROJECT GUTENBERG EBOOK[^\n]*\n", t)
+    a = START.search(t)
     b = re.search(r"\*\*\* ?END OF (?:THE|THIS) PROJECT GUTENBERG EBOOK", t)
     return t[a.end() if a else 0: b.start() if b else len(t)]
 
@@ -198,9 +201,18 @@ def compare(directory, names, sums):
     return out
 
 
-def fetch(books, directory, sums_path, retrieved, opener=urllib.request.urlopen, sleep=time.sleep):
+class HostsOnly(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        target = urllib.parse.urlsplit(newurl)
+        if target.scheme != "https" or target.hostname not in HOSTS:
+            raise urllib.error.HTTPError(req.full_url, code, "redirect refused: " + newurl, headers, fp)
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+def fetch(books, directory, sums_path, retrieved, opener=None, sleep=time.sleep):
     """Downloads what is missing in the directory, records the sha256 of every input and returns the messages about
     inputs that differ from the earlier record."""
+    opener = opener or urllib.request.build_opener(HostsOnly).open
     os.makedirs(directory, exist_ok=True)
     wanted = [(LEXEMES_FILE, SPARQL)] + [(book_file(b[0]), MIRROR.format(b[0])) for b in books]
     asked = False
@@ -220,6 +232,8 @@ def fetch(books, directory, sums_path, retrieved, opener=urllib.request.urlopen,
         if name == LEXEMES_FILE:        # the query service returns the rows in no fixed order
             rows = data.decode("utf-8").splitlines()
             data = "".join(r + "\n" for r in rows[:1] + sorted(rows[1:])).encode("utf-8")
+        elif not START.search(data.decode("utf-8", "replace")):    # an error page, say
+            raise SystemExit(f"{name} from {url} has no Project Gutenberg START line: not saved")
         with open(path + ".part", "wb") as f:
             f.write(data)
         os.replace(path + ".part", path)
