@@ -2,12 +2,13 @@
 """Builds the ordinary-word lists adlar/en-common.txt and adlar/tr-common.txt of the language packs (issue #2).
 
 Standard library only. Two steps, the inputs kept in a directory outside the repository:
-    python tools/build_common_lists.py --books tools/books_en.tsv --fetch INPUTS
+    python tools/build_common_lists.py --books tools/books_en.tsv --fetch INPUTS [--record]
     python tools/build_common_lists.py --books tools/books_en.tsv --corpus INPUTS --given adlar/en-given.txt \\
         adlar/en-given-more.txt adlar/tr-adlar.txt --out adlar
 
 --fetch downloads the listed books and the Wikidata lemmas (a file that is already in INPUTS is not asked for again)
-and records the sha256 of every input, with the retrieval date, in --sums. The build reads only the listed books,
+and reports every input that is not the one recorded in --sums (changed or new). Only with --record it writes the
+sha256 of every input, with the retrieval date, into that tracked file. The build reads only the listed books,
 reports every input whose sha256 differs from the record, and writes the same bytes for the same inputs. Books come
 from a mirror (MIRROR), not from the www.gutenberg.org website, which is for human readers only
 (https://www.gutenberg.org/policy/robot_access.html), with a pause of PAUSE seconds between requests.
@@ -209,9 +210,9 @@ class HostsOnly(urllib.request.HTTPRedirectHandler):
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
-def fetch(books, directory, sums_path, retrieved, opener=None, sleep=time.sleep):
-    """Downloads what is missing in the directory, records the sha256 of every input and returns the messages about
-    inputs that differ from the earlier record."""
+def fetch(books, directory, sums_path, retrieved, opener=None, sleep=time.sleep, record=False):
+    """Downloads what is missing in the directory and returns the messages about inputs that differ from the record.
+    Only with `record` the sha256 of every input is written into the record; new inputs are then no message."""
     opener = opener or urllib.request.build_opener(HostsOnly).open
     os.makedirs(directory, exist_ok=True)
     wanted = [(LEXEMES_FILE, SPARQL)] + [(book_file(b[0]), MIRROR.format(b[0])) for b in books]
@@ -239,12 +240,15 @@ def fetch(books, directory, sums_path, retrieved, opener=None, sleep=time.sleep)
         os.replace(path + ".part", path)
     date, sums = read_sums(sums_path)
     names = [name for name, _ in wanted]
-    report = [m for m in compare(directory, names, sums) if m.startswith("changed: ")]
+    report = compare(directory, names, sums)
+    if not record:
+        return report
+    report = [m for m in report if m.startswith("changed: ")]
     if asked or not date:
         date = retrieved
     sums.update((name, sha256(os.path.join(directory, name))) for name in names)
     with open(sums_path, "w", encoding="utf-8", newline="\n") as f:
-        f.write("# Inputs of tools/build_common_lists.py (sha256, file name); written by its --fetch step.\n")
+        f.write("# Inputs of tools/build_common_lists.py (sha256, file name); written by its --fetch --record step.\n")
         f.write(f"# retrieved: {date}\n")
         f.write("".join(f"{sums[n]}  {n}\n" for n in sorted(sums)))
     return report
@@ -345,7 +349,8 @@ def write(path, title, lines, words):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--books", nargs="+", required=True, help="book list files (tools/books_en*.tsv)")
-    ap.add_argument("--fetch", metavar="DIR", help="download the inputs into DIR and record their sha256; no build")
+    ap.add_argument("--fetch", metavar="DIR", help="download the inputs into DIR; no build")
+    ap.add_argument("--record", action="store_true", help="with --fetch: write the inputs' sha256 into --sums")
     ap.add_argument("--sums", default=SUMS, help="record of the inputs' sha256")
     ap.add_argument("--corpus", help="directory with the fetched inputs")
     ap.add_argument("--lexemes-en", help="CSV (lem,c) of the query QUERY_LEXEMES; default: the one in --corpus")
@@ -356,7 +361,7 @@ def main():
     books_listed = read_books(args.books)
     if args.fetch:
         today = args.retrieved or datetime.date.today().isoformat()
-        for message in fetch(books_listed, args.fetch, args.sums, today):
+        for message in fetch(books_listed, args.fetch, args.sums, today, record=args.record):
             print(message, file=sys.stderr)
         print(f"{len(books_listed)} books and {LEXEMES_FILE} in {args.fetch}")
         return
@@ -370,7 +375,7 @@ def main():
     date, sums = read_sums(args.sums)
     args.retrieved = args.retrieved or date
     if not args.retrieved:
-        ap.error("no retrieval date: run --fetch first or give --retrieved")
+        ap.error("no retrieval date: run --fetch --record first or give --retrieved")
     for message in compare(args.corpus, [book_file(n) for n in args.numbers], sums):
         print(message, file=sys.stderr)
     for message in compare(os.path.dirname(os.path.abspath(args.lexemes_en)), [os.path.basename(args.lexemes_en)], sums):

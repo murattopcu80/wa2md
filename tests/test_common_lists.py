@@ -53,9 +53,10 @@ class Base(unittest.TestCase):
             return io.BytesIO(LEXEMES)
         return io.BytesIO(self.served[request.full_url.rsplit("/pg", 1)[1][:-4]].encode("utf-8"))
 
-    def fetch(self, directory=None):
+    def fetch(self, directory=None, **options):
+        options.setdefault("record", True)
         return tool.fetch(tool.read_books([self.books]), directory or self.dl, self.sums, "2030-01-02",
-                          opener=self.opener, sleep=self.pauses.append)
+                          opener=self.opener, sleep=self.pauses.append, **options)
 
     def build(self, out, seed="0"):
         os.makedirs(self.path(out))
@@ -132,6 +133,30 @@ class Downloads(Base):
             self.serve(page="<html><body>503 Service Unavailable</body></html>\n")
         self.assertIn("pg901.txt", str(caught.exception))
         self.assertEqual(os.listdir(self.dl), ["lexemes-en.csv"])
+
+    def test_without_record_the_record_stays_and_changed_or_new_inputs_are_reported(self):
+        self.fetch()
+        before = get(self.sums)
+        self.served["902"] = BOOK.replace("boat", "lamp")
+        self.served["903"] = BOOK
+        put(self.books, get(self.books) + b"903\tThe Net\t1902\n")
+        report = tool.fetch(tool.read_books([self.books]), self.path("again"), self.sums, "2031-03-04",
+                            opener=self.opener, sleep=self.pauses.append)
+        self.assertEqual(report, ["changed: pg902.txt", "not recorded: pg903.txt"])
+        self.assertEqual(get(self.sums), before)
+
+    def test_the_command_writes_the_record_only_with_the_record_option(self):
+        os.makedirs(self.dl)             # every input is there: the command asks the network for nothing
+        for name, data in (("lexemes-en.csv", LEXEMES), ("pg901.txt", BOOK), ("pg902.txt", BOOK)):
+            put(self.path("dl", name), data)
+        command = [sys.executable, TOOL, "--books", self.books, "--sums", self.sums, "--fetch", self.dl]
+        r = subprocess.run(command, capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("not recorded: pg901.txt", r.stderr)
+        self.assertFalse(os.path.exists(self.sums))
+        r = subprocess.run(command + ["--record"], capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn(b"  pg901.txt\n", get(self.sums))
 
 
 class Build(Base):

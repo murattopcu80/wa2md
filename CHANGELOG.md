@@ -8,7 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
-- `tools/build_common_lists.py`: the books are list files (`tools/books_en.tsv`, the corpus of the current list; `tools/books_en_more.tsv`, a candidate larger corpus), `--fetch` downloads the inputs and records their sha256, and the same inputs give the same bytes. `--books` replaces `--ids`. The word lists are unchanged ([#13](../../issues/13)).
+- `tools/build_common_lists.py`: the books are list files (`tools/books_en.tsv`, the corpus of the current list; `tools/books_en_more.tsv`, a candidate larger corpus), `--fetch` downloads the inputs and reports changed or new ones (`--record` writes their sha256), redirects off https or the listed hosts and pages that are no e-text are refused, and the same inputs give the same bytes. `--books` replaces `--ids`. The word lists are unchanged ([#13](../../issues/13)).
 
 ### Fixed
 

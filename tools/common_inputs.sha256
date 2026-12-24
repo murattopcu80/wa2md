@@ -1,4 +1,4 @@
-# Inputs of tools/build_common_lists.py (sha256, file name); written by its --fetch step.
+# Inputs of tools/build_common_lists.py (sha256, file name); written by its --fetch --record step.
 # retrieved: 2026-12-24
 565eda145a38eb91f4fadf8a5df759112725f5d45ec97862fb54367bb0207021  lexemes-en.csv
 eb61e33cab23dbe712ad57091ded6c7292ba91ac3bb2764f51a3223ec0068fe5  pg100.txt
