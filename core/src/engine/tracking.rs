@@ -3,7 +3,8 @@
 //! the masking hides can come back, and the masking itself sees the text as it was written (names it learns, passwords it
 //! expects on the next line). The places are found in the text as written and carried over to the masked text (`plain::
 //! changes`). A parameter stays as the masking left it when a mask covers a part of it together with other text, or when
-//! its value is not one of these values. A second run over the result removes nothing more (issue #47).
+//! its value is not one of these values. A second run over the result removes nothing more, and where a removal would
+//! bring the digits on its two sides together into one number, its `?` or `&` stays between them (issue #47).
 
 use super::patterns::Active;
 use crate::plain::{self, Change, LabelShapes};
@@ -143,6 +144,14 @@ fn carried(changes: &[Change], a: usize, b: usize, len: usize, masked_len: usize
     Some((from, to))
 }
 
+/// Is the first character of `text` that does not stand inside a number a digit? Inside one stand the characters of a
+/// digit run of the tab round's leak check (`crate::tab`, `LeakRx::digits`), dashes and what shows nothing.
+fn digit_first(mut text: impl Iterator<Item = char>) -> bool {
+    let inside = |x: char| uni::is_space(x) || "().-/\u{ff08}\u{ff09}\u{ff0d}\u{ff0e}\u{ff0f}".contains(x)
+        || ('\u{2010}'..='\u{2015}').contains(&x) || plain::is_hidden(x) || plain::is_mark(x);
+    text.find(|x| !inside(*x)).map_or(false, uni::is_decimal)
+}
+
 /// Does a label start in `a..=b` and go on behind `b`? In the output of an earlier run that is the mask that went on behind
 /// a value, and it keeps the parameter as the mask did (issue #47).
 fn label_behind(c: &[char], a: usize, b: usize, shapes: &LabelShapes) -> bool {
@@ -182,9 +191,17 @@ impl Active {
             q.cuts(c, &may_go, &mut cuts);
         }
         let (mut out, mut pos, mut gone) = (String::with_capacity(masked.len()), 0, Vec::new());
-        for (a, b, (from, to)) in cuts.into_iter().filter_map(|(a, b)| place(a, b)) {
+        let cuts: Vec<_> = cuts.into_iter().filter_map(|(a, b)| place(a, b)).collect();
+        for (n, &(a, b, (from, to))) in cuts.iter().enumerate() {
             out.extend(&m[pos..from.max(pos)]);
             pos = to.max(pos);
+            // a removal that would bring two numbers together leaves its `?` or `&` between them (issue #47)
+            let starts = std::iter::once(to).chain(cuts[n + 1..].iter().map(|x| x.2 .1));
+            let ends = cuts[n + 1..].iter().map(|x| x.2 .0).chain([m.len()]);
+            let after = starts.zip(ends).flat_map(|(x, y)| m[x.min(y)..y].iter().copied());
+            if digit_first(after) && digit_first(out.chars().rev()) {
+                out.extend(m.get(from));
+            }
             gone.extend(changes[changes.partition_point(|x| x.st < a)..].iter().take_while(|x| x.en <= b).filter(|x| x.en > x.st)
                 .map(|x| m[x.to_st..x.to_en].to_vec()));
         }
