@@ -224,6 +224,9 @@ pub struct LeakInput {
     /// the label of a person up to its number (`Kişi `, `Kişi-`), set by the round when the labels of the output are
     /// known: digit runs are read a second time without those numbers (`unnumbered`)
     person: Vec<Vec<char>>,
+    /// those of `bare` that are read in the texts of the messages whatever their form (issue #63), set by the round
+    /// when the labels of the output are known (`spelled_names`)
+    spelled: BTreeSet<String>,
 }
 
 impl LeakInput {
@@ -231,13 +234,14 @@ impl LeakInput {
         self.tokens.iter().chain(self.bare.iter().filter(move |_| form == Some(Form::Bare)))
     }
 
-    /// Issue #63: the names by their letters alone (`bare`) in a text that is NOT read in `Form::Bare`, that is a name
-    /// somebody typed without its marks (`demiroglu_a` beside a participant `Demiroğlu`). `Form::Bare` exists only for a
-    /// text with a combining mark, so in every other text the check knew a name in its own spelling only. These are read
-    /// by `name_at` with `spelled`: a short one counts as a whole run of letters only.
+    /// Issue #63: the names by their letters alone in a text that is NOT read in `Form::Bare`, that is a name somebody
+    /// typed without its marks (`demiroglu_a` beside a participant `Demiroğlu`). `Form::Bare` exists only for a text
+    /// with a combining mark, so in every other text the check knew a name in its own spelling only. These are read by
+    /// `name_at` with `spelled` (a short one only glued to `_` or a digit), and only in the texts of the messages
+    /// (`spelled_count`, `leak_spans`): never in a string the round writes itself.
     fn spelled(&self, form: Option<Form>) -> impl Iterator<Item = &String> {
         let on = form != Some(Form::Bare) && !SPELLED_OFF.with(|x| x.get());
-        self.bare.iter().filter(move |_| on)
+        self.spelled.iter().filter(move |_| on)
     }
 }
 
@@ -252,24 +256,27 @@ pub fn spelled_names_off_for_test(off: bool) {
 }
 
 /// From this many letters on, a name typed without its marks is a find anywhere inside a word, as a name in its own
-/// spelling is from three letters on (`xdemiroglu`). A shorter one (`Gül` -> `gul`, `Şen` -> `sen`, `Ömer` -> `omer`) is a
-/// find only where no letter stands directly before or behind it (`gul_a`, `omer34`, `sen`): its letters are too often
-/// those of another word (`uygulama`, `customer`, `insan`).
+/// spelling is from three letters on (`xdemiroglu`; `gonderdim` beside a participant `Önder`, as `gönderdim` is a find
+/// of the name in its own spelling). A shorter one (`Gül` -> `gul`, `Şen` -> `sen`, `Çam` -> `cam`, `Ömer` -> `omer`) is
+/// a find only where `_` or a digit is glued to it and no letter stands directly before or behind it (`gul_a`,
+/// `omer34`, `_can`, `sen_1`): on its own it is an everyday word (`bunu sen yap`, `cam kırıldı`), and its letters are
+/// those of other words (`uygulama`, `customer`, `insan`).
 const SPELLED_ANYWHERE: usize = 5;
 
 /// Where the name `want` stands in `folded` (both in the form of `norm`): the starts, from left to right, no two finds
 /// over the same characters. THE reading of a name for the clearing step, and for the count of a `spelled` name; with
-/// `spelled` a name of fewer than `SPELLED_ANYWHERE` characters needs a place without a letter on either side.
+/// `spelled` a name of fewer than `SPELLED_ANYWHERE` characters needs `_` or a digit directly before or behind it and
+/// no letter on either side.
 fn name_at(folded: &[char], want: &[char], spelled: bool) -> Vec<usize> {
     let mut out = Vec::new();
     if want.is_empty() || want.len() > folded.len() {
         return out;
     }
-    let whole = spelled && want.len() < SPELLED_ANYWHERE;
+    let short = spelled && want.len() < SPELLED_ANYWHERE;
     let mut i = 0;
     while i + want.len() <= folded.len() {
         let e = i + want.len();
-        if folded[i..e] != want[..] || (whole && ((i > 0 && uni::is_alpha(folded[i - 1])) || (e < folded.len() && uni::is_alpha(folded[e])))) {
+        if folded[i..e] != want[..] || (short && !glued(folded, i, e)) {
             i += 1;
             continue;
         }
@@ -277,6 +284,52 @@ fn name_at(folded: &[char], want: &[char], spelled: bool) -> Vec<usize> {
         i = e;
     }
     out
+}
+
+/// Is `folded[i..e]` glued to `_` or a digit on at least one side, with no letter directly before or behind it?
+fn glued(folded: &[char], i: usize, e: usize) -> bool {
+    let sides = [if i > 0 { Some(folded[i - 1]) } else { None }, folded.get(e).copied()];
+    !sides.iter().flatten().any(|c| uni::is_alpha(*c)) && sides.iter().flatten().any(|c| *c == '_' || uni::is_decimal(*c))
+}
+
+/// The names the round reads by their bare letters in the texts of its messages (`LeakInput::spelled`): those of `bare`
+/// that this reading does not find in a string of the labels of the output. Such a word is written by the round itself
+/// (`Person 2` beside a participant `Pérson`, `[phone]` beside `Phöne`, the label of a hidden message beside `Hídden`):
+/// the clearing step could not take it away, and a round that went out before would be refused. Typed by somebody,
+/// that word stays readable as before the reading (a miss, the price of never refusing a round for it).
+fn spelled_names(bare: &BTreeSet<String>, labels: &Value) -> BTreeSet<String> {
+    fn strings(v: &Value, out: &mut Vec<Vec<char>>) {
+        match v {
+            Value::String(s) => out.push(cv(&norm(s))),
+            Value::Array(a) => a.iter().for_each(|x| strings(x, out)),
+            Value::Object(o) => o.values().for_each(|x| strings(x, out)),
+            _ => {}
+        }
+    }
+    let mut own = Vec::new();
+    strings(labels, &mut own);
+    bare.iter().filter(|t| {
+        let want = cv(&norm(t));
+        !own.iter().any(|s| !name_at(s, &want, true).is_empty())
+    }).cloned().collect()
+}
+
+/// How many names typed without their marks (`LeakInput::spelled`) the texts of the messages of a payload show: as they
+/// are written and as they are read (crate::plain), the higher count. Only the texts, which the clearing step can
+/// replace (`clear_texts` reads the same strings with the same `name_at`): the sender labels, the people, the code and
+/// the media keys are made by the round, and a name whose bare letters are those of such a string (`media-1` beside a
+/// participant `Média`, `Chat-1` beside a title word `Chát`) is no find there.
+fn spelled_count(chat: &Value, input: &LeakInput) -> u64 {
+    let empty = Vec::new();
+    let texts: Vec<&str> = chat["msgs"].as_array().unwrap_or(&empty).iter()
+        .flat_map(|m| m["parts"].as_array().unwrap_or(&empty)).filter_map(|p| p[1].as_str()).collect();
+    let text = texts.join("\n");
+    let count = |t: &str, form: Option<Form>| -> usize {
+        let folded = cv(&norm(t));
+        input.spelled(form).map(|n| name_at(&folded, &cv(&norm(n)), true).len()).sum()
+    };
+    let read = plain::FORMS.iter().filter_map(|f| plain::plain_str(&text, *f).map(|t| count(&t, Some(*f)))).max();
+    count(&text, None).max(read.unwrap_or(0)) as u64
 }
 
 /// A text for the second reading of its digit runs (issue #58, review round 2): every digit of the number of a person
@@ -367,7 +420,7 @@ pub fn leak_input(w: &web::Web, rows: &[Value], title: Option<&str>) -> Result<L
         digits.extend(rx.runs(all).into_iter().filter(|d| d.chars().count() >= 7));
     }
     let bare = tokens.iter().map(|t| plain::bare_name(t)).filter(|t| !tokens.contains(t)).collect();
-    Ok(LeakInput { tokens, digits, title, bare, person: Vec::new() })
+    Ok(LeakInput { tokens, digits, title, bare, person: Vec::new(), spelled: BTreeSet::new() })
 }
 
 /// the reader's `norm`
@@ -393,9 +446,6 @@ fn leak_count_in(rx: &LeakRx, md: &str, input: &LeakInput, form: Option<Form>) -
     let text = md.replace("\r\n", "\n").replace('\r', "\n");
     let nt = norm(&text);
     let hit_tok: usize = input.tokens(form).map(|t| count_sub(&nt, &norm(t))).sum();
-    // a name typed without its marks (issue #63), where the text is not read by its bare letters anyway
-    let folded = cv(&nt);
-    let hit_tok = hit_tok + input.spelled(form).map(|t| name_at(&folded, &cv(&norm(t)), true).len()).sum::<usize>();
     let c = cv(&text);
     // the numbers of the rows that a reading of the digit runs shows, and its runs of ten digits or more
     let numbers = |seqs: BTreeSet<String>| -> usize {
@@ -506,6 +556,9 @@ fn leak_spans<'a>(rx: &LeakRx, c: &[char], input: &LeakInput, form: Option<Form>
     // the names as the count reads them: in their own spelling anywhere, typed without their marks by `spelled` (issue #63)
     let names = input.tokens(form).map(|t| (t, false)).chain(input.spelled(form).map(|t| (t, true)));
     for (t, spelled) in names {
+        // a name typed without its marks has the label of the names that are spelled so: that of a title word when the
+        // title alone gave them, as the word in its own spelling has
+        let of_title = spelled && input.tokens.iter().filter(|x| plain::bare_name(x) == *t).all(|x| input.title.contains(x));
         let want: Vec<char> = norm(t).chars().collect();
         for i in name_at(&folded, &want, spelled) {
             let (mut a, mut b) = (at[i], at[i + want.len() - 1] + 1);
@@ -519,7 +572,7 @@ fn leak_spans<'a>(rx: &LeakRx, c: &[char], input: &LeakInput, form: Option<Form>
                 a -= 1;
                 b += 1;
             }
-            let label = if t.chars().any(uni::is_decimal) && !t.chars().any(uni::is_alpha) { l.number } else if input.title.contains(t) { l.group } else { l.name };
+            let label = if t.chars().any(uni::is_decimal) && !t.chars().any(uni::is_alpha) { l.number } else if input.title.contains(t) || of_title { l.group } else { l.name };
             spans.push((a, b, label));
         }
     }
@@ -617,7 +670,10 @@ fn clear_leaks(pack: &Pack, labels: &Value, chat: &mut Value, input: &LeakInput,
         _ => Vec::new(),
     };
     // the hits of one message: its text, its sender and its media keys (the people line is checked with the whole payload)
-    let hits = |m: &Value| leak_count_with(&rx, &payload_text(labels, &json!({"code": "", "people": [], "msgs": [m]}), false), input);
+    let hits = |m: &Value| {
+        let one = json!({"code": "", "people": [], "msgs": [m]});
+        leak_count_with(&rx, &payload_text(labels, &one, false), input) + spelled_count(&one, input)
+    };
     let (mut cleared, mut hidden, mut out) = (0, 0, Vec::with_capacity(msgs.len()));
     for mut m in msgs {
         // a payload without a hit has no message with one: its text is part of what was counted
@@ -973,7 +1029,7 @@ fn prepare(q: &Value) -> Result<Prep, String> {
                            senders: Vec::new(), own: Vec::new(), kinds: Vec::new(), keys: Vec::new(),
                            transcripts: seen, bound: truthy(&q["opts"]["attachments"]), exts: Vec::new(), reasons: Vec::new(),
                            leak: LeakInput { tokens: BTreeSet::new(), digits: BTreeSet::new(), title: BTreeSet::new(), bare: BTreeSet::new(),
-                                             person: Vec::new() } };
+                                             person: Vec::new(), spelled: BTreeSet::new() } };
         if new.is_empty() {
             return Ok(p);
         }
@@ -1096,6 +1152,8 @@ fn round(q: &Value, raw: bool, clear: bool) -> R {
     })?;
     // the person labels of this output, as `suffix::Shapes` reads them: the leak check reads digit runs without their numbers too
     p.leak.person = [shipped.labels.person_sep.as_str(), "-"].iter().map(|sep| cv(&format!("{}{sep}", shipped.labels.person_word))).collect();
+    // the names read by their bare letters in the texts (issue #63): not those of a word of these labels
+    p.leak.spelled = spelled_names(&p.leak.bare, &labels);
     let o = out.as_object_mut().unwrap();
     o.insert("first_iso".into(), json!(p.first_iso));
     o.insert("last_iso".into(), json!(p.new_last_iso));
@@ -1110,7 +1168,8 @@ fn round(q: &Value, raw: bool, clear: bool) -> R {
         o.insert("reason".into(), json!("count"));
         return Ok(out);
     }
-    let mut leak = leak_count(&leak_text(&labels, &chat), &p.leak)?;
+    // what the check reads in every string of the payload, and the names typed without their marks in its texts (issue #63)
+    let mut leak = leak_count(&leak_text(&labels, &chat), &p.leak)? + spelled_count(&chat, &p.leak);
     let found = leak > 0;
     // digits that run on into a location label are no hit of the count (it does not know what the label replaced); the
     // clearing step finds them with the same reading (`LeakRx::beside`)
@@ -1118,7 +1177,7 @@ fn round(q: &Value, raw: bool, clear: bool) -> R {
     if clear && (found || chat["msgs"].as_array().into_iter().flatten().any(|m| has_place(m, place))) {
         let (cleared, hidden) = clear_leaks(&shipped, &labels, &mut chat, &p.leak, found)?;
         if found || cleared + hidden > 0 {
-            leak = leak_count(&payload_text(&labels, &chat, false), &p.leak)?;
+            leak = leak_count(&payload_text(&labels, &chat, false), &p.leak)? + spelled_count(&chat, &p.leak);
             o.insert("cleared".into(), json!(cleared));
             o.insert("hidden".into(), json!(hidden));
         }

@@ -424,17 +424,36 @@ combining mark, by its bare letters (`LeakInput::bare`, `Form::Bare`). So `demir
 was no hit in a text without a mark; the engine does not mask it either (its name pattern ends at `(?!\w)`, and `_`, a
 digit and a letter are `\w`; with the English pack alone it does not know `demiroglu` at all), and the round went out with
 it. `LeakInput::spelled` gives the bare names for every reading that is not `Form::Bare`; `name_at` is the one reading of
-a name for the count and for the clearing step: a bare name of `SPELLED_ANYWHERE` (5) characters or more anywhere in a
-word, as a name in its own spelling is from three on; a shorter one (`gul`, `sen`, `omer`, `ayse`) only without a letter
-directly before or behind it (`gul_a`, `omer34`, `sen`), since its letters are those of other words (`uygulama`,
-`customer`, `insan`). Nothing is taken from the readings that were there: `tokens` and `Form::Bare` are unchanged, so a
-round without a bare name in it has the reply it had. Cost: an everyday word that is such a spelling (`sen` beside a
-participant `Şen`, `celik` beside `Çelik`). Miss: a short bare name inside a longer run of letters (`xayse`) in a text
-without a mark. NOT changed: the file path (`mask_chat` has no such check): there `demiroglu_a` and `demiroğlu_a` stay
-readable as before, by the word boundary of the engine's name pattern. `tab::spelled_names_off_for_test` is the check
-as it was (tests/only_adds.rs `spelled_names_63` compares both); tests/spelled_names.rs holds the rows of the issue and
-the words that stay. None of the recorded rounds has such a word (tab parity is unchanged; `tools/reader_ref.py` does
-not know the reading, a new record with one would differ).
+a name for the count (`spelled_count`) and for the clearing step (`leak_spans`): a bare name of `SPELLED_ANYWHERE` (5)
+characters or more anywhere in a word, as a name in its own spelling is from three on (main clears `gönderdim` beside a
+participant `Önder`, so `gonderdim` is cleared: the same word, no more); a shorter one (`gul`, `sen`, `omer`, `ayse`)
+only where `_` or a digit is glued to it and no letter stands directly before or behind it (`gul_a`, `omer34`, `_can`,
+`sen_1`). On its own a short one is an everyday word (`sen`, `cam`, `bas`, `tas`, `can`, `san` beside `Şen`, `Çam`, `Baş`,
+`Taş`, `Çan`, `Şan`): `bunu sen yap` is what it is on main, and so is `gul geldi` beside `Gül` (a miss, as before). A
+bare name that only the title gave has the label of a title word, as the word in its own spelling has.
+
+The reading never refuses a round (review of round 1). Two bounds keep it where the clearing step can act:
+- it reads the texts of the messages only (`spelled_count`: the strings `clear_texts` replaces), not the sender labels,
+  the people, the code or the media keys. `leak_count` itself is what it is on main. So `media-1` beside a participant
+  `Média` or `Chat-1` beside a title word `Chát` is no hit.
+- a bare name that the reading finds in a string of the labels of the output is not read at all (`spelled_names`, set
+  by the round when the labels are known): the engine and the clearing step write those words into the texts
+  (`Person 2` beside a participant `Pérson`, `[phone]` beside `Phöne`, `[hidden]` beside `Hídden`). Typed by somebody,
+  such a word stays readable as on main (`person_1` in an English output).
+tests/spelled_names.rs compares the round with the reading against the check as it was for a participant and a title
+word that is a word of the labels of either pack or `media` (as written, in ASCII letters, with a mark): a round that
+goes out without the reading goes out with it. What main does with a name that is literally a label word (`Kişi`,
+`Person`: refused, the label of every sender is a hit) is unchanged.
+
+Nothing is taken from the readings that were there: `tokens` and `Form::Bare` are unchanged, so a round without a bare
+name in it has the reply it had. Cost: a word that holds the bare spelling of a name of five letters or more (`celik`
+beside `Çelik`, `gonderdim` beside `Önder`, `baskın` beside `Aşkın`), as the Turkish spelling of such a word is cleared
+on main. Miss: a short bare name on its own or inside a longer run of letters (`gul`, `xayse`) in a text without a
+mark. NOT changed: the file path (`mask_chat` has no such check): there `demiroglu_a` and `demiroğlu_a` stay readable
+as before, by the word boundary of the engine's name pattern (issue #66). `tab::spelled_names_off_for_test` is the
+check as it was (tests/only_adds.rs `spelled_names_63` compares both); tests/spelled_names.rs holds the rows of the
+issue and the words that stay. None of the recorded rounds has such a word (tab parity is unchanged;
+`tools/reader_ref.py` does not know the reading, a new record with one would differ).
 
 ### A column of amounts is no number (issue #54; deliberate difference from the reader)
 The digit pattern of the check crosses line breaks, so that a number split over lines is one run. Three amounts under each
