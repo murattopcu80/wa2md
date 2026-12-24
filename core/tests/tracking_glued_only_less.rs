@@ -42,7 +42,9 @@ fn round(lang: &str, packs: &[&str], rows: &Rows) -> (String, Option<Vec<String>
 /// its number), without the `?` / `&` that a removal leaves or takes (issue #47) and without blanks
 fn readable(s: &str) -> Vec<char> {
     let c: Vec<char> = s.chars().collect();
-    let words: Vec<Vec<char>> = ["Ki\u{15f}i ", "Person ", "Sohbet-", "Chat-", "Ki\u{15f}i-", "Person-"].iter().map(|w| w.chars().collect()).collect();
+    // The WORD of a person or chat label only: its number stays in the comparison, because a label that somebody typed
+    // (`Kişi 3` with the English pack) is text of the chat, and the removal can take its word and leave its number.
+    let words: Vec<Vec<char>> = ["Ki\u{15f}i", "Person", "Sohbet", "Chat"].iter().map(|w| w.chars().collect()).collect();
     let (mut out, mut i) = (Vec::new(), 0);
     while i < c.len() {
         if c[i] == '[' {
@@ -52,11 +54,13 @@ fn readable(s: &str) -> Vec<char> {
             }
         }
         if let Some(w) = words.iter().find(|w| c[i..].starts_with(w.as_slice())) {
-            let d = c[i + w.len()..].iter().take_while(|x| x.is_ascii_digit()).count();
-            if d > 0 {
-                i += w.len() + d;
-                continue;
-            }
+            i += w.len();
+            continue;
+        }
+        // a suffix behind an apostrophe is rewritten to fit a label before it (issue #38): `'e` or `'a` is no text of its own
+        if matches!(c[i], '\'' | '\u{2019}') {
+            i += 1 + c[i + 1..].iter().take(5).take_while(|x| x.is_alphabetic()).count();
+            continue;
         }
         // a blank shows nothing: the leak check takes the blank between two words of a name into its label or not
         if !matches!(c[i], '?' | '&' | '\u{ff1f}' | '\u{fe56}') && !c[i].is_whitespace() {
@@ -190,8 +194,11 @@ fn a_glued_word_that_goes_with_a_value_opens_nothing() {
                         // what main's round hides and this one shows must be what the masking alone shows too: on main the
                         // leak check clears a kept part of the link with the rest of a name glued to it (`?a=1ÇELİK`
                         // gives `?a=[ad]`), and the change gives that part back as the link has it (`?a=1`)
-                        let as_alone = alone_web.as_ref().map_or(false, |alone| only_less(&readable(&now_web[i]), &readable(&alone[i])));
-                        if !only_less(&marked(&readable(&now_web[i])), &marked(&readable(&main[i]))) && !as_alone {
+                        // Letters only, as against the masking alone: in the web round the number of a label is cleared or
+                        // kept by what stands beside it (#62), on both sides; the digits are compared on the file path.
+                        let letters = |s: &str| readable(s).into_iter().filter(|x| !x.is_numeric()).collect::<Vec<char>>();
+                        let as_alone = alone_web.as_ref().map_or(false, |alone| only_less(&letters(&now_web[i]), &letters(&alone[i])));
+                        if !only_less(&marked(&letters(&now_web[i])), &marked(&letters(&main[i]))) && !as_alone {
                             wrong.push(format!("{at} web round, against main: {t:?}\n    main {:?}\n    now  {:?}", main[i], now_web[i]));
                         }
                     }
