@@ -105,3 +105,41 @@ fn ordinary_numbers_stay() {
         check(&lines.iter().map(|t| (lang, *t, *t)).collect::<Vec<_>>());
     }
 }
+
+#[test]
+fn payment_cards_are_masked() {
+    check(&[
+        ("en", "Card number: 4111 1111 1111 1111", "Card number: [card]"),
+        ("en", "card 5500-0000-0000-0004 expired", "card [card] expired"),
+        ("en", "use 4111 1111 1111 1111 please", "use [card] please"),
+        ("en", "use 4111 1111 1111 1112 please", "use [card] please"),
+        ("en", "it is 3782 822463 10005, thanks", "it is [card], thanks"),
+        ("en", "3782-822463-10005", "[card]"),
+        ("en", "it was 6759 6498 2643 8453 123", "it was [card]"),
+        ("en", "it is 4111111111111111", "it is [card]"),
+        ("en", "my credit card is 1234567890123456 and it works", "my credit card is [card] and it works"),
+        ("en", "visa 4111 1111 1111 1111 12/27 123", "visa [card]"),
+        ("en", "my card\n4222222222222", "my card\n[card]"),
+        ("tr", "Kart no: 4111 1111 1111 1111", "Kart no: [kart]"),
+        ("tr", "kart numaram 4111-1111-1111-1111 yaz", "kart numaram [kart] yaz"),
+        ("tr", "kartım 1234567890123", "kartım [kart]"),
+        ("tr", "KREDİ KARTI 5500 0000 0000 0004 olan", "KREDİ KARTI [kart] olan"),
+        ("tr", "bunu kullan 9792 0300 0000 0000", "bunu kullan [kart]"),
+        ("tr", "kart 4111 1111 1111 1111 1500 TL çek", "kart [kart] 1500 TL çek"),
+        ("tr", "card number 4111 1111 1111 1111", "card number [kart]"),
+    ]);
+}
+
+/// A mistyped digit makes no card readable: every digit of the number replaced by every other one.
+#[test]
+fn no_check_digit_shows_a_card() {
+    let card: Vec<char> = "4111 1111 1111 1111".chars().collect();
+    for i in (0..card.len()).filter(|i| card[*i] != ' ') {
+        for d in '1'..='9' {
+            let mut c = card.clone();
+            c[i] = d;
+            let c: String = c.into_iter().collect();
+            assert_eq!(one("en", &format!("take {c} now")), "take [card] now", "{c}");
+        }
+    }
+}
