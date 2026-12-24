@@ -44,6 +44,7 @@ fn tab_parity() {
     // and older than the rule of full names alone in a line (issue #49, tests/names.rs)
     wa2md_core::engine::patterns::name_lines_off_for_test(true);
     wa2md_core::engine::patterns::word_names_off_for_test(true);   // issue #9
+    wa2md_core::engine::patterns::english_names_off_for_test(true);   // issue #5
     let mut run = Run::new();
     let recs = records("tab.jsonl.gz");
     let (mut n, mut states) = (0usize, std::collections::BTreeMap::new());

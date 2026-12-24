@@ -607,6 +607,7 @@ PACK = LanguagePack(
                 "gecikme gecikmeli gecikmeyle").split(),
     unit_before="dakika dk".split(),
     contraction_suffixes=frozenset(),
+    letter_words=(),
     # ilan sozlugu: il adlarinin gayriresmi bicimleri, yuk merkezi semtleri, ulke/bolge, arac/dorse, birim, sik ilan sozcukleri.
     # Bunlar kisi ya da firma adi sayilmaz. Il ve ilce adlarinin TEK kaynagi yer listesidir (adlar/tr-yerler.txt, places());
     # il adlari yuklenince bu sozluge katilir (_LISTS['ilan']).

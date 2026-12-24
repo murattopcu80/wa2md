@@ -15,9 +15,9 @@ fn call(q: Value) -> Value {
 
 /// Word lists that a language pack got after the corpus was recorded: a recorded custom pack has them empty (the rule
 /// is off, as it was at the recording).
-const FIELDS_ADDED_SINCE: [&str; 10] = ["unit_names", "unit_subjects", "unit_after", "unit_before", "firm_category",
+const FIELDS_ADDED_SINCE: [&str; 11] = ["unit_names", "unit_subjects", "unit_after", "unit_before", "firm_category",
                                        "honorific_name_stop", "honorific_name_lookalike", "honorific_name_soft",
-                                       "honorific_name_unit", "name_line_stop"];
+                                       "honorific_name_unit", "name_line_stop", "letter_words"];
 /// The same for regex fields: they never match
 const RULES_ADDED_SINCE: [&str; 4] = ["honorific_name", "honorific_name_ending", "honorific_name_verb",
                                       "honorific_name_unsure"];
@@ -55,7 +55,7 @@ fn parity() {
     replay(false, false);
 }
 
-/// Issues #40, #49 and #9: with the name rules made after the recording, the replay of the whole corpus differs from the record
+/// Issues #40, #49, #9 and #5: with the name rules made after the recording, the replay of the whole corpus differs from the record
 /// only where a name is a person label now (or a later label has a new number, or a label covers the capitalised words after
 /// it too, never one less); prints every newly masked name of the invented corpus, by kind.
 #[test]
@@ -238,7 +238,7 @@ fn only_suffixes(was: &str, now: &str) -> bool {
     }
 }
 
-/// Replay the corpus. `later`: with the name rules made since (issues #40, #49, #9), returned like `fit` (its stats and review words are not
+/// Replay the corpus. `later`: with the name rules made since (issues #40, #49, #9, #5), returned like `fit` (its stats and review words are not
 /// compared). `fit`: with the suffix rewrite (issue #38), which the recorded engine did not have; the texts that
 /// then differ from the record are returned as (recorded, now) instead of counted as mismatches.
 fn replay(fit: bool, later: bool) -> Vec<(String, String)> {
@@ -246,6 +246,7 @@ fn replay(fit: bool, later: bool) -> Vec<(String, String)> {
     wa2md_core::engine::patterns::title_names_off_for_test(!later);
     wa2md_core::engine::patterns::name_lines_off_for_test(!later);
     wa2md_core::engine::patterns::word_names_off_for_test(!later);
+    wa2md_core::engine::patterns::english_names_off_for_test(!later);
     let mut changed = Vec::new();
     let path = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/corpus.jsonl.gz");
     let rd = BufReader::new(GzDecoder::new(std::fs::File::open(path).expect("corpus")));

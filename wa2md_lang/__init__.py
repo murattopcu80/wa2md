@@ -194,6 +194,8 @@ class LanguagePack:
     contraction_suffixes: frozenset  # endings after an apostrophe that make the word a contraction, not a name with
     #                                 a suffix ('t: "don't", "ain't"; empty for Turkish)
     #                                 (Turkish chats often write names in lower case; in English lower case is the word)
+    letter_words: Sequence[str]     # words that a single letter follows ("plan B"): before a word of no list the letter is
+    #                                 no initial then ("plan B. Invoices follow"; read by packs without lower_case_context)
 
     # ---- listings and routes
     listing_places: Sequence[str]   # informal place names, countries, regions of listings

@@ -247,6 +247,12 @@ thread_local! {
     static BARE_OFF: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     static LINES_OFF: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     static WORDS_OFF: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    static CAP_OFF: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Test hook like `title_names_off_for_test`: the engine without the English rules of issue #5.
+pub fn english_names_off_for_test(off: bool) {
+    CAP_OFF.with(|x| x.set(off));
 }
 
 /// Test hook like `title_names_off_for_test`: the engine without the rule of full names alone in a line (issue #49).
@@ -402,6 +408,8 @@ pub struct Active {
     pub unit_after: HashSet<String>,
     pub unit_before: HashSet<String>,
     pub contraction: HashSet<String>,
+    /// words that a single letter follows ('plan B'): it is no initial (issue #5)
+    pub letter_words: HashSet<String>,
     pub route_load: Rx,
     pub route_from: Rx,
     pub route_to: Rx,
@@ -895,6 +903,7 @@ impl Active {
             unit_after: keyset("unit_after"),
             unit_before: keyset("unit_before"),
             contraction: keyset("contraction_suffixes"),
+            letter_words: keyset("letter_words"),
             route_load,
             route_from,
             route_to,
@@ -1161,6 +1170,18 @@ impl Active {
             }
         }
         !soft && (known || (!sure && unknown && !word))
+    }
+
+    /// Do the rules of issue #5 apply? They belong to the packs that write names with a capital (English).
+    pub fn cap_rules(&self) -> bool {
+        self.lists.cap && !CAP_OFF.with(|x| x.get())
+    }
+
+    /// A word that no list has, neither as a name nor as an ordinary word or a place, also not as the plural of a word.
+    pub fn unlisted(&self, k: &str) -> bool {
+        let l = &self.lists;
+        !(l.g.contains(k) || l.f.contains(k) || l.a.contains(k) || l.c.contains(k) || l.p.contains_key(k) || self.ordinary_word(k)
+            || k.strip_suffix('s').map_or(false, |x| l.c.contains(x)))
     }
 
     /// `_ordinary`
