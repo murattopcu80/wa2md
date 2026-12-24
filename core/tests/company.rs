@@ -84,6 +84,23 @@ fn legal_and_sector_words_of_a_long_name() {
     ]);
 }
 
+/// A word with `-`, `&`, `.` or `'` in it is looked for as it is written, alone and beside the other words
+#[test]
+fn a_word_of_the_name_keeps_its_signs() {
+    check(&["company:Vex-lund Lojistik"], &[("Vex-lund'un aracı", "[firma]'nın aracı"), ("VEX-LUND aradı", "[firma] aradı"),
+                                            ("Vexlund aradı", "[firma] aradı")]);
+    check(&["company:Vex-lund Uluslararası Lojistik Ltd. Şti."], &[("Vex-lund Uluslararası Lojistik aradı", "[firma] aradı")]);
+    check(&["company:V&X Lojistik"], &[("V&X aradı", "[firma] aradı")]);
+    check(&["company:K-Pop Lojistik"], &[("K-Poptan geldi", "[firma]'dan geldi")]);
+    // the letters of `D&R` are those of a title, the word is not
+    check(&["company:D&R Kitap"], &[("D&R aradı", "[firma] aradı"), ("dr aradı", "dr aradı")]);
+    // a dot at the end of a word takes no ending: the path of a link still goes
+    check(&["company:Vexlund. Lojistik"], &[("www.vexlund.dan.com/teklif", "www.[firma].dan.com/[yol]")]);
+    // a legal form is none of the name's own words, however it is written
+    check(&["company:Vexlund Lojistik A.Ş.", "company:Ovakent Ltd.Şti."], &[
+        ("Lojistik A.Ş. kuruldu", "Lojistik A.Ş. kuruldu"), ("bir Ltd.Şti. kuruldu", "bir Ltd.Şti. kuruldu")]);
+}
+
 #[test]
 fn a_name_of_sector_words_only_is_masked_as_a_whole() {
     check(&["company:Kargo Lojistik"], &[
@@ -155,7 +172,10 @@ fn a_bad_entry_is_an_error() {
     config(&["tr"], "tr");
     for (bad, want) in [("şirket:Mertoğlu Lojistik", "unknown kind marker"), ("Company:Mertoğlu", "unknown kind marker"),
                         ("sirket :Mertoğlu", "unknown kind marker"), ("company:", "no name after"),
-                        ("company:  - ", "no name after")] {
+                        ("company:  - ", "no name after"),
+                        // a colon and a marker that only read like one
+                        ("firma：Mertoğlu", "unknown kind marker"), ("fir\u{200b}ma:Mertoğlu", "unknown kind marker"),
+                        ("company：", "no name after")] {
         let r = chat(&[SENDER], &["merhaba"], &[bad]);
         let got = r["error"].as_str().unwrap_or_default();
         assert!(got.contains(want), "{bad:?}: {r}");
@@ -163,7 +183,7 @@ fn a_bad_entry_is_an_error() {
         let u = call(json!({"op": "unit", "f": "extra_entry", "a": [bad]}));
         assert!(u["r"].is_string(), "{bad:?}: {u}");
     }
-    for good in ["company:Mertoğlu", "company: Mertoğlu Lojistik", "Mertoğlu Lojistik", "Ahmet", "09:30 vardiyası"] {
+    for good in ["company:Mertoğlu", "company: Mertoğlu Lojistik", "Mertoğlu Lojistik", "Ahmet", "09:30 vardiyası", "company：Mertoğlu"] {
         let u = call(json!({"op": "unit", "f": "extra_entry", "a": [good]}));
         assert!(u["error"].is_null() && u["r"].is_null(), "{good:?}: {u}");
     }
@@ -175,6 +195,62 @@ fn shown(src: &str, out: &str) -> Vec<String> {
         .collect::<Vec<_>>();
     let out = words(out);
     words(src).into_iter().filter(|w| out.contains(w)).collect()
+}
+
+/// The sector and legal words of the generated names: the only ones a company entry leaves readable
+const GENERIC: [&str; 9] = ["uluslararasi", "lojistik", "ltd", "şti", "san", "tic", "a", "ş", "aş"];
+const ENDINGS: [&str; 6] = ["", "'un", "'dan", "\u{2019}a", "dan", "un"];
+
+/// Invented names of one to four words, some with a legal form behind: (own words, all words)
+fn generated_names() -> Vec<(Vec<&'static str>, Vec<&'static str>)> {
+    let first = ["Vexlund", "Vex-lund", "VEX-LUND", "V&X", "D&R", "Tur'an", "M.K.Vex", "Vexlund7", "Vex7-lund", "K-Pop", "Zor&Bek", "7Vex"];
+    let second = ["Tuvaq", "Tu-vaq", "Q&Tuv", "O'Plimm", "TUVAQ9"];
+    let tails: [&[&str]; 6] = [&[], &["Lojistik"], &["Uluslararası", "Lojistik"], &["Lojistik", "A.Ş."],
+                               &["Uluslararası", "Lojistik", "Ltd.", "Şti."], &["Lojistik", "San.", "Tic.", "Ltd.Şti."]];
+    let joined = |a: &[&'static str], b: &[&'static str]| a.iter().chain(b).copied().collect::<Vec<_>>();
+    let mut out = Vec::new();
+    for f in first {
+        for t in tails {
+            out.push((vec![f], joined(&[f], t)));
+        }
+        for s in second {
+            for t in &tails[..3] {
+                out.push((vec![f, s], joined(&[f, s], t)));
+            }
+        }
+    }
+    out.extend(second.iter().map(|s| (vec![*s], vec!["Lojistik", *s])));
+    out
+}
+
+/// The whole name, its beginnings, its first and last word, each own word, the name as one word; as given, in lower and in
+/// upper case; with every ending
+fn texts_with(own: &[&str], all: &[&str]) -> Vec<String> {
+    let mut forms: Vec<String> = (1..=all.len()).map(|n| all[..n].join(" ")).collect();
+    forms.push(format!("{} {}", all[0], all[all.len() - 1]));
+    forms.extend(own.iter().map(|w| w.to_string()));
+    forms.push(all.concat().chars().filter(|c| c.is_alphanumeric()).collect());
+    let mut out: Vec<String> = Vec::new();
+    for f in forms {
+        let lower = f.replace('I', "ı").replace('İ', "i").to_lowercase();
+        let upper = f.replace('i', "İ").to_uppercase();
+        for v in [f, lower, upper] {
+            for e in ENDINGS {
+                let t = format!("dün {v}{e} aradı");
+                if !out.contains(&t) {
+                    out.push(t);
+                }
+            }
+        }
+    }
+    out
+}
+
+/// A word that may stay readable beside a company label: an ending (it follows the label), a sector or legal word
+fn may_stay(w: &str) -> bool {
+    let w = w.replace('\u{307}', "").replace('ı', "i");
+    ENDINGS.iter().any(|e| !e.is_empty() && e.trim_start_matches(['\'', '\u{2019}']) == w)
+        || GENERIC.iter().any(|g| w.strip_prefix(g).is_some_and(|e| ["", "un", "dan"].contains(&e)))
 }
 
 /// Nothing that is masked without the entry becomes visible with it, and what a person entry of the same name hides the
@@ -202,4 +278,23 @@ fn the_entry_only_adds_masks() {
             assert!(more.is_empty(), "{extra}: {src:?}: {:?} shows {more:?}, a person entry gives {:?}", with[i], person[i]);
         }
     }
+    // the same for generated names in every form a person entry masks
+    let (mut pairs, mut wrong) = (0, Vec::new());
+    for (own, all) in generated_names() {
+        let name = all.join(" ");
+        let texts = texts_with(&own, &all);
+        let lines: Vec<&str> = texts.iter().map(|t| t.as_str()).collect();
+        let (without, person, with) = (mask(&lines, &[]), mask(&lines, &[name.as_str()]), mask(&lines, &[format!("company:{name}").as_str()]));
+        for (i, src) in lines.iter().enumerate() {
+            pairs += 1;
+            let (n, p) = (shown(src, &without[i]), shown(src, &person[i]));
+            let more: Vec<String> = shown(src, &with[i]).into_iter().filter(|w| !(n.contains(w) && p.contains(w)) && !may_stay(w)).collect();
+            if !more.is_empty() {
+                wrong.push(format!("{name:?}: {src:?}: {:?} shows {more:?}, a person entry gives {:?}", with[i], person[i]));
+            }
+        }
+    }
+    println!("{pairs} name/text pairs compared");
+    assert!(pairs > 5000, "{pairs}");
+    assert!(wrong.is_empty(), "{} of {pairs} name/text pairs:\n{}", wrong.len(), wrong[..wrong.len().min(60)].join("\n"));
 }
