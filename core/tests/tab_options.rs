@@ -533,6 +533,43 @@ fn a_number_over_two_lines_is_masked_in_both() {
     }
 }
 
+/// Issue #54: short numbers that stand alone on their lines are a column of amounts, not one long number.
+#[test]
+fn short_numbers_on_separate_lines_stay() {
+    for text in ["120\n150\n180", "120\n150\n180\n200", "95\n120\n150", "1200\n1500", "fiyatlar\n120\n150\n180\ntamam", "120\n\n150\n\n180"] {
+        let r = call(group_round("Lale Craft", &[text]));
+        let want: Vec<&str> = text.lines().filter(|l| !l.is_empty()).collect();
+        assert_eq!((r["state"].as_str(), lines_of(&r, 0), r["leak"].as_u64()), (Some("new"), want, Some(0)), "{text:?}: {r}");
+        assert!(r.get("cleared").is_none() && r.get("hidden").is_none(), "{text:?}: {r}");
+        // the check alone: nothing counted
+        let r = wa2md_core::tab::round_uncleared_for_test(&group_round("Lale Craft", &[text])).unwrap();
+        assert_eq!((r["state"].as_str(), r["leak"].as_u64()), (Some("new"), Some(0)), "{text:?}: {r}");
+    }
+}
+
+/// Issue #54, the other side: a phone, identity or card number split over lines stays one number, also when every piece
+/// stands alone on its line. Where a column can be either (ten digits or more in pieces of different length, a local
+/// number in 3-2-2 or 3-4, a piece with a leading zero or a plus sign, a line with anything else on it), it is masked.
+#[test]
+fn a_number_split_over_lines_is_still_masked() {
+    let cases = ["0532\n123\n45\n67", "532\n123\n45\n67", "532\n123\n4567", "+90\n532\n123\n45\n67", "90\n532\n123\n45\n67",
+                 "905\n321\n234\n567", "444\n12\n34", "212\n4567", "4543\n6012\n3456\n7890", "123\n456\n789\n01", "12\n34\n56\n78\n91",
+                 "120.\n150.\n180.", "120\n150\n180 4567", "0532 123\n120\n150\n180", "12345\n6789", "95\n120\n150\n1800",
+                 // a line above or below a short number changes nothing; the country code anywhere in a column of threes
+                 "5\n212\n4567", "1\n444\n12\n34", "444\n12\n34\n5", "444\n1\n234", "123\n45\n6789", "250\n905\n321\n234\n567"];
+    for text in cases {
+        let r = call(group_round("Lale Craft", &[text]));
+        assert_eq!(r["state"], "new", "{text:?}: {r}");
+        let digits = lines_of(&r, 0).concat().chars().filter(|c| c.is_ascii_digit()).count();
+        assert!(digits == 0 && r["cleared"].as_u64() >= Some(1), "{text:?}: {r}");
+    }
+}
+
+/// every text line of message `i` after the five greetings (a message has one part per line)
+fn lines_of(r: &Value, i: usize) -> Vec<&str> {
+    r["chat"]["msgs"][5 + i]["parts"].as_array().into_iter().flatten().filter_map(|p| p[1].as_str()).filter(|t| !t.is_empty()).collect()
+}
+
 /// Combining marks and zero width characters do not end a word: nothing of it is left next to the label.
 #[test]
 fn a_word_is_masked_with_its_marks_and_invisible_characters() {
