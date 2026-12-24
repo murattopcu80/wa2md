@@ -445,7 +445,7 @@ class Review(CommandLine):
                 "no list": poll(7), "null option": poll([None]), "caption": {"caption": 5}, "reactions": {"reactions": ["x"]},
                 "reply": {"reply": {"a": 1}, "quoted_data": 5}, "time": {"time": [1]}, "mime": {"mime": {}, "media": 1},
                 "lone surrogate": {"caption": "cut \ud83d"}, "surrogate reactor": {"reactions": {"Orvan \ud83d": "x"}}, "sender": {"sender": ["x"]}}
-        lost = {"huge": {"timestamp": 10 ** 400}, "far": {"timestamp": 10 ** 12 * 5}, "nan": {"timestamp": float("nan")},
+        lost = {"huge": {"timestamp": 10 ** 400}, "far": {"timestamp": 10 ** 18}, "nan": {"timestamp": float("nan")},
                 "inf": {"timestamp": float("inf")}, "word": {"timestamp": "x"}, "digits": {"timestamp": "DIGITS"}}
         for what, broken in {**kept, **lost}.items():
             with self.subTest(what=what):

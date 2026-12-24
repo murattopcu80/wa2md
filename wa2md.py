@@ -167,6 +167,8 @@ MSG = {
                     "tr": "mesajların bu sürümün bilmediği alanlardaki {n} ayrıntısı dışarıda bırakıldı{names}"},
     "json_media_outside": {"en": "{n} media path(s) point outside the export folder: not read.",
                            "tr": "{n} medya yolu dışa aktarım klasörünün dışını gösteriyor: okunmadı."},
+    "json_damaged": {"en": "{n} message(s) or field(s) of the JSON are damaged: left out.",
+                     "tr": "JSON'daki {n} mesaj ya da alan bozuk: dışarıda bırakıldı."},
     "json_no_time": {"en": "{n} message(s) have no clock time: shown in UTC.",
                      "tr": "{n} mesajın saati yok: UTC olarak gösterildi."},
     "json_beside_chat": {"en": "{n} JSON file(s) of WhatsApp-Chat-Exporter beside the chat were not read. To convert one, "
@@ -975,6 +977,7 @@ def load_json(path, args, ref, zipped=None):
     for n, text in ((unknown, t("json_unsupported", n=unknown, kinds=", ".join(f"{k}: {v}" for k, v in sorted(r.unknown.items())))),
                     (fields, t("json_fields", n=fields, names="." if red else ": " + ", ".join(sorted(r.unread_fields)))),
                     (r.media_outside, t("json_media_outside", n=r.media_outside)),
+                    (r.damaged, t("json_damaged", n=r.damaged)),
                     (r.no_time, t("json_no_time", n=r.no_time))):
         if n:
             print(f"{t('warn')} [{who}]: {text}", file=sys.stderr)

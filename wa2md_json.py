@@ -40,6 +40,7 @@ NOBODY, NOBODY_MASKED = "??", "wa2mdnobody"
 KNOWN_FIELDS = frozenset("from_me timestamp time media key_id meta data sender safe mime message_type "
                          "received_timestamp read_timestamp reply quoted_data caption thumb original_mime sticker "
                          "reactions poll edited".split())
+FIELD_TYPES = {"caption": str, "quoted_data": str, "reactions": dict, "poll": dict}      # `data`: see _body
 MISSING_MEDIA = ("The media is missing", "The media has not been downloaded")
 BINARY = "The message is binary data and its base64 is"
 LOCATION = re.compile(r"^Location shared: \(")
@@ -75,6 +76,7 @@ class Result:
     unread_fields: dict = field(default_factory=collections.Counter)   # message field this reader does not know -> count
     media_outside: int = 0                              # media paths that leave the export folder (not read)
     messages: int = 0
+    damaged: int = 0                                    # chats, messages and fields of an impossible shape: left out
     no_time: int = 0                                    # messages without a usable `time`: shown in UTC
 
 
@@ -150,22 +152,27 @@ def _lines(text):
     return [l for l in (l.strip() for l in BREAK.sub("\n", _clean(text)).replace("\r", "\n").split("\n")) if l]
 
 
-def _when(m, result):
-    stamp = m["timestamp"]
-    if stamp > 9999999999:          # milliseconds
-        stamp /= 1000
+def _utc(stamp):
+    """timestamp -> datetime, or None when it is no time at all."""
+    if isinstance(stamp, bool) or not isinstance(stamp, (int, float)):
+        return None
     try:
-        utc = dt.datetime(1970, 1, 1) + dt.timedelta(seconds=int(stamp))
-        clock = re.match(r"^(\d{1,2}):(\d{2})$", str(m.get("time")))
-        if not clock:
-            result.no_time += 1
-            return utc
-        diff = (int(clock[1]) * 60 + int(clock[2]) - utc.hour * 60 - utc.minute) % 1440
-        if diff >= 14 * 60:         # the clock says only the time of day: UTC-10:00 .. UTC+13:59
-            diff -= 1440
-        return utc + dt.timedelta(minutes=diff)
-    except (OverflowError, ValueError):
-        raise JsonInputError("not_exporter")
+        utc = dt.datetime(1970, 1, 1) + dt.timedelta(seconds=int(stamp / 1000 if stamp > 9999999999 else stamp))    # ms
+    except (OverflowError, ValueError):     # out of range, NaN
+        return None
+    return utc if 1 < utc.year < 9999 else None
+
+
+def _when(m, result):
+    utc = _utc(m["timestamp"])
+    clock = re.match(r"^(\d{1,2}):(\d{2})$", str(m.get("time")))
+    if not clock:
+        result.no_time += 1
+        return utc
+    diff = (int(clock[1]) * 60 + int(clock[2]) - utc.hour * 60 - utc.minute) % 1440
+    if diff >= 14 * 60:         # the clock says only the time of day: UTC-10:00 .. UTC+13:59
+        diff -= 1440
+    return utc + dt.timedelta(minutes=diff)
 
 
 def _person(name, people, anonymize):
@@ -178,10 +185,22 @@ def _person(name, people, anonymize):
     return name if _worth_masking(name) or not anonymize else NOBODY
 
 
-def _poll(poll, people, anonymize):
+def _list(value, result):
+    if value and not isinstance(value, list):
+        result.damaged += 1
+        return []
+    return value or []
+
+
+def _poll(poll, people, result, anonymize):
     out = [("text", l) for l in _lines("Poll: %s" % poll.get("question"))]
-    for o in poll.get("options") or []:
-        voters = [_person(v, people, anonymize) for v in o.get("voters") or []]
+    for o in _list(poll.get("options"), result):
+        if isinstance(o, str):
+            o = {"text": o}
+        elif not isinstance(o, dict):
+            result.damaged += 1
+            continue
+        voters = [_person(v, people, anonymize) for v in _list(o.get("voters"), result)]
         line = "- %s (%d%s)" % (o.get("text"), len(voters), ": " + ", ".join(voters) if voters else "")
         out += [("text", l) for l in _lines(line)]
     return out
@@ -194,7 +213,7 @@ def _body(m, media, people, result, anonymize):
     links = LINK.findall(data) if mime == "text/x-vcard" and isinstance(data, str) else []
     system, parts, unknown = False, [], None
     if isinstance(m.get("poll"), dict):
-        parts = _poll(m["poll"], people, anonymize)
+        parts = _poll(m["poll"], people, result, anonymize)
     elif data is not None and not isinstance(data, str):
         unknown = kind
     elif data and data.startswith(BINARY):
@@ -271,16 +290,31 @@ def _chat(jid, chat, root, result, anonymize):
     return name, msgs, export, group, people
 
 
-def _check(data):
+def _check(data, result):
+    """-> the chats that have the shape of the format, with their messages that have it. The file is refused only when
+    there is none; what is damaged is left out and counted."""
     if isinstance(data, dict) and isinstance(data.get("messages"), list):
         raise JsonInputError("telegram")        # --telegram writes another shape
-    ok = isinstance(data, dict) and data and all(
-        isinstance(c, dict) and "name" in c and isinstance(c.get("messages"), dict) and all(
-            isinstance(m, dict) and "from_me" in m and isinstance(m.get("timestamp"), (int, float))
-            for m in c["messages"].values())
-        for c in data.values())
-    if not ok:
+    chats, damaged = {}, 0
+    for jid, chat in data.items() if isinstance(data, dict) else ():
+        msgs = chat.get("messages") if isinstance(chat, dict) and "name" in chat else None
+        if not isinstance(msgs, dict):
+            damaged += 1
+            continue
+        good = {}
+        for key, m in msgs.items():
+            if isinstance(m, dict) and "from_me" in m and _utc(m.get("timestamp")):
+                bad = [f for f, kind in FIELD_TYPES.items() if m.get(f) and not isinstance(m[f], kind)]
+                good[key] = {f: v for f, v in m.items() if f not in bad} if bad else m
+                damaged += len(bad)
+            else:
+                damaged += 1
+        if good or not msgs:
+            chats[jid] = dict(chat, messages=good)
+    if not chats:
         raise JsonInputError("not_exporter")
+    result.damaged = damaged
+    return chats
 
 
 def _known_names(data):
@@ -288,7 +322,7 @@ def _known_names(data):
     of its groups -> (people, titles)."""
     people, titles = set(), set()
     for jid, chat in data.items():
-        if isinstance(chat.get("name"), str):
+        if isinstance(chat, dict) and isinstance(chat.get("name"), str):
             (titles if jid.endswith("@g.us") else people).add(wa2md.nfc(_number(chat["name"])))
         user = jid.split("@")[0]
         if jid.endswith("@s.whatsapp.net") and jid != CALLS_CHAT and user.isdigit():
@@ -348,14 +382,15 @@ def read_json(path, anonymize=True, zipped=None):
     JSON file. zipped: {path: (size, opener)} of the zip that `path` lies in. Raises JsonInputError, OSError."""
     try:
         with (zipped[path][1]() if zipped else open(path, "rb")) as f:
-            data = json.loads(f.read().decode("utf-8-sig"))
+            # a number of thousands of digits is an error for int() and would cost the whole file
+            data = json.loads(f.read().decode("utf-8-sig"), parse_int=lambda digits: int(digits[:99]))
     except (ValueError, RecursionError):
         raise JsonInputError("bad_json") from None
-    _check(data)
+    result = Result()
+    chats = _check(data, result)
     root = _Zipped(zipped, posixpath.dirname(path)) if zipped else _Folder(os.path.dirname(os.path.abspath(path)))
     known, table = _known_names(data), _folding()
-    result = Result()
-    for jid, chat in data.items():
+    for jid, chat in chats.items():
         if not chat["messages"]:
             result.skipped_empty += 1
             continue
