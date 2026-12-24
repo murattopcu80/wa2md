@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Changed
+
+- `tools/build_common_lists.py`: the books are list files (`tools/books_en.tsv`, the corpus of the current list; `tools/books_en_more.tsv`, a candidate larger corpus), `--fetch` downloads the inputs and records their sha256, and the same inputs give the same bytes. `--books` replaces `--ids`. The word lists are unchanged ([#13](../../issues/13)).
+
 ### Fixed
 
 - WhatsApp Web collector: very long messages were saved without their end. They are now opened step by step, and those that stay cut are counted (`collect.cutRows`) and reported ([#53](../../issues/53)).
