@@ -219,6 +219,76 @@ which returns the learned label when the key is learned); `merge` (names.rs) tur
    the trade name and the legal form. `merge` keeps the `rx` finds inside a company find as `learn`, as before.
 A `ctx` find of one word cannot change another find in `merge`: it never reaches past its token, so it is kept or dropped whole.
 
+## A new rule only adds masks (shared test)
+Issue #61. A new masking rule must not make anything readable that the engine masks without it. `tests/only_adds.rs`
+compares "rule off" with "rule on" for every rule in one way; the generator and the comparison are in
+`tests/common/only_adds.rs`. A branch with a new rule does not write a comparison of its own.
+
+**How a branch adds its line.** The rule gets a test hook as the others have (`pub fn ..._off_for_test(off: bool)`, a
+thread-local switch, not reachable through `api::call`), and `tests/only_adds.rs` gets one test:
+`only_adds("my rule (#n)", wa2md_core::engine::my_rule::off_for_test, Seeds::new(&["a text the rule acts on", "one with a slot {}"], TAGS));`
+The shapes are texts the rule acts on; `{}` is a slot that a neighbour fills (a name between a keyword and a number).
+`TAGS` says where else the rule acts (`MAP`, `TRACK`, `TITLE`, `SUFFIX`, `HIDDEN`, `PHONE07`, `NAME`, `NUMBER`, `LINK`,
+`TYPED`, or 0): a control chat holds no shape and nothing with these tags. A rule that an entry switches instead of a hook
+passes a hook that does nothing and `Seeds::extra_on` (the `extra` of the request, given with the rule on only).
+`chats(n)` sets the size (default 900 chats; a call takes 15 to 35 seconds in CI, the six calls together under a minute).
+
+**What it does.** Every generated chat runs with the rule off and on, each side on a thread of its own, on the file path
+(`mask_chat`) and in the web round (`tab_round`), with the packs tr, en and tr+en. Findings:
+- `opened`: a letter or digit of a message that is masked with the rule off and readable with it on, in any message of
+  the chat (also the later ones: what the engine learned);
+- `glued`: a digit of the text stands directly behind the number of a label (`Kişi 334`);
+- `differs`: a control chat (no shape, no tag of the rule) whose whole reply is not identical on a path;
+- `sent`: a web round that is refused with the rule off (`leak`, `mismatch`) and goes out with it on is read directly: no
+  name token of the chat (as written, without hidden characters, by its bare letters), no e-mail address or handle of it
+  and no seven digits in a row of one of its numbers may be readable.
+A hook that switches nothing (no output differs) is an error too. At most ten cases are printed, one of each kind and
+path first, each with packs, path, the chat and both outputs; `show_both` prints both sides for given messages (for
+reducing a case).
+
+**The generator** (the same seeds give the same chats). Beside a shape stands every neighbour in turn: the phone
+groupings of both packs with EVERY separator that a phone pattern of `data/packs.json` allows (read from the patterns at
+test time, `separators`), ids, IBANs, card-like runs, plates, parts of numbers, e-mail addresses, handles, profile links,
+links with tracking parameters (plain, full-width `？`, nested), map links, coordinates, typed labels (`Kişi 3`,
+`Person 5550147`, `Kişi 234`, `Chat-12`), and ten invented people in every form: name, surname first, lower and upper
+case, letter and mark apart, with a title (`Bey`, `Hanım`, `Sayın`, `Sn.`, `Mr`, `Mrs`, `Dr`, `müdür`), with a suffix (with
+and without an apostrophe), contact line, signature, a long name between a keyword and a number, glued by `_` or digits.
+Places: before, after, in brackets, glued by `_`, a digit, `.`, `&`, `-` or nothing, across a line break, across the
+quote boundary; numbers over two and three lines; a hidden character (U+200B, U+200C, U+200E, U+00AD, no-break space, a
+combining mark) in the neighbour, in the shape or at the line break; then up to two later messages with the same person
+and the same number in other forms, in either order; the person as a participant or not.
+
+**The comparison is its own.** `read` puts an output beside its input: a label stands for any stretch of the input, any
+other character is a character of the input in order, was put in, or is gone. It uses no function of the engine
+(`plain::subs`, the leak check, a pattern of a rule). With the rule off the output is read as generously as it allows;
+with the rule on so that as few characters as possible count as opened: a finding is readable in every cheapest reading.
+`the_reading_sees_what_a_rule_opens` and `the_reading_accepts_what_only_adds` hold the cases of the reviews;
+`a_rule_that_takes_a_mask_away_fails_the_comparison` runs three test-only "rules" through the engine path and requires
+that each is reported.
+
+**What it cannot see** (a reviewer still reviews; this test only takes the known class off the reviewer):
+- anything outside the generator: other languages, real-life sentence shapes, attachments, transcripts, system lines,
+  edited or deleted messages, more than one shape of the rule in a text, chats longer than five messages, the chat
+  title, names with an apostrophe inside, phone groupings that are not in `PHONES`;
+- over-masking and wrong labels: it only asks whether something became readable;
+- a rule without a way to switch it off (no hook on main: nothing to compare with);
+- the same letters or digits readable elsewhere in the message: of several cheapest readings the most lenient one counts,
+  so a short piece (one or two characters) that also stands readable nearby can be missed;
+- letters behind an apostrophe directly behind a label (up to six): they are read as the suffix of the label;
+- `Kişi 12` against `Kişi 1` and a typed `2`: a label number of one or two digits is taken as it stands;
+- the sender labels, the people list, the statistics and the review words of a chat with a shape (only control chats
+  are compared as whole replies);
+- a round that both sides refuse, and what a refused round would have shown;
+- speed, the module (this is a native test), the browser, the Python hosts.
+
+**Known findings on main** (left out by a named filter in the call, each with its issue; remove the filter with the
+fix): #62 (web round: the rest of a digit run that the leak check cleared as one number is readable once `phone_rest`,
+the tracking removal or a plain form takes a part of the run; `digits_of_a_run_in_the_web_round`), #63 (a
+participant's surname in ASCII letters glued by `_` goes out readable in any chat; `bare_surname_glued_by_underscore`)
+and #64 (web round: the tracking removal takes the ASCII head of a name in capitals glued to a parameter value, the
+rest stays; `tail_of_a_name_behind_a_removed_parameter`).
+A filter leaves out findings, not chats: every other finding of the same chat still counts.
+
 ## `// py set order` spots (Python iterates a set; here: code point order, then stable by length)
 - `patterns.rs` `sorted_len_desc`: `_alt`, sector keys, `_WEB_KEYS` (also the replace order in `_web_distinct`).
 - `anonymizer.rs`: `sfx_names`, `names` / `cats` / `caps` in `_compile` (order of trie siblings of equal depth and of
