@@ -93,6 +93,16 @@ fn new_masks(was: &str, now: &str) -> Option<Vec<(String, String)>> {
     walk(&a, &b, 0, 0)
 }
 
+/// The replay above lets through only texts in which a label stands where words stood. A text in which a word that the record
+/// has masked is readable (review of issue #49: a name of a line took the start of a longer name, 'Zelvo Kişi 4' became
+/// 'Kişi 5 Karakoç') is none of them; the corpus had no such record, tests/names.rs has the chats.
+#[test]
+fn a_word_that_the_record_masks_and_is_readable_now_is_no_new_mask() {
+    assert!(new_masks("Zelvo Kişi 4 yarın gelecek", "Kişi 5 Karakoç yarın gelecek").is_none());
+    assert!(new_masks("dün Zelvo Kişi 4'e sor", "dün Kişi 5 Karakoç'e sor").is_none());
+    assert!(new_masks("Zelvo Kişi 4 yarın gelecek", "Kişi 5 Kişi 4 yarın gelecek").is_some());
+}
+
 /// The end of the person label that begins at `j`
 fn label(b: &[char], j: usize) -> Option<usize> {
     // `Pers`: the label of a custom pack of the corpus

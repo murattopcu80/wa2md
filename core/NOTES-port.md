@@ -193,6 +193,10 @@ evidence: learned before, it kept a contact line from giving the parts of the na
 forms only when no word is a known name. Words that are names and everyday words (`adlar/sozcuk-adlar.txt`) are no proof next to
 an unknown word unless they are given names. False masks: tests/names.rs counts them on `tests/fixtures/hitap/olcum-*.txt`; do
 not fit the lists to those files.
+Trap: a learned line name is in the name regex, and its match starts left of a longer name that begins inside it ('1- Zelvo
+Rasim', then 'Zelvo Rasim Karakoç': the pair rule knows 'Rasim Karakoç'); the surname was readable. `rx_sub` therefore goes on
+into the names that begin inside a line name (`line_keys`), as it does for a contact name. Invariant, tested in tests/names.rs
+on generated chats: no word is readable more often with the rule than with `name_lines_off_for_test`.
 
 ## A name that is an everyday word (issue #9)
 Cause: `scan` decided on such a word at each place alone; a find in context was kept in `ctx_labels` for its label only and no

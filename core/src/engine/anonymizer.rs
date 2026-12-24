@@ -81,6 +81,9 @@ pub struct Anonymizer {
     /// start of a sentence as well
     pub word_people: HashSet<String>,
     pub contact_keys: HashSet<String>,
+    /// full names that only a line of their own gave (`NAME_LINE`): like a contact name, such a name can be the start of a
+    /// longer one ('1- Zelvo Rasim', 'Zelvo Rasim Karakoç'), and its match must not end the names that begin inside it
+    pub line_keys: HashSet<String>,
     adctx: HashMap<CtxKey, bool>,
     sigs: HashMap<CtxKey, HashSet<String>>,
     pub actx: (CtxKey, Src),
@@ -299,7 +302,8 @@ impl Anonymizer {
             counting: false, cur: None, pend: 0, secrets: BTreeSet::new(), cand: HashMap::new(), own: HashMap::new(),
             cand_code: HashSet::new(), route_keys: HashSet::new(), mstart: HashSet::new(), compiled: false,
             lazy: HashSet::new(), quiet: HashSet::new(), pkeys: HashSet::new(), capk: HashSet::new(), title_only: HashSet::new(),
-            capparts: HashMap::new(), word_people: HashSet::new(), contact_keys: HashSet::new(), adctx: HashMap::new(), sigs: HashMap::new(),
+            capparts: HashMap::new(), word_people: HashSet::new(), contact_keys: HashSet::new(), line_keys: HashSet::new(), adctx: HashMap::new(),
+            sigs: HashMap::new(),
             actx: (CtxKey::None, Src::Text(String::new())), ad_used: false, sigok: false, pre: HashMap::new(),
             pre_keys: HashSet::new(), quiet_m: HashSet::new(), partof: HashMap::new(), prev_line: None,
             cat_keys: HashMap::new(), rx_t: never.clone(), rx: never, caprx: None, url_rx: Rx::new(&a.never)?,
@@ -696,6 +700,9 @@ impl Anonymizer {
             if weak {
                 self.title_only.insert(k.clone());
             }
+            if line {
+                self.line_keys.insert(k.clone());
+            }
             if by_contact {
                 self.contact_keys.insert(k.clone());
             }
@@ -1049,7 +1056,10 @@ impl Anonymizer {
             if let Some(gn) = gn {
                 if rep[..] != s[m.start()..m.end()] {
                     if let Some((x, y)) = mrx.named(&m, gn) {
-                        if self.contact_keys.contains(&a.key(&join_ws_c(&s[x..y]))) {
+                        // a contact name and a name of a line can be the start of a longer name: the names that begin at
+                        // its later words and end after it are masked with it, as they were without it
+                        let nk = a.key(&join_ws_c(&s[x..y]));
+                        if self.contact_keys.contains(&nk) || self.line_keys.contains(&nk) {
                             p = x;
                         }
                     }
