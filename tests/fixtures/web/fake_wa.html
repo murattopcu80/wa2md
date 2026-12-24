@@ -121,7 +121,7 @@ async function rowHtml(m) {
     body = '<div role="button" data-testid="image-thumb" data-loading="0" data-rough="' + burst.rough + '">' + (burst.button ? '<div data-testid="media-state-download"><span>136 kB</span></div>' : PENDING) +
       '<div data-testid="media-url-provider"><div><img src="data:image/jpeg;base64,/9j/4AAQ"></div><div><img draggable="true" src="' + await png(90) + '"></div></div></div>';
   } else if (burst) {
-    const mark = burst.slowDl ? '<div data-testid="media-state-download"><span>136 kB</span></div>' : '';
+    const mark = burst.slowDl || burst.spin ? '<div data-testid="media-state-download"><span>136 kB</span></div>' : '';
     body = '<div role="button" data-testid="image-thumb" data-loading="' + (burst.lazyMs || 0) + '">' + mark + '<div data-testid="media-url-provider"><div><img src="data:image/jpeg;base64,/9j/4AAQ"></div></div></div>';
   } else if (m.kind === 'doc') {
     body = '<div role="button" data-testid="document-thumb" title="“' + m.file + '” dosyasını indir"><span data-icon="document-icon"></span><img src="' + await png(120) + '"></div>';   // onizleme resmi dosya degildir
@@ -181,6 +181,8 @@ async function prepend(count) {
 // rough: ms (issue #52): as the real page builds a fresh picture: a rough preview (a blob too, here 90 px) under a pending
 // mark; that long after, the picture (120 px) comes as two more img elements behind it, then the mark goes; nothing is taken
 // out. 0: the preview stays under its mark. button: true: under the download button instead, until it is clicked.
+// spin: {ms, end} (issue #48): like slowDl, but the button turns into a spinner (media-state-pending) at the click; after ms the
+// picture comes (end 'blob'), or the button comes back and no picture (end 'arrow': WhatsApp gives up), or nothing happens (any other end).
 const PENDING = '<div data-testid="media-state-pending"></div>';
 async function sharpen(th) {
   const box = th.querySelector('[data-testid=media-url-provider]');
@@ -284,6 +286,15 @@ document.addEventListener('click', async e => {
   const th = b.closest('[data-testid=image-thumb]');
   if (th.hasAttribute('data-loading')) {   // fakeBurst.slowDl: the button gives way to a spinner, the picture comes later
     if (th.dataset.rough) { th.dataset.since = Date.now(); b.outerHTML = PENDING; return; }
+    const spin = window.fakeBurst.spin;
+    if (spin) {   // issue #48: the arrow turns into a spinner; after spin.ms the picture comes (end 'blob'), or the arrow comes back (end 'arrow'), or the spinner never ends
+      const arrow = b.outerHTML; b.outerHTML = PENDING;
+      setTimeout(() => {
+        const mark = th.querySelector('[data-testid=media-state-pending]');
+        if (spin.end === 'blob') { if (mark) mark.remove(); arrive(th); } else if (spin.end === 'arrow' && mark) mark.outerHTML = arrow;
+      }, spin.ms);
+      return;
+    }
     b.remove(); setTimeout(() => arrive(th), window.fakeBurst.slowDl); return;
   }
   if (cur === attach) { const m = attach.find(x => x.load); if (m.stuck) return; await new Promise(r => setTimeout(r, 400)); m.loaded = 1; const w = document.createElement('div'); w.innerHTML = await rowHtml(m); th.replaceWith(w.querySelector('[data-testid=image-thumb]')); return; }
