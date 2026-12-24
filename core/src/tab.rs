@@ -105,7 +105,7 @@ impl LeakRx {
 /// - ten digits or more (a phone, identity or card number has that many): every piece has three digits, there are at
 ///   least three of them, and no piece starts with the country code 90. Pieces of different length with ten digits or
 ///   more stay one number.
-/// Cost, accepted for the amounts: a number of eight or nine digits in other pieces (4-4, 3-3-3) and a number of
+/// Cost, accepted for the amounts: a number of seven to nine digits in other pieces (4-4, 3-3-3) and a number of
 /// twelve digits or more written in threes only without a plus sign (another country code than 90) read as amounts.
 /// The time of a message stands directly above its text in what the check reads (`leak_text`, `clear_texts`): the
 /// minutes of a line that is only `HH:MM` are no piece of the column. Whatever is not such a column is one run as before.

@@ -307,7 +307,7 @@ when every piece has three digits, there are at least three and none starts with
 minutes of the time line above a message are no piece of the column. Everything else is one run as before: a piece with a
 leading zero or a plus sign, a line with a second group or a dot, pieces of different length with ten digits or more (so four
 amounts of two, three, three and three digits are still masked: they cannot be told from an identity number). Known cost,
-one bare piece per line each: a number of eight or nine digits in other pieces (4-4, 3-3-3, 4-3) and a number of twelve
+one bare piece per line each: a number of seven to nine digits in other pieces (4-4, 3-3-3, 4-3) and a number of twelve
 digits or more in threes only without a plus sign (a country code other than 90) are read as amounts. `tools/reader_ref.py` does not
 know the rule; none of the recorded rounds has such a column (tab parity is unchanged), a new record with one would differ.
 tests/tab_options.rs: `short_numbers_on_separate_lines_stay`, `a_number_split_over_lines_is_still_masked`.
