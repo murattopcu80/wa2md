@@ -73,7 +73,8 @@
     album_more: ['[data-testid="media-album-overflow-count-container"]'], // [V] '+3' on the last tile = 6 pictures: that tile's own is counted too
     viewer_video: ['[data-testid="media-gif"] video', "video"], // [U] gif/video (ornek sohbette gorulmedi)
     video: ["video", '[data-icon="media-play"]', '[data-testid="video-content"]'], // [U]
-    audio: ["audio", '[data-icon="audio-play"]', '[data-testid="audio-play"]', '[data-icon="ptt-status"]'], // [U]
+    audio: ["audio", '[data-icon="audio-play"]', '[data-testid="audio-play"]', '[data-icon="ptt-status"]',
+      '[data-testid="ptt_audio_body"]', '[data-testid="ptt-message-waveform"]'], // [U] the last two: a voice message as recorded on the real page [V] (issue #50): no audio element, no audio-play icon
     document: ['[data-testid="document-thumb"]'], // [V] (title=dosya adi + ayrintilar)
     msg_menu_btn: ['[data-testid="icon-down-context"]'], // [V] satirin baglam menusu oku (fareyle uzerine gelince gorunur)
     menu_item: ['[role=application] li', '[role=menu] li', '[role=menuitem]'], // [V] baglam menusu ogeleri (Cevapla, Indir, Ilet, Sil...)
