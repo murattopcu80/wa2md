@@ -47,10 +47,19 @@ fn an_initial_before_a_surname_of_no_list_is_one_person() {
     check(MIXED, &cases);
 }
 
+/// Review of issue #5: 'J. Zabrowski' and 'j. Zabrowski' are one person
+#[test]
+fn an_initial_in_lower_case_gives_the_same_label() {
+    for packs in [EN, MIXED] {
+        assert_eq!(chat(packs, &["J. Zabrowski signed the form", "I saw j. Zabrowski yesterday", "ask j. Zorvelt about it"]),
+                   ["Person 3 signed the form", "I saw Person 3 yesterday", "ask Person 4 about it"], "{packs:?}");
+    }
+}
+
 #[test]
 fn a_letter_at_the_end_of_a_sentence_is_no_initial() {
     let texts = ["That is plan B. Then we go home", "He needs vitamin C. Tomorrow we ask", "It is option A. Invoices follow",
-                 "Take exit B. Texas is far"];
+                 "Take exit B. Texas is far", "it is option a. Invoices follow", "the load is 5 t. Invoices follow"];
     stay(EN, &texts);
     stay(MIXED, &texts);
 }
@@ -125,7 +134,84 @@ fn the_company_label_covers_the_trade_name_up_to_its_legal_form() {
         ("Ordway Freight called", "[company] Freight called"),
     ];
     check(EN, &cases);
-    check(MIXED, &cases);
+    // in a chat of both languages the lower-case words before the name join it, as before: they can be names
+    check(MIXED, &[
+        ("send it to Quillfield Haulage Ltd", "[company] Ltd"),
+        ("send it to Quillfield Ltd", "[company] Ltd"),
+        ("we got the contract with Redwood Holdings Inc. today", "[company] Inc. today"),
+        ("Blue Fern Freight Services Limited called", "[company] Limited called"),
+        ("we work for Quillfield Trading Co. Ltd now", "we work for [company] Ltd now"),
+        ("Ordway Freight called", "[company] Freight called"),
+    ]);
+}
+
+/// Review of issue #5: the chain ended at the first common English word, and every name left of it was readable
+#[test]
+fn a_name_left_of_a_trade_name_stays_masked_in_a_chat_of_both_languages() {
+    check(MIXED, &[
+        ("ask deniz about Quillfield Haulage Ltd", "[company] Ltd"),
+        ("ask umut about Quillfield Haulage Ltd", "[company] Ltd"),
+        ("ask mark about Quillfield Haulage Ltd", "[company] Ltd"),
+        ("ask zorvan about Quillfield Haulage Ltd", "[company] Ltd"),
+        ("kowalczyk works at Quillfield Ltd", "[company] Ltd"),
+        ("zelvo service Dortel Nakliyat Ltd Şti geldi", "[company] Nakliyat Ltd Şti geldi"),
+        ("send it to green valley Foods Ltd", "[company] Ltd"),
+    ]);
+}
+
+/// The words of a masked text that can be read, with their number: all but the labels
+fn readable(s: &str) -> std::collections::BTreeMap<String, usize> {
+    let mut words = std::collections::BTreeMap::new();
+    for w in s.replace("[company]", " ").split(|c: char| !c.is_alphabetic()).filter(|w| !w.is_empty() && *w != "Person") {
+        *words.entry(w.to_string()).or_insert(0) += 1;
+    }
+    words
+}
+
+/// The rules of issue #5 only add masks: no word that is masked without them is readable with them, neither in the message
+/// nor in a later one that names the same people. Generated chats, each masked twice.
+#[test]
+fn no_word_that_was_masked_is_readable_with_the_english_rules() {
+    // listed names, names that are words too, a word of no list; capitalised and in lower case
+    let names = ["Emily", "Deniz", "Kowalczyk", "Mark", "Umut", "Zorvan"];
+    let companies = ["Quillfield Ltd", "Quillfield Haulage Ltd", "green valley Foods Ltd", "the Blue Fern Trading Co. Ltd",
+                     "Dortel Nakliyat Ltd Şti", "Ordway Freight", "big Ordway Freight", "Quillfield"];
+    let mut lines: Vec<(String, String)> = Vec::new();
+    for name in names {
+        for n in [name.to_string(), name.to_lowercase()] {
+            for c in companies {
+                for one in [format!("ask {n} about {c}"), format!("{n} works for {c}"), format!("J. {n} called {c}"),
+                            format!("j. {n} called {c}"), format!("tell {n} to call {c}"), format!("Ben said {n} is at {c}")] {
+                    lines.push((one, format!("later {n} called and then {name} and Ben left")));
+                }
+                for m in ["Chris", "umut", "Zelvo"] {
+                    lines.push((format!("{n} and {m} work for {c}"), format!("later {n} called and then {m} left with {name}")));
+                }
+            }
+        }
+    }
+    let (mut chats, mut differ, mut wrong) = (0usize, 0usize, Vec::new());
+    for packs in [EN, MIXED] {
+        for (one, two) in &lines {
+            let run = |off: bool| {
+                wa2md_core::engine::patterns::english_names_off_for_test(off);
+                chat(packs, &[one, two])
+            };
+            let (without, with) = (run(true), run(false));
+            chats += 1;
+            differ += (without != with) as usize;
+            for (was, now) in without.iter().zip(&with) {
+                let had = readable(was);
+                let opened: Vec<String> = readable(now).into_iter().filter(|(w, n)| *n > had.get(w).copied().unwrap_or(0)).map(|x| x.0).collect();
+                if !opened.is_empty() {
+                    wrong.push(format!("{packs:?} {one:?} / {two:?}\n    without {was:?}\n    with    {now:?}\n    opened  {opened:?}"));
+                }
+            }
+        }
+    }
+    println!("English rules off and on: {chats} chats compared, {differ} differ, {} open a masked word", wrong.len());
+    assert!(chats >= 1700 && differ >= 500, "the comparison says nothing: {chats} chats, {differ} differ");
+    assert!(wrong.is_empty(), "{} texts open a masked word:\n{}", wrong.len(), wrong[..wrong.len().min(40)].join("\n"));
 }
 
 #[test]

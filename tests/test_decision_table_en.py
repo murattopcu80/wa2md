@@ -235,7 +235,9 @@ ROWS = [
     ("M", None, ["tamam, ben hazırlanıyorum, sen de gel", "Ben said he would be late"],
      ["tamam, ben hazırlanıyorum, sen de gel", "{L1} said he would be late"]),
     ("F", None, ["send it to Quillfield Haulage Ltd"], ["send it to [company] Ltd"]),
-    ("M", None, ["send it to Quillfield Haulage Ltd"], ["send it to [company] Ltd"]),
+    # both packs: lower-case words before the trade name can be names and join it, as before issue #5
+    ("M", None, ["send it to Quillfield Haulage Ltd"], ["[company] Ltd"]),
+    ("M", None, ["ask deniz about Quillfield Haulage Ltd"], ["[company] Ltd"]),
     # ---- L: links, e-mails, handles
     ("L", None, ["www.fenwicklogistics.com/rates"], ["www.[company].com/[path]"]),
     ("L", None, ["https://github.com/example/project"], ["https://github.com/example/project"]),
