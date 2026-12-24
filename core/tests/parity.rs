@@ -153,6 +153,21 @@ fn the_suffix_rewrite_changes_suffixes_only() {
     assert!(wrong.is_empty(), "more than a suffix differs: {wrong:#?}");
 }
 
+/// The two texts differ in suffixes after labels only
+fn only_suffixes(was: &str, now: &str) -> bool {
+    suffix_changes(was, now).is_some()
+}
+
+/// Issue #45: a word after a label that was rewritten is no difference in a suffix
+#[test]
+fn a_rewritten_word_is_no_suffix_difference() {
+    assert!(only_suffixes("Kişi 1'ya sor", "Kişi 1'e sor"));
+    for (was, now) in [("Kişi 1'dedi", "Kişi 1'deydi"), ("Kişi 6'neler", "Kişi 6'yalar"), ("Kişi 1 'dün", "Kişi 1 'din"),
+                       ("Kişi 1'ya dedi", "Kişi 1'e dedi bak")] {
+        assert!(!only_suffixes(was, now), "{was:?} -> {now:?} passes as a suffix difference");
+    }
+}
+
 /// The two texts are equal except for runs of letters right after a label (and its apostrophe): those runs, as
 /// (recorded, now). None: the texts differ in something else.
 fn suffix_changes(was: &str, now: &str) -> Option<Vec<(String, String)>> {
