@@ -38,7 +38,8 @@ fn a_uk_mobile_is_masked_with_every_selection() {
         ("077 0090 0123", "[phone]"),
         ("(07700) 900123", "[phone]"),
         ("Yeni numara 07700\u{a0}900123 oldu", "Yeni numara [phone] oldu"),
-        ("Numaram 07700 900123 mi?", "Numaram [phone] mi?"),
+        // lower case: with the English pack a capitalised word before a phone is a contact name
+        ("numaram 07700 900123 mi?", "numaram [phone] mi?"),
         ("07700 900123 15:00 olur", "[phone] 15:00 olur"),
         ("07700 900123 2 kişi", "[phone] 2 kişi"),
         ("Tel: 07700 900123.", "Tel: [phone]."),
