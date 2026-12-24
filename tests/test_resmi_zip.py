@@ -1,0 +1,256 @@
+"""The zips the official clients write with "Export chat", built by hand with invented data (issue #16).
+
+WhatsApp Web (no line format is published by WhatsApp; the form below is the one third parties describe from real files):
+- official help, https://faq.whatsapp.com/1180414079177245/?cms_platform=web : "Your chat history will be exported as a
+  ZIP file." / "Media isn't included, unlike exporting chats on your mobile device."
+- https://github.com/AxiomLC/relate-comms-graph/blob/80ac197f325827d66464a4a9dd6737ce66c54fce/relate_comms/adapters/whatsapp.py
+  (checked against two real exports): the zip is named after the chat and holds `chat.txt` plus a markdown twin;
+  "[5/22/26, 8:45:50 AM] +1 (555) 000-0111: Hi", system rows "[..] - ...", the exporting person is "You",
+  media as "<image omitted>", "<document omitted> name.docx", "<album message>", "[Forwarded]".
+- https://github.com/gabrielsnamaro/whatsapp-chat-extractor/blob/3016b10a25342844ac91a2621ee39bd30c5acbb0/tests/chat-export-inspector.test.js
+  : `_chat.txt` or `chat.txt`, each next to `chat.md`.
+
+Phone zips: Android `WhatsApp Chat with <name>.txt` plus media, iOS `_chat.txt` plus media (docs/phone-export.md).
+
+A test marked expectedFailure names a fault of the present reader; its docstring says what is wrong.
+"""
+import io
+import os
+import re
+import shutil
+import sys
+import tempfile
+import unittest
+import zipfile
+from contextlib import redirect_stderr, redirect_stdout
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.dirname(HERE))
+import wa2md  # noqa: E402
+
+LRM = "\u200e"
+NOTICE = "Messages and calls are end-to-end encrypted. No one outside of this chat can read them."
+MD_TWIN = "# Chat: Velko Darsun\n\n## 14 November 2026\n\n[09:02] **Velko Darsun:** Hi, are you there?\n"
+HEADER = re.compile(r"^(\[\d{1,2}/\d{1,2}/\d{2},|\d{1,2}/\d{1,2}/\d{2}, )")
+
+WEB = [
+    "[11/14/26, 9:02:00 AM] - " + NOTICE,
+    "[11/14/26, 9:02:11 AM] Velko Darsun: Hi, are you there?",
+    "[11/14/26, 9:03:00 AM] You: Yes, I will call",
+    "a second line",
+    "[11/15/26, 2:32:33 PM] You: <image omitted>",
+    "[11/15/26, 2:32:35 PM] Velko Darsun: <voice message omitted>",
+    "[11/15/26, 2:32:36 PM] Velko Darsun: <document omitted> quote.pdf",
+    "[11/15/26, 2:33:00 PM] You: [Forwarded] <video omitted>",
+    "[11/15/26, 2:34:00 PM] Velko Darsun: <album message>",
+    "[11/15/26, 2:35:00 PM] Velko Darsun: my number is 0500 000 11 22",
+]
+WEB_GROUP = [
+    "[11/14/26, 9:00:00 AM] - " + NOTICE,
+    "[11/14/26, 9:00:01 AM] - Velko Darsun created group 'Trip: Part 2'",
+    "[11/14/26, 9:00:02 AM] - Velko Darsun added Brin Tamsel",
+    "[11/14/26, 9:00:03 AM] - Brin Tamsel changed the group name to 'Trip: Part 2'",
+    "[11/14/26, 9:01:00 AM] Brin Tamsel: hello all",
+    "[11/14/26, 9:02:00 AM] You: hello",
+    "[11/14/26, 9:03:00 AM] - Velko Darsun left",
+]
+
+
+def android_lines(who, n):
+    return ["11/14/26, 09:%02d - %s: line %d" % (i, who, i) for i in range(n)]
+
+
+def ios_lines(who, n):
+    return ["[11/14/26, 9:%02d:00 AM] %s: line %d" % (i, who, i) for i in range(n)]
+
+
+def txt(lines):
+    return "\r\n".join(lines) + "\r\n"
+
+
+def count_in(lines):
+    return sum(1 for l in lines if HEADER.match(l))
+
+
+def count_out(md):
+    return len(re.findall(r"(?m)^\*\*.+\*\* \d\d:\d\d$", md)) + len(re.findall(r"(?m)^_\d\d:\d\d \u2013 ", md))
+
+
+class Base(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.out = os.path.join(self.tmp, "out")
+        self.src = os.path.join(self.tmp, "in")
+        os.makedirs(self.src)
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def zip_bytes(self, entries):
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+            for name, data in entries.items():
+                z.writestr(name, data)
+        return buf.getvalue()
+
+    def make(self, name, entries):
+        path = os.path.join(self.src, name)
+        with open(path, "wb") as f:
+            f.write(self.zip_bytes(entries))
+        return path
+
+    def run_main(self, path, anonymize=False):
+        """-> (exit code, stderr, {chat folder: Markdown})"""
+        o, e = io.StringIO(), io.StringIO()
+        extra = ["--review-dir", os.path.join(self.tmp, "review")] if anonymize else ["--no-anonymize"]
+        with redirect_stdout(o), redirect_stderr(e):
+            code = wa2md.main([path, "--out", self.out, "--lang", "en", "--packs", "en", *extra])
+        mds = {}
+        if os.path.isdir(self.out):
+            for d in os.listdir(self.out):
+                with open(os.path.join(self.out, d, d + ".md"), encoding="utf-8") as f:
+                    mds[d] = f.read()
+        return code, e.getvalue(), mds
+
+    def one(self, path, anonymize=False):
+        code, err, mds = self.run_main(path, anonymize)
+        self.assertEqual((code, len(mds)), (0, 1), err)
+        return mds.popitem()
+
+
+class Readable(Base):
+    """Layouts that are read with every message, or refused with an error."""
+
+    def test_web_zip_every_message(self):
+        _, md = self.one(self.make("Velko Darsun.zip", {"chat.txt": txt(WEB), "chat.md": MD_TWIN}))
+        self.assertEqual(count_out(md), count_in(WEB))
+        self.assertIn("Yes, I will call  \na second line", md)
+        for kept in ("<document omitted> quote.pdf", "[Forwarded] <video omitted>", "<album message>"):
+            self.assertIn(kept, md)
+
+    def test_web_zip_underscore_name(self):
+        _, md = self.one(self.make("Velko Darsun.zip", {"_chat.txt": txt(WEB), "chat.md": MD_TWIN}))
+        self.assertEqual(count_out(md), count_in(WEB))
+
+    def test_web_group_zip_every_message(self):
+        _, md = self.one(self.make("Trip.zip", {"chat.txt": txt(WEB_GROUP), "chat.md": MD_TWIN}))
+        self.assertEqual(count_out(md), count_in(WEB_GROUP))
+
+    def test_web_zip_masks_sender_and_number(self):
+        _, md = self.one(self.make("Velko Darsun.zip", {"chat.txt": txt(WEB), "chat.md": MD_TWIN}), anonymize=True)
+        self.assertEqual(count_out(md), count_in(WEB))
+        for hidden in ("Velko", "Darsun", "0500 000 11 22"):
+            self.assertNotIn(hidden, md)
+
+    def test_android_zip_with_media(self):
+        lines = android_lines("Orvan Keld", 3) + ["11/14/26, 09:10 - Orvan Keld: IMG-20261114-WA0001.jpg (file attached)",
+                                                  "11/14/26, 09:11 - Orvan Keld: <Media omitted>"]
+        name, md = self.one(self.make("WhatsApp Chat with Orvan Keld.zip",
+                                      {"WhatsApp Chat with Orvan Keld.txt": txt(lines), "IMG-20261114-WA0001.jpg": "x"}))
+        self.assertEqual((name, count_out(md)), ("Orvan Keld", count_in(lines)))
+        self.assertIn("![](media/IMG-20261114-WA0001.jpg)", md)
+
+    def test_ios_zip_with_media(self):
+        photo = "00000002-PHOTO-2026-11-14-09-10-00.jpg"
+        lines = ios_lines("Orvan Keld", 3) + ["[11/14/26, 9:10:00 AM] Orvan Keld: " + LRM + "<attached: %s>" % photo,
+                                              "[11/14/26, 9:11:00 AM] Orvan Keld: " + LRM + "image omitted"]
+        name, md = self.one(self.make("WhatsApp Chat - Orvan Keld.zip", {"_chat.txt": txt(lines), photo: "x"}))
+        self.assertEqual((name, count_out(md)), ("Orvan Keld", count_in(lines)))
+        self.assertIn("![](media/%s)" % photo, md)
+
+    def test_chat_in_subfolder(self):
+        lines = ios_lines("Orvan Keld", 4)
+        _, md = self.one(self.make("Sub.zip", {"WhatsApp Chat - Orvan Keld/_chat.txt": txt(lines),
+                                               "__MACOSX/WhatsApp Chat - Orvan Keld/._chat.txt": "junk"}))
+        self.assertEqual(count_out(md), count_in(lines))
+
+    def test_nested_zip_as_attachment(self):
+        lines = android_lines("Orvan Keld", 3)
+        inner = self.zip_bytes({"chat.txt": txt(ios_lines("Brin Tamsel", 2))})
+        _, md = self.one(self.make("WhatsApp Chat with Orvan Keld.zip",
+                                   {"WhatsApp Chat with Orvan Keld.txt": txt(lines), "Brin Tamsel.zip": inner}))
+        self.assertEqual(count_out(md), count_in(lines))
+
+    def refused(self, path, words):
+        code, err, mds = self.run_main(path)
+        self.assertNotEqual(code, 0)
+        self.assertEqual(mds, {})
+        self.assertIn(words, err)
+
+    def test_only_nested_zips_is_an_error(self):
+        inner = self.zip_bytes({"chat.txt": txt(ios_lines("Orvan Keld", 2))})
+        self.refused(self.make("outer.zip", {"Orvan Keld.zip": inner}), "no chat (.txt) file found")
+
+    def test_markdown_only_is_an_error(self):
+        self.refused(self.make("Velko Darsun.zip", {"chat.md": MD_TWIN}), "no chat (.txt) file found")
+
+    def test_unknown_line_format_is_an_error(self):
+        lines = ["2026-11-14 09:00 | Orvan Keld | hi", "2026-11-14 09:01 | You | ho"]
+        self.refused(self.make("Orvan Keld.zip", {"chat.txt": txt(lines)}), "Format not recognized")
+
+
+class Faults(Base):
+    """Present faults (issue #16). Each one passes on a wrong or silently shortened chat today."""
+
+    def web(self, name, lines):
+        return self.make(name, {"chat.txt": txt(lines), "chat.md": MD_TWIN})
+
+    @unittest.expectedFailure
+    def test_web_chat_is_named_after_the_zip(self):
+        """process() takes the chat name from the txt stem unless it is `_chat`: every Web export is named "chat"."""
+        name, _ = self.one(self.web("Velko Darsun.zip", WEB))
+        self.assertEqual(name, "Velko Darsun")
+
+    @unittest.expectedFailure
+    def test_two_web_zips_in_a_folder_both_survive(self):
+        """Both are written to out/chat/chat.md (--no-anonymize): one chat overwrites the other without a word."""
+        self.web("Orvan Keld.zip", ios_lines("Orvan Keld", 5))
+        self.web("Brin Tamsel.zip", ios_lines("Brin Tamsel", 2))
+        _, _, mds = self.run_main(self.src)
+        self.assertEqual(sum(count_out(md) for md in mds.values()), 7)
+
+    @unittest.expectedFailure
+    def test_web_contact_name_is_masked_when_the_contact_never_wrote(self):
+        """The name of the zip is not the chat name, so the contact stays readable in the anonymized text."""
+        lines = ["[11/14/26, 9:00:00 AM] You: Dear friend, call Orvan Keld tomorrow"]
+        _, md = self.one(self.web("Orvan Keld.zip", lines), anonymize=True)
+        self.assertNotIn("Keld", md)
+
+    @unittest.expectedFailure
+    def test_web_system_row_with_a_colon_is_not_a_sender(self):
+        """parse() splits "- Velko Darsun created group 'Trip: Part 2'" at ": " into a sender and a text."""
+        _, md = self.one(self.web("Trip.zip", WEB_GROUP))
+        self.assertIn("- Participants: Brin Tamsel, You\n", md)
+
+    @unittest.expectedFailure
+    def test_web_system_row_has_no_leading_dash(self):
+        """The "- " that marks a system row in a Web export stays in the system line."""
+        _, md = self.one(self.web("Velko Darsun.zip", WEB))
+        self.assertIn("_09:02 \u2013 Messages and calls", md)
+
+    @unittest.expectedFailure
+    def test_web_own_name_does_not_mask_the_word_you(self):
+        """The sender "You" is learned as a person: every "you" in the text becomes "Person N"."""
+        _, md = self.one(self.web("Velko Darsun.zip", WEB), anonymize=True)
+        self.assertIn("are you there?", md)
+
+    def all_or_error(self, path, total):
+        code, err, mds = self.run_main(path)
+        out = sum(count_out(md) for md in mds.values())
+        self.assertTrue(out == total or (code != 0 and err), "%d of %d messages, exit %d, stderr %r" % (out, total, code, err))
+
+    @unittest.expectedFailure
+    def test_two_chats_in_folders_of_one_zip(self):
+        """load_zip() keys files by base name: of two `_chat.txt` the last wins, silently."""
+        self.all_or_error(self.make("two.zip", {"Orvan Keld/_chat.txt": txt(ios_lines("Orvan Keld", 5)),
+                                                "Brin Tamsel/_chat.txt": txt(ios_lines("Brin Tamsel", 2))}), 7)
+
+    @unittest.expectedFailure
+    def test_two_chat_files_side_by_side_in_one_zip(self):
+        """pick_txt() takes the largest txt and drops the other chat, silently (see also issue #25)."""
+        self.all_or_error(self.make("two.zip", {"WhatsApp Chat with Orvan Keld.txt": txt(android_lines("Orvan Keld", 5)),
+                                                "WhatsApp Chat with Brin Tamsel.txt": txt(android_lines("Brin Tamsel", 2))}), 7)
+
+
+if __name__ == "__main__":
+    unittest.main()
