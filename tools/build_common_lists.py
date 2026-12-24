@@ -19,7 +19,8 @@ in is taken from them. tools/books_en_more.tsv adds works of 1900-1929, plays, l
 rule written in that file, so that the DOC_SHARE_MIN bound depends less on one kind of book; give both files to
 --books for that corpus. The texts are not in the repository (tens of megabytes). Gutenberg corrects its e-texts and
 Wikidata Lexemes change daily, and no old state of either is served: the inputs of 2026-11-20 cannot be downloaded
-again, and the record in --sums only tells that an input is no longer the one that was used.
+again, and the record in --sums only tells that an input is no longer the one that was used (a download of
+2026-12-24 still gave the same 8119 words from the 54 books).
 
 Everything the lists are built from is CC0, public domain or this repository's own work (MIT):
   * Wikidata Lexemes (CC0 1.0), English lemmas with their lexical category (QUERY_LEXEMES below; CSV columns lem,c).
@@ -114,7 +115,7 @@ FORMS_EN = set((
     "overcame overtaken overtook parlour pretence ran rang repaid rode sank sat seen shone shown shrank shrunk slept "
     "slid slung smouldering sprang sprung spun stood strewn strode strove sung swam swore swung threw told took trod "
     "trodden undergone undertaken undertook vigour went wept withdrew withheld women wore workmen wrote wrung").split())
-REJECT_EN = set("bade bethought bidden et etc forbade hast smote te un".split())
+REJECT_EN = set("bade bethought bidden co et etc forbade hast smote st te un".split())
 
 # Turkish ordinary words that are also tokens of the given-name dictionaries (see the module docstring)
 TR_WORDS = set((
