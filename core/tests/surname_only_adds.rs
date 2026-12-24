@@ -13,7 +13,12 @@ fn call(q: Value) -> Value {
 type Chat = Vec<(String, String)>;
 
 fn mask(chat: &Chat, packs: &[&str]) -> Vec<String> {
-    assert!(call(json!({"op": "config", "lang": "tr", "packs": packs, "pinned": null, "missing": []}))["error"].is_null());
+    mask_in(chat, packs, "tr")
+}
+
+/// `mask` with the labels of `lang`
+fn mask_in(chat: &Chat, packs: &[&str], lang: &str) -> Vec<String> {
+    assert!(call(json!({"op": "config", "lang": lang, "packs": packs, "pinned": null, "missing": []}))["error"].is_null());
     let msgs: Vec<Value> = chat.iter().map(|(s, t)| json!({"s": s, "p": [["text", t]]})).collect();
     let r = call(json!({"op": "mask_chat", "chat": "Deneme Grubu", "msgs": msgs, "chat_no": 1, "code": null, "extra": null,
                         "group": true, "no_media": true}));
@@ -23,12 +28,18 @@ fn mask(chat: &Chat, packs: &[&str]) -> Vec<String> {
 
 /// The whole reply of a round of the web page over the same messages, one row each.
 fn reply(chat: &Chat, packs: &[&str]) -> Value {
+    reply_in(chat, None, packs, "tr")
+}
+
+/// `reply` with the labels of `lang`; `quote`: the last message quotes this text (a part above its own text).
+fn reply_in(chat: &Chat, quote: Option<&str>, packs: &[&str], lang: &str) -> Value {
     let rows: Vec<Value> = chat.iter().enumerate().map(|(i, (s, t))| {
+        let q = if i + 1 == chat.len() { quote } else { None };
         json!({"id": format!("3EB0{i:012}"), "system": null, "out": false, "stamp": format!("[10:{i:02}, 20.12.2026] {s}: "),
-               "meta": format!("10:{i:02}"), "author": s, "text": t, "quote": null, "deleted": false, "forwarded": false,
+               "meta": format!("10:{i:02}"), "author": s, "text": t, "quote": q, "deleted": false, "forwarded": false,
                "media": [], "divider": null})
     }).collect();
-    call(json!({"op": "tab_round", "rows": rows, "chat": "Deneme Grubu", "today": "2026-12-21", "lang": "tr", "packs": packs,
+    call(json!({"op": "tab_round", "rows": rows, "chat": "Deneme Grubu", "today": "2026-12-21", "lang": lang, "packs": packs,
                 "opts": {}, "select": {}}))
 }
 
@@ -78,7 +89,8 @@ fn read(s: &str) -> (Vec<String>, Vec<u64>) {
         if w.is_empty() {
             continue;
         }
-        if w == "Kişi" && matches!(c.get(i), Some(' ' | '-')) {
+        let person = w == "Kişi" || w == "Person";
+        if person && matches!(c.get(i), Some(' ' | '-')) {
             let d = c[i + 1..].iter().take_while(|x| x.is_ascii_digit() || **x == '?').count();
             if d > 0 && !c.get(i + 1 + d).map_or(false, |x| tok(*x)) {
                 numbers.extend(c[i + 1..i + 1 + d].iter().collect::<String>().parse::<u64>().ok());
@@ -87,7 +99,7 @@ fn read(s: &str) -> (Vec<String>, Vec<u64>) {
             }
         }
         // `Kişi [no]`: the leak check took the number of the label with the number behind it; the word of a label shows nothing
-        if w == "Kişi" && c.get(i) == Some(&' ') && c.get(i + 1) == Some(&'[') {
+        if person && c.get(i) == Some(&' ') && c.get(i + 1) == Some(&'[') {
             continue;
         }
         if !label {
@@ -651,4 +663,290 @@ fn web_rounds_show_nothing_new() {
               ({compared} texts compared), {released} shown only with the rule, {refused} refused with it, {} wrong", wrong.len());
     assert!(wrong.is_empty(), "{}:\n{}", wrong.len(), wrong[..wrong.len().min(40)].join("\n"));
     assert!(same >= 400 && both_out >= 100, "{same} rounds without a surname form, {both_out} shown with and without the rule");
+}
+
+// ---------------------------------------------------------------- issue #65: digits glued to a surname form
+// The rule took the whole word with the digits glued to it (`zorvanoğulları12` -> `Kişi 3`). When those digits were the head
+// of a digit run that the leak check of the web round clears without the rule, the rest of the run was too short to be a
+// run and stayed readable (`zorvanoğulları12 34567` -> `Kişi 3 34567`). The rule now leaves a surname form with a digit in
+// its word alone: such a text is the text without the rule.
+
+/// Surname forms of the rule: the family form alone and with a suffix, a surname after a first name, with a suffix
+const FORM65: [&str; 4] = ["zorvanoğulları", "Zorvanoğullarına", "Selin yılmaz", "Selin demiroğluna"];
+/// What stands between the form and the digits glued to it: nothing, `_`, a zero-width space
+const GLUE65: [&str; 3] = ["", "_", "\u{200b}"];
+/// The digits glued to the form (one, two, seven, six) and the digits that follow them: seven digits or more in all
+const DIGITS65: [(&str, &str); 4] = [("1", "234567"), ("12", "34567"), ("5077009", "12"), ("507700", "900-123")];
+/// Where the digits that follow stand: after a blank, after a hyphen, on the next line, or the form is in the quote above
+const PLACE65: [&str; 4] = ["blank", "hyphen", "line", "quote"];
+const PACKS65: [&[&str]; 3] = [&["tr"], &["tr", "en"], &["en"]];
+
+/// One case of the class: (the chat for the web round, the quote of its last message, the chat for the phone export)
+fn case65(form: &str, glue: &str, digits: (&str, &str), place: &str) -> (Chat, Option<String>, Chat) {
+    let head = format!("{form}{glue}{}", digits.0);
+    let said = |t: String| -> Chat {
+        [("Naime Xandor", "selam".to_string()), ("Pelin Sönmez", "selam".to_string()), ("Pelin Sönmez", t)]
+            .into_iter().map(|(s, t)| (s.to_string(), t)).collect()
+    };
+    match place {
+        "blank" => (said(format!("{head} {}", digits.1)), None, said(format!("{head} {}", digits.1))),
+        "hyphen" => (said(format!("{head}-{}", digits.1)), None, said(format!("{head}-{}", digits.1))),
+        "line" => (said(format!("{head}\n{}", digits.1)), None, said(format!("{head}\n{}", digits.1))),
+        _ => (said(digits.1.to_string()), Some(head.clone()), said(format!("{head}\n{}", digits.1))),
+    }
+}
+
+/// The four results of a case: the phone export and the reply of the web round, without the rule and with it
+fn four65(case: &(Chat, Option<String>, Chat), packs: &[&str], lang: &str) -> (Vec<String>, Value, Vec<String>, Value) {
+    off(true);
+    let (m0, r0) = (mask_in(&case.2, packs, lang), reply_in(&case.0, case.1.as_deref(), packs, lang));
+    off(false);
+    let (m1, r1) = (mask_in(&case.2, packs, lang), reply_in(&case.0, case.1.as_deref(), packs, lang));
+    assert!(r0["error"].is_null() && r1["error"].is_null(), "{case:?}: {r0} {r1}");
+    (m0, r0, m1, r1)
+}
+
+/// The lines of the issue and their class, as a round of the web page and as the phone export, with the Turkish pack, with
+/// both packs and with the English one, labels in Turkish and in English: no word and no digit is readable with the rule
+/// that is masked without it, and a round that goes out without the rule goes out with it.
+#[test]
+fn no_digit_behind_digits_glued_to_a_surname_is_readable() {
+    wa2md_core::suffix::off_for_test(true);
+    let (mut cases, mut out, mut cleared, mut only_off, mut wrong) = (0, 0, 0, 0, Vec::new());
+    for form in FORM65 {
+        for glue in GLUE65 {
+            for digits in DIGITS65 {
+                for place in PLACE65 {
+                    let case = case65(form, glue, digits, place);
+                    for (n, packs) in PACKS65.iter().enumerate() {
+                        for lang in ["tr", "en"] {
+                            let (m0, r0, m1, r1) = four65(&case, packs, lang);
+                            let what = format!("{form:?} {glue:?} {digits:?} {place}, packs {packs:?}, labels {lang}");
+                            cases += 1;
+                            for (with, without) in m1.iter().zip(&m0) {
+                                if worse(with, without) {
+                                    wrong.push(format!("mask_chat, {what}\n    without {without:?}\n    with    {with:?}"));
+                                }
+                            }
+                            match (texts(&r1), texts(&r0)) {
+                                (Some(a), Some(b)) => {
+                                    out += 1;
+                                    // the digits behind the glued ones are cleared without the rule: the case can show the defect
+                                    cleared += (n < 2 && !b.iter().any(|t| t.contains(digits.1))) as usize;
+                                    for (with, without) in a.iter().zip(&b) {
+                                        if worse(with, without) {
+                                            wrong.push(format!("tab_round, {what}\n    without {without:?}\n    with    {with:?}"));
+                                        }
+                                    }
+                                }
+                                (None, Some(b)) => {
+                                    only_off += 1;
+                                    wrong.push(format!("tab_round, {what}: refused only with the rule\n    without {b:?}"));
+                                }
+                                _ => {}
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    println!("surname rule, glued digits: {cases} cases, {out} web rounds shown with and without the rule ({cleared} of them with \
+              the digits behind the glued ones cleared without the rule), {only_off} refused only with the rule, {} show more \
+              with the rule", wrong.len());
+    assert!(wrong.is_empty(), "{} of {cases}:\n{}", wrong.len(), wrong[..wrong.len().min(40)].join("\n"));
+    assert!(cases == 1152 && cleared >= 100, "{cases} cases, {out} rounds shown, {cleared} with the digits cleared without the rule");
+}
+
+/// The line of the issue, as it reads without the rule and with it
+#[test]
+fn the_line_of_issue_65() {
+    wa2md_core::suffix::off_for_test(true);
+    for packs in [&["tr"][..], &["tr", "en"][..]] {
+        let case = case65("zorvanoğulları", "", ("12", "34567"), "blank");
+        let (_, r0, _, r1) = four65(&case, packs, "tr");
+        let (without, with) = (texts(&r0).expect("the round goes out without the rule"), texts(&r1).expect("the round goes out with the rule"));
+        assert_eq!(without[2], "zorvanoğulları[no]", "without the rule, packs {packs:?}");
+        assert!(!with[2].contains("34567"), "packs {packs:?}: 34567 is readable in {:?} (without the rule {:?})", with[2], without[2]);
+    }
+}
+
+/// The miss that closes issue #65: a surname form with a digit in its word is left to the engine as it is without the rule,
+/// so both hosts give exactly the output without the rule (the surname stays readable there, as before issue #58). The
+/// same forms with a blank before the digits are masked by the rule as before.
+#[test]
+fn a_surname_form_with_glued_digits_is_left_as_without_the_rule() {
+    wa2md_core::suffix::off_for_test(true);
+    let (mut cases, mut wrong) = (0, Vec::new());
+    for form in FORM65 {
+        for glue in GLUE65 {
+            for digits in DIGITS65 {
+                for place in PLACE65 {
+                    let case = case65(form, glue, digits, place);
+                    for packs in PACKS65 {
+                        for lang in ["tr", "en"] {
+                            let (m0, r0, m1, r1) = four65(&case, packs, lang);
+                            cases += 1;
+                            if m1 != m0 {
+                                wrong.push(format!("mask_chat, {case:?}, packs {packs:?}, labels {lang}\n    without {m0:?}\n    with    {m1:?}"));
+                            }
+                            if r1 != r0 {
+                                wrong.push(format!("tab_round, {case:?}, packs {packs:?}, labels {lang}\n    without {:?}\n    with    {:?}",
+                                                   texts(&r0), texts(&r1)));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    println!("surname rule, glued digits: {cases} cases, {} differ from the output without the rule", wrong.len());
+    assert!(wrong.is_empty(), "{} of {cases}:\n{}", wrong.len(), wrong[..wrong.len().min(40)].join("\n"));
+    // the rule itself is as it was: a blank before the digits, or glued text without a digit
+    for (text, stem) in [("zorvanoğulları 12 34567", "zorvanoğulları"), ("Selin yılmaz 12 34567", "yılmaz"), ("Selin yılmaz_velmor geldi", "yılmaz"),
+                         ("Selin demiroğluna 12", "demiroğlu")] {
+        let c: Chat = [("Naime Xandor", "selam"), ("Pelin Sönmez", "selam"), ("Pelin Sönmez", text)].iter()
+            .map(|(s, t)| (s.to_string(), t.to_string())).collect();
+        for packs in [&["tr"][..], &["tr", "en"][..]] {
+            for lang in ["tr", "en"] {
+                off(true);
+                let m0 = mask_in(&c, packs, lang);
+                off(false);
+                let m1 = mask_in(&c, packs, lang);
+                assert!(m0[2].contains(stem) && !m1[2].contains(stem), "{text:?}, packs {packs:?}, labels {lang}: {m1:?}, without the rule {m0:?}");
+            }
+        }
+    }
+}
+
+/// What the generated chats of issue #65 put into the slots `{F}` first name, `{l}` surname, `{K}` surname with a suffix that
+/// needs no apostrophe, `{G}` family form, `{J}` glued text of GLUED, `{D}` digits glued to the form, `{N}` a number
+const SUFFIX65: [&str; 6] = ["", "", "na", "nun", "yla", "ndan"];
+const DIGIT65: [&str; 12] = ["1", "12", "34", "1985", "507700", "5077009", "_1", "_12", "_5077009", "\u{200b}1", "\u{200b}12", "\u{200b}507700"];
+const NUMBER65: [&str; 10] = ["34567", "234567", "12", "900-123", "0532 000 00 00", "12345678", "123 45 67", "5", "900 123 45", "(34567)"];
+/// (the line, does a form of it stand without a digit in its word: only there the rule can act, does it hold a form at all)
+const LINE65: &[(&str, bool, bool)] = &[
+    // digits glued to the form, and more digits behind them: after a blank, a hyphen, on the next line
+    ("{G}{D} {N}", false, true), ("{F} {l}{D} {N}", false, true), ("{F} {K}{D} {N}", false, true), ("{G}{D}\n{N}", false, true),
+    ("{F} {l}{D}\n{N}", false, true), ("{G}{D}-{N}", false, true), ("{F} {l}{D}-{N}", false, true), ("{G}{D}", false, true),
+    ("{F} {l}{D} geldi", false, true), ("bugün {G}{D} {N} 0532 000 00 00", false, true), ("{N} {G}{D} {N}", false, true),
+    ("{F}\u{a0}{l}{D} {N}", false, true), ("{G}{D} {N}\n{N}", false, true), ("{F} {l}{D} {N} {F} {K}{D} {N}", false, true),
+    ("{G}{D} / {N}", false, true), ("{F} {l}{D}\n\n{N}", false, true), ("{G}{D} ({N})", false, true),
+    // the same beside a form that the rule takes, and forms without digits
+    ("{G}{D} {N} {F} {l}", true, true), ("{F} {l} {G}{D} {N}", true, true), ("{F} {l}{D} {N}\n{G}", true, true),
+    ("{F} {l} {l}{D} {N}", true, true), ("{F} {l} {N}", true, true), ("{G} {N}", true, true), ("{F} {K} {N}", true, true),
+    ("{G}\n{N}", true, true), ("{F} {l}{J} {N}", true, true), ("{G}{J} {N}", true, true), ("{F} {l} aradı", true, true),
+    ("bugün {G} geldi", true, true), ("{G} biri", true, true), ("Kişi 2 {l}{D} {N}", true, true), ("Kişi 2 {G}{D} {N}", true, true),
+    // no form at all
+    ("{N}", false, false), ("{F} {N}", false, false), ("{F} geldi {N}", false, false), ("selam", false, false),
+    ("tamam{D} {N}", false, false), ("{F}{D} {N}", false, false), ("{N}\n{N}", false, false),
+];
+
+fn fill65(line: &str, below: &mut impl FnMut(usize) -> usize) -> String {
+    let mut out = String::new();
+    let mut rest = line;
+    while let Some(at) = rest.find('{') {
+        out += &rest[..at];
+        let slot = &rest[at + 1..at + 2];
+        match slot {
+            "F" => out += FIRST[below(FIRST.len())],
+            "l" => out += LAST[below(LAST.len())],
+            "K" => {
+                out += LAST[below(LAST.len())];
+                out += SUFFIX65[below(SUFFIX65.len())];
+            }
+            "G" => out += FAMILY[below(FAMILY.len())],
+            "J" => out += GLUED[below(GLUED.len())],
+            "D" => out += DIGIT65[below(DIGIT65.len())],
+            _ => out += NUMBER65[below(NUMBER65.len())],
+        }
+        rest = &rest[at + 3..];
+    }
+    out + rest
+}
+
+/// Generated chats with digits glued to the surname forms and digit runs behind them (issue #65), masked without the rule
+/// and with it, as the phone export and as a round of the web page; packs tr, tr+en and en, labels in Turkish and English.
+/// - No word and no digit that is masked without the rule is readable with it (`worse`), in either host.
+/// - A round that goes out without the rule goes out with it.
+/// - A round that goes out only with the rule shows nothing of the raw rows (`readable`).
+/// - A chat in which the rule cannot act (no surname form, a digit in the word of every form, or the English pack alone)
+///   gives the same phone export and the same reply of the web round, byte for byte.
+#[test]
+fn glued_digits_in_generated_chats() {
+    wa2md_core::suffix::off_for_test(true);
+    let mut seed = std::env::var("SURNAME_SEED").ok().and_then(|x| x.parse().ok()).unwrap_or(65u64);
+    let mut below = |n: usize| {
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        ((seed.wrapping_mul(0x2545_F491_4F6C_DD1D) >> 33) % n as u64) as usize
+    };
+    let quiet: Vec<(&str, bool, bool)> = LINE65.iter().filter(|x| !x.1).copied().collect();
+    let (mut chats, mut same, mut both_out, mut released, mut refused, mut only_off, mut compared, mut more) = (0, 0, 0, 0, 0, 0, 0, 0);
+    let mut wrong: Vec<String> = Vec::new();
+    for n in 0..1800 {
+        // every third chat has no form that the rule can take
+        let picked: Vec<(String, String, bool)> = (0..3 + below(4)).map(|_| {
+            let (line, acts, _) = if n % 3 != 0 { LINE65[below(LINE65.len())] } else { quiet[below(quiet.len())] };
+            (SENDER3[below(SENDER3.len())].to_string(), fill65(line, &mut below), acts)
+        }).collect();
+        let packs: &[&str] = [&["tr"][..], &["tr", "en"][..], &["en"][..]][(n / 3) % 3];
+        let lang = if (n / 9) % 2 == 0 { "tr" } else { "en" };
+        let acts = picked.iter().any(|x| x.2) && packs[0] == "tr";
+        let c: Chat = picked.into_iter().map(|x| (x.0, x.1)).collect();
+        off(true);
+        let (m0, r0) = (mask_in(&c, packs, lang), reply_in(&c, None, packs, lang));
+        off(false);
+        let (m1, r1) = (mask_in(&c, packs, lang), reply_in(&c, None, packs, lang));
+        assert!(r0["error"].is_null() && r1["error"].is_null(), "{c:?}: {r0} {r1}");
+        chats += 1;
+        let what = format!("packs {packs:?}, labels {lang}, {c:?}");
+        if !acts {
+            same += 1;
+            if m1 != m0 {
+                wrong.push(format!("mask_chat differs where the rule cannot act, {what}\n    without {m0:?}\n    with    {m1:?}"));
+            }
+            if r1 != r0 {
+                wrong.push(format!("tab_round differs where the rule cannot act, {what}\n    without {:?}\n    with    {:?}", texts(&r0), texts(&r1)));
+            }
+            continue;
+        }
+        for (with, without) in m1.iter().zip(&m0) {
+            compared += 1;
+            more += (read(with).0.len() < read(without).0.len()) as usize;
+            if worse(with, without) {
+                wrong.push(format!("mask_chat, {what}\n    without {without:?}\n    with    {with:?}"));
+            }
+        }
+        match (texts(&r1), texts(&r0)) {
+            (Some(a), Some(b)) => {
+                both_out += 1;
+                assert_eq!(a.len(), b.len(), "{c:?}");
+                for (with, without) in a.iter().zip(&b) {
+                    compared += 1;
+                    if worse(with, without) {
+                        wrong.push(format!("tab_round, {what}\n    without {without:?}\n    with    {with:?}"));
+                    }
+                }
+            }
+            (Some(a), None) => {
+                released += 1;
+                let shown = readable(&c, &a);
+                if !shown.is_empty() {
+                    wrong.push(format!("a round that is refused without the rule shows {shown:?}, {what}\n    with    {a:?}"));
+                }
+            }
+            (None, Some(b)) => {
+                only_off += 1;
+                wrong.push(format!("a round is refused only with the rule, {what}\n    without {b:?}"));
+            }
+            (None, None) => refused += 1,
+        }
+    }
+    println!("surname rule, glued digits generated: {chats} chats and {chats} web rounds; {same} where the rule cannot act (export and \
+              reply equal), {both_out} rounds shown with and without the rule, {released} shown only with the rule, {refused} refused \
+              both ways, {only_off} refused only with the rule, {compared} texts compared, {more} with more masked, {} wrong", wrong.len());
+    assert!(wrong.is_empty(), "{}:\n{}", wrong.len(), wrong[..wrong.len().min(40)].join("\n"));
+    assert!(chats == 1800 && same >= 600 && both_out >= 40 && more >= 50,"{chats} chats, {same} equal, {both_out} shown both ways, {more} with more masked");
 }
