@@ -189,6 +189,16 @@ MSG = {
                               "tr": "--chat-file ile verilen dosya bu girdide yok."},
     "other_format": {"en": "{n} line(s) in the other export format are part of the message they were pasted into.",
                      "tr": "öteki dışa aktarım biçimindeki {n} satır, içine yapıştırıldığı mesajın parçası sayıldı."},
+    "day_month": {"en": "day/month", "tr": "gün/ay"},
+    "month_day": {"en": "month/day", "tr": "ay/gün"},
+    "dates_conflict": {"en": "the dates disagree: {dmy} date(s) only work as day/month, {mdy} only as month/day; read "
+                             "as {order}.",
+                       "tr": "tarihler çelişiyor: {dmy} tarih yalnız gün/ay, {mdy} tarih yalnız ay/gün olabilir; {order} "
+                             "olarak okundu."},
+    "dates_by_time": {"en": "the numbers in the dates do not settle day and month; read as {order} from the time order "
+                            "of the messages.",
+                      "tr": "tarihlerdeki sayılar gün ile ayı ayırt ettirmiyor; mesajların zaman sırasından {order} "
+                            "olarak okundu."},
     "txt_size": {"en": "{lines} message lines, {kb} KB", "tr": "{lines} mesaj satırı, {kb} KB"},
     "several_chats": {"en": "{n} chat files in the input. Read: {read}. Skipped: {skipped}. To read another one: "
                             "--chat-file NAME.",
@@ -993,17 +1003,38 @@ def parse(text, notes=None):
             unparsed.append(line)
             ahead.extend(names)
     notes["ios"] = fmt is IOS_RE
-    resolve_dates(msgs)
+    resolve_dates(msgs, notes)
     return msgs, unparsed
 
 
-def detect_mdy(raws):
-    """raws: [(a, b, y, H, M, S, ampm)] -> True ise tarih AA/GG, degilse GG/AA."""
-    if any(r[0] > 12 for r in raws):
-        return False
-    if any(r[1] > 12 for r in raws):
-        return True
-    return any(r[6] for r in raws)
+def _steps_back(raws, mdy):
+    """How often the dates read in this order go back in time (an export is written in time order)."""
+    n, prev = 0, None
+    for raw in raws:
+        d = to_datetime(raw, mdy)
+        if d is None:
+            continue
+        n += prev is not None and d < prev
+        prev = d
+    return n
+
+
+def detect_mdy(raws, notes=None):
+    """raws: [(a, b, y, H, M, S, ampm)] -> True ise tarih AA/GG, degilse GG/AA.
+    A number above 12 can only be the day: the dates are counted on both sides and the larger count wins. A tie (also
+    none at all): the order in which the dates go back in time less often; still a tie: AM/PM means month/day."""
+    day_first = sum(1 for r in raws if r[0] > 12 >= r[1])
+    month_first = sum(1 for r in raws if r[1] > 12 >= r[0])
+    by_time = False
+    if day_first != month_first:
+        mdy = month_first > day_first
+    else:
+        back = [_steps_back(raws, False), _steps_back(raws, True)]
+        by_time = back[0] != back[1]
+        mdy = back[1] < back[0] if by_time else any(r[6] for r in raws)
+    if notes is not None:
+        notes.update(day_first=day_first, month_first=month_first, mdy=mdy, by_time=by_time)
+    return mdy
 
 
 def to_datetime(raw, mdy):
@@ -1021,8 +1052,8 @@ def to_datetime(raw, mdy):
         return None
 
 
-def resolve_dates(msgs):
-    mdy = detect_mdy([m["raw"] for m in msgs])
+def resolve_dates(msgs, notes=None):
+    mdy = detect_mdy([m["raw"] for m in msgs], notes)
     for m in msgs:
         m["dt"] = to_datetime(m["raw"], mdy)
     msgs[:] = [m for m in msgs if m["dt"] is not None]
@@ -1328,6 +1359,11 @@ def report_input(export, notes, who, red):
                 warn("txt_" + key, n=len(rest[key]), names=names(rest[key]))
     if notes["other_format"]:
         warn("other_format", n=notes["other_format"])
+    order = t("month_day" if notes["mdy"] else "day_month")
+    if notes["day_first"] and notes["month_first"]:
+        warn("dates_conflict", dmy=notes["day_first"], mdy=notes["month_first"], order=order)
+    if notes["by_time"]:
+        warn("dates_by_time", order=order)
 
 
 def process(export, out_dir, args, chat_no=1, ref=None):
