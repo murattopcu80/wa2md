@@ -1183,29 +1183,38 @@ def is_web_export(own, twin):
     return bool(own) and (row(own[0]) or (twin and any(map(row, own))))
 
 
-def web_row_names(chat, line):
+# The words of WhatsApp's own English system rows. Every other word of such a row can be a name (web_row_names).
+WEB_ROW_WORDS = frozenset(
+    "a about account add added admin admins all allow allowed an and and/or anyone approval approve are as be blocked "
+    "business by call calls can change changed changes chat code community contact created deleted description "
+    "disappearing encrypted end-to-end for from group group's has have icon in info invite invited is it join joined learn "
+    "left link longer made make member members message messages missed more name new no not now number of off old on only "
+    "out phone photo picture pinned removed request requested reset secured security send settings started subject tap "
+    "that the their them these they this to turned unblocked updated using via video view voice was were who will with you "
+    "you're your".split())
+
+
+def web_row_names(line):
     """System row of a Web export with ": " in it, e.g. "X created group 'Trip: Part 2'". The phone rules take what
     stands before the colon for a sender and mask all of it; as a system row only the people the engine finds in it are
-    masked. -> what else there may be a name, for the anonymizer: a quoted title, words with a capital letter next to
-    each other, and the whole when that and the engine find nothing."""
-    head = line.split(": ", 1)[0]
+    masked. -> what else there may be a name, for the anonymizer: next to each other, the words in any spelling that
+    are none of WhatsApp's own. A number of one to three digits is none."""
+    head = line.split(": ", 1)[0].rstrip(":")
     if head == line or len(head) > 60:
         return []
-    people = [who for who, _ in system_people(line)]
-    rest = re.sub("^" + WEB_OWNER + r"\b", " ", head)
-    known = people or rest != head
-    for who in people:
-        rest = rest.replace(who, " | ")
-    rest, _, title = re.sub("(?:^|(?<=\\s))['\"\u2018\u201c\u00ab]", "\0", rest, count=1).partition("\0")
-    names, run = [title.strip()], []
-    for word in [*rest.split(), "|"]:
-        if word[0].isupper():
-            run.append(re.sub("['\u2019]\\w*$", "", word))
-        elif run:
+    names, run = [who for who, _ in system_people(line)], []
+    for word in [*head.split(), ""]:
+        opens, bare, closes = re.match(r"(\W*)(.*?)(['\u2019]s|\W*)$", word).groups()
+        name = bare and not {bare.lower(), word.lower()} & WEB_ROW_WORDS and not re.fullmatch(r"\d{1,3}", bare)
+        if run and (opens or not name):         # a quote or bracket opens something new
             names.append(" ".join(run))
             run = []
-    names = [x for x in names if len(x) > 1 and x.casefold() != chat.casefold()]
-    return names or ([] if known or title else [head])
+        if name:
+            run.append(bare)
+            if closes:                          # and one closes it; so does "'s"
+                names.append(" ".join(run))
+                run = []
+    return names
 
 
 def web_twin(export):
@@ -1750,7 +1759,7 @@ def read_messages(export, chat, who, args):
     marked = iter(mark_system_lines(name or chat, own, group))
     msgs = [m if "tail" in m else next(marked) for m in msgs]
     if notes["web"] and red:
-        named.extend(x for m in own if m["sender"] is None for x in web_row_names(chat, m["lines"][0]))
+        named.extend(x for m in own if m["sender"] is None for x in web_row_names(m["lines"][0]))
         msgs = [dict(m, sender=OWNER_MASKED) if m["sender"] == WEB_OWNER and "tail" not in m else m for m in msgs]
     return msgs, group, named, name
 
