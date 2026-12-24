@@ -588,7 +588,7 @@ class MaskedRound(unittest.TestCase):
         after rows of 13.11 with theirs were seen above them."""
         def go(page):
             page.evaluate("() => { window.fakeLateDay = {at: 20, until: 40}; }")
-            return self.round(page, boundary=ALL_NEW, no_media=True)
+            return self.round(page, boundary=ALL_NEW)
         p = self.flow(go, rows={20: {"kind": "photo"}, 21: {"kind": "photo"}})
         self.assertEqual((p["state"], p["n_new"]), ("new", 40))
         self.assertEqual([m["dt"][:10] for m in p["chat"]["msgs"][18:23]], ["2026-11-13"] * 2 + ["2026-11-14"] * 3)
