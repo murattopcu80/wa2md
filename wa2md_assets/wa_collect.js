@@ -380,7 +380,7 @@
     if (at(0, "\x1f\x8b\x08")) return "gz";
     if (at(0, "OggS")) return "ogg";
     if (at(4, "ftyp")) return at(8, "M4A ") || at(8, "M4B ") ? "m4a" : ["hei", "hev", "mif1", "msf1", "avi"].some((b) => at(8, b)) ? "heic" : "mp4";
-    if (at(4, "moov") || at(4, "mdat") || at(4, "wide")) return "mp4";      // old QuickTime
+    if (u[0] === 0 && (at(4, "moov") || at(4, "mdat") || at(4, "wide"))) return "mp4";      // old QuickTime
     if (at(0, "\x1a\x45\xdf\xa3")) return "webm";
     if (at(0, "RIFF")) return at(8, "WEBP") ? "webp" : at(8, "WAVE") ? "wav" : at(8, "AVI ") ? "avi" : "";
     if (at(0, "\xff\xd8\xff")) return "jpeg";
@@ -679,24 +679,27 @@
     if (!await wait(3000, menuOpen)) { state.att.lateMenu = true; return null; }
     const dl = await wait(600, () => qa(document, "menu_item").find((li) => DOWNLOAD_ITEM_RE.test(words(li))));
     if (!dl) { escape(); return { skip: "not_on_server" }; } // the menu is there and offers no download
-    const mine = D.run, type = typeShown(item);
+    const mine = D.run, type = typeShown(item), taken = [];
     let misfit = false;
     const came = new Promise((res) => {
       mine.waiting = {
         want: (name) => !(named(item) && name && !names(item.label, name)) && !(D.owed.length && (!name || D.owed.some((o) => named(o) && names(o.label, name)))),
         // Read at once: the page revokes the address. A file of another kind (one the user downloads by hand, issue #39) is
-        // dropped and the wait goes on; it ends as soon as a file fits, before that one is read to its end.
+        // dropped and the wait goes on; it ends as soon as a file fits, before that one is read to its end. A document that
+        // comes under its own name is the awaited one, whatever it holds: files with a wrong extension are common.
         take: (name, url) => {
           let p = null;
           const end = () => res({ name, p });
-          p = fetchBlob(url, false, (mime, head) => fitsKind(item.kind, type, mime, head) && (end(), true));
+          p = fetchBlob(url, false, (mime, head) => ((named(item) && name) || fitsKind(item.kind, type, mime, head)) && (end(), true));
+          taken.push({ name, p });
           p.then((r) => { if (r && r.misfit) misfit = true; else end(); });
         },
       };
     });
     click(dl);                                                         // once: a second click would bring a second file
-    const got = await Promise.race([came, sleep(state.att.waitMs).then(() => null)]);
+    let got = await Promise.race([came, sleep(state.att.waitMs).then(() => null)]);
     mine.waiting = null;
+    for (const x of got ? [] : taken) if (!((await x.p) || {}).misfit) { got = x; break; }     // it came in time and was still being read
     item.why = got ? "not_read" : misfit ? "wrong_kind" : "never_came";
     if (got) {
       const r = await got.p;
