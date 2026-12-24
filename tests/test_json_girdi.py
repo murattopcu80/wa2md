@@ -5,9 +5,11 @@ import json
 import os
 import re
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
+import zipfile
 from contextlib import redirect_stderr, redirect_stdout
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -144,12 +146,6 @@ class Messages(Base):
         result, _ = self.convert({ONE: chat(None, [msg(0, "hi")])})
         self.assertEqual(result.chats[0].name, "+905000001122")
 
-    def test_two_chats_of_one_name_get_two_folders(self):
-        _, done = self.convert({ONE: chat("Velko Darsun", [msg(0, "a"), msg(1, "b")]),
-                                "905000003344@s.whatsapp.net": chat("Velko Darsun", [msg(2, "c")])})
-        self.assertEqual(sorted(d for d, _, _ in done), ["Velko Darsun", "Velko Darsun (2)"])
-        self.assertEqual(sum(self.count_out(md) for _, md, _ in done), 3)
-
     def test_time_is_the_exporters_wall_clock(self):
         """09:00 UTC written as 02:30 is UTC-6:30; 09:01 UTC written as 22:01 is UTC+13; the date follows."""
         _, md = self.only({ONE: chat("A", [msg(0, "west", time="02:30")])})
@@ -248,6 +244,128 @@ class Unknown(Base):
             wa2md_json.read_json(path)
         self.assertEqual(cm.exception.code, "bad_json")
         self.assertNotIn("Velko", str(cm.exception))
+
+
+class CommandLine(Base):
+    """`wa2md <input>` with the JSON as a file, in a folder, in a zip."""
+    PHOTO = "WhatsApp/Media/Images/IMG-20261114-WA0001.jpg"
+
+    def write(self, rel, data):
+        self.put(rel, json.dumps(data).encode("utf-8"))
+        return os.path.join(self.export, *rel.split("/"))
+
+    def zipped(self, entries):
+        path = os.path.join(self.tmp, "in.zip")
+        with zipfile.ZipFile(path, "w") as z:
+            for name, data in entries.items():
+                z.writestr(name, data if isinstance(data, str) else json.dumps(data))
+        return path
+
+    def run_main(self, path, *argv, anonymize=False):
+        """-> (exit code, stdout, stderr, {folder: Markdown})"""
+        shutil.rmtree(self.out, ignore_errors=True)
+        o, e = io.StringIO(), io.StringIO()
+        extra = ["--review-dir", os.path.join(self.tmp, "review")] if anonymize else ["--no-anonymize"]
+        with redirect_stdout(o), redirect_stderr(e):
+            code = wa2md.main([path, "--out", self.out, "--lang", "en", *extra, *argv])
+        mds = {}
+        for d in os.listdir(self.out) if os.path.isdir(self.out) else []:
+            with open(os.path.join(self.out, d, d + ".md"), encoding="utf-8") as f:
+                mds[d] = f.read()
+        return code, o.getvalue(), e.getvalue(), mds
+
+    def counts(self, mds):
+        return {d: self.count_out(md) for d, md in mds.items()}
+
+    def test_file_folder_and_zip_give_the_same(self):
+        self.put(self.PHOTO, b"photo")
+        self.put("WhatsApp/Media/Documents/WhatsApp Chat with Brin Tamsel.txt", b"11/14/26, 09:00 - Brin Tamsel: hi\n")
+        path = self.write("result.json", group_chat())
+        first = self.run_main(path)
+        self.assertEqual((first[0], self.counts(first[3])), (0, {"Harbour crew": 13}), first[2])
+        self.assertIn("1 chat(s), 13 messages; 1 chat(s) without messages skipped", first[1])
+        packed = self.zipped({"result/result.json": group_chat(), "result/" + self.PHOTO: "photo",
+                              "result/WhatsApp/Media/Documents/a.txt": "11/14/26, 09:00 - Brin Tamsel: hi\n"})
+        for source in (self.export, packed):
+            with self.subTest(source=os.path.basename(source)):
+                code, _, err, mds = self.run_main(source)
+                self.assertEqual((code, mds), (0, first[3]), err)
+                with open(os.path.join(self.out, "Harbour crew", "media", "IMG-20261114-WA0001.jpg"), "rb") as f:
+                    self.assertEqual(f.read(), b"photo")
+
+    def test_anonymized_run_shows_no_name_anywhere(self):
+        self.put(self.PHOTO)
+        path = self.write("Velko Darsun.json", group_chat())
+        for argv in ((), ("--name", "Pier"), ("--from", "2026-11-14")):
+            with self.subTest(argv=argv):
+                code, out, err, mds = self.run_main(path, *argv, anonymize=True)
+                self.assertEqual((code, list(self.counts(mds).values())), (0, [13]), err)
+                self.assert_private_gone(out + err + "".join(mds.values()))
+
+    def test_sender_outside_the_dates_and_the_chat_name_stay_masked(self):
+        old = msg(0, "hi", sender="Orvan Keld")
+        old["timestamp"] -= 5 * 86400
+        path = self.write("result.json", {GROUP: chat("Crew", [old, msg(1, "Orvan Keld left", sender="Velko Darsun")]),
+                                          ONE: chat("Brin Tamsel", [msg(1, "I am Brin", from_me=True)])})
+        code, _, err, mds = self.run_main(path, "--from", "2026-11-14", "--name", "Pier", anonymize=True)
+        self.assertEqual((code, self.counts(mds)), (0, {"Pier": 1, "Pier (2)": 1}), err)
+        self.assert_private_gone("".join(mds.values()))
+
+    def test_one_file_per_chat_and_two_chats_of_one_name(self):
+        self.write("a.json", {ONE: chat("Velko Darsun", [msg(0, "a"), msg(1, "b")])})
+        self.write("b.json", {"905000003344@s.whatsapp.net": chat("Velko Darsun", [msg(2, "c")])})
+        self.write("package.json", {"name": "x", "version": "1"})
+        code, _, err, mds = self.run_main(self.export)
+        self.assertEqual((code, self.counts(mds)), (0, {"Velko Darsun": 2, "Velko Darsun (2)": 1}), err)
+        code, _, err, mds = self.run_main(self.export, "--only", "brin")
+        self.assertEqual((code, mds), (1, {}))
+
+    def test_unsupported_messages_are_reported(self):
+        path = self.write("result.json", {ONE: chat("A", [msg(0, None, message_type=99), msg(1, "x", Velko="Darsun")])})
+        _, _, err, _ = self.run_main(path, anonymize=True)
+        self.assertIn('1 message(s) of kinds that are not read stand in the output as "unsupported message" (type 99: 1)', err)
+        self.assertIn("1 detail(s) of messages in fields this version does not know were left out.", err)
+        self.assert_private_gone(err)
+
+    def test_other_json_has_a_clear_error(self):
+        for data, words in (({"Velko": 1}, "not the JSON of WhatsApp-Chat-Exporter"),
+                            ({"name": "Velko", "type": "personal_chat", "id": 1, "messages": []}, "--telegram"),
+                            ({ONE: chat("Velko", [])}, "no chat in it has a message")):
+            for anonymize in (True, False):
+                code, _, err, mds = self.run_main(self.write("x.json", data), anonymize=anonymize)
+                self.assertEqual((code, mds), (1, {}))
+                self.assertIn(words, err)
+                self.assertNotIn("Velko", err)
+        self.put("x.json", b'{"Velko": ')
+        self.assertIn("not valid JSON", self.run_main(os.path.join(self.export, "x.json"))[2])
+
+    def test_phone_export_with_such_a_json_stays_a_phone_export(self):
+        entries = {"WhatsApp Chat with Orvan Keld.txt": "11/14/26, 09:00 - Orvan Keld: result.json (file attached)\n",
+                   "result.json": group_chat()}
+        code, _, err, mds = self.run_main(self.zipped(entries))
+        self.assertEqual((code, self.counts(mds)), (0, {"Orvan Keld": 1}))
+        self.assertIn("1 JSON file(s) of WhatsApp-Chat-Exporter beside the chat were not read", err)
+        for name, data in entries.items():
+            self.put(name, (data if isinstance(data, str) else json.dumps(data)).encode("utf-8"))
+        code, _, err, mds = self.run_main(self.export)
+        self.assertEqual((code, self.counts(mds)), (0, {"Orvan Keld": 1}))
+        self.assertIn("1 JSON file(s)", err)
+
+    def test_unreadable_json_does_not_stop_the_chat(self):
+        path = self.zipped({"_chat.txt": "[11/14/26, 9:00:00 AM] Orvan Keld: hi\n", "a.json": "UNIQUE-CONTENT"})
+        with open(path, "rb") as f:
+            data = f.read()
+        with open(path, "wb") as f:
+            f.write(data.replace(b"UNIQUE-CONTENT", b"BROKEN-CONTENT", 1))       # the checksum does not fit any more
+        code, _, err, mds = self.run_main(path)
+        self.assertEqual((code, self.counts(mds)), (0, {"in": 1}), err)
+
+    def test_as_a_script_in_isolated_mode(self):
+        path = self.write("result.json", {ONE: chat("Velko Darsun", [msg(0, "a")])})
+        r = subprocess.run([sys.executable, "-I", os.path.join(os.path.dirname(HERE), "wa2md.py"), path, "--out", self.out,
+                            "--no-anonymize"], capture_output=True, timeout=120)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertTrue(os.path.isfile(os.path.join(self.out, "Velko Darsun", "Velko Darsun.md")))
 
 
 if __name__ == "__main__":

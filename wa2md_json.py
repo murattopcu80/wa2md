@@ -24,6 +24,7 @@ import datetime as dt
 import html
 import json
 import os
+import posixpath
 import re
 from dataclasses import dataclass, field
 
@@ -72,26 +73,50 @@ class Result:
     unknown: dict = field(default_factory=collections.Counter)         # kind -> messages shown as "unsupported"
     unread_fields: dict = field(default_factory=collections.Counter)   # message field this reader does not know -> count
     media_outside: int = 0                              # media paths that leave the export folder (not read)
+    messages: int = 0
     no_time: int = 0                                    # messages without a usable `time`: shown in UTC
+
+
+class _Folder:
+    """The export folder on disk that media paths point into."""
+
+    def __init__(self, root):
+        self.root = os.path.realpath(root)
+
+    def find(self, base, rel):
+        """-> (path, is it inside the export folder, (size, opener) or None)"""
+        try:
+            path = os.path.realpath(os.path.join(self.root, base, rel))
+            inside = os.path.commonpath([self.root, path]) == self.root
+        except ValueError:          # another drive, a NUL byte
+            return rel, False, None
+        there = inside and os.path.isfile(path)
+        return path, inside, (os.path.getsize(path), (lambda: open(path, "rb"))) if there else None
+
+
+class _Zipped:
+    """The same in a zip. files: {path in the zip: (size, opener)}; folder: where the JSON lies in it."""
+
+    def __init__(self, files, folder):
+        self.files, self.folder = files, folder
+
+    def find(self, base, rel):
+        path = posixpath.normpath(posixpath.join(self.folder, base.replace("\\", "/"), rel))
+        return path, not path.startswith(("../", "/")) and path != "..", self.files.get(wa2md.nfc(path))
 
 
 class _Media:
     """The media files of one chat, only from inside the export folder, under unique base names."""
 
     def __init__(self, root, base, result):
-        self.root = os.path.realpath(root)
+        self.root = root
         if base.startswith("file://"):
             base = re.sub(r"^/(?=[A-Za-z]:)", "", base[len("file://"):])
         self.base, self.result, self.files, self.names = base, result, {}, {}
 
     def add(self, rel):
         """-> the name the writer finds the file by (also when it is not there: then nothing is found by it)."""
-        rel = rel.replace("\\", "/")
-        try:
-            path = os.path.realpath(os.path.join(self.root, self.base, rel))
-            inside = os.path.commonpath([self.root, path]) == self.root
-        except ValueError:          # another drive, a NUL byte
-            path, inside = rel, False
+        path, inside, there = self.root.find(self.base, rel.replace("\\", "/"))
         if not inside:
             self.result.media_outside += 1
         name = self.names.get(path)
@@ -103,8 +128,8 @@ class _Media:
                 n += 1
                 name = "%s-%d%s" % (stem, n, ext)
             self.names[path] = name
-            if inside and os.path.isfile(path):
-                self.files[name] = (os.path.getsize(path), (lambda p=path: open(p, "rb")))
+            if there:
+                self.files[name] = there
         return name
 
 
@@ -270,18 +295,32 @@ def _worth_masking(name):
     return (len(name) >= 3 and any(c.isalpha() for c in name)) or sum(c.isdigit() for c in name) >= 7
 
 
-def read_json(path, anonymize=True, media_root=None):
-    """-> Result. anonymize: must be what write_chat is called with. media_root: the folder media paths may point
-    into (default: the folder of the JSON file). Raises JsonInputError, OSError."""
+STRING = r'"(?:[^"\\]|\\.)*"'
+HEAD = re.compile(r'\s*\{\s*%s\s*:\s*\{\s*"name"\s*:\s*(?:null|%s)\s*,\s*"type"\s*:' % (STRING, STRING))
+
+
+def is_export(opener):
+    """Does this file begin like the exporter's JSON ({chat id: {"name": ..., "type": ...)? It picks the JSON to read
+    out of a folder or zip; read_json checks the whole file."""
     try:
-        with open(path, encoding="utf-8-sig") as f:
-            data = json.load(f)
+        with opener() as f:
+            return HEAD.match(f.read(65536).decode("utf-8-sig", errors="replace")) is not None
+    except Exception:  # noqa: BLE001 - unreadable, damaged or encrypted: an attachment must not stop the chat
+        return False
+
+
+def read_json(path, anonymize=True, zipped=None):
+    """-> Result. anonymize: must be what write_chat is called with. Media paths may only point into the folder of the
+    JSON file. zipped: {path: (size, opener)} of the zip that `path` lies in. Raises JsonInputError, OSError."""
+    try:
+        with (zipped[path][1]() if zipped else open(path, "rb")) as f:
+            data = json.loads(f.read().decode("utf-8-sig"))
     except (ValueError, RecursionError):
         raise JsonInputError("bad_json") from None
     _check(data)
-    root = media_root or os.path.dirname(os.path.abspath(path))
+    root = _Zipped(zipped, posixpath.dirname(path)) if zipped else _Folder(os.path.dirname(os.path.abspath(path)))
     known = _known_names(data)
-    result, folders = Result(), set()
+    result = Result()
     for jid, chat in data.items():
         if not chat["messages"]:
             result.skipped_empty += 1
@@ -291,11 +330,6 @@ def read_json(path, anonymize=True, media_root=None):
         people.update(k for k in known if k.casefold() in text)
         senders = {m["sender"] for m in msgs}
         extra = sorted(p for p in people - senders if _worth_masking(p))
-        if not anonymize:       # the folder is named after the chat: two chats of one name must not share it
-            base, n = name, 1
-            while wa2md.sanitize(name).casefold() in folders:
-                n += 1
-                name = "%s (%d)" % (base, n)
-            folders.add(wa2md.sanitize(name).casefold())
+        result.messages += len(msgs)
         result.chats.append(Chat(name, msgs, export, group, extra))
     return result

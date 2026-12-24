@@ -272,6 +272,15 @@ class Bundles(unittest.TestCase):
         with open(os.path.join(self.out, name, name + ".md"), encoding="utf-8") as f:
             return f.read()
 
+    def test_two_sessions_of_one_name_never_overwrite_each_other(self):
+        """Issue #16: two chats with the same name (or one chat collected twice) in one import."""
+        parts = [self.part(1, final=True, rows=[synth(1, stamp="[14:05, 14.11.2026] Naime: ", text=s)], total=1, session=s)
+                 for s in ("birinci", "ikinci")]
+        res, _, err = self.run_import(*parts)
+        self.assertEqual(res, (2, 0), err)
+        self.assertIn("birinci", self.md())
+        self.assertIn("ikinci", self.md("Naime (2)"))
+
     def test_import_warns_when_the_asked_start_is_not_shown(self):
         """Issue #46: the bundle says why the scrolling ended; its rows say how far it came."""
         rows = [synth(i, stamp="[14:0%d, 14.11.2026] Naime: " % i, text="Merhaba") for i in range(1, 6)]
