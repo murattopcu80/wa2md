@@ -398,6 +398,16 @@ class Review(Base):
                 _, md = self.one(self.web("Trip.zip", lines), anonymize=True)
                 self.assertIn("I can come and it will rain", md)
 
+    def test_text_of_a_web_system_row_counts_for_the_language(self):
+        """The language packs follow the texts. The phone rules read what stands behind the colon as one; without it
+        the Turkish pack was missing and a Turkish name in the only message stayed readable."""
+        lines = ["[11/14/26, 9:00:00 AM] - Messages and calls are end-to-end encrypted.",
+                 "[11/14/26, 9:01:00 AM] - You blocked al: \u0130pekx Y\u0131ld\u0131r\u0131mx", "[11/14/26, 9:02:00 AM] You: Can Yurt?"]
+        code, err, mds = self.run_main(self.web("Trip.zip", lines), True, "--packs", "auto")
+        self.assertEqual((code, len(mds)), (0, 1), err)
+        md = mds.popitem()[1]
+        self.assertNotRegex(md, "Can|Yurt")
+
     def test_words_of_a_web_system_row_stay_readable(self):
         """What the row itself says is no name."""
         lines = [*WEB_GROUP, '[11/14/26, 9:10:00 AM] - You added qorvex to the group "Trip: Part 2"',

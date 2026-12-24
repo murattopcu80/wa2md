@@ -1903,6 +1903,9 @@ def read_messages(export, chat, who, args, real):
     if notes["web"] and red:
         named.extend(x for m in own if m["sender"] is None for x in web_row_names(m["lines"][0]))
         msgs = [dict(m, sender=OWNER_MASKED) if m["sender"] == WEB_OWNER and "tail" not in m else m for m in msgs]
+        for m in msgs:                  # behind the colon of a system row can stand the only text in a language: it
+            if m["sender"] is None and "tail" not in m and ": " in m["lines"][0]:       # counts for the packs (process)
+                m["said"] = m["lines"][0].partition(": ")[2]
     if notes["other_format"] and not any(m["sender"] and "tail" not in m for m in msgs):    # only a stray line was read
         print(f"{t('err')} [{who}]: " + t("no_sender"), file=sys.stderr)
         return None
@@ -1947,11 +1950,21 @@ def process(export, out_dir, args, chat_no=1, ref=None, taken=None):
         print(f"{t('warn')} [{who}]: " + t("empty_range"), file=sys.stderr)
         return False
     extra = (getattr(args, "extra_names", None) or []) + list(dict.fromkeys(named))
-    write_chat(chat, msgs, export, out_dir, anonim=getattr(args, "anonim", True), chat_no=chat_no,
-               label=args.name, no_media=getattr(args, "no_media", False),
-               copy_docs=getattr(args, "copy_docs", False), extra_names=extra or None,
-               group=group, review_dir=getattr(args, "review_dir", None), no_dict=getattr(args, "no_dict", False),
-               group_name=name, taken=taken)
+    said = [dict(m, sender="-", lines=[m["said"]]) for m in msgs if "said" in m]
+    packs = _PACKS[0]
+    if said and current_packs() == "auto" and not _PINNED[0]:
+        select_packs(msgs + said)
+        codes = _P.code.split("+")
+        _PACKS[0] = _norm_packs(",".join(codes))        # for this chat; the engine would choose again without `said`
+        print(t("packs_auto", codes=", ".join(codes), n=len(codes), total=len(wa2md_lang.PACKS)))
+    try:
+        write_chat(chat, msgs, export, out_dir, anonim=getattr(args, "anonim", True), chat_no=chat_no,
+                   label=args.name, no_media=getattr(args, "no_media", False),
+                   copy_docs=getattr(args, "copy_docs", False), extra_names=extra or None,
+                   group=group, review_dir=getattr(args, "review_dir", None), no_dict=getattr(args, "no_dict", False),
+                   group_name=name, taken=taken)
+    finally:
+        _PACKS[0] = packs
     days = [m["dt"].date().isoformat() for m in msgs]
     print(t("summary_days", first=min(days), last=max(days)))
     return True
