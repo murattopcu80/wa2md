@@ -11,8 +11,11 @@ fn call(q: Value) -> Value {
 
 /// A group chat of two senders (labels 1 and 2) and then these texts, masked
 fn chat(packs: &[&str], texts: &[&str]) -> Vec<String> {
+    chat_of(packs, ["Harriet Plimm", "Zorbek Tuvaq"], texts)
+}
+
+fn chat_of(packs: &[&str], who: [&str; 2], texts: &[&str]) -> Vec<String> {
     assert!(call(json!({"op": "config", "lang": "en", "packs": packs, "pinned": null, "missing": []}))["error"].is_null());
-    let who = ["Harriet Plimm", "Zorbek Tuvaq"];
     let msgs: Vec<Value> = who.iter().map(|s| (*s, "hello there")).chain(texts.iter().enumerate().map(|(i, t)| (who[i % 2], *t)))
         .map(|(s, t)| json!({"s": s, "p": [["text", t]]})).collect();
     let r = call(json!({"op": "mask_chat", "chat": "Freight Desk", "msgs": msgs, "chat_no": 1, "code": null, "extra": null,
@@ -159,59 +162,153 @@ fn a_name_left_of_a_trade_name_stays_masked_in_a_chat_of_both_languages() {
     ]);
 }
 
-/// The words of a masked text that can be read, with their number: all but the labels
-fn readable(s: &str) -> std::collections::BTreeMap<String, usize> {
+/// The words of a masked text that can be read, with their number: all but the labels. Letters glued to a label are the
+/// Turkish ending of the masked word ('Person 3nin', 'Person 3'ün') and no word, unless one of `names` (lower case) is in them.
+fn readable(s: &str, names: &[String]) -> std::collections::BTreeMap<String, usize> {
+    let c: Vec<char> = s.replace("[company]", " ").chars().collect();
+    let person: Vec<char> = "Person ".chars().collect();
     let mut words = std::collections::BTreeMap::new();
-    for w in s.replace("[company]", " ").split(|c: char| !c.is_alphabetic()).filter(|w| !w.is_empty() && *w != "Person") {
-        *words.entry(w.to_string()).or_insert(0) += 1;
+    let mut i = 0;
+    while i < c.len() {
+        let run = |from: usize| from + c[from..].iter().take_while(|x| x.is_alphabetic()).count();
+        if c[i..].starts_with(&person) && c.get(i + person.len()).map_or(false, |x| x.is_ascii_digit()) {
+            i += person.len();
+            i += c[i..].iter().take_while(|x| x.is_ascii_digit()).count();
+            let from = i + c.get(i).map_or(false, |x| *x == '\'' || *x == '’') as usize;
+            let end = run(from);
+            let glued = c[from..end].iter().collect::<String>().to_lowercase();
+            if !names.iter().any(|n| glued.contains(n.as_str())) {
+                i = end;
+            }
+        } else if c[i].is_alphabetic() {
+            let end = run(i);
+            *words.entry(c[i..end].iter().collect::<String>()).or_insert(0) += 1;
+            i = end;
+        } else {
+            i += 1;
+        }
     }
     words
 }
 
 /// The rules of issue #5 only add masks: no word that is masked without them is readable with them, neither in the message
-/// nor in a later one that names the same people. Generated chats, each masked twice.
+/// nor in a later one that names the same people in another form. Generated chats, each masked twice.
 #[test]
 fn no_word_that_was_masked_is_readable_with_the_english_rules() {
     // listed names, names that are words too, a word of no list; capitalised and in lower case
-    let names = ["Emily", "Deniz", "Kowalczyk", "Mark", "Umut", "Zorvan"];
+    let names = ["Emily", "Deniz", "Kowalczyk", "Mark", "Umut", "Zorvan", "Kelly", "Burns", "Harrison", "Murphy"];
+    // given names that are surnames too (adlar/en-given.txt and adlar/en-surnames.txt): the initial rule met them (review 2)
+    let both = ["Kelly", "Burns", "Harrison", "Murphy", "Morgan", "Taylor", "Jordan", "Riley", "Parker", "Carter", "Logan", "Scott"];
     let companies = ["Quillfield Ltd", "Quillfield Haulage Ltd", "green valley Foods Ltd", "the Blue Fern Trading Co. Ltd",
-                     "Dortel Nakliyat Ltd Şti", "Ordway Freight", "big Ordway Freight", "Quillfield"];
-    let mut lines: Vec<(String, String)> = Vec::new();
+                     "Dortel Nakliyat Ltd Şti", "Ordway Freight", "big Ordway Freight", "Quillfield", "Quillfield Lojistik A.Ş.",
+                     "Quillfield Inc", "Quillfield Haulage LLC", "Quillfield GmbH"];
+    let plain = ["Harriet Plimm", "Zorbek Tuvaq"];
+    // (participants, first message, second message)
+    let mut lines: Vec<([String; 2], String, String)> = Vec::new();
+    let senders = |who: [&str; 2]| [who[0].to_string(), who[1].to_string()];
     for name in names {
         for n in [name.to_string(), name.to_lowercase()] {
             for c in companies {
                 for one in [format!("ask {n} about {c}"), format!("{n} works for {c}"), format!("J. {n} called {c}"),
                             format!("j. {n} called {c}"), format!("tell {n} to call {c}"), format!("Ben said {n} is at {c}")] {
-                    lines.push((one, format!("later {n} called and then {name} and Ben left")));
+                    lines.push((senders(plain), one, format!("later {n} called and then {name} and Ben left")));
                 }
                 for m in ["Chris", "umut", "Zelvo"] {
-                    lines.push((format!("{n} and {m} work for {c}"), format!("later {n} called and then {m} left with {name}")));
+                    lines.push((senders(plain), format!("{n} and {m} work for {c}"), format!("later {n} called and then {m} left with {name}")));
                 }
             }
         }
     }
+    // every rule's message, then the same name in another form: glued Turkish endings, a first name before the surname in
+    // lower case, the name again with a title; also in a chat with a participant of that name
+    let all: Vec<&str> = both.iter().chain(["Emily", "Deniz", "Kowalczyk", "Mark", "Umut", "Zorvan"].iter()).copied().collect();
+    for name in &all {
+        let n = name.to_lowercase();
+        let first = [
+            format!("i saw j. {name} yesterday"), format!("J. {name} signed the form"), format!("i spoke with j. {name} about it"),
+            format!("ask for {name} at the gate"), format!("tell {name} to wait"), format!("a message from {name} came"),
+            format!("{name} and Chris both said yes"), format!("Pat and {name} both said yes"), format!("{name} said he would be late"),
+            format!("Ben said {name} is late"), format!("{name} works for Quillfield Haulage Ltd"),
+            format!("J. {name} of Quillfield GmbH called"),
+        ];
+        let second = [
+            format!("{n}nin aracı geldi"), format!("{n}a söyle"), format!("{n}'ü gördüm"), format!("umut {n} geldi"),
+            format!("Emily {n} called again"), format!("later {n} called and then {name} and Ben left"),
+            format!("{name}'s van is at Quillfield Inc"), format!("j. {name} and {name} Bey geldi"),
+        ];
+        let (given, family) = (format!("{name} Plimm"), format!("Odrin {name}"));
+        for who in [plain, [given.as_str(), "Zorbek Tuvaq"], ["Harriet Plimm", family.as_str()]] {
+            for one in &first {
+                for two in &second {
+                    lines.push((senders(who), one.clone(), two.clone()));
+                }
+            }
+        }
+    }
+    // the pairs of review round 2
+    for (one, two) in LEARNED {
+        lines.push((senders(plain), one.to_string(), two.to_string()));
+    }
+    let lower: Vec<String> = all.iter().chain(["Chris", "Zelvo", "Pat", "Ben", "Quillfield", "Ordway", "Dortel", "Odrin", "Plimm"].iter())
+        .map(|x| x.to_lowercase()).collect();
     let (mut chats, mut differ, mut wrong) = (0usize, 0usize, Vec::new());
     for packs in [EN, MIXED] {
-        for (one, two) in &lines {
+        for (who, one, two) in &lines {
             let run = |off: bool| {
                 wa2md_core::engine::patterns::english_names_off_for_test(off);
-                chat(packs, &[one, two])
+                chat_of(packs, [who[0].as_str(), who[1].as_str()], &[one, two])
             };
             let (without, with) = (run(true), run(false));
             chats += 1;
             differ += (without != with) as usize;
             for (was, now) in without.iter().zip(&with) {
-                let had = readable(was);
-                let opened: Vec<String> = readable(now).into_iter().filter(|(w, n)| *n > had.get(w).copied().unwrap_or(0)).map(|x| x.0).collect();
+                let had = readable(was, &lower);
+                let opened: Vec<String> = readable(now, &lower).into_iter().filter(|(w, n)| *n > had.get(w).copied().unwrap_or(0)).map(|x| x.0).collect();
                 if !opened.is_empty() {
-                    wrong.push(format!("{packs:?} {one:?} / {two:?}\n    without {was:?}\n    with    {now:?}\n    opened  {opened:?}"));
+                    wrong.push(format!("{packs:?} {who:?} {one:?} / {two:?}\n    without {was:?}\n    with    {now:?}\n    opened  {opened:?}"));
                 }
             }
         }
     }
     println!("English rules off and on: {chats} chats compared, {differ} differ, {} open a masked word", wrong.len());
-    assert!(chats >= 1700 && differ >= 500, "the comparison says nothing: {chats} chats, {differ} differ");
+    assert!(chats >= 14000 && differ >= 500, "the comparison says nothing: {chats} chats, {differ} differ");
     assert!(wrong.is_empty(), "{} texts open a masked word:\n{}", wrong.len(), wrong[..wrong.len().min(40)].join("\n"));
+}
+
+/// Review round 2 of issue #5: a listed name after an initial, and then the name in a form that only a learned name masks
+const LEARNED: [(&str, &str); 6] = [
+    ("i saw j. Kelly yesterday", "kellynin aracı geldi"),
+    ("i spoke with j. Harrison about it", "harrisona söyle"),
+    ("i saw j. Burns yesterday", "umut burns geldi"),
+    ("i saw J. Kelly yesterday", "kellynin aracı geldi"),
+    ("i spoke with J. Murphy about it", "murphynin aracı geldi"),
+    ("i saw J. Burns yesterday", "umut burns geldi"),
+];
+
+/// The initial rule took a listed name for itself ('j. kelly'), so the engine no longer learned 'kelly' and the later forms
+/// stayed readable. The later message is masked exactly as without the rules, and the initial is masked with the name.
+#[test]
+fn a_listed_name_after_an_initial_is_learned_as_without_the_rules() {
+    let mut wrong = Vec::new();
+    for packs in [EN, MIXED] {
+        for (one, two) in LEARNED {
+            let run = |off: bool| {
+                wa2md_core::engine::patterns::english_names_off_for_test(off);
+                chat(packs, &[one, two])
+            };
+            let (without, with) = (run(true), run(false));
+            let name = one.split(". ").nth(1).and_then(|x| x.split(' ').next()).unwrap();
+            if with[1] != without[1] || with[0].contains(name) || with[0].to_lowercase().contains("j. ") {
+                wrong.push(format!("{packs:?} {one:?} / {two:?}\n    without {without:?}\n    with    {with:?}"));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{} of {}:\n{}", wrong.len(), 2 * LEARNED.len(), wrong.join("\n"));
+    wa2md_core::engine::patterns::english_names_off_for_test(false);
+    let second = |one: &str, two: &str| chat(MIXED, &[one, two]).remove(1);
+    assert_eq!(second("i saw j. Kelly yesterday", "kellynin aracı geldi"), "Person 3'ün aracı geldi");
+    assert_eq!(second("i spoke with j. Harrison about it", "harrisona söyle"), "Person 3'e söyle");
+    assert_eq!(second("i saw j. Burns yesterday", "umut burns geldi"), "Person 4 burns geldi");
 }
 
 #[test]
