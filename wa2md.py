@@ -1803,9 +1803,13 @@ def report_input(export, notes, who, red, found):
         warn(t("lines_before", n=notes["before"]))
 
 
-def read_messages(export, chat, who, args):
+COPY_MARK = re.compile(r"\s*\(\d+\)$")      # "WhatsApp Chat with X (1).zip": the second download of a file
+
+
+def read_messages(export, chat, who, args, real):
     """The chat file of a phone or Web export -> (msgs, group, names to mask besides the senders, the group's name when
-    the lines say another one than `chat`), or None when it holds no message (reported)."""
+    the lines say another one than `chat`), or None when it holds no message (reported). real: the chat name of the
+    export, which --name (`chat`) hides from the engine."""
     red = redact_console(args)
     notes = {}
     msgs, unparsed = parse(decode(export.txt_bytes), notes, web_twin(export))
@@ -1831,6 +1835,9 @@ def read_messages(export, chat, who, args):
         for m, x in zip(msgs, mark_system_lines(name or chat, msgs, True)):     # people of its event lines stay masked
             if m["sender"] and x["sender"] is None:
                 named.extend(who for who, _ in system_people(" ".join(m["lines"])))
+    other = COPY_MARK.sub("", real)     # in a chat of two the other person, who may never have written
+    if other != chat and not (group if real == chat else is_group(own, name or real)):
+        named.append(other)
     marked = iter(mark_system_lines(name or chat, own, group))
     msgs = [m if "tail" in m else next(marked) for m in msgs]
     if notes["web"] and red:
@@ -1843,7 +1850,8 @@ def process(export, out_dir, args, chat_no=1, ref=None, taken=None):
     ref = ref or t("ref_input", n=1)
     given = export.chat         # read from a JSON: the messages and the name are there
     base = export.label if _is_plain_name(export.txt_name) else os.path.splitext(export.txt_name)[0]
-    chat = args.name or (given.name if given else derive_name(base) or derive_name(export.label))
+    real = given.name if given else derive_name(base) or derive_name(export.label)
+    chat = args.name or real
     if args.only:
         needles = [x.strip().lower() for x in args.only.split(",") if x.strip()]
         if not any(n in chat.lower() for n in needles):
@@ -1856,7 +1864,7 @@ def process(export, out_dir, args, chat_no=1, ref=None, taken=None):
         named = given.extra_names + ([name] if name else [])        # --name hides the name of the chat from the engine
         named += [m["sender"] for m in msgs if m["sender"]]         # a sender outside --from/--to stays a known name
     else:
-        read = read_messages(export, chat, who, args)
+        read = read_messages(export, chat, who, args, real)
         if read is None:
             return False
         msgs, group, named, name = read
