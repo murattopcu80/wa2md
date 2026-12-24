@@ -201,11 +201,13 @@ fn a_number_on_the_line_beside_a_location_is_cleared_in_a_tab_round() {
         assert_eq!(out, [label, number]);
         let out = round_parts(lang, "123 45\n12.345678, 65.432109");
         assert_eq!(out, [number, label]);
-        // The check cannot tell the number of a label from a typed one ('Person 5550147'), so it reads both as digits, as it
-        // does without the rule beside coordinates: the label of a person loses its number here.
-        let me = if lang == "tr" { "Kişi" } else { "Person" };
+        // The number of a label that the engine gave in this round is no digit of the chat (issue #62, review round 1:
+        // `engine_number` in src/tab.rs): the label of a person keeps it. A typed one ('Person 5550147') is cleared, see
+        // `a_tab_round_with_a_location_shows_no_digit_it_masked_before`.
+        let me = if lang == "tr" { "Kişi " } else { "Person " };
         let out = round_parts(lang, "Naime Xandor\nhttps://maps.google.com/?q=12.345678,65.432109");
-        assert_eq!(out, [format!("{me} {number}"), label.to_string()]);
+        let n = out[0].strip_prefix(me).unwrap_or("");
+        assert!(!n.is_empty() && n.chars().all(|c| c.is_ascii_digit()) && out[1] == label, "{lang}: {out:?}");
     }
 }
 
@@ -462,9 +464,28 @@ fn the_rule_only_adds_masks_both_packs() {
 
 // ---------------------------------------------------------------- review round 1: the comparison with what a reviewer builds
 /// The pieces of a masked text that can hold data: letters and digits between the masks. The word of a numbered label is
-/// a mask, its number is not: a typed 'Person 5550147' looks like a label and holds a number.
+/// a mask, its number is not: a typed 'Person 5550147' looks like a label and holds a number. The number the engine
+/// gave a label is no data of the chat (issue #62: the round keeps it beside a location, where it cleared it before):
+/// one or two digits behind the label word, which no text of these tests types (their typed numbers have five or more).
 fn readable(out: &str) -> Vec<String> {
-    let mut text = out.to_string();
+    let mut text = String::new();
+    let mut rest = out;
+    while !rest.is_empty() {
+        let word = ["Kişi ", "Person ", "Kişi-", "Person-"].iter().find(|w| rest.starts_with(**w));
+        let digits = word.map_or(0, |w| rest[w.len()..].chars().take_while(|c| c.is_ascii_digit()).count());
+        let step = match word {
+            Some(w) if (1..=2).contains(&digits) => {
+                text.push_str(w);
+                w.len() + digits
+            }
+            _ => {
+                let n = rest.chars().next().map_or(1, |c| c.len_utf8());
+                text.push_str(&rest[..n]);
+                n
+            }
+        };
+        rest = &rest[step..];
+    }
     for mask in MASKS.iter().chain(["Kişi", "Person", "Sohbet", "Chat"].iter()) {
         text = text.replace(*mask, "\u{0}");
     }
