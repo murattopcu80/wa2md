@@ -202,7 +202,8 @@ fn form_fits(word: &str, form: &str) -> bool {
         'y' | 'n' | 'm' => open,
         'd' | 'c' => !hard,
         't' | 'ç' => hard,
-        'l' => true,
+        // `la`, `le` (with) take the buffer y after a vowel; the plural `lar`, `ler` follows both
+        'l' => !open || form.get(2) == Some(&'r'),
         c => vowel(c) && !open,
     };
     let mut last = word.chars().rev().find(|c| vowel(*c)).unwrap_or('e');
@@ -234,11 +235,13 @@ fn a_rewritten_word_is_no_suffix_difference() {
 fn a_form_of_another_number_is_no_suffix_difference() {
     for (was, now) in [("Kişi 6'ye sor", "Kişi 6'ya sor"), ("Kişi 1'ya sor", "Kişi 1'e sor"), ("Kişi 2'a sor", "Kişi 2'ye sor"),
                        ("Kişi 3'dan sor", "Kişi 3'ten sor"), ("Pers 40'e sor", "Pers 40'a sor"), ("Kişi 10'in", "Kişi 10'un"),
-                       ("Kişi ?'ya", "Kişi ?'e"), ("[telefon]'den", "[telefon]'dan")] {
+                       ("Kişi ?'ya", "Kişi ?'e"), ("[telefon]'den", "[telefon]'dan"),
+                       ("Kişi 6'le", "Kişi 6'yla"), ("Kişi 1'la", "Kişi 1'le"), ("Kişi 2'lar", "Kişi 2'ler")] {
         assert!(only_suffixes(was, now), "{was:?} -> {now:?} is a suffix difference");
     }
     for (was, now) in [("Kişi 6'ye sor", "Kişi 6'a sor"), ("Kişi 1'ya sor", "Kişi 1'ye sor"), ("Kişi 3'dan sor", "Kişi 3'den sor"),
-                       ("Pers 40'e sor", "Pers 40'ye sor"), ("Kişi 10'in", "Kişi 10'ün"), ("[telefon]'den", "[telefon]'ten")] {
+                       ("Pers 40'e sor", "Pers 40'ye sor"), ("Kişi 10'in", "Kişi 10'ün"), ("[telefon]'den", "[telefon]'ten"),
+                       ("Kişi 6'le", "Kişi 6'la")] {
         assert!(!only_suffixes(was, now), "{was:?} -> {now:?} passes as a suffix difference");
     }
 }
