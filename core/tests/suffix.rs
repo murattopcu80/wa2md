@@ -322,9 +322,17 @@ fn words_that_only_look_like_de_mi_stay() {
 /// Issue #45: the question word `ne` with whatever is written onto it
 #[test]
 fn the_word_ne_with_its_endings_stays() {
-    stay(&["nede", "nemi", "neydin", "neydiler", "neymişler", "neysek", "neymis", "nemiydi", "NEYDİN"]);
-    // what else begins with `n` is a suffix of a name that ends in a vowel
+    stay(&["neydin", "neydiler", "neymişler", "neysek", "neymis", "NEYDİN"]);
+    // what else begins with `n` is a suffix of a name that ends in a vowel, `'nede` and `'nemi` too: "to your X too", "to
+    // your X?" (review of 2855515: `Plimme'nede` must give `'ede` and `Plimme'nemi` `'emi`, as on main)
     check(&[
+        ("Kişi 1'nede", "Kişi 1'ede"),
+        ("Kişi 6'nede", "Kişi 6'yada"),
+        ("Kişi 1'nemi", "Kişi 1'emi"),
+        ("Kişi 6'nemi", "Kişi 6'yamı"),
+        ("Kişi 1'nedemi", "Kişi 1'edemi"),
+        ("Kişi 1'nemiydi", "Kişi 1'emiydi"),
+        ("Kişi 1'nemidir", "Kişi 1'emidir"),
         ("Kişi 1'nde", "Kişi 1'de"),
         ("Kişi 6'nden", "Kişi 6'dan"),
         ("Kişi 6'ndeki", "Kişi 6'daki"),
