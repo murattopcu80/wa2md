@@ -15,7 +15,7 @@ python wa2md.py <input> [<input>...] --out <folder> [--only "name1,name2"] [--fr
                [--review-dir FOLDER] [--no-dictionary] [--no-anonymize] [--lang en|tr]
 ```
 
-Input: a zip file, an extracted folder, or a folder that contains several zips. Only Python 3 is needed (no extra package).
+Input: a zip file, an extracted folder, or a folder that contains several zips. Python 3 and the `wasmtime` package are needed.
 
 ```
 python wa2md.py "C:\Users\user\Downloads\WhatsApp Chat with Ali Veli.zip" --out C:\Users\user\wa-out

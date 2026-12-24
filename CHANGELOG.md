@@ -6,11 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Changed
+
+- `tools/build_common_lists.py`: the books are list files (`tools/books_en.tsv`, the corpus of the current list; `tools/books_en_more.tsv`, a candidate larger corpus), `--fetch` downloads the inputs and reports changed or new ones (`--record` writes their sha256), redirects off https or the listed hosts and pages that are no e-text are refused, and the same inputs give the same bytes. `--books` replaces `--ids`. The word lists are unchanged ([#13](../../issues/13)).
+
 ### Fixed
 
 - WhatsApp Web: the last messages of a chat without a stamp (pictures and videos without text) could get the day before. A clock that went back now means a new day there, a day heading drawn late replaces the one further up, and messages whose day is not certain are counted (`collect.unsureDays`) and reported ([#55](../../issues/55)).
 - `tab_round`: short numbers that stand alone under each other (three prices on three lines) were read as one long number and replaced by the number label. Such a column now stays readable. A phone, identity or card number split over lines is still masked: a piece with a leading zero or a plus sign, a line with anything else on it, ten digits or more in pieces of different length, a short number in its usual pieces (3-2-2, 3-4, 3-1-3, 3-2-4) anywhere in the column. Cost: a number of seven to nine digits written in other pieces, one bare piece per line (4-4, 3-3-3), and a number of twelve digits or more written in threes only without a plus sign now read as amounts ([#54](../../issues/54)).
 - `tab_round` with `attachments`: a file you downloaded by hand in the same tab while the collector waited for a voice message, a video or a document without a name could be saved in its place. A file whose type does not fit is now refused and the wait goes on (`collect.failed.wrong_kind` when nothing else comes) ([#39](../../issues/39)).
+- Packaging: the links in `README.md` are absolute, so they also work on a PyPI project page, and it no longer says that wa2md needs nothing beyond Python (it needs `wasmtime`). CI builds the sdist and the wheel and checks what is in them ([#19](../../issues/19)).
 - WhatsApp Web collector: very long messages were saved without their end. They are now opened step by step, and those that stay cut are counted (`collect.cutRows`) and reported ([#53](../../issues/53)).
 - WhatsApp Web collector: of a picture that had just arrived, the rough preview was saved and counted as fetched. The collector now takes the picture itself, and one that does not get beyond its preview counts as missing ([#52](../../issues/52)).
 - `tab_round` with `attachments`: files that did not arrive ended the attempts for all kinds of attachments, now only for their own kind; and with `until_iso` files of newer messages, which the round does not return, are no longer fetched.
