@@ -1,0 +1,201 @@
+//! Issue #11: an `--extra-names` entry (request field `extra`) marked `company:` is a business or brand name. It is
+//! masked with the company label where a person entry would be masked, is no person (no number, no people list), and its
+//! sector, legal and everyday words are not masked on their own. All names and numbers are invented.
+
+mod common;
+
+use common::call;
+use serde_json::{json, Value};
+
+const SENDER: &str = "Orhan Plimm";
+const NAME: &str = "company:Mertoğlu Lojistik";
+
+fn config(packs: &[&str], lang: &str) {
+    let r = call(json!({"op": "config", "lang": lang, "packs": packs, "pinned": null, "missing": []}));
+    assert!(r["error"].is_null(), "{r}");
+}
+
+fn chat(senders: &[&str], texts: &[&str], extra: &[&str]) -> Value {
+    let msgs: Vec<Value> = texts.iter().enumerate()
+        .map(|(i, t)| json!({"s": senders[i % senders.len()], "p": [["text", t]]})).collect();
+    call(json!({"op": "mask_chat", "chat": "Deneme Grubu", "msgs": msgs, "chat_no": 1, "code": null, "extra": extra,
+                "group": true, "no_media": true}))
+}
+
+fn texts_of(r: &Value) -> Vec<String> {
+    assert!(r["error"].is_null(), "{r}");
+    r["msgs"].as_array().unwrap().iter().map(|m| m["parts"][0][1].as_str().unwrap().to_string()).collect()
+}
+
+fn mask(texts: &[&str], extra: &[&str]) -> Vec<String> {
+    texts_of(&chat(&[SENDER], texts, extra))
+}
+
+/// (input, expected) under the Turkish pack with `extra`; a failure shows every wrong line
+fn check(extra: &[&str], table: &[(&str, &str)]) {
+    config(&["tr"], "tr");
+    let got = mask(&table.iter().map(|x| x.0).collect::<Vec<_>>(), extra);
+    let wrong: Vec<String> = table.iter().zip(&got).filter(|((_, want), got)| want != got)
+        .map(|((src, want), got)| format!("{src:?}: {got:?}, expected {want:?}")).collect();
+    assert!(wrong.is_empty(), "{} of {}:\n{}", wrong.len(), table.len(), wrong.join("\n"));
+}
+
+#[test]
+fn whole_name_gets_the_company_label() {
+    check(&[NAME], &[
+        ("Mertoğlu Lojistik ile anlaştık", "[firma] ile anlaştık"),
+        ("Mertoğlu Lojistik yarın yükleyecek", "[firma] yarın yükleyecek"),
+        ("MERTOĞLU LOJİSTİK aradı", "[firma] aradı"),
+        ("mertoglu lojistik aradı", "[firma] aradı"),
+        ("yeni iş Mertoğlu   Lojistik, tamam", "yeni iş [firma], tamam"),
+        ("@Mertoğlu Lojistik bakar mı", "[firma] bakar mı"),
+        ("MertoğluLojistik yazdı", "[firma] yazdı"),
+        ("mertoglu.lojistik yazdı", "[firma] yazdı"),
+    ]);
+}
+
+#[test]
+fn turkish_suffixes_after_the_name() {
+    check(&[NAME], &[
+        ("Mertoğlu Lojistik'ten geldi", "[firma]'dan geldi"),
+        ("Mertoğlu Lojistikten geldi", "[firma]'dan geldi"),
+        ("Mertoğlu Lojistik'e sor", "[firma]'ya sor"),
+        ("Mertoğlu'na sor", "[firma]'ya sor"),
+    ]);
+}
+
+#[test]
+fn a_distinctive_word_alone_is_masked_and_a_sector_word_stays() {
+    check(&[NAME], &[
+        ("Mertoğlu aradı", "[firma] aradı"),
+        ("Lojistik ekibi toplandı", "Lojistik ekibi toplandı"),
+        ("Lojistikten haber yok", "Lojistikten haber yok"),
+    ]);
+}
+
+#[test]
+fn legal_and_sector_words_of_a_long_name() {
+    check(&["company:Mertoğlu Uluslararası Lojistik Ltd. Şti."], &[
+        ("Mertoğlu Uluslararası Lojistik Ltd. Şti. faturası", "[firma] faturası"),
+        ("Mertoğlu Lojistik faturası", "[firma] faturası"),
+        ("Lojistik Ltd kuruldu", "Lojistik Ltd kuruldu"),
+    ]);
+}
+
+#[test]
+fn a_name_of_sector_words_only_is_masked_as_a_whole() {
+    check(&["company:Kargo Lojistik"], &[
+        ("Kargo Lojistik aradı", "[firma] aradı"),
+        ("kargo yolda", "kargo yolda"),
+        ("lojistik zor iş", "lojistik zor iş"),
+    ]);
+}
+
+#[test]
+fn english_pack() {
+    config(&["en"], "en");
+    assert_eq!(mask(&["we met Vexlund Freight today", "Vexlund's offer", "VexlundFreight"], &["company:Vexlund Freight"]),
+               ["we met [company] today", "[company]'s offer", "[company]"]);
+}
+
+#[test]
+fn hidden_characters_do_not_hide_the_name() {
+    check(&[NAME], &[("Mer\u{200b}toğlu Lojistik aradı", "[firma] aradı"),
+                     ("Mertog\u{306}lu Lojistik aradı", "[firma] aradı")]);
+}
+
+#[test]
+fn no_person_number_and_no_people_list() {
+    config(&["tr"], "tr");
+    let lines = ["Mertoğlu Lojistik ile anlaştık", "Zorbek Bey geldi", "Mertoğlu yarın gelecek"];
+    let without = chat(&[SENDER], &lines, &[]);
+    let with = chat(&[SENDER], &lines, &[NAME]);
+    let (without_t, with_t) = (texts_of(&without), texts_of(&with));
+    assert_eq!(with["people"], json!(["Kişi 1"]));
+    assert_eq!(with_t[1], without_t[1], "the entry took a person number");
+    assert_eq!(with_t[0], "[firma] ile anlaştık");
+    assert_eq!(with_t[2], "[firma] yarın gelecek");
+
+    let msgs = json!([{"s": SENDER, "p": [["text", lines[0]]]}]);
+    let new = call(json!({"op": "anon_new", "chat": "Deneme Grubu", "msgs": msgs, "chat_no": 1, "code": null,
+                          "extra": [NAME], "group": true}));
+    let text = call(json!({"op": "anon_text", "id": new["id"], "s": lines[0], "m": 0, "mx": null, "title": false,
+                           "cred": true, "count": true}));
+    assert_eq!(text["r"], "[firma] ile anlaştık");
+    let state = call(json!({"op": "anon_state", "id": new["id"]}));
+    assert_eq!(state["people"], json!(["Kişi 1"]));
+    assert_eq!(state["labels"], json!([[SENDER, "Kişi 1"]]));
+    assert_eq!(state["stats"]["company"], 1, "{state}");
+}
+
+/// Guard: an entry without the marker is a person, as before
+#[test]
+fn an_entry_without_the_marker_is_a_person() {
+    check(&["Mertoğlu Lojistik"], &[
+        ("Mertoğlu Lojistik ile anlaştık", "Kişi 2 ile anlaştık"),
+        ("Lojistik ekibi", "Kişi 2 ekibi"),
+    ]);
+    check(&["Dr. Zorbek: Tuvaq"], &[("Zorbek geldi", "Kişi 2 geldi")]);
+    check(&["Mertoğlu Lojistik", NAME], &[("Mertoğlu Lojistik ile", "[firma] ile"), ("Lojistik ekibi", "Kişi 2 ekibi")]);
+}
+
+#[test]
+fn a_word_of_a_participant_stays_theirs() {
+    config(&["tr"], "tr");
+    let got = texts_of(&chat(&["Ahmet Mertoğlu"], &["Mertoğlu aradı", "Mertoğlu Lojistik aradı", "Ahmet Mertoğlu geldi"], &[NAME]));
+    assert_eq!(got, ["Kişi 1 aradı", "[firma] aradı", "Kişi 1 geldi"]);
+}
+
+#[test]
+fn a_bad_entry_is_an_error() {
+    config(&["tr"], "tr");
+    for (bad, want) in [("şirket:Mertoğlu Lojistik", "unknown kind marker"), ("Company:Mertoğlu", "unknown kind marker"),
+                        ("sirket :Mertoğlu", "unknown kind marker"), ("company:", "no name after"),
+                        ("company:  - ", "no name after")] {
+        let r = chat(&[SENDER], &["merhaba"], &[bad]);
+        let got = r["error"].as_str().unwrap_or_default();
+        assert!(got.contains(want), "{bad:?}: {r}");
+        assert!(!got.contains("Mertoğlu"), "the error shows the name: {got}");
+        let u = call(json!({"op": "unit", "f": "extra_entry", "a": [bad]}));
+        assert!(u["r"].is_string(), "{bad:?}: {u}");
+    }
+    for good in ["company:Mertoğlu", "company: Mertoğlu Lojistik", "Mertoğlu Lojistik", "Ahmet", "09:30 vardiyası"] {
+        let u = call(json!({"op": "unit", "f": "extra_entry", "a": [good]}));
+        assert!(u["error"].is_null() && u["r"].is_null(), "{good:?}: {u}");
+    }
+}
+
+/// The words of `text` that the masked text still shows
+fn shown(src: &str, out: &str) -> Vec<String> {
+    let words = |s: &str| s.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).map(str::to_lowercase)
+        .collect::<Vec<_>>();
+    let out = words(out);
+    words(src).into_iter().filter(|w| out.contains(w)).collect()
+}
+
+/// Nothing that is masked without the entry becomes visible with it, and what a person entry of the same name hides the
+/// company entry hides too, apart from the words that are no name on their own
+#[test]
+fn the_entry_only_adds_masks() {
+    let lines = [
+        "Mertoğlu Lojistik ile anlaştık", "Ali Mertoğlu aradı 0500 000 00 00", "Mertoğlu Yılmaz Bey geldi",
+        "İrtibat: Mertoğlu Lojistik 0500 000 00 00", "İrtibat: Zorbek Mertoğlu 0500 000 00 00",
+        "Yükleme Mertoğlu Nakliyat Gebze", "Mertoğlu Lojistik Ahmet Demir", "Ahmet Mertoğlu Lojistik",
+        "www.mertoglulojistik.com/teklif", "info@mertoglulojistik.com yaz", "Mertoğlu Lojistik Şti. Zorbek Tuvaq",
+        "Öz Mertoğlu Lojistik aradı", "Mertoğlu Bey'e sor", "Sayın Mertoğlu", "Demir Mertoğlu\n0500 000 00 00",
+        "Mertoğlu Lojistik - Zorbek 0500 000 00 00", "şifre: Mertoğlu123",
+    ];
+    for extra in [NAME, "company:Mertoğlu", "company:Demir"] {
+        config(&["tr"], "tr");
+        let without = mask(&lines, &[]);
+        let person = mask(&lines, &[extra.strip_prefix("company:").unwrap()]);
+        let with = mask(&lines, &[extra]);
+        for (i, src) in lines.iter().enumerate() {
+            let (n, p, c) = (shown(src, &without[i]), shown(src, &person[i]), shown(src, &with[i]));
+            let new: Vec<&String> = c.iter().filter(|w| !n.contains(w)).collect();
+            assert!(new.is_empty(), "{extra}: {src:?} shows {new:?} only with the entry: {:?} / {:?}", with[i], without[i]);
+            let more: Vec<&String> = c.iter().filter(|w| !p.contains(w) && w.as_str() != "lojistik").collect();
+            assert!(more.is_empty(), "{extra}: {src:?}: {:?} shows {more:?}, a person entry gives {:?}", with[i], person[i]);
+        }
+    }
+}

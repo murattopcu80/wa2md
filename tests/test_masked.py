@@ -133,6 +133,18 @@ class PayloadAndMarkdown(unittest.TestCase):
                 self.assertTrue(line(console_new))
                 self.assertFalse(os.path.exists(os.path.join(tmp, "new", "review")))
 
+    def test_a_company_name_is_masked_the_same_way_in_the_tab_and_in_import(self):
+        rows = fixture_rows()
+        rows[1]["text"] = "Vexlund Lojistik'ten teklif geldi, Vexlund yarın arayacak"
+        extra = ["company:Vexlund Lojistik"]
+        old, _ = import_md(rows, "tr", os.path.join(self.tmp, "i"), extra_names=extra)
+        p = round_of(rows, "tr", select={}, extra=extra)
+        self.assertEqual((p["state"], p["leak"]), ("new", 0), p.get("state"))
+        _, new, _ = self.write(p, "company")
+        self.assertEqual(new, old)
+        self.assertIn("[firma]'dan teklif geldi, [firma] yarın arayacak", new.decode("utf-8"))
+        self.assertNotIn("Vexlund", new.decode("utf-8"))
+
     def test_payload_contract_and_nothing_raw_in_it(self):
         p = round_of(fixture_rows(), "tr", select={}, opts={"media": True})
         self.assertLessEqual(set(p), {"state", "n_new", "boundary_kind", "collected", "last_iso", "first_iso", "last5", "n_real",
