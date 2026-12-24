@@ -554,7 +554,10 @@ PACK = LanguagePack(
         "yardım yardımlı yarıcı yasa yaşar yavaş yayla yaylacı yazıcı yel yelken yelkenci yen yener yenice yenilmez "
         "yerli yeşil yeten yeter yetim yetiş yetişkin yetkin yıkılmaz yılancı yoğurtçu yokuşlu yoldaş yollu yorgancı "
         "yorulmaz yüce yücelen yüksek yükselen yükselir yumlu yumuşak yürekli yurt yürür yüzbaşı yüzer zaman zararsız "
-        "zengin zeytin zor zorba zorlu ").split(),
+        "zengin zeytin zor zorba zorlu "
+        # an everyday word with an ending that is also a surname, or a surname with an ending ('Aras' + 'ında')
+        "yola suda adın adını adında adından adının ateşin barışta altın altına altında altından arasına arasında arasından "
+        "süreli duran eden çalışır işiten ").split(),
     landmark_before=r"(?:^|[^\w])(?:[Hh][Zz]|Hazreti|Hazret|HAZRETİ)\.?[ \t]*$",
     # yer/kurum adi: ad + bu sozcuk (ya da araya buyuk harfli sozcukler) -> dokunulmaz (Mimar Sinan Üniversitesi, Hz. Muhammed)
     institution_any=("üniversitesi lisesi hastanesi köprüsü caddesi bulvarı mahallesi camii stadı stadyumu ilkokulu ortaokulu "

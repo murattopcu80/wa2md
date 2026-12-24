@@ -60,7 +60,7 @@ fn surnames_with_case_suffixes() {
         ("Ayşe demiroğluna sordum", "Kişi 2'ye sordum"),
         ("Ayşe zorvanoğlunun arabası", "Kişi 2'nin arabası"),
         ("Ayşe zorvanoğluyla geldim", "Kişi 2'yle geldim"),
-        ("Ayşe yılmaz'a sordum", "Kişi 2'ye sordum"),
+        ("Ayşe akkaya'ya sordum", "Kişi 2'ye sordum"),
         ("Ayşe yılmaza sordum", "Kişi 2'ye sordum"),
         // letters behind the surname that are no suffix go with it
         ("Ayşe zorvanoğluxq aradı", "Kişi 2 aradı"),
@@ -106,6 +106,7 @@ fn everyday_words_after_a_first_name_stay() {
         "bekler seni", "uyanık mı", "zengin oldu", "sonuç bekliyor", "yeni geldi", "erken çıktı", "çay içiyor", "çiçek aldı",
         "yavaş yürüyor", "uzun konuştu", "kısa kesti", "küçük kaldı", "büyük konuştu", "doğru söylüyor", "mutlu oldu", "tatlı yaptı",
         "ses kaydı attı", "kapıyı açar", "bugün gelmez", "ile konuştum", "için aldım", "çok yorgun", "da gelecek", "neden aramadı",
+        "yola çıktı", "adında biri", "adını yazdı", "arasında kaldı", "suda bekledi", "çalışır orada", "duran arabayı aldı",
     ];
     let cases: Vec<(String, String)> = words.iter().map(|w| (format!("Ayşe {w}"), format!("Kişi 2 {w}"))).collect();
     check(&cases.iter().map(|(a, b)| (a.as_str(), b.as_str())).collect::<Vec<_>>());
