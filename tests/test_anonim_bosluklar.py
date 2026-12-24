@@ -386,7 +386,7 @@ class ExtraNamesAndReview(unittest.TestCase):
         for n, (argv, hint) in enumerate(cases):
             with self.subTest(argv=argv[1][:8]):
                 out, err = os.path.join(self.tmp, "bad%d" % n), io.StringIO()
-                with redirect_stderr(err), self.assertRaises(SystemExit) as c:
+                with redirect_stdout(io.StringIO()), redirect_stderr(err), self.assertRaises(SystemExit) as c:
                     wa2md.main([self.src, "--out", out, *argv])
                 self.assertEqual(c.exception.code, 2)
                 self.assertIn("--extra-names", err.getvalue())

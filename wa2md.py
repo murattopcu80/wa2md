@@ -1433,7 +1433,7 @@ def parse_names(s):
         for x in marked:
             bad = wa2md_core.unit("extra_entry", x)
             if bad:
-                raise argparse.ArgumentTypeError(t("extra_bad_" + bad))
+                raise argparse.ArgumentTypeError(t("extra_bad_kind") if bad == "kind" else t("extra_bad_name"))
     return items
 
 
