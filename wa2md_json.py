@@ -167,11 +167,20 @@ def _when(m, result):
         raise JsonInputError("not_exporter")
 
 
-def _poll(poll, people):
+def _person(name, people, anonymize):
+    """A reactor or voter -> the name to show; `people` gets it for the engine. A name without a letter or digit is one
+    the engine could only mask together with every such sign of the texts: anonymized it is not shown."""
+    if name == "You":
+        return OWNER
+    name = wa2md.nfc(_number(name))
+    people.add(name)
+    return name if _worth_masking(name) or not anonymize else NOBODY
+
+
+def _poll(poll, people, anonymize):
     out = [("text", l) for l in _lines("Poll: %s" % poll.get("question"))]
     for o in poll.get("options") or []:
-        voters = [OWNER if v == "You" else _number(v) for v in o.get("voters") or []]
-        people.update(voters)
+        voters = [_person(v, people, anonymize) for v in o.get("voters") or []]
         line = "- %s (%d%s)" % (o.get("text"), len(voters), ": " + ", ".join(voters) if voters else "")
         out += [("text", l) for l in _lines(line)]
     return out
@@ -184,7 +193,7 @@ def _body(m, media, people, result, anonymize):
     links = LINK.findall(data) if mime == "text/x-vcard" and isinstance(data, str) else []
     system, parts, unknown = False, [], None
     if isinstance(m.get("poll"), dict):
-        parts = _poll(m["poll"], people)
+        parts = _poll(m["poll"], people, anonymize)
     elif data is not None and not isinstance(data, str):
         unknown = kind
     elif data and data.startswith(BINARY):
@@ -252,11 +261,7 @@ def _chat(jid, chat, root, result, anonymize):
             parts.insert(0, ("quote", "\n".join(lines)))
         reactions = m.get("reactions")
         if isinstance(reactions, dict) and reactions:
-            shown = []
-            for who, emoji in reactions.items():
-                who = OWNER if who == "You" else wa2md.nfc(_number(who))
-                people.add(who)
-                shown.append("%s %s" % (emoji, who))
+            shown = ["%s %s" % (emoji, _person(who, people, anonymize)) for who, emoji in reactions.items()]
             parts.append(("note", "Reactions: " + ", ".join(shown)))
         sender = None if system or (jid == CALLS_CHAT and m.get("meta")) else author(m)
         msgs.append({"dt": _when(m, result), "sender": sender, "parts": parts})
@@ -290,9 +295,8 @@ def _known_names(data):
 
 
 def _worth_masking(name):
-    if name in (OWNER, OWNER_MASKED, NOBODY, NOBODY_MASKED, "You", "Unknown"):
-        return False
-    return (len(name) >= 3 and any(c.isalpha() for c in name)) or sum(c.isdigit() for c in name) >= 7
+    """These names come from the fields that say who somebody is: a short one is a name like any other."""
+    return name not in (OWNER, OWNER_MASKED, NOBODY, NOBODY_MASKED, "You", "Unknown") and any(map(str.isalnum, name))
 
 
 STRING = r'"(?:[^"\\]|\\.)*"'
