@@ -134,8 +134,8 @@ impl Firms {
         }
         if !phrases.is_empty() {
             // the endings as for a person: after an apostrophe, without one only after a word of 4 characters and more,
-            // signs included (`K-Pop`)
-            alts.push(format!(r"(?<!\w)@?(?P<nm>{})(?:['\u2019]\w+|(?<=\S{{4}})(?P<sx>{}))?(?!\w)",
+            // signs included (`K-Pop`), and not after a dot, which in a link is no part of the name
+            alts.push(format!(r"(?<!\w)@?(?P<nm>{})(?:['\u2019]\w+|(?<=\S{{3}}\w)(?P<sx>{}))?(?!\w)",
                               a.first_alt(&phrases.into_iter().collect::<Vec<_>>()), a.sfx_rx));
         }
         if alts.is_empty() {

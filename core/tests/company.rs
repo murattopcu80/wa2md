@@ -94,6 +94,8 @@ fn a_word_of_the_name_keeps_its_signs() {
     check(&["company:K-Pop Lojistik"], &[("K-Poptan geldi", "[firma]'dan geldi")]);
     // the letters of `D&R` are those of a title, the word is not
     check(&["company:D&R Kitap"], &[("D&R aradı", "[firma] aradı"), ("dr aradı", "dr aradı")]);
+    // a dot at the end of a word takes no ending: the path of a link still goes
+    check(&["company:Vexlund. Lojistik"], &[("www.vexlund.dan.com/teklif", "www.[firma].dan.com/[yol]")]);
     // a legal form is none of the name's own words, however it is written
     check(&["company:Vexlund Lojistik A.Ş.", "company:Ovakent Ltd.Şti."], &[
         ("Lojistik A.Ş. kuruldu", "Lojistik A.Ş. kuruldu"), ("bir Ltd.Şti. kuruldu", "bir Ltd.Şti. kuruldu")]);
