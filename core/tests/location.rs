@@ -192,6 +192,29 @@ fn ordinary_lines_stay_english() {
     stays("en", ORDINARY_EN);
 }
 
+/// A line of a message is a part of its own, and the leak check reads a number across the lines: what runs on from a
+/// location is cleared with it
+#[test]
+fn a_number_on_the_line_beside_a_location_is_cleared_in_a_tab_round() {
+    for (lang, label, number) in [("tr", "[konum]", "[no]"), ("en", "[location]", "[number]")] {
+        let out = round_parts(lang, "https://maps.google.com/?q=12.345678,65.432109\n123 45");
+        assert_eq!(out, [label, number]);
+        let out = round_parts(lang, "123 45\n12.345678, 65.432109");
+        assert_eq!(out, [number, label]);
+    }
+}
+
+/// The text parts of the one message of a tab round
+fn round_parts(lang: &str, text: &str) -> Vec<String> {
+    let rows = json!([{"id": "3EB0000000000001", "system": null, "out": false, "stamp": "[10:00, 20.12.2026] Naime Xandor: ",
+                       "meta": "10:00", "author": "Naime Xandor", "text": text, "quote": null, "deleted": false,
+                       "forwarded": false, "media": [], "divider": null}]);
+    let r = call(json!({"op": "tab_round", "rows": rows, "chat": "Deneme Grubu", "today": "2026-12-21", "lang": lang,
+                        "packs": [lang], "opts": {}, "select": {}}));
+    assert_eq!(r["state"], "new", "{r}");
+    r["chat"]["msgs"][0]["parts"].as_array().unwrap().iter().map(|p| p[1].as_str().unwrap().to_string()).collect()
+}
+
 /// The web path: a round of the tab with a location shares nothing of it and is not refused
 fn round(lang: &str, texts: &[&str]) -> Vec<String> {
     let rows: Vec<Value> = texts.iter().enumerate().map(|(i, t)| {
@@ -304,11 +327,14 @@ fn visible(out: &str) -> Vec<String> {
     parts
 }
 
-/// Everything that `off` masks is masked in `on` too: each visible piece of `on` stands inside one of `off`, in order
+/// Every letter and digit that `off` masks is masked in `on` too: each visible piece of `on` stands inside one of `off`,
+/// in order. Signs and blanks are left out: the check of a tab round clears a bracket that stands between the minutes of
+/// the time line and a number, and no data is in it.
 fn never_less(off: &str, on: &str) -> bool {
-    let old = visible(off);
+    let data = |x: &str| visible(x).iter().map(|p| p.chars().filter(|c| c.is_alphanumeric()).collect()).collect::<Vec<String>>();
+    let old = data(off);
     let (mut i, mut at) = (0, 0);
-    for piece in visible(on).iter().filter(|x| !x.is_empty()) {
+    for piece in data(on).iter().filter(|x| !x.is_empty()) {
         loop {
             if i == old.len() {
                 return false;

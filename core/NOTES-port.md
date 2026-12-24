@@ -346,7 +346,8 @@ off the text as written (and its plain forms) and unites them with what the othe
 No other rule sees the label, so the rule can add a mask and never take one away; a label written into the text before the
 other rules would cut a phone, an e-mail address or a link in two and leave the rest readable. A place covers the whole
 digit run it takes a part of (`widened`, the run of the tab round's leak check), because that check clears a run as one
-number. The frozen corpus has one line with coordinates; it replays with `location::off_for_test`, and `tests/parity.rs`
+number. A line of a message is a part of its own, so in a tab round `tab::clear_beside_locations` clears the digits that run
+on into a label from another line. The frozen corpus has one line with coordinates; it replays with `location::off_for_test`, and `tests/parity.rs`
 replays it with the rule on as well and allows the location label only. tests/location.rs holds the rule, the ordinary
 lines that stay and the comparison of rule off and on.
 

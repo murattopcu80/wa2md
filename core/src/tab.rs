@@ -478,6 +478,74 @@ fn clear_leaks(pack: &Pack, labels: &Value, chat: &mut Value, input: &LeakInput)
     Ok((cleared, hidden))
 }
 
+/// Digits that run on into a location label are cleared as a number, also over the parts of a message (a line is a part of
+/// its own): without the location rule (crate::engine::location, issue #56) the check read them and the location's digits as
+/// one number. The label reads as digits here, so `LeakRx::finds` decides what runs on.
+fn clear_beside_locations(labels: &Value, chat: &mut Value) -> Result<(), String> {
+    let place = cv(labels["masks"]["location"].as_str().unwrap_or(""));
+    if place.is_empty() {
+        return Ok(());
+    }
+    let number = cv(labels.get("cleared_number").and_then(|x| x.as_str()).unwrap_or("[-]"));
+    let rx = LeakRx::new()?;
+    for m in chat["msgs"].as_array_mut().into_iter().flatten() {
+        let mut c = cv(m["s"].as_str().and(m["dt"].as_str()).and_then(|d| d.split_once('T')).map_or("\u{0}", |x| x.1));
+        let mut lines = Vec::new();
+        for p in m["parts"].as_array().into_iter().flatten() {
+            c.push('\n');
+            let a = c.len();
+            c.extend(p[1].as_str().unwrap_or("\u{0}").chars());
+            lines.push((a, c.len()));
+        }
+        let (mut read, mut label) = (c.clone(), vec![false; c.len()]);
+        let mut i = 0;
+        while i + place.len() <= c.len() {
+            if c[i..i + place.len()] == place[..] {
+                read[i..i + place.len()].fill('0');
+                label[i..i + place.len()].fill(true);
+                i += place.len();
+            } else {
+                i += 1;
+            }
+        }
+        if !label.contains(&true) {
+            continue;
+        }
+        let runs: Vec<(usize, usize)> = rx.finds(&read).into_iter().filter(|&(a, b)| label[a..b].contains(&true)).collect();
+        for ((start, end), p) in lines.into_iter().zip(m["parts"].as_array_mut().into_iter().flatten()) {
+            let (mut out, mut pos) = (Vec::new(), start);
+            for &(a, b) in &runs {
+                let (mut x, to) = (a.max(start), b.min(end));
+                while x < to {
+                    // one piece of the run beside the labels, from its first digit to its last
+                    let mut y = x;
+                    while y < to && !label[y] {
+                        y += 1;
+                    }
+                    let (mut first, mut last) = (x, y);
+                    while first < last && !(uni::is_decimal(c[first]) || c[first] == '+') {
+                        first += 1;
+                    }
+                    while last > first && !uni::is_decimal(c[last - 1]) {
+                        last -= 1;
+                    }
+                    if first < last {
+                        out.extend_from_slice(&c[pos..first]);
+                        out.extend_from_slice(&number);
+                        pos = last;
+                    }
+                    x = y + 1;
+                }
+            }
+            if pos > start {
+                out.extend_from_slice(&c[pos..end]);
+                p[1] = json!(st(&out));
+            }
+        }
+    }
+    Ok(())
+}
+
 // ---------------------------------------------------------------- the round
 /// How many messages above the five the first `last5` entry names (`above`: their row hashes, the oldest first).
 const ABOVE: usize = 10;
@@ -928,6 +996,9 @@ fn round(q: &Value, raw: bool, clear: bool) -> R {
         o.insert("state".into(), json!("mismatch"));
         o.insert("reason".into(), json!("count"));
         return Ok(out);
+    }
+    if clear {
+        clear_beside_locations(&labels, &mut chat)?;
     }
     let mut leak = leak_count(&leak_text(&labels, &chat), &p.leak)?;
     if leak > 0 && clear {
