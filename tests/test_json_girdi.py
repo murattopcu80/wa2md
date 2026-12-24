@@ -186,11 +186,15 @@ class Masking(Base):
         for n in names:
             self.assertFalse(re.search("Orvan|Keld|5000003344", n), n)
 
-    def test_the_owner_token_masks_no_word(self):
-        _, md = self.only({ONE: chat("Velko Darsun", [msg(0, "do you see me?"), msg(1, "yes?? you", from_me=True)])},
-                          anonymize=True)
-        self.assertIn("do you see me?", md)
-        self.assertIn("yes?? you", md)
+    def test_senders_without_a_name_mask_no_text(self):
+        """Own messages and a group message without a sender have no name; nothing in a text may be taken for one."""
+        texts = ["do you see me?", "yes?? you ?", "nobody else ??? me"]
+        _, md = self.only({GROUP: chat("Crew", [msg(0, texts[0]), msg(1, texts[1], from_me=True),
+                                                msg(2, texts[2], sender="Velko Darsun")])}, anonymize=True)
+        self.assertIn("- Participants: Person 1, Person 2, Person 3\n", md)
+        for text in texts:
+            self.assertIn(text, md)
+        self.assertNotIn("wa2md", md)
 
 
 class Unknown(Base):

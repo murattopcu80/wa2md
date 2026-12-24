@@ -30,9 +30,11 @@ from dataclasses import dataclass, field
 import wa2md
 
 CALLS_CHAT = "000000000000000"          # the exporter's chat of call records
-OWNER, OWNER_MASKED, NOBODY = "Me", "?", "??"
-# The sender of own messages. Anonymized, the writer shows "Person N" anyway, and a word ("Me", "You") would be learned
-# as a name and masked wherever it stands in the text; "?" and "??" are never part of a word.
+# Sender of own messages (the JSON has no name for the owner) and of a group message without one. A sender is learned as
+# a name and masked wherever it stands in the text, so anonymized (the output says "Person N" anyway) it is a word that
+# no message holds: "Me", "You" or "?" would be replaced inside the text.
+OWNER, OWNER_MASKED = "Me", "wa2mdowner"
+NOBODY, NOBODY_MASKED = "??", "wa2mdnobody"
 KNOWN_FIELDS = frozenset("from_me timestamp time media key_id meta data sender safe mime message_type "
                          "received_timestamp read_timestamp reply quoted_data caption thumb original_mime sticker "
                          "reactions poll edited".split())
@@ -184,7 +186,8 @@ def _body(m, media, people, result, anonymize):
         system = meta
     if unknown:
         result.unknown[unknown] += 1
-        parts = [("text" if system else "note", "unsupported message (%s)" % (kind if unknown == kind else unknown))]
+        shown = unknown if unknown == "binary data" else kind
+        parts = [("text" if system else "note", "unsupported message (%s)" % shown)]
     if isinstance(caption, str) and caption != data:
         parts += [("text", l) for l in _lines(caption)]
     return parts, system
@@ -198,7 +201,7 @@ def _chat(jid, chat, root, result, anonymize):
     media = _Media(root, str(chat.get("media_base") or ""), result)
     raw = sorted(chat["messages"].values(), key=lambda m: m["timestamp"])
     by_key = {str(m.get("key_id")): m for m in raw}
-    owner = OWNER_MASKED if anonymize else OWNER
+    owner, nobody = (OWNER_MASKED, NOBODY_MASKED) if anonymize else (OWNER, NOBODY)
     msgs, people = [], set()
 
     def author(m):
@@ -206,7 +209,7 @@ def _chat(jid, chat, root, result, anonymize):
             return owner
         if m.get("sender"):
             return wa2md.nfc(_number(m["sender"]))
-        return name if group is False else NOBODY
+        return name if group is False else nobody
 
     for m in raw:
         for k, v in m.items():
@@ -218,7 +221,7 @@ def _chat(jid, chat, root, result, anonymize):
             of = by_key.get(str(m["reply"]))
             who = author(of) if of and not of.get("meta") else None
             lines = _lines(quoted)
-            if who and who not in (OWNER_MASKED, NOBODY):
+            if who and who not in (OWNER_MASKED, nobody, NOBODY_MASKED):
                 people.add(who)
                 lines[0] = "%s: %s" % (who, lines[0])
             parts.insert(0, ("quote", "\n".join(lines)))
@@ -262,7 +265,7 @@ def _known_names(data):
 
 
 def _worth_masking(name):
-    if name in (OWNER, OWNER_MASKED, NOBODY, "You", "Unknown"):
+    if name in (OWNER, OWNER_MASKED, NOBODY, NOBODY_MASKED, "You", "Unknown"):
         return False
     return (len(name) >= 3 and any(c.isalpha() for c in name)) or sum(c.isdigit() for c in name) >= 7
 
