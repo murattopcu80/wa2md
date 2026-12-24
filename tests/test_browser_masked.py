@@ -592,6 +592,15 @@ class MaskedRound(unittest.TestCase):
         p = self.flow(go, rows={20: {"kind": "photo"}, 21: {"kind": "photo"}})
         self.assertEqual((p["state"], p["n_new"]), ("new", 40))
         self.assertEqual([m["dt"][:10] for m in p["chat"]["msgs"][18:23]], ["2026-11-13"] * 2 + ["2026-11-14"] * 3)
+        self.assertEqual(p["collect"]["unsureDays"], 0)
+
+    def test_messages_without_stamp_and_heading_at_the_end_are_counted(self):
+        """Issue #55: 38 and 39 (14.11., the newest) have no stamp and the heading of their day never shows its text."""
+        def go(page):
+            page.evaluate("() => { window.fakeLateDay = {at: 30, until: 99}; }")
+            return self.round(page, boundary={"last5": [], "last_iso": "2026-11-14T16:00"}, max_messages=5)
+        p = self.flow(go, rows={38: {"kind": "photo"}, 39: {"kind": "photo"}})
+        self.assertEqual((p["state"], p["collect"]["unsureDays"]), ("new", 2))
 
     # 36, 37: a kind the collector does not read, without and with msg-container; 39: a picture whose side does not show
     UNREAD = {36: {"kind": "poll", "bare": True, "separator": True}, 37: {"kind": "poll"},
