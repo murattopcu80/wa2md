@@ -64,6 +64,9 @@ pub struct Anonymizer {
     pub counting: bool,
     cur: Option<usize>,
     pend: u8,
+    /// the rule for typed surnames is off for this pass: a piece of a word is being masked (`glued`; the rule needs the
+    /// line), or a reader masks the plain form of a text that holds a combining mark (`persons_masked`)
+    piece: bool,
     secrets: Sink,
     cand: HashMap<usize, u32>,
     own: HashMap<usize, HashSet<String>>,
@@ -294,7 +297,7 @@ impl Anonymizer {
             labels: IndexMap::new(), found: IndexMap::new(), found_cap: IndexMap::new(), ctx_labels: IndexMap::new(),
             label_counts: HashMap::new(), origin: HashMap::new(), by_key: HashMap::new(), people: HashSet::new(),
             single: HashSet::new(), media: IndexMap::new(), stats: IndexMap::new(), review: IndexMap::new(),
-            counting: false, cur: None, pend: 0, secrets: BTreeSet::new(), cand: HashMap::new(), own: HashMap::new(),
+            counting: false, cur: None, pend: 0, piece: false, secrets: BTreeSet::new(), cand: HashMap::new(), own: HashMap::new(),
             cand_code: HashSet::new(), route_keys: HashSet::new(), mstart: HashSet::new(), compiled: false,
             lazy: HashSet::new(), quiet: HashSet::new(), pkeys: HashSet::new(), capk: HashSet::new(), title_only: HashSet::new(),
             capparts: HashMap::new(), contact_keys: HashSet::new(), adctx: HashMap::new(), sigs: HashMap::new(),
@@ -1383,9 +1386,14 @@ impl Anonymizer {
         let mut all = plain::neighbours(&c, own);
         let own = all.len();
         let mut readers = std::mem::take(&mut self.readers);
+        // a text with a combining mark is read without the rule for typed surnames (`typed_surnames`): a reader no longer
+        // sees the mark in its plain form
+        let marked = c.iter().any(|x| plain::is_mark(*x));
         for r in &mut readers {
             let p = plain::reading(&c, r.form).unwrap_or_else(|| Plain { c: c.clone(), at: (0..c.len()).collect() });
+            r.an.piece = marked;
             let out = cv(&r.an.text_as(&st(&p.c), m, title, cred, false));
+            r.an.piece = false;
             let mut found: Vec<Sub> = plain::subs(&p.c, &out, &shapes);
             found.extend(r.an.glued(&c, &p, title, &found, &shapes));
             found.sort_by_key(|x| (x.st, x.en));
@@ -1510,7 +1518,9 @@ impl Anonymizer {
                         continue;
                     }
                     let (pend, cur) = (self.pend, self.cur);
+                    self.piece = true;
                     let masked = cv(&self.text_as(&one, None, title, false, false));
+                    self.piece = false;
                     (self.pend, self.cur) = (pend, cur);
                     out.extend(plain::subs(&p.c[x..y], &masked, shapes).into_iter().map(|d| Sub { st: x + d.st, en: x + d.en, to: d.to }));
                 }
@@ -1662,8 +1672,122 @@ impl Anonymizer {
             let c = cv(&res);
             res = st(&self.url_rx.sub(&c, |mm| self.url_rest(mm, &c)));
         }
+        if a.typed_surnames() && !self.piece && !s.chars().any(plain::is_mark) {
+            res = self.typed_surnames(&res, s);
+        }
         self.counting = false;
         res
+    }
+
+    /// Surnames as they are typed in a chat (issue #58): one directly after the label of a person goes with the label
+    /// (`Kişi 2 demiroğluna` -> `Kişi 2'na`), a family form alone gets a label of its own. This runs on the finished text of
+    /// the pass and teaches the engine nothing (`ctx_label` names this family only), so whatever is masked without the rule
+    /// is masked with it: words are only taken out. Three things keep that true:
+    /// - the WHOLE word goes (`plain::word_around`, the word of the tab round's leak check): what is glued to the surname by
+    ///   `_`, a digit, a mark, a hidden character or a look-alike letter goes with it, so no label ends before a digit and
+    ///   the leak check, which no longer sees the name, has nothing left to clear; a word that starts before the surname
+    ///   stays as it is;
+    /// - a line of `src` (the text of this pass as it came in) that holds a link stays as it is: a mask that reaches a
+    ///   tracking value, or a label with its blank inside a link, would keep what `crate::engine::tracking` removes;
+    /// - a piece of a word (`glued`) is not looked at;
+    /// - in a text with a label that somebody typed (`Kişi 3 demiroğlu`) no word goes with a label: next to a label that
+    ///   is no mask the word would go without a replacement, a place that `plain::unite` cannot name when another reader
+    ///   masks a part of it (`Kişi 2Kişi 3`). A family form gets its label there as everywhere.
+    /// - a text that holds a combining mark stays as it is (review round 2; `text_as` and the readers of `persons_masked`
+    ///   do not call this then): the word that goes takes its mark along, and the leak check of the tab round reads the
+    ///   names of the participants by their bare letters only in a text with a mark (`plain::plain`, `Form::Bare`). With
+    ///   the last mark gone it no longer saw `solen_a` beside a participant `Şölen`. So the marks of the output are those
+    ///   of the output without the rule. A surname with a mark or in decomposed letters is a miss, as without the rule.
+    fn typed_surnames(&mut self, text: &str, src: &str) -> String {
+        let a = self.a.clone();
+        let c = cv(text);
+        let person = cv(&a.person_prefix);
+        let unknown = cv(&a.p.labels.unknown_mark);
+        let typed = src.match_indices(a.person_prefix.as_str()).any(|(k, p)| {
+            let rest = &src[k + p.len()..];
+            rest.starts_with(|x: char| uni::is_decimal(x)) || !unknown.is_empty() && rest.starts_with(a.p.labels.unknown_mark.as_str())
+        });
+        let letters = |i: usize| c[i.min(c.len())..].iter().take_while(|x| uni::is_alpha(**x)).count();
+        let breaks: Vec<usize> = c.iter().enumerate().filter(|x| *x.1 == '\n').map(|x| x.0).collect();
+        // the lines of `src` with a link, and the plain forms of the text: made when the first surname is found
+        let mut seen: Option<(Vec<bool>, Vec<Plain>)> = None;
+        // Where the word ends that starts at `st` with a surname of `len` letters; None when the surname is left alone
+        let mut whole = |st: usize, len: usize| -> Option<usize> {
+            let (links, forms) = seen.get_or_insert_with(|| {
+                (a.link_lines(src), plain::FORMS.iter().filter_map(|f| plain::plain(&c, *f)).collect())
+            });
+            if links.len() != breaks.len() + 1 || links[breaks.partition_point(|x| *x < st)] {
+                return None;
+            }
+            let (x, y) = plain::word_around(&c, forms, st, st + len);
+            (x == st).then_some(y)
+        };
+        let mut out: Vec<char> = Vec::with_capacity(c.len());
+        let (mut i, mut changed) = (0, false);
+        while i < c.len() {
+            if i > 0 && plain::word(c[i - 1]) {
+                out.push(c[i]);
+                i += 1;
+                continue;
+            }
+            if c[i..].starts_with(&person) {
+                let n = i + person.len();
+                let end = n + c[n..].iter().take_while(|x| uni::is_decimal(**x)).count();
+                let end = if end == n && c[n..].starts_with(&unknown) { n + unknown.len() } else { end };
+                if end > n {
+                    out.extend_from_slice(&c[i..end]);
+                    i = end;
+                    // at most three words, until one has a suffix or other text glued to it
+                    let words = if typed { 0 } else { 3 };
+                    for _ in 0..words {
+                        let gap = c[i..].iter().take_while(|x| matches!(**x, ' ' | '\t' | '\u{a0}' | '\u{202f}')).count();
+                        let st_w = i + gap;
+                        let n = letters(st_w);
+                        let w = &c[st_w..st_w + n];
+                        let Some(len) = (if gap > 0 { a.typed_surname(w, true) } else { None }) else { break };
+                        if first_upper(&st(w)) && a.landmark(&c, st_w, st_w + len, None) == Lm::Yes {
+                            break;
+                        }
+                        let Some(en) = whole(st_w, len) else { break };
+                        changed = true;
+                        i = en;
+                        if en != st_w + n {
+                            break;
+                        }
+                        if n > len {
+                            push_suffix(&mut out, &w[len..]);
+                            break;
+                        }
+                    }
+                    continue;
+                }
+            }
+            let n = letters(i);
+            // `oğulları` and a stem
+            let family = if n >= 10 { a.typed_surname(&c[i..i + n], false) } else { None };
+            let family = family.filter(|len| !(uni::is_upper(c[i]) && a.landmark(&c, i, i + len, None) == Lm::Yes));
+            match family.and_then(|len| whole(i, len).map(|en| (len, en))) {
+                Some((len, en)) => {
+                    let name = st(&c[i..i + len]);
+                    let lab = self.ctx_label(&a.key(&name), "dictionary", None);
+                    if self.counting {
+                        let cat = self.cat(&lab);
+                        self.bump(&cat, 1);
+                    }
+                    out.extend(lab.chars());
+                    if en == i + n {
+                        push_suffix(&mut out, &c[i + len..i + n]);
+                    }
+                    changed = true;
+                    i = en;
+                }
+                None => {
+                    out.extend_from_slice(&c[i..i + n.max(1)]);
+                    i += n.max(1);
+                }
+            }
+        }
+        if changed { st(&out) } else { text.to_string() }
     }
 
     /// `Anonymizer.sender`
@@ -1687,6 +1811,14 @@ impl Anonymizer {
         let name = self.a.p.labels.media.replace("{n}", &(self.media.len() + 1).to_string()).replace("{ext}", &ext);
         self.media.insert(real.to_string(), name.clone());
         name
+    }
+}
+
+/// The letters behind a surname that a label replaced: a suffix stays, with an apostrophe; anything else goes with the name.
+fn push_suffix(out: &mut Vec<char>, w: &[char]) {
+    if suffix::is_suffix(w) {
+        out.push('\'');
+        out.extend_from_slice(w);
     }
 }
 

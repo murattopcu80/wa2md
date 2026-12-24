@@ -608,7 +608,10 @@
         const rid = idEl ? idEl.getAttribute(SEL.row_id_attr) : null;
         const idx = rowEl ? qa(rowEl, "image_thumb").indexOf(item.el) : -1;
         click(dl);
-        const until = Date.now() + 4000; // blob normalde ~1 sn'de gelir; sure pace'ten bagimsiz (ag beklemesi)
+        // blob normalde ~1 sn'de gelir; sure pace'ten bagimsiz (ag beklemesi). Issue #48: the arrow back after a spinner, with no
+        // picture, is WhatsApp giving up; a spinner that still runs after the wait is left to the second look.
+        const until = Date.now() + 4000;
+        let spun = false;
         while (Date.now() < until) {
           await sleep(250);
           let th = item.el.isConnected ? item.el : null;
@@ -619,6 +622,10 @@
           }
           const b2 = th && blobOf(th);
           if (b2) return fetchBlob(b2.src, true);
+          if (!th) continue;                                       // the page draws the tile anew: look again
+          if (qf(th, "media_pending")) spun = true;
+          else if (spun && qf(th, "download_btn")) { if (state.att && key) state.att.why.set(key, "not_available"); break; }
+          else spun = false;
         }
         if (key) dead.add(key);
         return null;

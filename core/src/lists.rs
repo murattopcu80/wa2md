@@ -22,6 +22,8 @@ static FILES: &[(&str, &str)] = &[
 pub struct Lists {
     pub g: HashSet<String>,
     pub f: HashSet<String>,
+    /// the surnames of the packs in which lower case can be a name (`lower_case_context`)
+    pub f_low: HashSet<String>,
     pub a: HashSet<String>,
     pub p: HashMap<String, String>,
     pub c: HashSet<String>,
@@ -83,6 +85,9 @@ impl Lists {
         }
         l.missing = missing;
         let codes: Vec<&str> = p.code().split('+').collect();
+        if codes.len() == 1 && p.b("lower_case_context") {
+            l.f_low = l.f.clone();
+        }
         if codes.len() > 1 {
             let mut per: HashMap<&str, [HashSet<String>; 2]> = HashMap::new();
             let mut lcc: HashMap<&str, bool> = HashMap::new();
@@ -96,6 +101,13 @@ impl Lists {
                             for w in split_ws(ln) {
                                 two[i].insert(key(&w));
                             }
+                        }
+                    }
+                }
+                if cp.b("lower_case_context") {
+                    for fn_ in cp.dict_files("surname") {
+                        for ln in read_list(cdir, &fn_, absent).unwrap_or_default() {
+                            l.f_low.extend(split_ws(ln).iter().map(|w| key(w)));
                         }
                     }
                 }
@@ -116,6 +128,10 @@ impl Lists {
                         l.lw.extend(add);
                     }
                 }
+            }
+            // in a chat of two languages the everyday words of the other one are no surnames in lower case
+            for c in codes.iter().filter(|c| !lcc[**c]) {
+                l.f_low.retain(|w| !per[*c][1].contains(w));
             }
             let xs: Vec<String> = l.x.iter().cloned().collect();
             l.a.extend(xs);

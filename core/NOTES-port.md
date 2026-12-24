@@ -198,7 +198,7 @@ The shapes are texts the rule acts on; `{}` is a slot that a neighbour fills (a 
 `TAGS` says where else the rule acts (`MAP`, `TRACK`, `TITLE`, `SUFFIX`, `HIDDEN`, `PHONE07`, `NAME`, `NUMBER`, `LINK`,
 `TYPED`, or 0): a control chat holds no shape and nothing with these tags. A rule that an entry switches instead of a hook
 passes a hook that does nothing and `Seeds::extra_on` (the `extra` of the request, given with the rule on only).
-`chats(n)` sets the size (default 900 chats; a call takes 15 to 35 seconds in CI, the six calls together under a minute).
+`chats(n)` sets the size (default 900 chats; a call takes 15 to 35 seconds in CI, the seven calls together about a minute).
 
 **What it does.** Every generated chat runs with the rule off and on, each side on a thread of its own, on the file path
 (`mask_chat`) and in the web round (`tab_round`), with the packs tr, en and tr+en. Findings:
@@ -255,6 +255,50 @@ participant's surname in ASCII letters glued by `_` goes out readable in any cha
 and #64 (web round: the tracking removal takes the ASCII head of a name in capitals glued to a parameter value, the
 rest stays; `tail_of_a_name_behind_a_removed_parameter`).
 A filter leaves out findings, not chats: every other finding of the same chat still counts.
+
+## Surnames as they are typed (issue #58)
+`Anonymizer::typed_surnames` is the last step of `text_as`, on the masked text: a surname directly after a person label goes
+with the label, a family form (`-oğulları`) gets a label (`ctx_label`: named for this place, nothing is learned). It is not a
+rule of `scan` on purpose. There a finding goes through `learn` and `merge`, so it changes what the first scan knows about
+other words, and a label that covers the head of something else opens its tail; here words are only taken out of the text
+that the engine shows without the rule. `Active::typed_surname` decides by the pack fields `surname_typed`, `surname_family`,
+`surname_everyday` and the surname list of the packs with `lower_case_context` (`Lists::f_low`); `suffix::is_suffix` tells a
+suffix from other letters, which go with the name. Three guards keep "only taken out" true (review round 1):
+- The whole word goes, as the leak check of the tab round clears one: `plain::word` is the ONE definition of a word character
+  (tab.rs uses it too), `plain::word_around` adds what the plain forms glue to it (look-alike letters). Text glued to the
+  surname by `_`, digits, marks or hidden characters would otherwise stay, readable, where the leak check cleared it before
+  (it no longer finds the name), and `Kişi 3` + `34` would read as another person. A word that starts before the surname
+  is not touched.
+- A line with a link (`Active::link_lines`, the reading of `tracking`, as written and in plain form) is not touched at all,
+  not only the link: the masked text does not tell where a link was (`https://<name>/s?igsh=abc-<name> <surname>`), a mask
+  that grows over the end of a tracking value keeps the parameter, and a label with its blank inside a link ends the link
+  for the second run of the removal.
+- The pieces of a word that `glued` masks on their own are not looked at: they have no line.
+- In a text with a label that somebody typed (`Kişi 3 demiroğlu`) no word goes with a label: there the word would go
+  without a replacement, and `plain::unite` glued two labels when another reader masked a part of that place.
+- A text with a combining mark is not touched (review round 2), by the engine's pass and by the readers (`piece`): the word
+  that goes takes its mark along, and the leak check of the tab round reads names by their bare letters (`Form::Bare`)
+  only in a text with a mark, so with the last mark gone it no longer saw `solen_a` beside a participant `Şölen`. The
+  marks of the output are therefore those of the output without the rule. Miss: a surname with an accent of its own or in
+  decomposed letters stays, as without the rule. Not changed: the check itself. It decides on the masked text whether it
+  reads bare letters, so a mask of the engine that takes the last mark switches that reading off as before (open, also
+  without this rule: with the participants `Naime Yılmaz` and `Veli Şölen`, `dün yılmaz` + U+0301 + ` geldi, solen_a burada`
+  goes out as `dün Kişi 2 geldi, solen_a burada`); deciding on the raw rows, or always, would change such rounds, which
+  have no surname form of this rule.
+- The number of a label and the number behind it (review round 2; `tab.rs` `unnumbered`): `Kişi 3 12345678 [telefon]`
+  read as the run `312345678`, which is no part of the raw run (the phone mask took its rest) and does not hold it, so
+  eight raw digits stayed readable. That is not the rule's doing alone (`Selin 12345678 0532 000 00 00` gave the same
+  without it), but the rule puts a label number before digits where a word stood (`Ayşe demiroğlu 12345678 …`, also at
+  the end of the line above the number, which the rule cannot see: a line is a text of its own). So the check reads
+  digit runs a second time with the numbers of the person labels cut out, and the time of a message as well (the line
+  above its text in what the check reads: `10:02` above `123 45 67 [telefon]` was the run `021234567`; the generated
+  rounds of the test found it in a round that goes out only with the rule). The count takes the second reading where the
+  first one shows no number, the clearing step clears the runs of both. Nothing is taken from the first reading, so a
+  typed `Kişi 5550147000` is found as before, and a text in which the first reading finds a number has the count it had.
+The corpus is older than the rule and replays with `typed_surnames_off_for_test`; `tests/parity.rs` replays it with the rule
+on as well, allows only such words to be gone and prints them. tests/surname_only_adds.rs compares generated chats on / off,
+through `mask_chat` and through `tab_round`; for web rounds also: the whole reply is equal without a surname form, and a
+round that goes out only with the rule is read by a check of the test's own (`readable`: names, addresses, digits).
 
 ## `// py set order` spots (Python iterates a set; here: code point order, then stable by length)
 - `patterns.rs` `sorted_len_desc`: `_alt`, sector keys, `_WEB_KEYS` (also the replace order in `_web_distinct`).
