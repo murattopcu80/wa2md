@@ -427,10 +427,14 @@ like a message with a hit, and the digits of a run of `finds` outside the label 
 
 A new rule whose label takes the place of digits adds its mask key to `DIGIT_RUN_MASKS` (or its label to `digit_labels`)
 and nowhere else; the branch of #57 brings its number labels into the same function. The removal of tracking parameters
-reads the same list (`engine/tracking.rs`, `digit_labels` there): it does not bring a digit next to such a label, the `?`
-or `&` of the removed parameter stays between them as it does between two numbers (#47), on the file path too. What the
-list cannot see: text that a rule takes OUT without a label (the tracking removal: `…?igsh=12 34567` gives `… 34567`);
-that part of #62 is open, and the shared comparison of #61 leaves it out by name in its tracking call only.
+reads the same list without the location label (`tab::digit_run_labels`): it does not bring a digit next to such a label,
+the `?` or `&` of the removed parameter stays between them as it does between two numbers (#47), on the file path too.
+`random_texts_are_masked_as_before_outside_the_parameters` (tests/tracking.rs) needs this; it only keeps signs, so it
+brings no digits together. Beside a location no sign is left: the round clears the digits there as it did before #62, and
+the sign would end the run and show them (`…/ilan/48213?fbclid=abc 41.0082, 28.9784` gives `…/ilan/[no] [konum]`; review
+round 2). What the list cannot see: text that a rule takes OUT without a label (the tracking removal: `…?igsh=12 34567`
+gives `… 34567`); that part of #62 is open, and the shared only-adds test of #61 (not yet on main) leaves it out by name
+in its tracking call only.
 
 **The number of a person label is no digit of the chat when the engine gave it** (review round 1 of #62: a list of
 contacts, `Pelin 0532 111 22 33`, must keep `Kişi 2 [telefon]`). One definition of a label number, `label_number`
@@ -442,7 +446,8 @@ word (`LeakInput::typed`). Everything else behind the label word is a number of 
 of the list as before: `Person 5550147`, `Kişi 07`, `Kişi 99` in a chat of five, and `Kişi 3` wherever a row has a typed
 `Kişi 3` (then the engine's own `Kişi 3` loses its number beside a phone too: the output does not say which is which).
 This holds for the location label as well: there main cleared the number of the engine's label (`Kişi [no] [konum]`),
-now it stays; no digit of a row becomes readable by it.
+now it stays; no digit of a row becomes readable by it. The number of a CHAT label is not exempt: `label_number` knows the
+label word of a person only, so an engine `Sohbet-1` beside a phone becomes `Sohbet-[no]`.
 
 Cost, accepted (when in doubt mask): digits that only blanks, line breaks or `( ) . - /` part from such a label are the
 rest of its run for the check, whatever they were: a short amount directly behind a phone (`0532 111 22 33 150` gives

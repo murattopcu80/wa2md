@@ -125,8 +125,8 @@ fn carried(changes: &[Change], a: usize, b: usize, len: usize, masked_len: usize
 
 /// Is the first character of `text` that does not stand inside a number a digit? None without such a character. Inside a
 /// number stand the characters of a digit run of the tab round's leak check (`crate::tab`, `LeakRx::digits`), dashes and
-/// what shows nothing. With each character comes whether it stands in a label that the leak check reads as digits
-/// (`digit_labels`): such a character is a digit here too.
+/// what shows nothing. With each character comes whether it stands in a label of `digit_labels`: such a character is a
+/// digit here too.
 fn digit_first<'a>(mut text: impl Iterator<Item = (&'a char, &'a bool)>) -> Option<bool> {
     let inside = |x: char| uni::is_space(x) || "().-/\u{ff08}\u{ff09}\u{ff0d}\u{ff0e}\u{ff0f}".contains(x)
         || ('\u{2010}'..='\u{2015}').contains(&x) || plain::is_hidden(x) || plain::is_mark(x);
@@ -134,10 +134,11 @@ fn digit_first<'a>(mut text: impl Iterator<Item = (&'a char, &'a bool)>) -> Opti
 }
 
 /// `label[i]`: character i of the masked text `m` stands in a label that the leak check of the tab round reads as digits
-/// (`crate::tab::digit_labels`, the one list of those labels). Digits brought next to such a label would be cleared there
-/// as the rest of its number, so a cut treats the label as the number it stands for.
+/// (`crate::tab::digit_run_labels`). Digits brought next to such a label would be cleared there as the rest of its number,
+/// so a cut treats the label as the number it stands for. The location label is not among them: beside it the round
+/// cleared the digits before issue #62 too, and a sign left between them would end the run and show them.
 fn digit_labels(m: &[char], p: &Pack) -> Vec<bool> {
-    let marks: Vec<Vec<char>> = crate::tab::digit_labels(p).iter().map(|l| l.chars().collect()).collect();
+    let marks: Vec<Vec<char>> = crate::tab::digit_run_labels(p).iter().map(|l| l.chars().collect()).collect();
     let mut label = vec![false; m.len()];
     for i in 0..m.len() {
         if let Some(l) = marks.iter().find(|l| m[i] == l[0] && m[i..].starts_with(l.as_slice())) {
