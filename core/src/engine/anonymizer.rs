@@ -1373,11 +1373,25 @@ impl Anonymizer {
         let mut out: Vec<Sub> = Vec::with_capacity(found.len());
         for x in found {
             let lab = self.firm_label(&x.to);
-            if let (Some(y), Some(l)) = (out.last_mut(), lab.as_ref()) {
-                if y.en <= x.st && c[y.en..x.st].iter().all(|ch| *ch == ' ' || *ch == '\t') && self.firm_label(&y.to).as_ref() == Some(l) {
-                    y.en = x.en;
-                    y.to = x.to;
-                    continue;
+            if let Some(y) = out.last_mut() {
+                let before = self.firm_label(&y.to);
+                if before.is_some() && y.en <= x.st {
+                    let gap = &c[y.en..x.st];
+                    if lab == before && gap.iter().all(|ch| *ch == ' ' || *ch == '\t') {
+                        y.en = x.en;
+                        y.to = x.to;
+                        continue;
+                    }
+                    // a name with an apostrophe before an ending (`O'Plimmdan` -> `Kişi 2'dan`): the comparison keeps the
+                    // apostrophe, so the label stands for the part before it and the part after it is only removed
+                    if x.to.is_empty() && !gap.is_empty() && gap.iter().all(|ch| !uni::is_alnum(*ch) && !ch.is_whitespace()) {
+                        y.en = x.en;
+                        let ending = y.to.last().is_some_and(|ch| *ch == '\'' || *ch == '\u{2019}');
+                        if !ending && c.get(y.en).is_some_and(|ch| uni::is_alnum(*ch)) {
+                            y.to.push('\'');
+                        }
+                        continue;
+                    }
                 }
             }
             out.push(x);
@@ -1394,8 +1408,23 @@ impl Anonymizer {
                 x.to.pop();
             }
         }
-        out.retain(|x| self.firm_label(&x.to).is_none() || !extra::alone(&self.a, &st(&c[x.st..x.en]), &self.firm_keys));
+        out.retain(|x| self.firm_label(&x.to).is_none()
+            || !(Self::stands_alone(c, x.st, x.en) && extra::alone(&self.a, &st(&c[x.st..x.en]), &self.firm_keys)));
         out
+    }
+
+    /// Is the place `st..en` of `c` no part of something longer that a sign joins (`www.kargo.com`, `Kargo&Tuvaq`)? An
+    /// ending may follow it, glued or after an apostrophe, and the dot of a sentence.
+    fn stands_alone(c: &[char], st: usize, en: usize) -> bool {
+        let joins = |ch: char| uni::is_alnum(ch) || "&-_/.'\u{2019}".contains(ch);
+        if st > 0 && joins(c[st - 1]) {
+            return false;
+        }
+        match c.get(en).copied() {
+            Some('&' | '-' | '_' | '/') => false,
+            Some('.') => !c.get(en + 1).is_some_and(|ch| uni::is_alnum(*ch)),
+            _ => true,
+        }
     }
 
     /// Is the replacement `to` the label of a participant or of a person entry?

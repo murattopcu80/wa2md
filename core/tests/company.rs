@@ -213,7 +213,8 @@ const SIGNS: [char; 4] = ['&', '-', '.', '\''];
 fn may_stay(src: &str) -> Vec<String> {
     let mut out = Vec::new();
     for w in src.split_whitespace() {
-        let (stem, end) = match w.find(['\'', '\u{2019}']) {
+        // the last apostrophe: a name can have one of its own (`O'Plimm'dan`)
+        let (stem, end) = match w.rfind(['\'', '\u{2019}']) {
             Some(i) => (&w[..i], &w[i..]),
             None => (w, ""),
         };
@@ -383,25 +384,31 @@ fn the_entry_only_adds_masks() {
         }
     }
     // the same for generated names in every form a person entry masks
-    let (mut pairs, mut wrong) = (0, Vec::new());
+    let (mut pairs, mut bad, mut wrong) = (0, 0, Vec::new());
     for (own, all) in generated_names() {
         let name = all.join(" ");
         let texts = texts_with(&own, &all);
         let lines: Vec<&str> = texts.iter().map(|t| t.as_str()).collect();
         let (without, person, with) = (mask(&lines, &[]), mask(&lines, &[name.as_str()]), mask(&lines, &[format!("company:{name}").as_str()]));
+        let mut of_name = 0;
         for (i, src) in lines.iter().enumerate() {
             pairs += 1;
             let (n, p, stay) = (shown(src, &without[i]), shown(src, &person[i]), may_stay(src));
             let more: Vec<String> = shown(src, &with[i]).into_iter()
                 .filter(|w| !(n.contains(w) && p.contains(w)) && !stay.contains(&fold(w))).collect();
             if !more.is_empty() {
-                wrong.push(format!("{name:?}: {src:?}: {:?} shows {more:?}, a person entry gives {:?}", with[i], person[i]));
+                bad += 1;
+                of_name += 1;
+                // two lines of a name are enough to see its shape
+                if of_name <= 2 {
+                    wrong.push(format!("{name:?}: {src:?}: {:?} shows {more:?}, a person entry gives {:?}", with[i], person[i]));
+                }
             }
         }
     }
     println!("{pairs} name/text pairs compared");
     assert!(pairs > 60000, "{pairs}");
-    assert!(wrong.is_empty(), "{} of {pairs} name/text pairs:\n{}", wrong.len(), wrong[..wrong.len().min(80)].join("\n"));
+    assert!(bad == 0, "{bad} of {pairs} name/text pairs:\n{}", wrong[..wrong.len().min(200)].join("\n"));
 }
 
 /// The shapes of review round 2: initials are a name, whatever word their letters spell; the words that `&` joins
@@ -418,15 +425,15 @@ fn initials_and_joined_words_are_the_name() {
     check(&["company:Zorbek Lojistik"], &[("Zorbek&Tuvaq aradı", "[firma] aradı")]);
 }
 
-/// The one named exception besides the words that stand alone (docs/options.md): a link whose host is only a sector word
-/// of the name keeps that word, as it does without the entry; a person entry masks it
+/// A sector word stays readable only where it stands alone: in the host of a link, or joined to another word by a sign,
+/// it is part of something longer and is masked as for a person entry
 #[test]
-fn a_link_of_a_sector_word_only_keeps_it() {
+fn a_sector_word_in_a_link_does_not_stand_alone() {
     config(&["tr"], "tr");
-    let line = ["www.Kargo.com/x"];
+    let line = ["www.Kargo.com/x", "Kargo yolda"];
     let (without, person, with) = (mask(&line, &[]), mask(&line, &["Vexlund Kargo"]), mask(&line, &["company:Vexlund Kargo"]));
-    assert_eq!(without[0], line[0]);
-    assert!(!person[0].contains("Kargo"), "{person:?}");
-    assert!(with[0].starts_with("www.Kargo.com/"), "{with:?}");
+    assert_eq!(without, line);
+    assert!(!person[0].contains("Kargo") && !person[1].contains("Kargo"), "{person:?}");
+    assert_eq!(with, ["www.[firma].com/[yol]", "Kargo yolda"]);
     assert_eq!(mask(&["www.vexlund.com/x"], &["company:Vexlund Kargo"]), ["www.[firma].com/[yol]"]);
 }
