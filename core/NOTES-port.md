@@ -166,7 +166,9 @@ line in tests/suffix.rs. Words must not change: the apostrophe stands directly a
 a name label inside a token (`moves(_, true)`, a smaller grammar), and `WORDS` lists the chains that are everyday words (add one there when a
 word is found to change). The recorded corpus and tab rounds are older than the rule and replay with
 `suffix::off_for_test`; `tests/parity.rs` replays the corpus with the rule on as well and allows a difference in
-suffixes after labels only.
+suffixes after labels only, and only the runs listed in its `SUFFIX_RUNS` (a new one is a new suffix or a rewritten
+word). `settle` drops empty templates (the third person possessive) first: what stands around them is read as
+neighbours, so a stem with a buffer (`'sinimi`) and one without (`'inimi`) give one form.
 
 ## The name only a title shows (issue #40)
 `patterns.rs` `name_before_title` (pack fields `honorific_name*`): a word of no list directly before `Bey` / `Hanım`.

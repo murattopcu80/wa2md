@@ -1025,6 +1025,23 @@ impl Anonymizer {
         rx.named(m, name).map_or(false, |(a, b)| b > a)
     }
 
+    /// A match of `rx` as the name that stands there: in `rx` the names of every form come before the capital-only ones
+    /// (`found_cap`), so the shorter one wins ('Tarvo' before 'Tarvo Dortel'); a longer capital-only name at the same place
+    /// takes over. Returns the match with the regex it belongs to. The one place for this step: the first match of `rx_sub`
+    /// and every name it goes on into.
+    fn name_match<'r>(rx: &'r Rx, caprx: Option<&'r Rx>, m: M, s: &[char]) -> (M, &'r Rx) {
+        if let Some(cr) = caprx {
+            if rx.gi("name").is_some() && Self::truthy(rx, &m, "name") {
+                if let Some(cm) = cr.match_at(s, m.start()) {
+                    if Self::truthy(cr, &cm, "name") && cm.end() > m.end() {
+                        return (cm, cr);
+                    }
+                }
+            }
+        }
+        (m, rx)
+    }
+
     /// `_rx_sub`
     fn rx_sub(&mut self, rx: &Rc<Rx>, s: &[char]) -> Vec<char> {
         let a = self.a.clone();
@@ -1037,18 +1054,7 @@ impl Anonymizer {
         let mut out: Vec<char> = Vec::new();
         let mut pos = 0;
         while let Some(m0) = cur.take() {
-            let mut m = m0;
-            let mut mrx: &Rx = rx;
-            if let Some(cr) = &caprx {
-                if names.contains(&"name") && Self::truthy(rx, &m, "name") {
-                    if let Some(cm) = cr.match_at(s, m.start()) {
-                        if Self::truthy(cr, &cm, "name") && cm.end() > m.end() {
-                            m = cm;
-                            mrx = cr;
-                        }
-                    }
-                }
-            }
+            let (m, mrx) = Self::name_match(rx, caprx.as_deref(), m0, s);
             let mut rep = self.sub_one(mrx, &m, s);
             let mut end = m.end();
             let gn = names.iter().find(|g| Self::truthy(mrx, &m, g)).map(|g| if *g == "name" { "nm" } else { "nn" });
@@ -1066,20 +1072,21 @@ impl Anonymizer {
                 }
             }
             while p < end {
-                let mut ext: Option<M> = None;
+                let mut ext: Option<(M, &Rx)> = None;
                 for w in a.k.gap_ws.find_iter_in(s, p, end) {
                     if let Some(mm) = rx.match_at(s, w.end()) {
-                        if mm.end() > end && names.iter().any(|g| Self::truthy(rx, &mm, g)) {
-                            ext = Some(mm);
+                        let (mm, xrx) = Self::name_match(rx, caprx.as_deref(), mm, s);
+                        if mm.end() > end && names.iter().any(|g| Self::truthy(xrx, &mm, g)) {
+                            ext = Some((mm, xrx));
                             break;
                         }
                     }
                 }
-                let ext = match ext {
+                let (ext, xrx) = match ext {
                     Some(e) => e,
                     None => break,
                 };
-                let tail = self.sub_one(rx, &ext, s);
+                let tail = self.sub_one(xrx, &ext, s);
                 if tail[..] == s[ext.start()..ext.end()] {
                     break;
                 }
