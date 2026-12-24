@@ -52,7 +52,7 @@ fn configure(cfg: &Value, packs: &HashMap<String, Value>) -> Value {
 
 #[test]
 fn parity() {
-    replay(false, false);
+    replay(false, false, false);
 }
 
 /// Issues #40 and #5: with the name rules made after the recording, the replay of the whole corpus differs from the record
@@ -60,7 +60,7 @@ fn parity() {
 /// it too, never one less); prints every newly masked name of the invented corpus, by kind.
 #[test]
 fn the_later_name_rules_only_add_masks() {
-    let changed = replay(false, true);
+    let changed = replay(false, true, false);
     let mut kinds: std::collections::BTreeMap<(&str, String), usize> = Default::default();
     let mut wrong = Vec::new();
     for (was, now) in &changed {
@@ -196,7 +196,7 @@ fn walk(a: &[char], b: &[char], mut i: usize, mut j: usize) -> Option<Vec<(Strin
 /// in such suffixes only: every other byte of every masked text, and the stats and review words, are as recorded.
 #[test]
 fn the_suffix_rewrite_changes_suffixes_only() {
-    let changed = replay(true, false);
+    let changed = replay(true, false, false);
     let wrong: Vec<&(String, String)> = changed.iter().filter(|(was, now)| !only_suffixes(was, now)).take(20).collect();
     println!("suffix rewrite: {} recorded texts differ", changed.len());
     assert!(changed.len() > 100, "the corpus has Turkish suffixes after labels: {}", changed.len());
@@ -351,10 +351,46 @@ fn suffix_changes(was: &str, now: &str) -> Option<Vec<(String, String, String)>>
     }
 }
 
-/// Replay the corpus. `later`: with the name rules made since (issues #40, #5), returned like `fit` (its stats and review words are not
+/// Issue #56: with the location rule, the replay of the whole corpus differs from the record only where coordinates have the
+/// location label now.
+#[test]
+fn the_location_rule_only_masks_places() {
+    let changed = replay(false, false, true);
+    for (was, now) in &changed {
+        println!("location rule: {was:?} -> {now:?}");
+    }
+    assert!(!changed.is_empty(), "the corpus has a line with coordinates");
+    let wrong: Vec<_> = changed.iter().filter(|(was, now)| !only_places(was, now)).collect();
+    assert!(wrong.is_empty(), "more than a location differs ({}): {:#?}", wrong.len(), &wrong[..wrong.len().min(20)]);
+}
+
+/// `now` is `was` with pairs of numbers replaced by the location label: every other character is as recorded
+fn only_places(was: &str, now: &str) -> bool {
+    let parts: Vec<&str> = now.split("[location]").flat_map(|x| x.split("[konum]")).collect();
+    let mut rest = match was.strip_prefix(parts[0]) {
+        Some(x) if parts.len() > 1 => x,
+        _ => return false,
+    };
+    for (n, &part) in parts.iter().enumerate().skip(1) {
+        let at = if n + 1 == parts.len() { rest.strip_suffix(part).map(str::len) } else { rest.find(part) };
+        let gone = match at {
+            Some(i) => &rest[..i],
+            None => return false,
+        };
+        if gone.chars().filter(char::is_ascii_digit).count() < 10 || !gone.chars().all(|c| c.is_ascii_digit() || " .,-".contains(c)) {
+            return false;
+        }
+        rest = &rest[gone.len() + part.len()..];
+    }
+    true
+}
+
+/// Replay the corpus. `places`: with the location rule of issue #56, returned like `later`. `later`: with the name rules made
+/// since (issues #40, #5), returned like `fit` (its stats and review words are not
 /// compared). `fit`: with the suffix rewrite (issue #38), which the recorded engine did not have; the texts that
 /// then differ from the record are returned as (recorded, now) instead of counted as mismatches.
-fn replay(fit: bool, later: bool) -> Vec<(String, String)> {
+fn replay(fit: bool, later: bool, places: bool) -> Vec<(String, String)> {
+    wa2md_core::engine::location::off_for_test(!places);
     wa2md_core::suffix::off_for_test(!fit);
     wa2md_core::engine::patterns::title_names_off_for_test(!later);
     wa2md_core::engine::patterns::english_names_off_for_test(!later);
@@ -387,6 +423,8 @@ fn replay(fit: bool, later: bool) -> Vec<(String, String)> {
                 assert!(pack[f].is_null(), "recorded pack with a field added later: {f}");
                 pack[f] = json!("(?!)");
             }
+            assert!(pack["labels"]["masks"]["location"].is_null(), "recorded pack with a label added later");
+            pack["labels"]["masks"]["location"] = json!("<lo>");
             packs.insert(r["key"].as_str().unwrap().to_string(), pack);
             continue;
         }
@@ -455,7 +493,7 @@ fn replay(fit: bool, later: bool) -> Vec<(String, String)> {
                                c["count"], r["cfg"]);
             if !got["error"].is_null() {
                 run.diff(idx, &what, &c["r"], &got);
-            } else if let (true, "text", Some(was), Some(now)) = (fit || later, f, c["r"].as_str(), got["r"].as_str()) {
+            } else if let (true, "text", Some(was), Some(now)) = (fit || later || places, f, c["r"].as_str(), got["r"].as_str()) {
                 if was != now {
                     changed.push((was.to_string(), now.to_string()));
                 }
@@ -464,7 +502,7 @@ fn replay(fit: bool, later: bool) -> Vec<(String, String)> {
             }
         }
         let s = call(json!({"op": "anon_state", "id": id}));
-        if !later {
+        if !later && !places {
             run.diff(idx, "stats", &r["stats"], &s["stats"]);
             run.diff(idx, "review", &r["review"], &s["review"]);
         }

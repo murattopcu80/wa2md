@@ -376,6 +376,28 @@ reader that is made by a text that comes after the start does not know names lea
 senders who differ only in an accent, one whose own name holds a hidden character can get the label of the other. The frozen corpus replays its records with such characters without the
 readers (`plain_forms_off_for_test`); tests/hidden.rs covers them and compares both.
 
+### Shared locations (issue #56; `engine/location.rs`)
+Map links and pairs of coordinates become the `location` mask. The rule only finds places: `Anonymizer::masked` reads them
+off the text as written (and its plain forms) and unites them with what the other rules mask without it (`plain::unite`).
+No other rule sees the label, so the rule can add a mask and never take one away; a label written into the text before the
+other rules would cut a phone, an e-mail address or a link in two and leave the rest readable. A place covers the whole
+digit run it takes a part of (`widened`, the run of the tab round's leak check), because that check clears a run as one
+number (one pass over places, runs and masks: the round runs in the owner's tab). A mask of another rule that overlaps a
+place is one with it under the location label (`location::joined`), whichever is longer.
+The leak check of a tab round is not monotone by itself: a label where digits stood ends a run that the check cleared as
+one number without the rule, also over the lines of a message (a line is a part of its own for the engine). So the check
+itself reads a location label as digits: `LeakRx::beside` (tab.rs) takes every run of `LeakRx::finds` that holds a label,
+in the text as written and in its plain forms, and `clear_texts` clears the digits of that run outside the label with the
+other finds. There is no second step and no exception: the number of a person label next to a location is cleared like a
+typed one (`Person 5550147`), since the payload does not say which the engine wrote; the minutes of `18:30` before a link
+and a column of amounts under one go too (the label does not say whether digits stood at its end). The count
+(`leak_count`) is unchanged: such digits are no hit of a round, they are found by the clearing step, which runs for a
+message with a location label as it does for one with a hit. tests/location.rs compares rule off and on through the phone
+path and the tab round (`nothing_new_is_readable_*`: no letter or digit is readable with the rule that is masked without).
+The frozen corpus has one line with coordinates; it replays with `location::off_for_test`, and `tests/parity.rs`
+replays it with the rule on as well and allows the location label only. tests/location.rs holds the rule, the ordinary
+lines that stay and the comparison of rule off and on.
+
 ### Tracking parameters of links (issue #10, after the port; `engine/tracking.rs`)
 `Anonymizer::text` takes them out of its result as the last step, after the masks of the readers are united and the
 suffixes fitted. The engine sees the text as written, so learned names, label numbers, `pend`, `pre`/`quiet` are those of
