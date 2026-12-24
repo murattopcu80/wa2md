@@ -50,13 +50,13 @@ declaration. Fields are grouped as follows (the field comments say whether a val
 | names that are units | `unit_names`, `unit_subjects`, `unit_after`, `unit_before` | a given name that is also a time unit (Turkish `Saniye`) stays readable only as a duration: after a thing that lasts and a number, before a duration word (`LOGO 2 SANİYE EKRANDA`), or at the end of the line when a larger unit stands between (`video 2 dakika 5 saniye`). After any other word a number does not open it (`Toplantı odası 2 Saniye içinde`): it is masked as a name. Empty lists: no such rule |
 | listings and routes | `listing_places`, `listing_words`, `route_*`, `place_region_kind` | listing vocabulary, route exception |
 | secrets | `secret_keywords*`, `otp_*`, `pin_word`, `units`, `secret_stop`, `code_context` | `[parola]`, `[kod]` |
-| phones and identifiers | `phone_glued_words`, `phone_national(b)`, `phone_extension`, `iban`, `national_id`, `plate` | `[telefon]`, `[iban]`, `[tckn]`, `[plaka]` |
+| phones and identifiers | `phone_glued_words`, `phone_national(b)`, `phone_extension`, `iban`, `national_id`, `plate`, `card_words`, `id_words`, `account_words` (keywords before a number; those of every shipped pack are active) | `[telefon]`, `[iban]`, `[tckn]`, `[plaka]`, `[kart]`, `[no]` |
 | dictionaries | `dictionary_dir`, `dictionary_files` (`given`, `surname`, `ambiguous`, `places`) | `name_lists()`, `places()` |
 | labels | `labels: Labels` | every output string |
 
 `Labels` holds the output strings: the chat label (`chat`, with `{n}`), the person label (`person_word` +
 `person_sep` + number, neutral label with `unknown_mark`), the masks (`phone company path email user password code
-iban national_id plate`), the media file name, the header words, the notes, the attachment-kind names, the
+iban national_id plate card`), the media file name, the header words, the notes, the attachment-kind names, the
 attachment-list file and its status words, the WhatsApp Web notes and the review-file suffix.
 
 `phone_national` is the only hook: a function that receives the engine's building blocks (`b.dl(...)` digit classes,

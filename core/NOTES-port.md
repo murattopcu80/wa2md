@@ -132,6 +132,7 @@ after a change to `wa2md_lang/` run `python core/tools/export_data.py`, after an
 | `Anonymizer._special`, `_scan` (their closures are methods; shared locals in `Sp` / `Sc`) | `engine/scan.rs` |
 | `pack_scores`, `_choose`, `detect_packs`, `_dominant`, `select_packs`, `use_pack`, `_activate`, `is_title_line`, `media_kind` | `engine/mod.rs` (`Engine`) |
 | the only use of the `pyre` API | `engine/rx.rs` |
+| cards, IBANs in any writing, numbers after a keyword (no Python counterpart) | `engine/numbers.rs` |
 | ops (`config`, `anon_*`, `unit`, `mask_chat`), `call` | `api.rs`; C ABI in `lib.rs` |
 
 ## Rules kept
@@ -180,6 +181,14 @@ buffer letter, vowel harmony), with the soft last letter of `honorific_name_soft
 Turkish lower case, not the key: in the key 'maçı' + 'de' is 'macide'. `honorific_name_lookalike` ('Sakine') is asked
 first.
 `honorific_name_unsure` (title + next word, 'beyin ameliyatı'): only a name with other evidence counts there.
+
+## Cards, IBANs and numbers after a keyword (issue #57)
+`engine/numbers.rs`. `iban_num` (country and length) and `card_num` are alternatives of the chat pattern; `keyword_numbers` runs
+directly before it and replaces only the number, so a name between keyword and number is still masked. No check digit takes part;
+`iban_valid` stays only for countries that are not in `LENGTHS`. The number label is `cleared_number` of the pack, read as the mask
+`number`. A number that is a phone or an IBAN as a whole keeps that label. The corpus is older than the rules and replays with
+`numbers::off_for_test`; `tests/parity.rs` replays it with the rules on as well, allows only numbers that became one of their
+labels and prints each. The recorded tab rounds have no such number.
 
 ## `// py set order` spots (Python iterates a set; here: code point order, then stable by length)
 - `patterns.rs` `sorted_len_desc`: `_alt`, sector keys, `_WEB_KEYS` (also the replace order in `_web_distinct`).
