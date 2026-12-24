@@ -1273,12 +1273,15 @@ def web_row_names(line):
     """System row of a Web export or an exporter JSON with ": " in it, e.g. "X created group 'Trip: Part 2'". The phone
     rules take what stands before the colon for a sender and mask all of it; as a system row only the people the engine
     finds in it are masked. -> what else there may be a name, for the anonymizer: the words in any spelling that are none
-    of WhatsApp's own, one by one and those next to each other. A number of one to three digits is none."""
-    head = line.split(": ", 1)[0].rstrip(":")
+    of WhatsApp's own, one by one and those next to each other; behind the colon only words with a capital letter, because
+    a text can stand there. A number of one to three digits is none."""
+    head, _, tail = line.partition(": ")
+    head = head.rstrip(":")
     if head == line or len(head) > 60:
         return []
     names, run = [who for who, _ in system_people(line)], []
-    for word in [*head.split(), ""]:
+    capital = lambda w: re.sub(r"^\W+", "", w)[:1].isupper()
+    for word in [*head.split(), "", *(w if capital(w) else "" for w in tail.split()), ""]:
         opens, bare, closes = re.match(r"(\W*)(.*?)(['\u2019]s|\W*)$", word).groups()
         name = bare and not {bare.lower(), word.lower()} & WEB_ROW_WORDS and not re.fullmatch(r"\d{1,3}", bare)
         if run and (opens or not name):         # a quote or bracket opens something new

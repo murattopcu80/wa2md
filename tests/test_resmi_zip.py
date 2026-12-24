@@ -350,7 +350,7 @@ class Review(Base):
                 "You removed velm harnok from 'Trip: Part 2'": "harnok",
                 "wendrik turned on disappearing messages: tap to change": "wendrik",
                 "You changed the group name from 'old' to 'dorvak: new'": "dorvak",
-                "You made ulmek an admin:": "ulmek"}
+                "You made ulmek an admin:": "ulmek", "You changed the group name from 'Trip: Halvor Prenk' to 'x'": "halvor"}
         for row, name in rows.items():
             with self.subTest(row=row):
                 shutil.rmtree(self.out, ignore_errors=True)
