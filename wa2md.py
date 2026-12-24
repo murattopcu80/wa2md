@@ -887,46 +887,102 @@ def safe_zip_name(raw):
     return parts[-1]
 
 
+def split_chats(entries):
+    """An input with several chats, each in a folder of its own -> [(folder, its files, files outside the chat
+    folders)], else []. entries: [(folder, name, size, opener)]. A chat folder directly holds a .txt with message
+    lines that no other chat sends as an attachment. Chat folders inside one another are several files of one export as
+    far as anyone can tell: pick_txt then reads one and names the others - unless two of the files have the same name,
+    which one export cannot hold."""
+    txts = [e for e in entries if e[1].lower().endswith(".txt")]
+    if len({e[0] for e in txts}) < 2:
+        return []
+    found, sent = [], set()
+    for folder, name, _, opener in txts:
+        with opener() as fh:
+            count, names = scan_txt(decode(fh.read()))
+        if count:
+            found.append((folder, name.lower()))
+            sent |= names - {name.lower()}
+    found = [(d, n) for d, n in found if n not in sent or _is_plain_name(n)]
+    folders = sorted({d for d, _ in found})
+    inside = lambda d, top: d == top or not top or d.startswith(top + "/")
+    nested = any(a != b and inside(a, b) for a in folders for b in folders)
+    if len(folders) < 2 or (nested and len({n for _, n in found}) == len(found)):
+        return []
+    own, shared = {d: {} for d in folders}, {}
+    for d, name, size, opener in entries:
+        home = max((f for f in folders if inside(d, f)), key=len, default=None)
+        (shared if home is None else own[home]).setdefault(name, (size, opener))
+    shared = {n: f for n, f in shared.items() if not n.lower().endswith(".txt") or n.lower() in sent}
+    return [(d, own[d], shared) for d in folders]
+
+
+def make_exports(label, files, entries, chat_file, path, missing):
+    """The files of one input -> [Export], one per chat. files: {name: (size, opener)} of all entries."""
+    parts = split_chats(entries)
+    if parts and chat_file:         # "folder/file" names one of them, a file name all that have it
+        want = nfc(chat_file).replace("\\", "/").strip("/").lower()
+        named = lambda w: [p for p in parts if any(("/%s/%s" % (p[0], n)).lower().endswith("/" + w) for n in p[1])]
+        parts = named(want) or named(want.split("/")[-1])
+    exports = []
+    for folder, own, shared in parts or [("", files, {})]:
+        txt, rest = pick_txt(own, chat_file, path)
+        if txt is None:
+            raise ValueError(t(missing, path=path))
+        with own[txt][1]() as fh:
+            data = fh.read()
+        # a sent .txt is an attachment
+        export = Export(folder.split("/")[-1] or label, txt, data, {k: v for k, v in {**shared, **own}.items() if k != txt})
+        export.txts = rest
+        exports.append(export)
+    return exports
+
+
 def load_zip(path, chat_file=None):
     label = os.path.splitext(os.path.basename(path))[0]
     zf = zipfile.ZipFile(path)
-    files = {}
+    files, entries = {}, []
     for info in zf.infolist():
         base = safe_zip_name(info.filename)
         if base is None:
             continue
         base = nfc(base)
         files[base] = (info.file_size, (lambda i=info: zf.open(i)))
-    txt, rest = pick_txt(files, chat_file, path)
-    if txt is None:
-        raise ValueError(t("no_chat_in_zip", path=path))
-    data = files[txt][1]().read()
-    export = Export(label, txt, data, {k: v for k, v in files.items() if k != txt})   # a sent .txt is an attachment
-    export.txts = rest
-    return export
+        folder = nfc(info.filename).replace("\\", "/").rpartition("/")[0]
+        entries.append((re.sub(r"^(?:\./)+|/(?=/)", "", folder), base, *files[base]))
+    return make_exports(label, files, entries, chat_file, path, "no_chat_in_zip")
+
+
+def walk_files(path):
+    """Klasordeki tum dosyalar -> [(alt klasor, nfc(basename), size, opener)]."""
+    entries = []
+    for root, _, names in os.walk(path):
+        folder = nfc(os.path.relpath(root, path)).replace(os.sep, "/")
+        for n in names:
+            full = os.path.join(root, n)
+            entries.append(("" if folder == "." else folder, nfc(n), os.path.getsize(full), (lambda f=full: open(f, "rb"))))
+    return entries
 
 
 def scan_files(path):
     """Klasordeki tum dosyalar -> {nfc(basename): (size, opener)} (Export.files bicimi)."""
     files = {}
-    for root, _, names in os.walk(path):
-        for n in names:
-            full = os.path.join(root, n)
-            files.setdefault(nfc(n), (os.path.getsize(full), (lambda f=full: open(f, "rb"))))
+    for _, name, size, opener in walk_files(path):
+        files.setdefault(name, (size, opener))
     return files
 
 
 def load_dir(path, chat_file=None):
     label = os.path.basename(os.path.normpath(path))
-    files = scan_files(path)
-    txt, rest = pick_txt(files, chat_file, path)
-    if txt is None:
-        raise ValueError(t("no_chat_in_dir", path=path))
-    with files[txt][1]() as fh:
-        data = fh.read()
-    export = Export(label, txt, data, {k: v for k, v in files.items() if k != txt})   # a sent .txt is an attachment
-    export.txts = rest
-    return export
+    entries, files = walk_files(path), {}
+    for _, name, size, opener in entries:
+        files.setdefault(name, (size, opener))
+    return make_exports(label, files, entries, chat_file, path, "no_chat_in_dir")
+
+
+def load_input(kind, path, args):
+    """One item of discover -> [Export]."""
+    return (load_zip if kind == "zip" else load_dir)(path, getattr(args, "chat_file", None))
 
 
 def has_txt(path):
@@ -1865,31 +1921,34 @@ def _main(argv):
     done = failed = 0
     taken = set()
     red = redact_console(args)
-    for idx, (kind, path) in enumerate(items, 1):
-        ref = t("ref_input", n=idx)
+
+    def guarded(ref, path, step, *a):
+        """One step on one input -> its result; an error is reported and gives False."""
         try:
-            chat_file = getattr(args, "chat_file", None)
-            export = load_zip(path, chat_file) if kind == "zip" else load_dir(path, chat_file)
-            r = process(export, args.out, args, done + 1, ref, taken)
+            return step(*a)
         except zipfile.BadZipFile:
             print(f"{t('err')}: " + t("not_a_zip", who=ref if red else repr(path)), file=sys.stderr)
-            failed += 1
-            continue
         except ValueError as e:
             why = ref + ": " + getattr(e, "red", t("no_chat_in_input")) if red else e
             print(f"{t('err')}: {why}", file=sys.stderr)
-            failed += 1
-            continue
         except Exception as e:  # noqa: BLE001 - anonimde iz/yol (ad icerir) yerine yalniz tur
             if not red:
                 raise
             print(f"{t('err')} [{ref}]: " + t("unexpected", kind=type(e).__name__), file=sys.stderr)
+        return False
+
+    for idx, (kind, path) in enumerate(items, 1):
+        ref = t("ref_input", n=idx)
+        exports = guarded(ref, path, load_input, kind, path, args)
+        if exports is False:
             failed += 1
             continue
-        if r is True:
-            done += 1
-        elif r is False:
-            failed += 1
+        for export in exports:      # one input can hold several chats
+            r = guarded(ref, path, process, export, args.out, args, done + 1, ref, taken)
+            if r is True:
+                done += 1
+            elif r is False:
+                failed += 1
     if done == 0 and failed == 0:
         print(t("no_match"), file=sys.stderr)
         return 1

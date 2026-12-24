@@ -281,20 +281,59 @@ class Faults(Base):
         folders, messages, _ = self.same_name("--name", "Pier", anonymize=True)
         self.assertEqual((folders, messages), (["Pier", "Pier (2)", "Pier (3)"], 6))
 
-    def all_or_error(self, path, total):
-        code, err, mds = self.run_main(path)
-        out = sum(count_out(md) for md in mds.values())
-        self.assertTrue(out == total or (code != 0 and err), "%d of %d messages, exit %d, stderr %r" % (out, total, code, err))
+    TWO = {"Orvan Keld/_chat.txt": txt(ios_lines("Orvan Keld", 5)),
+           "Orvan Keld/00000001-PHOTO-2026-11-14-09-10-00.jpg": "first",
+           "Brin Tamsel/_chat.txt": txt(ios_lines("Brin Tamsel", 2) + [
+               "[11/14/26, 9:10:00 AM] Brin Tamsel: " + LRM + "<attached: 00000001-PHOTO-2026-11-14-09-10-00.jpg>"]),
+           "Brin Tamsel/00000001-PHOTO-2026-11-14-09-10-00.jpg": "second"}
+
+    def counts(self, mds):
+        return {name: count_out(md) for name, md in mds.items()}
 
     def test_two_chats_in_folders_of_one_zip(self):
         """load_zip() keys files by base name: of two `_chat.txt` the last wins, silently."""
-        self.all_or_error(self.make("two.zip", {"Orvan Keld/_chat.txt": txt(ios_lines("Orvan Keld", 5)),
-                                                "Brin Tamsel/_chat.txt": txt(ios_lines("Brin Tamsel", 2))}), 7)
+        code, err, mds = self.run_main(self.make("two.zip", self.TWO))
+        self.assertEqual((code, self.counts(mds)), (0, {"Orvan Keld": 5, "Brin Tamsel": 3}), err)
+        with open(os.path.join(self.out, "Brin Tamsel", "media", "00000001-PHOTO-2026-11-14-09-10-00.jpg")) as f:
+            self.assertEqual(f.read(), "second")        # its own file, not the one of the other chat
+
+    def test_two_chats_in_folders_of_a_folder(self):
+        """The same in an extracted folder with a text file at its top."""
+        for name, data in {**self.TWO, "read me.txt": "two chats"}.items():
+            path = os.path.join(self.src, *name.split("/"))
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "w", encoding="utf-8", newline="") as f:
+                f.write(data)
+        code, err, mds = self.run_main(self.src)
+        self.assertEqual((code, self.counts(mds)), (0, {"Orvan Keld": 5, "Brin Tamsel": 3}), err)
+
+    def test_older_chat_of_the_same_file_name_in_a_folder_below(self):
+        """`_chat.txt` at the top and in a folder below: one replaced the other before anything was counted."""
+        _, err, mds = self.run_main(self.make("WhatsApp Chat - Orvan Keld.zip", {
+            "_chat.txt": txt(ios_lines("Orvan Keld", 2)), "old/_chat.txt": txt(ios_lines("Orvan Keld", 5))}))
+        self.assertEqual(self.counts(mds), {"Orvan Keld": 2, "old": 5}, err)
+
+    def test_chat_file_names_one_of_the_folders(self):
+        path = self.make("two.zip", self.TWO)
+        code, err, mds = self.run_main(path, False, "--chat-file", "Brin Tamsel/_chat.txt")
+        self.assertEqual((code, self.counts(mds)), (0, {"Brin Tamsel": 3}), err)
+
+    def test_sent_chat_file_in_a_folder_is_no_chat_of_its_own(self):
+        name, md = self.one(self.make("WhatsApp Chat with Orvan Keld.zip", {
+            "WhatsApp Chat with Orvan Keld.txt": txt(["11/14/26, 09:00 - Orvan Keld: old.txt (file attached)"]),
+            "media/old.txt": txt(android_lines("Brin Tamsel", 5))}))
+        self.assertEqual((name, count_out(md)), ("Orvan Keld", 1))
+        self.assertIn("](media/old.txt)", md)
 
     def test_two_chat_files_side_by_side_in_one_zip(self):
-        """pick_txt() takes the largest txt and drops the other chat, silently (see also issue #25)."""
-        self.all_or_error(self.make("two.zip", {"WhatsApp Chat with Orvan Keld.txt": txt(android_lines("Orvan Keld", 5)),
-                                                "WhatsApp Chat with Brin Tamsel.txt": txt(android_lines("Brin Tamsel", 2))}), 7)
+        """The other chat was dropped silently. Side by side their attachments cannot be told apart, and a chat file can
+        be one that was sent: one is read, the console names the other and the way to read it (issue #25)."""
+        code, err, mds = self.run_main(self.make("two.zip", {
+            "WhatsApp Chat with Orvan Keld.txt": txt(android_lines("Orvan Keld", 5)),
+            "WhatsApp Chat with Brin Tamsel.txt": txt(android_lines("Brin Tamsel", 2))}))
+        self.assertEqual((code, self.counts(mds)), (0, {"Orvan Keld": 5}))
+        self.assertIn("Skipped: WhatsApp Chat with Brin Tamsel.txt (2 message lines", err)
+        self.assertIn("--chat-file", err)
 
 
 if __name__ == "__main__":
