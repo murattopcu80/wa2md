@@ -337,6 +337,12 @@ reader that is made by a text that comes after the start does not know names lea
 senders who differ only in an accent, one whose own name holds a hidden character can get the label of the other. The frozen corpus replays its records with such characters without the
 readers (`plain_forms_off_for_test`); tests/hidden.rs covers them and compares both.
 
+### Shared locations (issue #56; `engine/location.rs`)
+Map links and pairs of coordinates become the `location` mask. `text_as` calls it once, after the decisions of the first scan
+are applied and before the link, handle and name rules, so that none of them masks a part of a link. The frozen corpus has
+one line with coordinates; it replays with `location::off_for_test`, and `tests/parity.rs` replays it with the rule on as
+well and allows the location label only. tests/location.rs holds the rule and the ordinary lines that stay.
+
 ### Tracking parameters of links (issue #10, after the port; `engine/tracking.rs`)
 `Anonymizer::text` takes them out of its result as the last step, after the masks of the readers are united and the
 suffixes fitted. The engine sees the text as written, so learned names, label numbers, `pend`, `pre`/`quiet` are those of
