@@ -26,13 +26,36 @@ def _national_phones(b):
     ]
 
 
+def _mobile_shape(b):
+    """A Turkish mobile number with the trunk 0, never inside a word, a link or a decimal; no guard on what follows."""
+    D, S = b.DG, b.SEP
+    return (rf"(?<![\w/=&?#%@.\-$£€])(?<!\d[.,]){b.DATE_AHEAD}(?:\(0{b.dl(5)}{D}{{2}}\)|0{b.dl(5)}{D}{{2}})"
+            rf"{S}?{D}{{3}}{S}?{D}{{2}}{S}?{D}{{2}}")
+
+
 def _mobile_phones(b):
     """Turkish mobile numbers with the trunk 0 (0532 111 22 33, (0532) 111 22 33, 05321112233): the subset of
-    _national_phones that every pack selection masks. Never inside a word, a link or a decimal, never followed by a
-    further digit group."""
-    D, S = b.DG, b.SEP
-    return [rf"(?<![\w/=&?#%@.\-$£€])(?<!\d[.,]){b.DATE_AHEAD}(?:\(0{b.dl(5)}{D}{{2}}\)|0{b.dl(5)}{D}{{2}})"
-            rf"{S}?{D}{{3}}{S}?{D}{{2}}{S}?{D}{{2}}(?!{S}?{b.DG0})"]
+    _national_phones that every pack selection masks. Never followed by a further digit group (_mobile_rest reads those
+    with a time or a count behind them)."""
+    return [rf"{_mobile_shape(b)}(?!{b.SEP}?{b.DG0})"]
+
+
+def _mobile_rest(b):
+    """The same number where _mobile_phones refuses it (issue #59): with a time (15:00, 15.00) or a count of up to three
+    digits and a word (5 kişi) behind it, or with digits behind it that another rule has masked by now. A `phone_rest`
+    shape: read after every other rule. Both guards keep digits masked that are masked without this shape:
+    * behind: any other digit group may be the end of a UK mobile, the other `phone_rest` shape, that starts inside this
+      number ('0532 077 0090 0123');
+    * in front: the leak check of the web round clears a whole run of digits, and a label in the middle would cut a
+      short group off it ('123456 0532 111 22 33 15:00' would show 123456). No digits in front but a time and the
+      number of a label (which is no digit of the chat)."""
+    S, run = b.SEP, r"[\s().\-/]"          # run: what tab.rs (DIGIT_RUN) reads as one number with the digits around it
+    own = [rf"(?<={w}{n})" for w in (r"Kişi[ \-]", r"Person[ \-]", "Sohbet-", "Chat-")
+           for n in (r"\d ", r"\d\d ", r"\d\d\d ")]
+    head = rf"(?:(?<!\d{run})(?<!\d{run}{run})(?<!\d{run}{run}{run})|(?<=[0-2]\d:[0-5]\d )|{'|'.join(own)})"
+    time = rf"{S}[0-2]?\d(?::[0-5]\d(?!\d)|\.[0-5]\d(?!\d)(?!{run}*\d))"
+    count = rf"{S}[1-9]\d{{0,2}}[ \u00a0][^\W\d_]+(?!\w)"
+    return [rf"{head}{_mobile_shape(b)}(?:(?!{S}?{b.DG0})|(?={time})|(?={count}))"]
 
 
 LABELS = Labels(
@@ -650,7 +673,7 @@ PACK = LanguagePack(
     phone_glued_words="tel tlf gsm cep telefon whatsapp wp".split(),
     phone_national=_national_phones,
     phone_mobile=_mobile_phones,
-    phone_rest=lambda b: [],
+    phone_rest=_mobile_rest,
     phone_extension=NEVER,
     iban=r"(?<![\w])[Tt][Rr]\d{2}(?: ?\d){22}(?!\d)",
     national_id=r"(?<![\w.,+\-])[1-9]\d{10}(?!\d)(?![.,]\d)",

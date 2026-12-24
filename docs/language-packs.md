@@ -76,7 +76,9 @@ Phone shapes per pack:
 * Mobile shapes, masked whatever the selection: Turkish mobile numbers with the trunk 0 (`0532 111 22 33`,
   `phone_mobile`); UK mobile numbers (`phone_rest`), `07` and nine more digits (`07700 900123`, `07700 900 123`, `0770 090 0123`,
   `(07700) 900123`, `07700900123`). The UK mobile shape has no guard on what follows: `07700 900123 mi?`, `... 15:00`,
-  `... 2 kişi` are masked, although the other English shapes refuse a unit or a further digit group.
+  `... 2 kişi` are masked, although the other English shapes refuse a unit or a further digit group. The Turkish mobile
+  has a `phone_rest` shape too, for a number with a time or a count behind it (`0532 111 22 33 15:00`, `... 5 kişi`);
+  it refuses other digits around it, so that it cuts neither a UK mobile nor a run that the web round clears as a whole.
   A shape without such a guard is read last, in the text that every other rule left. It can only add masks: in
   `Oda 071 0049 1512 3456789` it does not take `071 0049 1512` and leave the end of the next phone readable.
 * A digit group inside a phone is never a one-time code (`+44 7700 900789 for the gate code`).
@@ -107,7 +109,7 @@ is called by `write_chat` and by `Anonymizer`):
 `wa2md_lang.merge(codes, labels=lang)` builds the pack set: words and sets are united, regexes are united by their
 top-level alternatives (first pack's text first), dictionary files of every pack are read, `phone_national` hooks
 are chained, bool switches are on when any pack needs them. `phone_mobile` (national mobile shapes with their own
-guards) and `phone_rest` (those without a guard on what follows) are active from EVERY shipped pack whatever the selection, so a pack's mobile shape also changes the output of
+guards) and `phone_rest` (those that may have digits behind them) are active from EVERY shipped pack whatever the selection, so a pack's mobile shape also changes the output of
 the other packs' chats. A selection whose merge changes nothing (Turkish alone with Turkish labels) returns the Turkish
 pack object itself, which is how Turkish output stays byte-identical apart from the deliberate changes named in the
 changelog.
