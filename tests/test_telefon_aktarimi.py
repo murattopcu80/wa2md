@@ -263,6 +263,26 @@ class OneLineFormat(Base):
         for word in ("Yelda", "Vortumak", "Ruzgan", "Peltek", "Freight"):
             self.assertNotIn(word, md)
 
+    def test_questions_to_the_core_do_not_grow_with_the_pasted_lines(self):
+        real, calls = wa2md.wa2md_core.call, []
+
+        def count(op, **kw):
+            calls.append(op)
+            return real(op, **kw)
+
+        def used(n):
+            calls.clear()
+            self.chat("14.11.2026 09:00 - Brin Tamsel: look\n"
+                      + "".join(f"[28.04.2020 19:{i:02d}:00] Odalys Fenwick: old {i}\n" for i in range(n)) + android(60), anon=True)
+            return len(calls)
+
+        wa2md.wa2md_core.call = count
+        try:
+            used(5)
+            self.assertEqual(used(5), used(50))
+        finally:
+            wa2md.wa2md_core.call = real
+
 
 class DayMonthOrder(Base):
     def dates(self, text, notes=None):

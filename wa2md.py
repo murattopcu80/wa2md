@@ -1193,6 +1193,18 @@ def group_sender(chat, msgs, data):
     return found[0]
 
 
+def pasted_people(units):
+    """People of a pasted event of another iOS group ("Group: X added Y"): no sender names X and Y, so the anonymizer
+    is told. One question per pasted sender first: most of them are people, not groups."""
+    by = {}
+    for u in units:
+        if "tail" in u and u["sender"]:
+            by.setdefault(u["sender"], {})[u["lines"][0]] = None
+    event = lambda s, bodies: is_group([{"sender": s, "lines": [b]} for b in bodies], s)
+    return [x for s, bodies in by.items() if event(s, bodies)
+            for b in bodies if event(s, [b]) for x, _ in system_people(b)]
+
+
 class Anonymizer:
     """Tek anonimlestirme noktasi (telefon ve web yolu write_chat uzerinden kullanir). Diske gercek ad yazmaz.
     Kisiler ilk gorunme sirasiyla 'Kişi N': once gonderenler, sonra sistem satirlarindaki kisiler (eklendi, katildi,
@@ -1409,10 +1421,10 @@ def _join_inner(units, out, people, anon):
         else:
             parts = [["text", head.rstrip()], *parts]
         into = joined[-1]
-        into["parts"] = [*into["parts"], *parts]
+        into["parts"] += parts          # in place: a message can hold thousands of pasted lines
         for key in ("fk", "fr"):
             if o.get(key):
-                into[key] = [*into.get(key, []), *o[key]]
+                into.setdefault(key, []).extend(o[key])
     senders = {o["s"] for o in joined}
     return joined, [p for p in people if p in senders]
 
@@ -1493,9 +1505,7 @@ def process(export, out_dir, args, chat_no=1, ref=None):
         return False
     msgs = split_inner(msgs)
     own = [m for m in msgs if "tail" not in m]      # pasted lines say nothing about the kind of this chat
-    # a pasted event of another iOS group ("Group: X added Y"): no sender names X and Y, so the anonymizer is told
-    named = [x for m in msgs if "tail" in m and m["sender"] and is_group([m], m["sender"])
-             for x, _ in system_people(m["lines"][0])]
+    named = pasted_people(msgs)
     name = group_sender(chat, own, export.txt_bytes) if notes["ios"] else None
     if name:            # not a person, but masked as before; a group name the file name does not say
         named.append(name)
