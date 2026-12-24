@@ -2,6 +2,7 @@
 //! set, pin, language, packs option, `_DOMINANT`, caches).
 
 pub mod anonymizer;
+pub mod location;
 pub mod names;
 pub mod patterns;
 pub mod rx;

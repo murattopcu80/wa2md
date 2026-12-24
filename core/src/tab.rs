@@ -70,6 +70,10 @@ fn parse_iso(s: &str) -> Option<(Dt, i64)> {
 }
 
 // ---------------------------------------------------------------- leak check (the reader's sizinti_girdisi / sizinti_say)
+/// A digit run, as the leak check reads it: across blanks and line breaks. crate::engine::location covers a run it takes a
+/// part of inside a text; what runs on from its label in another text of the message is found by `LeakRx::beside`.
+pub(crate) const DIGIT_RUN: &str = r"(?<![\d])(?:\+?\d[\d\s().\-/]{6,}\d)";
+
 struct LeakRx {
     split: Rx,
     email: Rx,
@@ -80,7 +84,7 @@ struct LeakRx {
 impl LeakRx {
     fn new() -> Result<LeakRx, String> {
         Ok(LeakRx { split: Rx::new("[\\s,.'\u{2019}_@-]+")?, email: Rx::new(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")?,
-                    user: Rx::new(r"@[\w.]{3,}")?, digits: Rx::new(r"(?<![\d])(?:\+?\d[\d\s().\-/]{6,}\d)")? })
+                    user: Rx::new(r"@[\w.]{3,}")?, digits: Rx::new(DIGIT_RUN)? })
     }
 
     /// The places (start, end) of the digit runs of a text: every match of `digits` that is not a column of amounts.
@@ -93,7 +97,69 @@ impl LeakRx {
     fn runs(&self, c: &[char]) -> BTreeSet<String> {
         self.finds(c).into_iter().map(|(a, b)| c[a..b].iter().filter(|x| uni::is_decimal(**x)).collect()).collect()
     }
+
+    /// The digits of a text that run on into a location label (`place`), as places (start, end) from the first to the
+    /// last digit of each piece outside the labels. Issue #56: the label stands where digits stood (coordinates, the
+    /// number of a link, the rest of the run: `location::widened`), and without the location rule those digits and
+    /// the ones next to them, also on the line above or below (a line is a part of its own for the engine), were one
+    /// run that the check cleared as a whole. The label does not say how many digits it replaced nor where, so it
+    /// reads as `PLACE_DIGITS` digits and every run of `finds` that holds one counts, whatever its length: this can
+    /// clear more than the check cleared without the rule (the minutes of `18:30` before a link, the number of the
+    /// person label before it, a column of amounts under it), never less. The text is read as written and in its plain
+    /// forms (crate::plain), the label already as digits: a hidden character between the label and a number goes.
+    fn beside(&self, c: &[char], place: &[char]) -> Vec<(usize, usize)> {
+        let mut out = Vec::new();
+        if place.is_empty() || !c.windows(place.len()).any(|w| w == place) {
+            return out;
+        }
+        // `at[i]`: the character of `c` that gave character i of the reading; `label[i]`: it stands for a label
+        let (mut read, mut at, mut label) = (Vec::with_capacity(c.len()), Vec::with_capacity(c.len()), Vec::with_capacity(c.len()));
+        let mut i = 0;
+        while i < c.len() {
+            let n = if c[i..].starts_with(place) { place.len() } else { 0 };
+            let times = if n > 0 { PLACE_DIGITS } else { 1 };
+            for _ in 0..times {
+                read.push(if n > 0 { '0' } else { c[i] });
+                at.push(i);
+                label.push(n > 0);
+            }
+            i += n.max(1);
+        }
+        let whole: Vec<usize> = (0..read.len()).collect();
+        let forms: Vec<plain::Plain> = plain::FORMS.iter().filter_map(|f| plain::plain(&read, *f)).collect();
+        let readings = std::iter::once((&read, &whole)).chain(forms.iter().map(|p| (&p.c, &p.at)));
+        for (r, to) in readings {
+            for (a, b) in self.finds(r) {
+                if !(a..b).any(|k| label[to[k]]) {
+                    continue;
+                }
+                let mut x = a;
+                while x < b {
+                    let mut y = x;
+                    while y < b && !label[to[y]] {
+                        y += 1;
+                    }
+                    // one piece of the run beside the labels, from its first digit to its last
+                    let (mut first, mut last) = (x, y);
+                    while first < last && !(uni::is_decimal(r[first]) || r[first] == '+') {
+                        first += 1;
+                    }
+                    while last > first && !uni::is_decimal(r[last - 1]) {
+                        last -= 1;
+                    }
+                    if first < last {
+                        out.push((at[to[first]], at[to[last - 1]] + 1));
+                    }
+                    x = y + 1;
+                }
+            }
+        }
+        out
+    }
 }
+
+/// How many digits a location label is read as (`LeakRx::beside`): enough to be a run of `DIGIT_RUN` with one digit more.
+const PLACE_DIGITS: usize = 8;
 
 /// Issue #54 (deliberate difference from the reader): is the digit run `c[a..b]` a column of amounts, that is short
 /// numbers under each other and not one number split over lines? The pattern lets a run cross line breaks, so `120`,
@@ -310,6 +376,8 @@ struct ClearLabels<'a> {
     number: &'a str,
     email: &'a str,
     message: &'a str,
+    /// the location label: digits that run on into it are a find (`LeakRx::beside`)
+    place: &'a str,
 }
 
 // combining marks and invisible characters belong to the word they stand in: the one definition, shared with the engine
@@ -380,6 +448,9 @@ fn clear_texts(rx: &LeakRx, head: &str, texts: &mut [Option<String>], input: &Le
         lines.push((a, c.len()));
     }
     let mut spans = leak_spans(rx, &c, input, None, l);
+    // a piece in the time line alone is no find: nothing of it is in a text
+    let texts_from = head.chars().count();
+    spans.extend(rx.beside(&c, &cv(l.place)).into_iter().filter(|x| x.1 > texts_from).map(|(a, b)| (a, b, l.number)));
     for f in plain::FORMS {
         if let Some(p) = plain::plain(&c, f) {
             spans.extend(leak_spans(rx, &p.c, input, Some(f), l).into_iter().map(|(a, b, label)| {
@@ -423,14 +494,25 @@ fn clear_texts(rx: &LeakRx, head: &str, texts: &mut [Option<String>], input: &Le
     joined.len() as u64
 }
 
-/// Mask what `leak_count` counted in the messages of a payload; the text of a message that still has a hit of its own is
-/// left out as a whole. The caller runs the unchanged check again: only a payload without a hit leaves the page.
+/// The location label of the pack ("" when it has none)
+fn place_label(labels: &Value) -> &str {
+    labels["masks"]["location"].as_str().unwrap_or("")
+}
+
+/// Does a text of this message hold a location label? Then digits can run on into it (`LeakRx::beside`).
+fn has_place(m: &Value, place: &str) -> bool {
+    !place.is_empty() && m["parts"].as_array().into_iter().flatten().any(|p| p[1].as_str().map_or(false, |t| t.contains(place)))
+}
+
+/// Mask what `leak_count` counted in the messages of a payload (`found`: it counted something), and the digits that run on
+/// into a location label; the text of a message that still has a hit of its own is left out as a whole. The caller runs
+/// the unchanged check again: only a payload without a hit leaves the page.
 /// -> (replacements in the text that stays, messages left out)
-fn clear_leaks(pack: &Pack, labels: &Value, chat: &mut Value, input: &LeakInput) -> Result<(u64, u64), String> {
+fn clear_leaks(pack: &Pack, labels: &Value, chat: &mut Value, input: &LeakInput, found: bool) -> Result<(u64, u64), String> {
     let get = |k: &str| labels.get(k).and_then(|x| x.as_str());
     let l = ClearLabels { name: get("cleared_name").unwrap_or("[-]"), group: get("cleared_group").unwrap_or("[-]"),
                           number: get("cleared_number").unwrap_or("[-]"), message: get("cleared_message").unwrap_or("[-]"),
-                          email: labels["masks"]["email"].as_str().unwrap_or("[-]") };
+                          email: labels["masks"]["email"].as_str().unwrap_or("[-]"), place: place_label(labels) };
     let rx = LeakRx::new()?;
     // a label that takes the place of a find can stand before the suffix of the word it replaced (issue #38)
     let shapes = pack.code().split('+').any(|x| x == "tr")
@@ -443,13 +525,20 @@ fn clear_leaks(pack: &Pack, labels: &Value, chat: &mut Value, input: &LeakInput)
     let hits = |m: &Value| leak_count_with(&rx, &payload_text(labels, &json!({"code": "", "people": [], "msgs": [m]}), false), input);
     let (mut cleared, mut hidden, mut out) = (0, 0, Vec::with_capacity(msgs.len()));
     for mut m in msgs {
-        if hits(&m) > 0 {
+        // a payload without a hit has no message with one: its text is part of what was counted
+        let hit = found && hits(&m) > 0;
+        if hit || has_place(&m, l.place) {
             let head = match m["s"].as_str() {
                 Some(_) => m["dt"].as_str().and_then(|d| d.split_once('T')).map_or("", |x| x.1).to_string(),
                 None => "\u{0}".to_string(),
             };
             let mut texts: Vec<Option<String>> = m["parts"].as_array().into_iter().flatten().map(|p| p[1].as_str().map(|t| t.to_string())).collect();
             let n = clear_texts(&rx, &head, &mut texts, input, &l);
+            if !hit && n == 0 {
+                // a location label with nothing beside it: the message stays as it is
+                out.push(m);
+                continue;
+            }
             for (p, t) in m["parts"].as_array_mut().into_iter().flatten().zip(texts) {
                 p[1] = json!(t.map(|t| match &shapes {
                     Some(x) => suffix::fit(t, x),
@@ -924,11 +1013,17 @@ fn round(q: &Value, raw: bool, clear: bool) -> R {
         return Ok(out);
     }
     let mut leak = leak_count(&leak_text(&labels, &chat), &p.leak)?;
-    if leak > 0 && clear {
-        let (cleared, hidden) = clear_leaks(&shipped, &labels, &mut chat, &p.leak)?;
-        leak = leak_count(&payload_text(&labels, &chat, false), &p.leak)?;
-        o.insert("cleared".into(), json!(cleared));
-        o.insert("hidden".into(), json!(hidden));
+    let found = leak > 0;
+    // digits that run on into a location label are no hit of the count (it does not know what the label replaced); the
+    // clearing step finds them with the same reading (`LeakRx::beside`)
+    let place = place_label(&labels);
+    if clear && (found || chat["msgs"].as_array().into_iter().flatten().any(|m| has_place(m, place))) {
+        let (cleared, hidden) = clear_leaks(&shipped, &labels, &mut chat, &p.leak, found)?;
+        if found || cleared + hidden > 0 {
+            leak = leak_count(&payload_text(&labels, &chat, false), &p.leak)?;
+            o.insert("cleared".into(), json!(cleared));
+            o.insert("hidden".into(), json!(hidden));
+        }
     }
     o.insert("state".into(), json!(if leak > 0 { "leak" } else { "new" }));
     o.insert("leak".into(), json!(leak));
