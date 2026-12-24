@@ -1115,7 +1115,7 @@ class CollectorDom(unittest.TestCase):
             ("document", "mp3", "audio/mpeg", mp3), ("document", "m4a", "audio/mp4", mp4), ("document", "jpg", "image/jpeg", png),
             ("document", "docx", none, zipped), ("document", "xlsx", none, ole), ("document", "xls", "application/vnd.ms-excel", ole),
             ("document", "zip", none, zipped), ("document", "rar", none, rar), ("document", "txt", "text/plain", text),
-            ("document", "csv", "text/csv", utf16), ("document", "naime", none, pdf),
+            ("document", "csv", "text/csv", utf16), ("document", "txt", "text/plain", b"The wide range"), ("document", "naime", none, pdf),
         ]
         no = [
             ("audio", "", "application/pdf", pdf), ("audio", "", voice, pdf), ("audio", "", "video/mp4", mp4), ("audio", "", none, jpeg),

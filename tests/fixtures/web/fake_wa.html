@@ -431,7 +431,8 @@ document.addEventListener('click', e => {
   setTimeout(() => {
     window.downloads++;
     // a voice message and a video start as such files do; the bytes of a document need not say anything
-    const head = {ogg: 'OggS', mp4: '\0\0\0\x18ftypisom'}[ul._m.file.split('.').pop()] || '';
+    // (window.fakeHead = {message index: text}: they start with this instead)
+    const head = (window.fakeHead || {})[ul._m.i] || {ogg: 'OggS', mp4: '\0\0\0\x18ftypisom'}[ul._m.file.split('.').pop()] || '';
     save(ul._m.file, [head + 'uydurma-' + ul._m.i, new Uint8Array(ul._m.size || 0)], 'application/octet-stream');
   }, (window.fakeLate && window.fakeLate[ul._m.i]) || 200);      // test hook: {message index: ms}
 });
