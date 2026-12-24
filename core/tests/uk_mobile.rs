@@ -242,38 +242,49 @@ fn generated_lines_only_gain_masks() {
 
 // ---- the word next to a number
 
-/// `Sipariş 0770...`: the word says what the number is. It is no contact name, here and in the rest of the chat.
-fn word_stays(packs: &[&str], words: &[&str]) {
-    let mut bad = Vec::new();
-    for w in words {
-        for n in ["07700900123", "0532 111 22 33"] {
-            let texts = [format!("{w} {n}"), format!("{n} {w}"), format!("{w}: {n}"), format!("{w} 12 geldi mi")];
-            let msgs: Vec<Value> = texts.iter().map(|t| json!({"s": "Orhan Plimm", "l": [t]})).collect();
-            assert!(call(json!({"op": "config", "lang": "en", "packs": packs, "pinned": null, "missing": []}))["error"].is_null());
-            let r = call(json!({"op": "mask_chat", "chat": "Deneme Grubu", "msgs": msgs, "chat_no": 1, "group": true, "no_media": true}));
-            let got: Vec<&str> = (0..texts.len()).map(|i| r["msgs"][i]["parts"][0][1].as_str().expect("text")).collect();
-            let want = [format!("{w} [phone]"), format!("[phone] {w}"), format!("{w}: [phone]"), format!("{w} 12 geldi mi")];
-            if got != want {
-                bad.push(format!("{packs:?} {got:?}"));
-            }
+/// One chat: a second participant and the messages of the first one.
+type Chat = (String, Vec<String>);
+
+/// The masked messages of every chat, on a thread of its own (see `mask_all`).
+fn mask_chats(packs: &[&str], chats: &[Chat], off: bool) -> Vec<Vec<String>> {
+    let (packs, chats) = (json!(packs), chats.to_vec());
+    std::thread::spawn(move || {
+        wa2md_core::engine::patterns::phone_rest_off_for_test(off);
+        let conf = call(json!({"op": "config", "lang": "en", "packs": packs, "pinned": null, "missing": []}));
+        assert!(conf["error"].is_null(), "{conf}");
+        chats.iter().map(|(who, texts)| {
+            let mut msgs: Vec<Value> = texts.iter().map(|t| json!({"s": "Orhan Plimm", "l": [t]})).collect();
+            msgs.push(json!({"s": who, "l": ["tamam"]}));
+            let r = call(json!({"op": "mask_chat", "chat": "Deneme Grubu", "msgs": msgs, "chat_no": 1, "group": true,
+                                "no_media": true}));
+            assert!(r["error"].is_null(), "{r}");
+            (0..texts.len()).map(|i| r["msgs"][i]["parts"][0][1].as_str().expect("text part").to_string()).collect()
+        }).collect()
+    }).join().expect("masking thread")
+}
+
+/// `Kod 0532 ...`: a word that says what the number is becomes a person like any other word in that place. Leaving it
+/// readable showed names (review 2 of issue #6): a surname, a part of a participant's name, the name after a title. Whoever
+/// frees such words has to keep these lines as they are.
+#[test]
+fn a_word_for_the_number_beside_a_phone_shows_no_name() {
+    for n in ["0532 111 22 33", "07700900123"] {
+        for (pack, who, text, want) in [
+            ("tr", "Zorvan", format!("{n} Sipariş Zorvan Quell"), "[phone] Person 3 Person 2"),
+            ("tr", "Naz Plomm", "Yetkili: Kod".to_string(), "Yetkili: Person 3"),
+            ("tr", "Zorvan Kod", format!("Kod {n}"), "Person 3 [phone]"),
+            ("tr", "Naz Plomm", format!("Mr Kod {n}"), "Person 3 [phone]"),
+            ("en", "Naz Plomm", format!("John Ref {n}"), "Person 3 [phone]"),
+        ] {
+            let got = mask_chats(&[pack], &[(who.to_string(), vec![text.clone()])], false);
+            assert_eq!(got, [[want]], "{pack} {who:?} {text:?}");
         }
     }
-    assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
 
+/// The name beside such a word is masked, on either side of it.
 #[test]
-fn a_reference_word_is_no_name_in_turkish() {
-    word_stays(&["tr"], &["Sipariş", "Barkod", "Kod", "Takip", "Referans"]);
-}
-
-#[test]
-fn a_reference_word_is_no_name_in_english() {
-    word_stays(&["en"], &["Order", "Code", "Barcode", "Tracking", "Reference", "Ref"]);
-}
-
-/// The name in the same place stays masked: only the word itself is left out.
-#[test]
-fn a_name_beside_a_reference_word_stays_masked() {
+fn a_name_beside_a_word_for_the_number_stays_masked() {
     for (packs, w) in [(["tr"], "Sipariş"), (["tr"], "Kod"), (["en"], "Order"), (["en"], "Ref")] {
         for n in ["0532 111 22 33", "07700900123"] {
             for t in [format!("Zorvan {w} {n}"), format!("{w} Zorvan {n}"), format!("{n} {w} Zorvan"), format!("{n} Zorvan {w}")] {
@@ -282,4 +293,45 @@ fn a_name_beside_a_reference_word_stays_masked() {
             }
         }
     }
+}
+
+/// The same places with a participant, a title or a given name beside the word, and the later messages of the chat: the
+/// UK shape only adds masks, and a chat without such a number is not changed at all.
+#[test]
+fn chats_with_a_word_beside_the_number_only_gain_masks() {
+    let forms = ["{w} {n}", "{n} {w}", "{w}: {n}", "{n} {w} Zorvan Quell", "{n} Zorvan {w}", "Zorvan {w} {n}", "{w} Zorvan {n}",
+                 "Zorvan Quell {w} {n}", "{w} Quell {n}", "Mr {w} {n}", "Dr. {w} {n}", "{w} Bey {n}", "Sayın {w} {n}",
+                 "John {w} {n}", "Naime {w} {n}", "Naime Quell {w} {n}", "Yetkili: {w} {n}", "Contact: {w} {n}"];
+    let later = ["{w} geldi mi", "Zorvan {w} aradı", "Zorvan Quell yazdı", "Yetkili: {w}", "Mr {w} arrived", "John {w} called"];
+    let (uk, tr) = ("07700900123", "0532 111 22 33");
+    let mut chats: Vec<Chat> = Vec::new();
+    for w in ["Sipariş", "Kod", "Order", "Ref"] {
+        for who in ["Zorvan", "Zorvan {w}", "{w} Quell", "Naime Quell"] {
+            for f in forms {
+                for n in [uk, tr] {
+                    let texts = [f].iter().chain(&later).map(|x| x.replace("{w}", w).replace("{n}", n)).collect();
+                    chats.push((who.replace("{w}", w), texts));
+                }
+            }
+        }
+    }
+    let (mut changed, mut bad) = (0, Vec::new());
+    for packs in ALL {
+        let (off, on) = (mask_chats(packs, &chats, true), mask_chats(packs, &chats, false));
+        for (((who, texts), x), y) in chats.iter().zip(&off).zip(&on) {
+            changed += (x != y) as usize;
+            if texts[0].contains(tr) {
+                assert_eq!(x, y, "{packs:?} {who:?}: no UK number in the chat");
+            }
+            for ((t, x), y) in texts.iter().zip(x).zip(y) {
+                if t.chars().zip(gone(t, x)).zip(gone(t, y)).any(|((c, was), now)| c.is_alphanumeric() && was && !now) {
+                    bad.push(format!("{packs:?} {who:?} {t:?}: {x:?} -> {y:?}"));
+                }
+            }
+        }
+    }
+    println!("chats with a word beside the number: {} compared, {changed} changed by the UK shape", chats.len() * ALL.len());
+    assert!(changed > 0);
+    assert!(bad.is_empty(), "{} lines show more with the UK shape, e.g.\n{}", bad.len(),
+            bad.iter().take(40).cloned().collect::<Vec<_>>().join("\n"));
 }
