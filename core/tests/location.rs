@@ -464,9 +464,28 @@ fn the_rule_only_adds_masks_both_packs() {
 
 // ---------------------------------------------------------------- review round 1: the comparison with what a reviewer builds
 /// The pieces of a masked text that can hold data: letters and digits between the masks. The word of a numbered label is
-/// a mask, its number is not: a typed 'Person 5550147' looks like a label and holds a number.
+/// a mask, its number is not: a typed 'Person 5550147' looks like a label and holds a number. The number the engine
+/// gave a label is no data of the chat (issue #62: the round keeps it beside a location, where it cleared it before):
+/// one or two digits behind the label word, which no text of these tests types (their typed numbers have five or more).
 fn readable(out: &str) -> Vec<String> {
-    let mut text = out.to_string();
+    let mut text = String::new();
+    let mut rest = out;
+    while !rest.is_empty() {
+        let word = ["Kişi ", "Person ", "Kişi-", "Person-"].iter().find(|w| rest.starts_with(**w));
+        let digits = word.map_or(0, |w| rest[w.len()..].chars().take_while(|c| c.is_ascii_digit()).count());
+        let step = match word {
+            Some(w) if (1..=2).contains(&digits) => {
+                text.push_str(w);
+                w.len() + digits
+            }
+            _ => {
+                let n = rest.chars().next().map_or(1, |c| c.len_utf8());
+                text.push_str(&rest[..n]);
+                n
+            }
+        };
+        rest = &rest[step..];
+    }
     for mask in MASKS.iter().chain(["Kişi", "Person", "Sohbet", "Chat"].iter()) {
         text = text.replace(*mask, "\u{0}");
     }
