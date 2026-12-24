@@ -3,7 +3,7 @@
 //! the masking hides can come back, and the masking itself sees the text as it was written (names it learns, passwords it
 //! expects on the next line). The places are found in the text as written and carried over to the masked text (`plain::
 //! changes`). A parameter stays as the masking left it when a mask covers a part of it together with other text, or when
-//! its value is not one of these values.
+//! its value is not one of these values. A second run over the result removes nothing more (issue #47).
 
 use super::patterns::Active;
 use crate::plain::{self, Change, LabelShapes};
@@ -43,8 +43,10 @@ fn in_value(c: char) -> bool {
 struct Param {
     start: usize,
     end: usize,
-    /// it is a tracking parameter that ends here (before `end` when other text is glued to the last value)
+    /// it is a tracking parameter that ends here (before `end` when other text is glued to the value)
     gone: Option<usize>,
+    /// the link ends at `end`
+    text_ends: bool,
 }
 
 /// The query of a link: the place of its `?`, its parameters
@@ -55,12 +57,13 @@ struct Query {
 }
 
 impl Query {
-    /// The parameter `start..end`; `more`: another one follows, `text_ends`: the link ends here
-    fn add(&mut self, c: &[char], start: usize, end: usize, more: bool, text_ends: bool) {
-        self.params.push(Param { start, end, gone: self.tracking_end(c, start, end, more, text_ends) });
+    /// The parameter `start..end`; `text_ends`: the link ends here
+    fn add(&mut self, c: &[char], start: usize, end: usize, text_ends: bool) {
+        self.params.push(Param { start, end, gone: self.tracking_end(c, start, end, text_ends), text_ends });
     }
 
-    fn tracking_end(&self, c: &[char], start: usize, end: usize, more: bool, text_ends: bool) -> Option<usize> {
+    /// Where the tracking parameter `start..end` ends, if it is one
+    fn tracking_end(&self, c: &[char], start: usize, end: usize, text_ends: bool) -> Option<usize> {
         let eq = start + c[start..end].iter().position(|x| *x == '=')?;
         let name = c[start..eq].iter().collect::<String>().to_ascii_lowercase();
         if !(NAMES.contains(&name.as_str()) || self.si && name == "si") {
@@ -71,8 +74,8 @@ impl Query {
         while e < end && in_value(c[e]) && starts_scheme(&c[e..end]).is_none() {
             e += 1;
         }
-        // other text is glued to the value: without a value, or with a query that goes on behind it, it is no tracking value
-        if e < end && (more || e == from) {
+        // other text in place of the value: it is no tracking value
+        if e < end && e == from {
             return None;
         }
         // the full stop of the sentence around the link
@@ -82,16 +85,36 @@ impl Query {
         Some(e)
     }
 
-    /// The places to remove so that a correct query is left, in the order of the text
-    fn cuts(&self, cuts: &mut Vec<(usize, usize)>) {
+    /// The places to remove so that a correct query is left, in the order of the text; `may_go`: no mask stands in the way
+    /// of removing `a..b`. A second run over the result finds nothing more to remove (issue #47).
+    fn cuts(&mut self, c: &[char], may_go: &dyn Fn(usize, usize) -> bool, cuts: &mut Vec<(usize, usize)>) {
+        // from the back: a value with other text glued to it goes only when no parameter behind it stays
+        let mut stays = false;
+        for x in self.params.iter_mut().rev() {
+            x.gone = x.gone.filter(|end| (*end == x.end || !stays) && may_go(x.start, *end));
+            stays |= x.gone.is_none();
+        }
         let p = &self.params;
         if p.iter().all(|x| x.gone.is_none()) {
             return;
         }
         if p.iter().all(|x| x.gone.is_some() || x.start == x.end) {
-            // no query is left
-            if let Some(last) = p.last() {
-                cuts.push((self.q, last.gone.unwrap_or(last.end)));
+            // no query is left, so a `?` in the text glued to a value would open one: a tracking parameter behind it goes
+            // too, up to the first `?` that stays
+            let mut open = false;
+            for x in p {
+                let mut end = x.gone.unwrap_or(x.end);
+                cuts.push((x.start - 1, end));
+                while !open {
+                    let Some(q) = c[end..x.end].iter().position(|y| *y == '?').map(|n| end + n) else { break };
+                    match self.tracking_end(c, q + 1, x.end, x.text_ends).filter(|e| may_go(q + 1, *e)) {
+                        Some(e) => {
+                            cuts.push((q, e));
+                            end = e;
+                        }
+                        None => open = true,
+                    }
+                }
             }
             return;
         }
@@ -120,6 +143,18 @@ fn carried(changes: &[Change], a: usize, b: usize, len: usize, masked_len: usize
     Some((from, to))
 }
 
+/// Does a label start in `a..=b` and go on behind `b`? In the output of an earlier run that is the mask that went on behind
+/// a value, and it keeps the parameter as the mask did (issue #47).
+fn label_behind(c: &[char], a: usize, b: usize, shapes: &LabelShapes) -> bool {
+    let digit = |x: &char| uni::is_decimal(*x) || *x == '?';
+    (a..=b.min(c.len().saturating_sub(1))).any(|i| {
+        shapes.marks.iter().any(|m| i + m.len() > b && c[i..].starts_with(m))
+            // `Kişi 1`, `Chat-2`
+            || shapes.words.iter().any(|w| c[i..].starts_with(w) && i + w.len() + 1 >= b
+                && matches!(c.get(i + w.len()), Some(' ' | '-')) && c.get(i + w.len() + 1).map_or(false, digit))
+    })
+}
+
 impl Active {
     /// `masked`, the masked form of `s`, without the tracking parameters of the links of `s`; and the replacements that
     /// went with them
@@ -130,7 +165,8 @@ impl Active {
         let o: Vec<char> = s.chars().collect();
         // a link with characters that show nothing is read as a person reads it (issue #37)
         let p = plain::plain(&o, plain::Form::Composed);
-        let mut queries = self.queries(p.as_ref().map_or(&o, |p| &p.c));
+        let c = p.as_ref().map_or(&o, |p| &p.c);
+        let mut queries = self.queries(c);
         if queries.iter().all(|q| q.params.iter().all(|x| x.gone.is_none())) {
             return (masked, Vec::new());
         }
@@ -140,12 +176,10 @@ impl Active {
             let (a, b) = p.as_ref().map_or((a, b), |p| plain::origin(&o, p, a, b));
             carried(&changes, a, b, o.len(), m.len()).map(|to| (a, b, to))
         };
+        let may_go = |a: usize, b: usize| place(a, b).is_some() && !label_behind(c, a, b, shapes);
         let mut cuts = Vec::new();
         for q in &mut queries {
-            for x in &mut q.params {
-                x.gone = x.gone.filter(|end| place(x.start, *end).is_some());
-            }
-            q.cuts(&mut cuts);
+            q.cuts(c, &may_go, &mut cuts);
         }
         let (mut out, mut pos, mut gone) = (String::with_capacity(masked.len()), 0, Vec::new());
         for (a, b, (from, to)) in cuts.into_iter().filter_map(|(a, b)| place(a, b)) {
@@ -170,7 +204,7 @@ impl Active {
             let host = if x == '?' { self.link_host(&c[part..i], part > word) } else { None };
             if text_ends || x == '#' || x == '&' || host.is_some() {
                 if let (Some(start), Some(q)) = (open.take(), all.last_mut()) {
-                    q.add(c, start, i, x == '&', text_ends);
+                    q.add(c, start, i, text_ends);
                     open = if x == '&' { Some(i + 1) } else { None };
                 }
             }
