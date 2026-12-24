@@ -143,3 +143,22 @@ fn no_check_digit_shows_a_card() {
         }
     }
 }
+
+#[test]
+fn ibans_are_masked_in_any_writing() {
+    check(&[
+        ("en", "IBAN: de89370400440532013000", "IBAN: [iban]"),
+        ("en", "IBAN: NL91-ABNA-0417-1643-00", "IBAN: [iban]"),
+        ("en", "IBAN: DE90370400440532013000", "IBAN: [iban]"),
+        ("en", "send it to gb82 west 1234 5698 7654 32 today", "send it to [iban] today"),
+        ("en", "send it to GB82-WEST-1234-5698-7654-33 today", "send it to [iban] today"),
+        ("en", "ref DE89 3704 0044 0532 0130 01", "ref [iban]"),
+        ("en", "my iban is DE89 3704 0044 0532 0130 0 sorry", "my iban is [iban] sorry"),
+        ("en", "NL91ABNA0417164301 and FR14 2004 1010 0505 0001 3M02 607", "[iban] and [iban]"),
+        ("tr", "IBAN: de89370400440532013000", "IBAN: [iban]"),
+        ("tr", "IBAN'ım TR33 0006 1005 1978 6457 8413 2", "IBAN'ım [iban]"),
+        ("tr", "iban 33 0006 1005 1978 6457 8413 26", "iban [iban]"),
+        ("tr", "tr33-0006-1005-1978-6457-8413-26 gönder", "[iban] gönder"),
+        ("tr", "iban\nnl91-abna-0417-1643-00 1500 TL", "iban\n[iban] 1500 TL"),
+    ]);
+}
