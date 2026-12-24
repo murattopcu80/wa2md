@@ -481,6 +481,21 @@ number that the next line starts with. The check is one pass over the text from 
 along, the digit behind each cut is computed from right to left), not a scan per cut. The random test checks both things,
 that no ordinary parameter or path is deleted, and runs the same texts through `tab_round`.
 
+Issue #64, the word glued to a value. A value ends at the first character that is none of such a value (`in_value`:
+ASCII letters and digits, `-_.=%+`), and that can be in the middle of a word: `igsh=abc125DENİZ` has the value
+`abc125DEN`. The head went with the parameter and `İZ` stayed, which the leak check of the web round does not know as
+the name it clears with the removal off (it clears the whole word around a name, `plain::word`). No mask was lost: the
+engine had none there (a name glued to digits or letters is no name for it); the lost cover was the leak check's.
+`Query::add` therefore lets the removal go on to the end of the word (`Param::glued`, read with `plain::word` in the form
+`drop_once` reads, so a hidden character in the word does not end it; a link that starts in the word ends it). In
+`drop_once` the word goes up to the first mask in it (the mask stays, as a mask directly behind a value does), and where
+the longer place cannot go (a typed label goes on behind it, `label_behind`) the value goes alone as on main. A value
+without a character of its own (`igsh=İZ`) and one that a parameter follows stay as before. The change only takes more
+characters out than main did. Test hook: `tracking::glued_word_off_for_test` (exactly main);
+tests/tracking_glued.rs has the rows, tests/tracking_glued_only_less.rs the comparison with the masking alone and with
+main on both paths. Open, issue #67: the same for digits (`?igsh=12 34567` gives ` 34567`, which is no run of seven for
+the check); there the rest stands behind a blank or on the next line, which a tab round does not show the removal.
+
 ### Order and state (kept as in Python)
 `config(lang, packs)` (= `init_lang`) -> `build_messages`, hashes, cut, `is_group`, `mark_system_lines` on the pack
 state the previous round left (`active_pack()`) -> `select_packs` inside `mask_chat` -> labels of the new state for

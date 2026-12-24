@@ -28,6 +28,16 @@ pub fn off_for_test(off: bool) {
     OFF.with(|x| x.set(off));
 }
 
+thread_local! {
+    static GLUED_OFF: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Test hook (not reachable through `api::call` or the C ABI): the removal ends at the last character of the value, as
+/// before issue #64, so that a test can compare the word that goes with the value with the removal without it.
+pub fn glued_word_off_for_test(off: bool) {
+    GLUED_OFF.with(|x| x.set(off));
+}
+
 /// A link does not go past a blank, an angle bracket or a double quote
 fn ends_link(c: char) -> bool {
     uni::is_space(c) || matches!(c, '<' | '>' | '"' | '\u{201c}' | '\u{201d}')
@@ -48,6 +58,8 @@ struct Param {
     end: usize,
     /// it is a tracking parameter that ends here (before `end` when other text is glued to the last value)
     gone: Option<usize>,
+    /// how many of its last characters are the rest of a word glued to the value (issue #64)
+    glued: usize,
 }
 
 /// The query of a link: the place of its `?`, its parameters
@@ -60,7 +72,18 @@ struct Query {
 impl Query {
     /// The parameter `start..end`; `more`: another one follows, `text_ends`: the link ends here
     fn add(&mut self, c: &[char], start: usize, end: usize, more: bool, text_ends: bool) {
-        self.params.push(Param { start, end, gone: self.tracking_end(c, start, end, more, text_ends) });
+        let gone = self.tracking_end(c, start, end, more, text_ends);
+        // Issue #64: a word that is glued to the value goes with it, up to its last character. The value ends at the
+        // first character that is none of such a value, which can be in the middle of a word (`igsh=abc125DENİZ`: the
+        // value is `abc125DEN`); the head went and the rest stayed, which nothing knows as the word it was (the leak
+        // check of the tab round clears a name by the whole word around it, with `plain::word`: the same reading here).
+        let mut glued = 0;
+        if let Some(e) = gone.filter(|_| !GLUED_OFF.with(|x| x.get())) {
+            while e + glued < end && plain::word(c[e + glued]) && starts_scheme(&c[e + glued..end]).is_none() {
+                glued += 1;
+            }
+        }
+        self.params.push(Param { start, end, gone: gone.map(|e| e + glued), glued });
     }
 
     fn tracking_end(&self, c: &[char], start: usize, end: usize, more: bool, text_ends: bool) -> Option<usize> {
@@ -198,10 +221,20 @@ impl Active {
             let (a, b) = p.as_ref().map_or((a, b), |p| plain::origin(&o, p, a, b));
             carried(&changes, a, b, o.len(), m.len()).map(|to| (a, b, to))
         };
+        // does a mask stand over character `at` of the text as written?
+        let masked_at = |at: usize| changes.get(changes.partition_point(|x| x.en <= at)).map_or(false, |x| x.st <= at);
         let mut cuts = Vec::new();
         for q in &mut queries {
             for x in &mut q.params {
-                x.gone = x.gone.filter(|end| place(x.start, *end).is_some() && !label_behind(c, x.start, *end, shapes));
+                // of a word glued to the value goes what stands before the first mask in it: the mask stays, and what it
+                // left of the word is what the masking alone shows (issue #64)
+                // Where the word cannot go (a label that somebody typed goes on behind it), the value goes alone as before.
+                let (start, glued) = (x.start, x.glued);
+                let goes = |end: &usize| place(start, *end).is_some() && !label_behind(c, start, *end, shapes);
+                x.gone = x.gone.and_then(|end| {
+                    let word = (end - glued..end).find(|k| masked_at(p.as_ref().map_or(*k, |p| p.at[*k]))).unwrap_or(end);
+                    [word, end - glued].into_iter().find(goes)
+                });
             }
             q.cuts(&mut cuts);
         }
