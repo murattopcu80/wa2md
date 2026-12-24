@@ -482,8 +482,8 @@ impl Web {
             }
             if let (Some((ad, _)), None) = (above, q) {
                 let d = if back >= MAX_STEP_BACK && ad < today { today } else { ad };
-                if message && p.map_or(false, |x| x.0 < today) {
-                    unsure[i] = Some((ad, today));
+                if let (true, Some((pd, _))) = (message && p.map_or(false, |x| x.0 < today), p) {
+                    unsure[i] = Some((pd, today));      // the last proved day: the row above may be a guess of its own
                 }
                 out[i].0 = Some(d);
                 above = step(above, d, out[i].1);
