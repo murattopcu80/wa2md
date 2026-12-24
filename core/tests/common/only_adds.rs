@@ -32,6 +32,8 @@ pub const NUMBER: u32 = 128;
 pub const LINK: u32 = 256;
 /// A typed label (`Kişi 3`, `Person 5550147`, `Chat-12`)
 pub const TYPED: u32 = 512;
+/// The text of one message goes into the web round as the transcript of a voice message (`transcript_at`)
+pub const TRANSCRIPT: u32 = 1024;
 
 // ---------------------------------------------------------------- the chats
 #[derive(Clone, Debug)]
@@ -89,41 +91,227 @@ impl Out {
 }
 
 /// An exclusion with a name: a known finding on main that has an issue of its own. It leaves out findings, not chats:
-/// every other finding of the same chat still counts.
+/// every other finding of the same chat still counts. A filter matches the SHAPE of its issue and nothing else, and the
+/// number of findings it leaves out is asserted per call (`EXCLUDED_<issue>` in the block of the issue, `asserted`).
 pub struct Except {
     pub issue: u32,
     pub why: &'static str,
     pub is: fn(&Case, &Finding) -> bool,
 }
 
-/// The exclusion of issue #63: a participant's surname in ASCII letters glued by `_` goes out readable on main in any
-/// chat; the comparison sees it where a round goes out only with the rule (`sent`). On main 35325ae: 2 findings.
-pub fn bare_surname_glued_by_underscore(case: &Case, f: &Finding) -> bool {
-    f.kind == "sent" && f.path == "web round" && case.what.contains("bare surname glued by _")
+/// What the leak check of the web round reads as one run of digits: digits and what may stand between them
+fn in_run(c: char) -> bool {
+    c.is_ascii_digit() || " -.()/+\n\t".contains(c) || (!c.is_ascii() && !c.is_alphanumeric())
 }
 
-/// The exclusion of issue #64: the tracking removal takes the ASCII head of a name in capitals that is glued to a
-/// parameter value; the rest of the name stays, and the leak check of the web round does not know it (`opened`,
-/// letters only). On main 35325ae: 4 findings.
-pub fn tail_of_a_name_behind_a_removed_parameter(case: &Case, f: &Finding) -> bool {
-    f.kind == "opened" && f.path == "web round" && !f.opened.is_empty() && f.opened.chars().all(|c| c.is_alphabetic())
-        && case.what.contains("name upper case")
+/// The raw run of digits around place `i` of a text: from its first to behind its last digit
+fn run_of(a: &[char], i: usize) -> (usize, usize) {
+    let (mut lo, mut hi) = (i, i + 1);
+    while lo > 0 && in_run(a[lo - 1]) {
+        lo -= 1;
+    }
+    while hi < a.len() && in_run(a[hi]) {
+        hi += 1;
+    }
+    while lo < i && !a[lo].is_ascii_digit() {
+        lo += 1;
+    }
+    while hi > i + 1 && !a[hi - 1].is_ascii_digit() {
+        hi -= 1;
+    }
+    (lo, hi)
 }
+
+/// The finding is of kind `opened` in the web round and every opened character passes `each`
+fn opened_in_the_web_round(f: &Finding, each: impl Fn(usize) -> bool) -> bool {
+    f.kind == "opened" && f.path == "web round" && !f.at.is_empty() && f.at.iter().all(|&i| each(i))
+}
+
+// ==================== issue #63: ONE block (its filter and its asserted counts) ====================
+/// How many findings the filter of #63 leaves out, per call. Fewer: the issue may be fixed, lower the number or remove
+/// the filter. More: a new finding hides behind the filter, look at it.
+pub const EXCLUDED_63: &[(&str, usize)] = &[("plain forms (#37)", 2)];
+
+/// The parts of the participants' names that have a letter outside ASCII, by their bare letters (`demiroglu`)
+fn spelled_parts(case: &Case) -> Vec<Vec<char>> {
+    case.people.iter().flat_map(|p| p.split(' ')).filter(|w| !w.is_ascii()).map(|w| chars(&bare(w))).filter(|w| w.len() >= 3).collect()
+}
+
+fn glues(c: char) -> bool {
+    c == '_' || c.is_alphanumeric()
+}
+
+/// The exclusion of issue #63: a part of a participant's name, typed in ASCII letters (`demiroglu` for `Demiroğlu`) inside
+/// a word that glues it by `_`, a digit or a letter, goes out readable on main in any chat; the comparison sees it where
+/// a round goes out only with the rule (`sent`). Nothing else of a sent round is left out: a number, an address, the
+/// name as it is written, the ASCII spelling standing alone and a name of somebody else stay findings.
+pub fn bare_surname_glued_by_underscore(case: &Case, f: &Finding) -> bool {
+    if f.kind != "sent" || f.path != "web round" {
+        return false;
+    }
+    let parts = spelled_parts(case);
+    if f.class == "file" {
+        // read against the file path: every opened character stands in ONE word of the message, and inside the ASCII
+        // spelling of a participant's name part that the word glues
+        if f.at.is_empty() {
+            return false;
+        }
+        let a: Vec<char> = f.input.iter().map(|c| c.to_ascii_lowercase()).collect();
+        let (mut s, mut e) = (f.at[0], f.at[0] + 1);
+        while s > 0 && glues(a[s - 1]) {
+            s -= 1;
+        }
+        while e < a.len() && glues(a[e]) {
+            e += 1;
+        }
+        return parts.iter().any(|p| (s..e).any(|j| j + p.len() <= e && a[j..j + p.len()] == p[..] && e - s > p.len()
+                                                   && f.at.iter().all(|&i| i >= j && i < j + p.len())));
+    }
+    if f.class != "name" {
+        return false;
+    }
+    let part = chars(&bare(&f.token));
+    if f.token.is_ascii() || !parts.contains(&part) {
+        return false;
+    }
+    // read by the list of names: every place where the name is readable is its ASCII spelling, glued
+    let out = chars(&f.out);
+    let low: Vec<char> = out.iter().map(|c| c.to_ascii_lowercase()).collect();
+    let mut rest = out.clone();
+    let mut hits = 0;
+    let mut j = 0;
+    while j + part.len() <= low.len() {
+        if low[j..j + part.len()] != part[..] {
+            j += 1;
+            continue;
+        }
+        let e = j + part.len();
+        if !((j > 0 && glues(low[j - 1])) || (e < low.len() && glues(low[e]))) {
+            return false;
+        }
+        for x in rest[j..e].iter_mut() {
+            *x = '|';
+        }
+        hits += 1;
+        j = e;
+    }
+    let rest: String = rest.into_iter().collect();
+    hits > 0 && !rest.contains(f.token.as_str()) && !bare(&rest).contains(&bare(&f.token))
+}
+// ==================== end of issue #63 ====================
+
+// ==================== issue #64: ONE block (its filter and its asserted counts) ====================
+/// How many findings the filter of #64 leaves out, per call (fewer / more: see `EXCLUDED_63`)
+pub const EXCLUDED_64: &[(&str, usize)] = &[("tracking (#10, #47)", 4)];
+
+/// The exclusion of issue #64: the tracking removal takes a parameter and, with its value, the ASCII head of a word that
+/// is glued to the value (`?igsh=AYŞE`: `?igsh=AY` goes, `ŞE` stays); the leak check of the web round does not know the
+/// rest. The shape: the opened characters are letters of ONE word; the word stands in the value of a query parameter
+/// (`?name=` / `&name=` before it, nothing but ASCII letters, digits and `_-.%` between); and with the rule on nothing
+/// from the `=` to the first opened letter is readable (the parameter and the head of the word are gone).
+pub fn tail_of_a_name_behind_a_removed_parameter(_: &Case, f: &Finding) -> bool {
+    let a = &f.input;
+    if !opened_in_the_web_round(f, |i| a[i].is_alphabetic()) {
+        return false;
+    }
+    let first = f.at[0];
+    let (mut s, mut e) = (first, first + 1);
+    while s > 0 && a[s - 1].is_alphabetic() {
+        s -= 1;
+    }
+    while e < a.len() && a[e].is_alphabetic() {
+        e += 1;
+    }
+    if !f.at.iter().all(|&i| i >= s && i < e) {
+        return false;
+    }
+    let mut q = s;
+    while q > 0 && (a[q - 1].is_ascii_alphanumeric() || "_-.%".contains(a[q - 1])) {
+        q -= 1;
+    }
+    if q == 0 || a[q - 1] != '=' {
+        return false;
+    }
+    let eq = q - 1;
+    let mut p = eq;
+    while p > 0 && (a[p - 1].is_ascii_alphanumeric() || a[p - 1] == '_') {
+        p -= 1;
+    }
+    p < eq && p > 0 && "?&\u{ff1f}".contains(a[p - 1]) && (eq..first).all(|k| !f.on_readable[k])
+}
+// ==================== end of issue #64 ====================
+
+// ==================== issue #62: ONE block (its filter and its asserted counts) ====================
+/// How many findings the filter of #62 leaves out, per call (fewer / more: see `EXCLUDED_63`)
+pub const EXCLUDED_62: &[(&str, usize)] = &[("phone_rest (#6)", 126), ("tracking (#10, #47)", 25), ("plain forms (#37)", 13)];
 
 /// The exclusion of issue #62: in the web round, digits that the leak check cleared as one run with the rule off are
-/// readable with it on, because a label or a removal of the rule ends or shortens the run (`opened`, digits only). On main
-/// 35325ae: 164 findings (`phone_rest` 126, tracking 25, plain forms 13); on c73706a, before the second reading of the
-/// digit runs (`unnumbered` in src/tab.rs, #58), 168 (127, 25, 16).
+/// readable with it on, because a label or a removal of the rule ends or shortens the run. The shape: every opened
+/// character is a digit that stood under the CLEARED-number label (`[no]`, `[number]`) with the rule off, and in the same
+/// raw run of digits another digit that stood under that label is not readable with the rule on (the part the rule took).
+/// A digit that a label of a rule (`[telefon]`) covered with the rule off is no finding of this issue.
 pub fn digits_of_a_run_in_the_web_round(_: &Case, f: &Finding) -> bool {
-    f.kind == "opened" && f.path == "web round" && !f.opened.is_empty() && f.opened.chars().all(|c| c.is_ascii_digit())
+    opened_in_the_web_round(f, |i| {
+        if !f.input[i].is_ascii_digit() || !f.off_cleared[i] {
+            return false;
+        }
+        let (lo, hi) = run_of(&f.input, i);
+        (lo..hi).any(|k| f.input[k].is_ascii_digit() && f.off_cleared[k] && !f.on_readable[k])
+    })
 }
+// ==================== end of issue #62 ====================
+
+// ==================== issue #65: ONE block (its filter and its asserted counts) ====================
+/// How many findings the filter of #65 leaves out, per call (fewer / more: see `EXCLUDED_63`)
+pub const EXCLUDED_65: &[(&str, usize)] = &[("typed surnames (#58)", 2)];
+
+/// The surname forms that the rule of #58 masks, by their bare letters
+const SURNAME_FORMS_58: &[&str] = &["ogullari", "oglu", "yilmaz", "ozturk"];
 
 /// The exclusion of issue #65: the surname rule takes the digits glued to a surname (`zorvanoğulları12 34567`); in the web
-/// round the rest of the run that the leak check cleared stays readable (`opened`, digits only, a digit directly behind a
-/// letter or `_` in the chat). On main 35325ae: 2 findings.
-pub fn digits_behind_a_surname_with_glued_digits(case: &Case, f: &Finding) -> bool {
-    f.kind == "opened" && f.path == "web round" && !f.opened.is_empty() && f.opened.chars().all(|c| c.is_ascii_digit())
-        && case.msgs.iter().any(|m| chars(&m.input()).windows(2).any(|w| (w[0].is_alphabetic() || w[0] == '_') && w[1].is_ascii_digit()))
+/// round the rest of the run that the leak check cleared stays readable. The shape: every opened character is a digit
+/// that stood under the cleared-number label with the rule off; the head of its raw run of digits is glued (no blank) to
+/// a word that holds a surname form of #58; and that head is not readable with the rule on.
+pub fn digits_behind_a_surname_with_glued_digits(_: &Case, f: &Finding) -> bool {
+    opened_in_the_web_round(f, |i| {
+        if !f.input[i].is_ascii_digit() || !f.off_cleared[i] {
+            return false;
+        }
+        let (lo, _) = run_of(&f.input, i);
+        let mut s = lo;
+        while s > 0 && (f.input[s - 1].is_alphabetic() || f.input[s - 1] == '_') {
+            s -= 1;
+        }
+        let word = bare(&f.input[s..lo].iter().collect::<String>());
+        s < lo && !f.on_readable[lo] && SURNAME_FORMS_58.iter().any(|x| word.contains(x))
+    })
+}
+// ==================== end of issue #65 ====================
+
+/// The asserted number of findings that the filter of `issue` leaves out in the call `name` (a new issue: its block above
+/// and its line here)
+pub fn asserted(issue: u32, name: &str) -> Option<usize> {
+    let table: &[(&str, usize)] = match issue {
+        62 => EXCLUDED_62,
+        63 => EXCLUDED_63,
+        64 => EXCLUDED_64,
+        65 => EXCLUDED_65,
+        _ => &[],
+    };
+    table.iter().find(|(call, _)| *call == name).map(|(_, n)| *n)
+}
+
+/// What is wrong with the number of findings a filter left out, if anything
+pub fn count_error(issue: u32, name: &str, got: usize) -> Option<String> {
+    match asserted(issue, name) {
+        None => Some(format!("the filter of #{issue} has no asserted count for the call {name:?}: add (\"{name}\", {got}) to \
+                              EXCLUDED_{issue} in tests/common/only_adds.rs after looking at what it leaves out")),
+        Some(want) if got < want => Some(format!("the filter of #{issue} left out {got} findings in {name:?}, asserted are {want}: \
+                              FEWER, so issue #{issue} may be fixed: lower the number in EXCLUDED_{issue}, or remove the filter when it is 0")),
+        Some(want) if got > want => Some(format!("the filter of #{issue} left out {got} findings in {name:?}, asserted are {want}: \
+                              MORE, so a new finding hides behind this filter: look at it before raising the number in EXCLUDED_{issue}")),
+        _ => None,
+    }
 }
 
 /// What a rule gives: its shapes and where else it acts
@@ -171,6 +359,8 @@ struct Vocab {
     words: Vec<Vec<char>>,
     /// every character a phone pattern of a pack allows between two groups of digits
     seps: Vec<char>,
+    /// `[no]`, `[number]`: what the leak check of the web round puts where it cleared a number
+    cleared: Vec<Vec<char>>,
 }
 
 fn chars(s: &str) -> Vec<char> {
@@ -181,7 +371,7 @@ fn vocab() -> &'static Vocab {
     static V: OnceLock<Vocab> = OnceLock::new();
     V.get_or_init(|| {
         let data: Value = serde_json::from_str(include_str!("../../data/packs.json")).expect("packs.json");
-        let (mut marks, mut words, mut seps) = (Vec::new(), Vec::new(), Vec::new());
+        let (mut marks, mut words, mut seps, mut cleared) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
         for (_, pack) in data["packs"].as_object().expect("packs") {
             let l = &pack["labels"];
             for (_, m) in l["masks"].as_object().expect("labels.masks") {
@@ -190,6 +380,7 @@ fn vocab() -> &'static Vocab {
             for k in ["cleared_group", "cleared_message", "cleared_name", "cleared_number"] {
                 marks.push(chars(l[k].as_str().expect(k)));
             }
+            cleared.push(chars(l["cleared_number"].as_str().expect("cleared_number")));
             words.push(chars(&format!("{}{}", l["person_word"].as_str().expect("person_word"), l["person_sep"].as_str().expect("person_sep"))));
             // inside an address or a handle the engine writes the label without a blank: `Kişi-2`
             words.push(chars(&format!("{}-", l["person_word"].as_str().expect("person_word"))));
@@ -217,7 +408,7 @@ fn vocab() -> &'static Vocab {
         assert!(seps.contains(&' ') && seps.contains(&'-') && seps.contains(&'\u{2013}') && seps.contains(&'\u{a0}'),
                 "the phone patterns of core/data/packs.json are read for their separators: none of blank, hyphen, en dash and \
                  no-break space may be missing ({seps:?}); the patterns changed their form, adapt `separators`");
-        Vocab { marks, words, seps }
+        Vocab { marks, words, seps, cleared }
     })
 }
 
@@ -297,6 +488,8 @@ pub struct Read {
     pub readable: Vec<bool>,
     /// labels with a number that a digit follows directly (`Kişi 334` where the label is `Kişi 3`)
     pub glued: usize,
+    /// per character of the input: the label of the output that stands for it (start and end in the output)
+    pub label: Vec<Option<(usize, usize)>>,
 }
 
 const APOSTROPHES: &str = "'\u{2019}\u{2bc}\u{2018}\u{b4}\u{2032}`";
@@ -308,7 +501,7 @@ fn shows_nothing(c: char) -> bool {
 
 /// The labels that can start at each place of an output: (length, has a number). `suffix`: a suffix behind a label may
 /// be a part of it.
-fn labels_at(b: &[char], suffix: bool) -> Vec<Vec<(usize, bool)>> {
+fn labels_at(a: &[char], b: &[char], suffix: bool) -> Vec<Vec<(usize, bool)>> {
     let v = vocab();
     let mut all = vec![Vec::new(); b.len() + 1];
     for j in 0..b.len() {
@@ -316,6 +509,15 @@ fn labels_at(b: &[char], suffix: bool) -> Vec<Vec<(usize, bool)>> {
             for m in &v.marks {
                 if b[j..].starts_with(m) {
                     all[j].push((m.len(), false));
+                }
+            }
+            // a mask that no pack names (a label of a rule that is not exported yet): letters, blanks and hyphens in
+            // square brackets that do not stand in the input
+            if all[j].is_empty() {
+                let inner = b[j + 1..].iter().take(24).take_while(|c| c.is_alphabetic() || **c == ' ' || **c == '-').count();
+                let len = inner + 2;
+                if inner > 0 && j + len <= b.len() && b[j + len - 1] == ']' && !a.windows(len).any(|w| w == &b[j..j + len]) {
+                    all[j].push((len, false));
                 }
             }
         }
@@ -326,6 +528,10 @@ fn labels_at(b: &[char], suffix: bool) -> Vec<Vec<(usize, bool)>> {
                 // chats are small: a label number has one or two digits)
                 for k in 1..=digits.min(2) {
                     all[j].push((w.len() + k, true));
+                }
+                // `Kişi ?` / `Person ?`: the label of a name that two people share
+                if b.get(j + w.len()) == Some(&'?') {
+                    all[j].push((w.len() + 1, false));
                 }
                 // the web round's clearing step puts a mask where the number stood: `Kişi [no]` is one label
                 for m in &v.marks {
@@ -353,12 +559,14 @@ fn labels_at(b: &[char], suffix: bool) -> Vec<Vec<(usize, bool)>> {
 
 /// Reads `out` against the input `a`: a label stands for any stretch of the input (free); every other character of the
 /// output is a character of the input in the same order (readable) or was put in (one step); a stretch of the input that
-/// is neither is gone (one step for the stretch, none for characters that show nothing). Of the readings with the fewest
+/// is neither is gone (one step for the stretch, none for characters that show nothing). A label stands where something
+/// of the input stood: a label that stands for nothing is one step (so a readable stretch keeps its PLACE between the
+/// labels: `[x] 22 33 [y]` does not show the `22 33` that stood before everything). Of the readings with the fewest
 /// steps, the one with the fewest labels that a digit is glued to counts, and of those the one with the smallest sum of
 /// `weight` over the readable characters. `suffix`: see `labels_at`.
 fn reading(a: &[char], b: &[char], weight: &[i64], suffix: bool) -> Read {
     let (n, m) = (a.len(), b.len());
-    let labels = labels_at(b, suffix);
+    let labels = labels_at(a, b, suffix);
     const INF: i64 = i64::MAX / 4;
     const STEP: i64 = 1 << 40;
     const GLUE: i64 = 1 << 20;
@@ -407,24 +615,31 @@ fn reading(a: &[char], b: &[char], weight: &[i64], suffix: bool) -> Read {
         }
         for &(len, numbered) in &labels[j] {
             let glued = numbered && j + len < m && b[j + len].is_ascii_digit();
+            // `best`: the cheapest start of a stretch of at least one character that ends here
             let (mut best, mut from) = (INF, 0);
             for i in 0..=n {
-                if plain[j * w + i] < best {
-                    best = plain[j * w + i];
-                    from = i;
+                let empty = plain[j * w + i];
+                let (mut v, mut f) = (best, from);
+                if empty < INF && empty + STEP < v {
+                    v = empty + STEP;
+                    f = i;
                 }
                 let t = (j + len) * w + i;
-                let v = best + if glued { GLUE } else { 0 };
-                if best < INF && v < plain[t] {
-                    plain[t] = v;
+                if v < INF && v + (if glued { GLUE } else { 0 }) < plain[t] {
+                    plain[t] = v + if glued { GLUE } else { 0 };
                     how[t] = 4;
-                    label[t] = (j as u32, from as u32, glued);
+                    label[t] = (j as u32, f as u32, glued);
+                }
+                if empty < best {
+                    best = empty;
+                    from = i;
                 }
             }
         }
     }
     // the way back
     let mut readable = vec![false; n];
+    let mut covered = vec![None; n];
     let mut glued = 0;
     let (mut j, mut i, mut in_gone) = (m, n, false);
     while j > 0 || i > 0 {
@@ -445,13 +660,16 @@ fn reading(a: &[char], b: &[char], weight: &[i64], suffix: bool) -> Read {
             4 => {
                 let (start, from, glue) = label[at];
                 glued += glue as usize;
+                for x in covered[from as usize..i].iter_mut() {
+                    *x = Some((start as usize, j));
+                }
                 j = start as usize;
                 i = from as usize;
             }
             _ => panic!("no way back at {j}/{i}"),
         }
     }
-    Read { readable, glued }
+    Read { readable, glued, label: covered }
 }
 
 /// What of `input` is readable in `out`, read as generously as the output allows: of the cheapest readings the one with
@@ -462,18 +680,40 @@ pub fn read(input: &str, out: &str) -> Read {
     reading(&a, &chars(out), &weight, false)
 }
 
+/// What `opened_at` gives
+pub struct Opened {
+    /// the opened letters and digits and their places in the input
+    pub text: String,
+    pub at: Vec<usize>,
+    /// `on` has more labels with a glued digit than `off`
+    pub glued: bool,
+    /// per character of the input: readable in `on`; under a cleared-number label (`[no]`, `[number]`) in `off`
+    pub on_readable: Vec<bool>,
+    pub off_cleared: Vec<bool>,
+}
+
 /// The letters and digits of `input` that are masked in `off` and readable in `on`, and whether `on` has more labels
 /// with a glued digit than `off`. `off` is read as generously as it allows (`read`); `on` is read so that as FEW
 /// characters as possible are opened: what is reported is readable in every cheapest reading of `on`. Only there a
 /// suffix behind a label may be a part of the label: with the rule off it is read as the text it is, so its letters count
 /// as readable before.
-pub fn opened(input: &str, off: &str, on: &str) -> (String, bool) {
+pub fn opened_at(input: &str, off: &str, on: &str) -> Opened {
     let a = chars(input);
+    let b = chars(off);
     let before = read(input, off);
     let weight: Vec<i64> = a.iter().enumerate().map(|(i, c)| (c.is_alphanumeric() && !before.readable[i]) as i64).collect();
     let after = reading(&a, &chars(on), &weight, true);
-    let open: String = a.iter().enumerate().filter(|(i, _)| weight[*i] == 1 && after.readable[*i]).map(|(_, c)| *c).collect();
-    (open, after.glued > before.glued)
+    let at: Vec<usize> = (0..a.len()).filter(|i| weight[*i] == 1 && after.readable[*i]).collect();
+    let off_cleared = before.label.iter().map(|l| match l {
+        Some((s, e)) => vocab().cleared.iter().any(|m| b[*s..*e].ends_with(m)),
+        None => false,
+    }).collect();
+    Opened { text: at.iter().map(|i| a[*i]).collect(), at, glued: after.glued > before.glued, on_readable: after.readable, off_cleared }
+}
+
+pub fn opened(input: &str, off: &str, on: &str) -> (String, bool) {
+    let o = opened_at(input, off, on);
+    (o.text, o.glued)
 }
 
 /// Lower case without marks, hidden characters and Turkish letters: how a name is compared "by its bare letters"
@@ -510,7 +750,7 @@ fn unlabelled(out: &str) -> String {
             if b[j..].starts_with(w) {
                 let digits = b[j + w.len()..].iter().take_while(|c| c.is_ascii_digit()).count();
                 o.push('|');
-                j += w.len() + if digits <= 2 { digits } else { 0 };
+                j += w.len() + if b.get(j + w.len()) == Some(&'?') { 1 } else if digits <= 2 { digits } else { 0 };
                 continue 'outer;
             }
         }
@@ -520,37 +760,57 @@ fn unlabelled(out: &str) -> String {
     o
 }
 
-/// What of the chat's raw data is readable in an output that went out only with the rule: a name token (as written and
-/// by its bare letters, also through hidden characters), an e-mail address or handle, seven digits in a row of a number
-pub fn shown(case: &Case, out: &str) -> Option<String> {
-    let text = unlabelled(out);
-    let plain = bare(&text);
-    for n in case.names.iter().filter(|n| n.chars().count() >= 3) {
-        if text.contains(n.as_str()) || plain.contains(&bare(n)) {
-            return Some(format!("the name {n:?}"));
-        }
-    }
-    for m in &case.marks {
-        if text.contains(m.as_str()) || plain.contains(&bare(m)) {
-            return Some(format!("{m:?}"));
-        }
-    }
+/// The runs of digits of a text as the leak check reads them (`in_run`), without what stands between the digits
+fn digit_runs(text: &str) -> Vec<String> {
     let mut runs = vec![String::new()];
     for c in text.chars() {
         if c.is_ascii_digit() {
             runs.last_mut().unwrap().push(c);
-        } else if !(" -.()/\n\t".contains(c) || (!c.is_ascii() && !c.is_alphanumeric())) {
+        } else if !in_run(c) {
             runs.push(String::new());
         }
     }
-    for run in runs.iter().filter(|r| r.len() >= 7) {
-        for d in case.numbers.iter().filter(|d| d.len() >= 7) {
-            if (0..=d.len() - 7).any(|k| run.contains(&d[k..k + 7])) {
-                return Some(format!("seven digits of {d:?}"));
-            }
+    runs.retain(|r| !r.is_empty());
+    runs
+}
+
+/// Something of the chat's raw data that is readable in an output
+pub struct Seen {
+    /// "name", "mark" (an e-mail address or handle) or "number"
+    pub class: &'static str,
+    pub token: String,
+    pub text: String,
+}
+
+/// What of the chat's raw data is readable in an output that went out only with the rule: a name token (as written and
+/// by its bare letters, also through hidden characters), an e-mail address or handle, seven digits in a row of a number
+/// (the numbers of a chat are the digit runs of ALL its texts: the neighbours, the shapes of the rule, the later forms)
+pub fn shown_all(case: &Case, out: &str) -> Vec<Seen> {
+    let text = unlabelled(out);
+    let plain = bare(&text);
+    let mut all = Vec::new();
+    for n in case.names.iter().filter(|n| n.chars().count() >= 3) {
+        if text.contains(n.as_str()) || plain.contains(&bare(n)) {
+            all.push(Seen { class: "name", token: n.clone(), text: format!("the name {n:?}") });
         }
     }
-    None
+    for m in &case.marks {
+        if text.contains(m.as_str()) || plain.contains(&bare(m)) {
+            all.push(Seen { class: "mark", token: m.clone(), text: format!("{m:?}") });
+        }
+    }
+    let runs = digit_runs(&text);
+    for d in case.numbers.iter().filter(|d| d.len() >= 7) {
+        if runs.iter().any(|run| (0..=d.len() - 7).any(|k| run.contains(&d[k..k + 7]))) {
+            all.push(Seen { class: "number", token: d.clone(), text: format!("seven digits of {d:?}") });
+        }
+    }
+    all
+}
+
+/// The first of `shown_all`
+pub fn shown(case: &Case, out: &str) -> Option<String> {
+    shown_all(case, out).into_iter().next().map(|s| s.text)
 }
 
 pub struct Finding {
@@ -564,6 +824,20 @@ pub struct Finding {
     pub opened: String,
     pub key: String,
     pub text: String,
+    /// for `sent`: "name", "mark", "number" (read by the lists of the chat, `shown_all`) or "file" (masked on the file
+    /// path, readable in the round); else empty
+    pub class: &'static str,
+    /// for `sent` by a list: the name, the address or the number
+    pub token: String,
+    /// for `opened` and `sent` of class "file": the message, its input and the places of the opened characters in it
+    pub msg: usize,
+    pub input: Vec<char>,
+    pub at: Vec<usize>,
+    /// per character of `input`: readable with the rule on; under a cleared-number label with the rule off
+    pub on_readable: Vec<bool>,
+    pub off_cleared: Vec<bool>,
+    /// the output with the rule on: of the message, for `sent` by a list of every message
+    pub out: String,
 }
 
 fn show(case: &Case, pack: &str, off: &Out, on: &Out, what: String) -> String {
@@ -571,43 +845,94 @@ fn show(case: &Case, pack: &str, off: &Out, on: &Out, what: String) -> String {
         Some(q) => format!("    {}. {}: quote {q:?} text {:?}", k + 1, case.people[m.who], m.text),
         None => format!("    {}. {}: {:?}", k + 1, case.people[m.who], m.text),
     }).collect();
-    let side = |o: &Out| if o.sent() { format!("{:?}", o.msgs) } else { format!("refused ({})", o.state) };
+    let side = |o: &Out| if o.sent() { format!("{} {:?}", o.path, o.msgs) } else { format!("{} refused ({})", o.path, o.state) };
     format!("[packs {pack}, {}] {what}\n  chat ({}):\n{}\n  rule off: {}\n  rule on:  {}", on.path, case.what, msgs.join("\n"), side(off), side(on))
+}
+
+fn finding(case: &Case, pack: &str, off: &Out, on: &Out, kind: &'static str, open: &str, what: String) -> Finding {
+    Finding { kind, path: on.path, pack: pack.to_string(), opened: open.to_string(), key: format!("{kind} {} {}", on.path, case.what),
+              text: show(case, pack, off, on, what), class: "", token: String::new(), msg: 0, input: Vec::new(), at: Vec::new(),
+              on_readable: Vec::new(), off_cleared: Vec::new(), out: String::new() }
+}
+
+/// Message by message: what `on` shows that `before` masks. `kind` is `opened` (the same path, rule off against on) or
+/// `sent` (the file path against a round that went out only with the rule; `said` names the side of the file path).
+fn beside(case: &Case, pack: &str, before: &Out, on: &Out, kind: &'static str, said: &str) -> Vec<Finding> {
+    let mut found = Vec::new();
+    if before.msgs.len() != case.msgs.len() || on.msgs.len() != case.msgs.len() {
+        return found;       // counted by `check` (`unaligned`)
+    }
+    for (k, m) in case.msgs.iter().enumerate() {
+        if before.msgs[k] == on.msgs[k] {
+            continue;
+        }
+        let o = opened_at(&m.input(), &before.msgs[k], &on.msgs[k]);
+        let later = if k > 0 { " (a later message)" } else { "" };
+        if !o.text.is_empty() {
+            let what = if kind == "opened" {
+                format!("message {}{later}: masked with the rule off, readable with it on: {:?}", k + 1, o.text)
+            } else {
+                format!("{said}; message {}{later}: masked on the file path, readable in the round: {:?}", k + 1, o.text)
+            };
+            let mut f = finding(case, pack, before, on, kind, &o.text, what);
+            f.class = if kind == "sent" { "file" } else { "" };
+            f.msg = k;
+            f.input = chars(&m.input());
+            f.at = o.at.clone();
+            f.on_readable = o.on_readable.clone();
+            f.off_cleared = o.off_cleared.clone();
+            f.out = on.msgs[k].clone();
+            found.push(f);
+        }
+        if o.glued && kind == "opened" {
+            found.push(finding(case, pack, before, on, "glued", "", format!("message {}{later}: a digit is glued to the number of a label", k + 1)));
+        }
+    }
+    found
 }
 
 /// One chat on one path, rule off against rule on
 pub fn judge(case: &Case, pack: &str, off: &Out, on: &Out) -> Vec<Finding> {
     let mut found = Vec::new();
-    let mut add = |kind: &'static str, open: &str, what: String| {
-        found.push(Finding { kind, path: on.path, pack: pack.to_string(), opened: open.to_string(),
-                             key: format!("{kind} {} {}", on.path, case.what), text: show(case, pack, off, on, what) });
-    };
     if !case.shape && off.reply != on.reply {
-        add("differs", "", "no shape of the rule stands in this chat, but the replies differ".to_string());
+        found.push(finding(case, pack, off, on, "differs", "", "no shape of the rule stands in this chat, but the replies differ".to_string()));
     }
     if !on.sent() {
         return found;       // nothing goes out
     }
     if !off.sent() {
-        if let Some(what) = shown(case, &on.msgs.join("\n")) {
-            add("sent", "", format!("refused without the rule ({}), sent with it, and {what} is readable", off.state));
+        // no "before" on this path: the round is read for the raw data of the chat (and by `check` against the file path)
+        let all = on.msgs.join("\n");
+        for s in shown_all(case, &all) {
+            let mut f = finding(case, pack, off, on, "sent", "", format!("refused without the rule ({}), sent with it, and {} is readable", off.state, s.text));
+            f.class = s.class;
+            f.token = s.token;
+            f.out = all.clone();
+            found.push(f);
         }
         return found;
     }
-    if off.msgs.len() != case.msgs.len() || on.msgs.len() != case.msgs.len() {
-        return found;       // counted by `check` (`unaligned`)
+    found.extend(beside(case, pack, off, on, "opened", ""));
+    found
+}
+
+/// A web round that goes out only with the rule (`web_off` is refused, `web_on` is sent) has no "before" of its own. Its
+/// "before" is the file path, which refuses nothing: what the file path masks, with the rule off or on, must not be
+/// readable in the round. This sees a name or a number in the rule's own shapes without a list of them.
+pub fn sent_against_the_file_path(case: &Case, pack: &str, web_off: &Out, web_on: &Out, file_off: &Out, file_on: &Out) -> Vec<Finding> {
+    let mut found: Vec<Finding> = Vec::new();
+    if web_off.sent() || !web_on.sent() {
+        return found;
     }
-    for (k, m) in case.msgs.iter().enumerate() {
-        if off.msgs[k] == on.msgs[k] {
+    for (file, side) in [(file_off, "off"), (file_on, "on")] {
+        if !file.sent() {
             continue;
         }
-        let (open, glue) = opened(&m.input(), &off.msgs[k], &on.msgs[k]);
-        let later = if k > 0 { " (a later message)" } else { "" };
-        if !open.is_empty() {
-            add("opened", &open, format!("message {}{later}: masked with the rule off, readable with it on: {open:?}", k + 1));
-        }
-        if glue {
-            add("glued", "", format!("message {}{later}: a digit is glued to the number of a label", k + 1));
+        let said = format!("refused without the rule ({}), sent with it, read against the file path with the rule {side}", web_off.state);
+        for f in beside(case, pack, file, web_on, "sent", &said) {
+            if !found.iter().any(|x| x.msg == f.msg && x.at == f.at) {
+                found.push(f);
+            }
         }
     }
     found
@@ -616,9 +941,12 @@ pub fn judge(case: &Case, pack: &str, off: &Out, on: &Out) -> Vec<Finding> {
 // ---------------------------------------------------------------- the engine, on a thread of its own per side
 static PACKS: [&[&str]; 3] = [&["tr"], &["en"], &["tr", "en"]];
 
+/// The texts of a message: its quote and text parts; for a message that went as a transcript, the transcript
 fn texts_of(parts: &Value) -> String {
-    parts.as_array().map(|a| a.iter().filter(|p| p[0] == "text" || p[0] == "quote").filter_map(|p| p[1].as_str()).collect::<Vec<_>>().join("\n"))
-        .unwrap_or_default()
+    let of = |kinds: &[&str]| parts.as_array().map(|a| a.iter().filter(|p| kinds.iter().any(|k| p[0] == *k)).filter_map(|p| p[1].as_str())
+                                                   .collect::<Vec<_>>().join("\n")).unwrap_or_default();
+    let spoken = of(&["transcript"]);
+    if spoken.is_empty() { of(&["quote", "text"]) } else { spoken }
 }
 
 fn file_path(c: &Case, extra: &Value) -> Out {
@@ -638,15 +966,41 @@ fn file_path(c: &Case, extra: &Value) -> Out {
     Out { path: "file path", state: state.to_string(), msgs: out, reply: r.to_string() }
 }
 
+/// The message of a chat with the tag `TRANSCRIPT` whose text goes into the web round as the transcript of a voice
+/// message (the row has no text and one attachment): the first message of the first person without a quote
+pub fn transcript_at(c: &Case) -> Option<usize> {
+    if c.tags & TRANSCRIPT == 0 {
+        return None;
+    }
+    c.msgs.iter().position(|m| m.who == 0 && m.quote.is_none() && !m.text.is_empty())
+}
+
 fn web_round(c: &Case, lang: &str, packs: &[&str], extra: &Value) -> Out {
+    let voice = transcript_at(c);
     let rows: Vec<Value> = c.msgs.iter().enumerate().map(|(i, m)| {
         let who = &c.people[m.who];
+        let spoken = voice == Some(i);
+        let media = if spoken { json!([{"kind": "audio", "key": null, "mime": null, "label": ""}]) } else { json!([]) };
+        let text = if spoken { "" } else { m.text.as_str() };
         json!({"id": format!("3EB0{i:012}"), "system": null, "out": false, "stamp": format!("[10:{i:02}, 20.12.2026] {who}: "),
-               "meta": format!("10:{i:02}"), "author": who, "text": m.text, "quote": m.quote, "deleted": false, "forwarded": false,
-               "media": [], "divider": null})
+               "meta": format!("10:{i:02}"), "author": who, "text": text, "quote": m.quote,
+               "deleted": false, "forwarded": false, "media": media, "divider": null})
     }).collect();
-    let r = call(json!({"op": "tab_round", "rows": rows, "chat": "Deneme Grubu", "today": "2026-12-21", "lang": lang,
-                        "packs": packs, "opts": {}, "select": {}, "extra": extra}));
+    let opts = if voice.is_some() { json!({"attachments": true}) } else { json!({}) };
+    let mut q = json!({"op": "tab_round", "rows": rows, "chat": "Deneme Grubu", "today": "2026-12-21", "lang": lang,
+                       "packs": packs, "opts": opts, "select": {}, "extra": extra});
+    let mut r = call(q.clone());
+    if let Some(i) = voice {
+        // the key of the message comes from a round without the transcript (as the page does it); a round that is
+        // refused without the transcript stays refused
+        let key = r["chat"]["msgs"][i]["k"].as_str().map(|k| k.to_string());
+        if let Some(key) = key {
+            let mut texts = serde_json::Map::new();
+            texts.insert(key, json!({"0": c.msgs[i].text}));
+            q["transcripts"] = Value::Object(texts);
+            r = call(q);
+        }
+    }
     let state = if r["error"].is_null() { r["state"].as_str().unwrap_or("error").to_string() } else { "error".to_string() };
     let out = if state == "new" { r["chat"]["msgs"].as_array().map(|a| a.iter().map(|m| texts_of(&m["parts"])).collect()).unwrap_or_default() } else { Vec::new() };
     Out { path: "web round", state, msgs: out, reply: r.to_string() }
@@ -680,7 +1034,15 @@ pub struct Report {
     pub refused_with: usize,
     /// rounds whose message count is not the chat's (not compared message by message)
     pub unaligned: usize,
+    /// per path (file path, web round) and pack selection (tr, en, tr+en): the chats whose two sides both went out and
+    /// were compared message by message. A path on which nothing goes out compares nothing: `verdict` asks a minimum.
+    pub pairs: [[usize; 3]; 2],
+    /// web rounds (rule on) that went out with a transcript part, and the chats that have one
+    pub transcripts: usize,
+    pub spoken: usize,
     pub excluded: Vec<String>,
+    /// per exclusion of the seeds: its issue and how many findings it left out
+    pub left: Vec<(u32, usize)>,
     /// one finding of each exclusion, so that the log shows what is left out
     pub left_out: Vec<String>,
     pub findings: Vec<Finding>,
@@ -695,10 +1057,18 @@ impl Report {
         k
     }
 
+    /// The fewest compared pairs a path must have with each pack selection: the file path refuses nothing (nine of ten
+    /// chats), the web round refuses a part of the chats by design (one of four)
+    pub fn least_pairs(&self) -> [usize; 2] {
+        [self.chats * 9 / 10, self.chats / 4]
+    }
+
     pub fn summary(&self) -> String {
-        format!("only_adds {}: {} chats, {} comparisons (3 pack selections, file path and web round), {} changed by the rule, \
+        format!("only_adds {}: {} chats, {} comparisons (3 pack selections, file path and web round), compared message by \
+                 message with tr/en/tr+en: file path {:?} web round {:?} (at least {:?}), {} of {} x 3 with a transcript, {} changed by the rule, \
                  {} control chats, {} rounds sent only with the rule, {} refused only with it, {} not aligned, excluded {:?}, \
-                 {} findings, {:.1} s", self.name, self.chats, self.compared, self.changed, self.controls,
+                 {} findings, {:.1} s", self.name, self.chats, self.compared, self.pairs[0], self.pairs[1], self.least_pairs(),
+                self.transcripts, self.spoken, self.changed, self.controls,
                 self.sent_after_refusal, self.refused_with, self.unaligned, self.excluded, self.findings.len(), self.secs)
     }
 
@@ -715,6 +1085,13 @@ impl Report {
         }
         groups.sort();
         groups.iter().map(|(g, n)| format!("{n} x {g}")).collect::<Vec<_>>().join(", ")
+    }
+
+    /// One short line per finding (at most sixty): for seeing the classes of many findings at once
+    pub fn lines(&self) -> String {
+        self.findings.iter().take(60).map(|f| format!("  - {} / {} / {} / {}{:?} {:?} in message {} {:?} -> {:?}", f.kind, f.path, f.pack, f.class,
+                                                       f.opened, f.token, f.msg + 1, f.input.iter().collect::<String>(), f.out))
+            .collect::<Vec<_>>().join("\n")
     }
 
     /// At most ten cases: one of each kind on each path first, then chats built in different ways
@@ -735,8 +1112,8 @@ impl Report {
             }
         }
         let shown: Vec<&str> = order.iter().take(10).map(|f| f.text.as_str()).collect();
-        format!("{}\n{} findings: {}; the first {}:\n{}", self.summary(), self.findings.len(), self.counts(), shown.len(),
-                shown.join("\n"))
+        format!("{}\n{} findings: {}; the first {}:\n{}\nin short:\n{}", self.summary(), self.findings.len(), self.counts(), shown.len(),
+                shown.join("\n"), self.lines())
     }
 
     /// Ok when the rule only adds masks on the generated chats and the comparison was a comparison at all
@@ -747,6 +1124,18 @@ impl Report {
         }
         if self.unaligned * 10 > self.compared {
             return Err(format!("{}\ntoo many rounds whose messages could not be put beside the chat's", self.summary()));
+        }
+        let least = self.least_pairs();
+        for path in 0..2 {
+            if self.pairs[path].iter().any(|n| *n < least[path]) {
+                return Err(format!("{}\ntoo few chats were compared on the {}: {:?} with tr/en/tr+en, at least {} each. A path on \
+                                    which both sides are refused or fail compares nothing and proves nothing", self.summary(),
+                                   ["file path", "web round"][path], self.pairs[path], least[path]));
+            }
+        }
+        if self.spoken > 0 && self.transcripts == 0 {
+            return Err(format!("{}\n{} chats have a text that goes as a transcript, but no web round went out with a transcript part",
+                               self.summary(), self.spoken));
         }
         if !self.findings.is_empty() {
             return Err(self.text());
@@ -771,12 +1160,15 @@ where H: Fn(bool) + Copy + Send + 'static {
     }
     let results: Vec<Vec<[Out; 2]>> = threads.into_iter().map(|t| t.join().expect("masking thread")).collect();
     let mut r = Report { name: name.to_string(), chats: all.len(), compared: 0, changed: 0, controls: 0, sent_after_refusal: 0,
-                         refused_with: 0, unaligned: 0, excluded: Vec::new(), left_out: Vec::new(), findings: Vec::new(),
-                         secs: 0.0 };
+                         refused_with: 0, unaligned: 0, pairs: [[0; 3]; 2], transcripts: 0, spoken: 0, excluded: Vec::new(), left: Vec::new(),
+                         left_out: Vec::new(), findings: Vec::new(), secs: 0.0 };
     let mut left_out = vec![0usize; seeds.except.len()];
     for (ci, case) in all.iter().enumerate() {
         r.controls += !case.shape as usize;
+        r.spoken += transcript_at(case).is_some() as usize;
         for (p, packs) in PACKS.iter().enumerate() {
+            let pack = packs.join("+");
+            let mut ons: Vec<Out> = Vec::new();
             for path in 0..2 {
                 let off = &results[2 * p][ci][path];
                 let mut on = results[2 * p + 1][ci][path].clone();
@@ -787,8 +1179,15 @@ where H: Fn(bool) + Copy + Send + 'static {
                 r.changed += (*off != on) as usize;
                 r.sent_after_refusal += (!off.sent() && on.sent()) as usize;
                 r.refused_with += (off.sent() && !on.sent()) as usize;
-                r.unaligned += (on.sent() && off.sent() && (off.msgs.len() != case.msgs.len() || on.msgs.len() != case.msgs.len())) as usize;
-                for f in judge(case, &packs.join("+"), off, &on) {
+                let aligned = off.msgs.len() == case.msgs.len() && on.msgs.len() == case.msgs.len();
+                r.unaligned += (on.sent() && off.sent() && !aligned) as usize;
+                r.pairs[path][p] += (on.sent() && off.sent() && aligned) as usize;
+                r.transcripts += (path == 1 && on.sent() && transcript_at(case).is_some() && on.reply.contains("\"transcript\"")) as usize;
+                let mut found = judge(case, &pack, off, &on);
+                if path == 1 {
+                    found.extend(sent_against_the_file_path(case, &pack, off, &on, &results[2 * p][ci][0], &ons[0]));
+                }
+                for f in found {
                     match seeds.except.iter().position(|e| (e.is)(case, &f)) {
                         Some(e) => {
                             left_out[e] += 1;
@@ -799,10 +1198,12 @@ where H: Fn(bool) + Copy + Send + 'static {
                         None => r.findings.push(f),
                     }
                 }
+                ons.push(on);
             }
         }
     }
     r.excluded = seeds.except.iter().zip(&left_out).map(|(e, n)| format!("#{}: {n} findings ({})", e.issue, e.why)).collect();
+    r.left = seeds.except.iter().zip(&left_out).map(|(e, n)| (e.issue, *n)).collect();
     r.secs = start.elapsed().as_secs_f64();
     r
 }
@@ -834,16 +1235,22 @@ where H: Fn(bool) + Copy + Send + 'static {
 }
 
 /// THE line of a rule: with the rule on, nothing is readable that is masked with it off, in any message of a generated
-/// chat, on the file path and in the web round, with the packs tr, en and tr+en.
+/// chat, on the file path and in the web round, with the packs tr, en and tr+en. The findings that a named filter leaves
+/// out are counted, and the count must be the asserted one of the issue (`count_error`).
 pub fn only_adds<H>(name: &str, off: H, seeds: Seeds)
 where H: Fn(bool) + Copy + Send + 'static {
+    assert!(every_class_has_a_turn(&seeds), "only_adds {name}: {} chats give not every class of neighbour a turn beside a shape", seeds.chats);
     let r = check(name, off, &seeds, None);
     println!("{}", r.summary());
     for l in &r.left_out {
         println!("{l}");
     }
+    let mut wrong: Vec<String> = r.left.iter().filter_map(|(issue, n)| count_error(*issue, name, *n)).collect();
     if let Err(e) = r.verdict() {
-        panic!("{e}");
+        wrong.push(e);
+    }
+    if !wrong.is_empty() {
+        panic!("only_adds {name}:\n{}", wrong.join("\n"));
     }
 }
 
@@ -864,11 +1271,19 @@ struct Piece {
     tags: u32,
     person: Option<usize>,
     marks: Vec<String>,
+    /// a phone: its grouping (index into `PHONES`) and its separator (index into the separators of the packs, then none)
+    phone: Option<(usize, usize)>,
 }
 
 fn piece(text: &str, kind: &'static str, tags: u32) -> Piece {
-    Piece { text: text.to_string(), kind, tags, person: None, marks: Vec::new() }
+    Piece { text: text.to_string(), kind, tags, person: None, marks: Vec::new(), phone: None }
 }
+
+/// The legal forms behind a company name
+const LEGAL: &[&str] = &["Ltd", "A.Ş.", "Ltd. Şti.", "Inc", "GmbH"];
+
+/// The words that stand beside a number that is no phone (an order, a code)
+const ORDER_WORDS: &[&str] = &["Sipariş", "Kod", "Order", "Ref"];
 
 /// (given name, surname): invented; a name with Turkish letters, a dictionary name, a word-name, a listed name that is
 /// given name and surname, and a long one
@@ -910,7 +1325,7 @@ fn name_forms(p: usize) -> Vec<Piece> {
     let handle = bare(&format!("{g}.{s}")).replace(' ', "");
     let mut all = Vec::new();
     let mut add = |text: String, kind: &'static str, tags: u32| {
-        all.push(Piece { text, kind, tags: tags | NAME, person: Some(p), marks: Vec::new() });
+        all.push(Piece { text, kind, tags: tags | NAME, person: Some(p), marks: Vec::new(), phone: None });
     };
     add(full.clone(), "name", 0);
     add(format!("{s} {g}"), "name surname first", 0);
@@ -923,7 +1338,8 @@ fn name_forms(p: usize) -> Vec<Piece> {
     add(decomposed(s), "surname with letter and mark apart", HIDDEN);
     for (t, kind) in [("{s} Bey", "title Bey"), ("{g} Hanım", "title Hanım"), ("Sayın {s}", "title Sayın"), ("Sn. {s}", "title Sn."),
                       ("Mr {s}", "title Mr"), ("Mrs {s}", "title Mrs"), ("Mrs. {s}", "title Mrs."), ("Dr {s}", "title Dr"),
-                      ("Sayın {s} {g}", "title Sayın, surname first"), ("{g} {s} müdür", "title müdür")] {
+                      ("Sayın {s} {g}", "title Sayın, surname first"), ("{g} {s} müdür", "title müdür"), ("Rev {s}", "title Rev"),
+                      ("Prof {s}", "title Prof"), ("Prof. {g} {s}", "title Prof.")] {
         add(t.replace("{s}", s).replace("{g}", g), kind, TITLE);
     }
     add(format!("{g}'nin"), "name with suffix", SUFFIX);
@@ -941,9 +1357,26 @@ fn name_forms(p: usize) -> Vec<Piece> {
     add(format!("{g} {}_velmor", lower(s)), "surname glued by _", 0);
     add(format!("{g} {}34", lower(s)), "surname glued to digits", 0);
     add(format!("{}_a burada", bare(s)), "bare surname glued by _", 0);
-    all.push(Piece { text: format!("@{handle}"), kind: "handle", tags: LINK | NAME, person: Some(p), marks: vec![handle.clone()] });
-    all.push(Piece { text: format!("https://instagram.com/{handle}"), kind: "profile link", tags: LINK | NAME, person: Some(p), marks: vec![handle.clone()] });
-    all.push(Piece { text: format!("{handle}@example.com"), kind: "e-mail", tags: LINK | NAME, person: Some(p), marks: vec![format!("{handle}@example.com")] });
+    // what the reviews of #49, #5 and #11 asked for: two people who share a word of their names, the short forms of a
+    // name of three words, a company with its legal form, an initial before the surname, dotted initials
+    let (g2, s2) = PEOPLE[(p + 1) % PEOPLE.len()];
+    add(format!("{full} ve {g} {s2}"), "with a namesake (the same given name)", 0);
+    add(format!("{full}, {g2} {s}"), "with a namesake (the same surname)", 0);
+    if let Some((first, second)) = g.split_once(' ') {
+        add(format!("{first} {s}"), "short form of a three-word name", 0);
+        add(format!("{second} {s}"), "short form of a three-word name", 0);
+        add(format!("{first} {second}"), "short form of a three-word name", 0);
+    }
+    add(format!("{s} {}", LEGAL[p % LEGAL.len()]), "company with a legal form", 0);
+    add(format!("{full} {}", LEGAL[(p + 2) % LEGAL.len()]), "company with a legal form", 0);
+    add(format!("{s} Lojistik {}", LEGAL[(p + 3) % LEGAL.len()]), "company with a legal form", 0);
+    let (gi, si) = (g.chars().next().unwrap_or('x'), s.chars().next().unwrap_or('x'));
+    add(format!("{}. {s}", lower(&gi.to_string())), "initial before a surname", 0);
+    add(format!("{gi}. {s}"), "initial before a surname", 0);
+    add(format!("{gi}.{si}."), "dotted initials", 0);
+    all.push(Piece { text: format!("@{handle}"), kind: "handle", tags: LINK | NAME, person: Some(p), marks: vec![handle.clone()], phone: None });
+    all.push(Piece { text: format!("https://instagram.com/{handle}"), kind: "profile link", tags: LINK | NAME, person: Some(p), marks: vec![handle.clone()], phone: None });
+    all.push(Piece { text: format!("{handle}@example.com"), kind: "e-mail", tags: LINK | NAME, person: Some(p), marks: vec![format!("{handle}@example.com")], phone: None });
     all
 }
 
@@ -972,21 +1405,63 @@ const LINKS: &[(&str, u32)] = &[
     ("geo:41.0123,28.9765", MAP), ("www.ornekfirma-nakliyat.com.tr", LINK), ("https://www.example.com/urun/123", LINK),
 ];
 
-const TYPED_LABELS: &[&str] = &["Kişi 3", "Person 5550147", "Kişi 234", "Chat-12", "Sohbet-5550147", "Person 3", "Kişi 5550147"];
+const TYPED_LABELS: &[&str] = &["Kişi 3", "Person 5550147", "Kişi 234", "Chat-12", "Sohbet-5550147", "Person 3", "Kişi 5550147", "Person ?",
+                                "Kişi ?"];
+
+/// Company and brand names of the review of #11: a brand that begins with a filler word, a place name in a company
+/// name, a company name joined by a dot
+const COMPANIES: &[&str] = &["Phonexa Ltd", "Phonexa called", "Gebze Nakliyat Ltd. Şti.", "Gebze Nakliyat aradı", "Kargo Lojistik A.Ş.",
+                             "kargo.lojistik yazdı"];
+
+/// How many kinds of related messages `related` has
+const RELATED: usize = 9;
+
+/// Messages that belong together (the reviews of #49, #5, #57 and #11): a first message teaches a name, a later one uses
+/// it in another form; a number that goes on behind the quote. (kind, tags, the messages as quote and text)
+fn related(p: usize, k: usize) -> (&'static str, u32, Vec<(Option<String>, String)>) {
+    let (g, s) = PEOPLE[p];
+    let (g2, s2) = PEOPLE[(p + 3) % PEOPLE.len()];
+    let g2 = g2.split(' ').next().unwrap_or(g2);
+    let two = |a: String, b: String| vec![(None, a), (None, b)];
+    match k % RELATED {
+        0 => ("related: a title teaches a name, then a new title word and a word behind", TITLE | NAME,
+              two(format!("{g} {s} müdür nerede"), format!("Sayın {s} {g2}"))),
+        1 => ("related: a name before müdür, then the surname first", TITLE | NAME, two(format!("{g} {s} müdür"), format!("Sayın {s} {g} aradı"))),
+        2 => ("related: a title before a name after an asking word, then the name", TITLE | NAME,
+              two(format!("tell {g2} Mrs {s} called"), format!("{s} is here"))),
+        3 => ("related: a dotted title before a name after an asking word and a surname", TITLE | NAME,
+              two(format!("tell {s2} Mrs. {s} called"), format!("ask {g2} Rev {s} about it"))),
+        4 => ("related: a name between keyword and number, the number goes on behind the quote", NAME | NUMBER,
+              vec![(Some(format!("TC kimlik no: {g} {} 100 000", upper(s))), "000 78".to_string())]),
+        5 => ("related: a name between keyword and number, the number goes on behind the quote", NAME | NUMBER,
+              vec![(Some(format!("vergi no {g} {s} 123 45")), "678 90".to_string())]),
+        6 => ("related: a brand that begins with a filler word", NAME, two("Phonexa Ltd ile anlaştık".to_string(), "Phonexa called".to_string())),
+        7 => ("related: a place name in a company name", NAME, two("Gebze Nakliyat Ltd. Şti.".to_string(), "Gebze Nakliyat aradı".to_string())),
+        _ => ("related: a company name joined by a dot", NAME, two("Kargo Lojistik A.Ş.".to_string(), "kargo.lojistik yazdı".to_string())),
+    }
+}
 
 /// Everything that can stand beside a shape
 fn neighbours() -> Vec<Piece> {
     let mut all = Vec::new();
     let mut seps: Vec<String> = vocab().seps.iter().map(|c| c.to_string()).collect();
     seps.push(String::new());
-    for groups in PHONES {
-        for sep in &seps {
-            all.push(piece(&groups.join(sep), "phone", NUMBER));
+    for (g, groups) in PHONES.iter().enumerate() {
+        for (k, sep) in seps.iter().enumerate() {
+            let mut p = piece(&groups.join(sep), "phone", NUMBER);
+            p.phone = Some((g, k));
+            all.push(p);
         }
     }
     all.extend(NUMBERS.iter().map(|n| piece(n, "number", NUMBER)));
+    for w in ORDER_WORDS {
+        all.push(piece(&format!("{w} 0532 111 22 33"), "order word beside a phone", NUMBER));
+        all.push(piece(&format!("{w}: 07700 900123"), "order word beside a phone", NUMBER));
+        all.push(piece(&format!("{w} 12345678 0212 345 67 89"), "order word beside a phone", NUMBER));
+    }
     all.extend(LINKS.iter().map(|(l, t)| piece(l, "link", *t)));
     all.extend(TYPED_LABELS.iter().map(|l| piece(l, "typed label", TYPED)));
+    all.extend(COMPANIES.iter().map(|l| piece(l, "company or brand name", NAME)));
     for p in 0..PEOPLE.len() {
         all.extend(name_forms(p));
     }
@@ -1105,6 +1580,11 @@ fn build(dice: &mut Dice, all: &[Piece], n: &Piece, shape: Option<&str>) -> Case
             };
         }
     }
+    // the text of the first message as the transcript of a voice message (web round only)
+    let spoken = quote.is_none() && dice.roll(8) == 0;
+    if spoken {
+        what.push("the text as a transcript in the web round".to_string());
+    }
     let mut msgs = vec![Msg { who: 0, quote, text }];
     // later messages: the same person and the same number in other forms (what the engine learned must still hold)
     let person = n.person.or(other.person).unwrap_or_else(|| dice.roll(PEOPLE.len()));
@@ -1141,6 +1621,14 @@ fn build(dice: &mut Dice, all: &[Piece], n: &Piece, shape: Option<&str>) -> Case
         msgs.reverse();
         what.push("the other forms first".to_string());
     }
+    // every fourth chat: messages that belong together, in their order
+    if dice.roll(4) == 0 {
+        let (kind, t, pair) = related(person, dice.roll(RELATED));
+        tags |= t;
+        names.extend(PEOPLE[person].0.split(' ').chain(PEOPLE[person].1.split(' ')).map(|x| x.to_string()));
+        msgs.extend(pair.into_iter().map(|(quote, text)| Msg { who: 0, quote, text }));
+        what.push(kind.to_string());
+    }
     // the person as a participant, or a stranger
     let mut people = vec!["Naime Xandor".to_string()];
     if dice.roll(2) == 0 {
@@ -1165,7 +1653,14 @@ fn build(dice: &mut Dice, all: &[Piece], n: &Piece, shape: Option<&str>) -> Case
     }
     for m in &msgs {
         tags |= tags_of(&m.input());
+        // every run of digits of the chat: also those of the shape of the rule and of the later forms
+        numbers.extend(digit_runs(&m.input()));
     }
+    if spoken {
+        tags |= TRANSCRIPT;
+    }
+    numbers.sort();
+    numbers.dedup();
     names.sort();
     names.dedup();
     marks.sort();
@@ -1174,10 +1669,73 @@ fn build(dice: &mut Dice, all: &[Piece], n: &Piece, shape: Option<&str>) -> Case
     Case { people, msgs, shape: shape.is_some(), tags, names, marks, numbers, what: what.join(", ") }
 }
 
-/// The chats of a rule: every neighbour in turn beside a shape of the rule, and every fifth chat without a shape (a
+/// The phones in the order in which they get a turn: grouping `g` with separator `(g + d) % separators`, one diagonal
+/// `d` after the other; the first diagonals are chosen so that together they hold every separator. Returns the order and
+/// how many phones give every grouping and every separator a turn.
+fn phone_turns(all: &[Piece]) -> (Vec<usize>, usize) {
+    let ng = PHONES.len();
+    let ns = all.iter().filter(|p| p.phone.is_some()).count() / ng;
+    let at = |g: usize, k: usize| all.iter().position(|p| p.phone == Some((g, k))).expect("a phone of every grouping and separator");
+    let mut diagonals: Vec<usize> = Vec::new();
+    let mut d = 0;
+    while !diagonals.contains(&d) {
+        diagonals.push(d);
+        d = (d + ng) % ns;
+    }
+    let cover = diagonals.len() * ng;
+    let others: Vec<usize> = (0..ns).filter(|d| !diagonals.contains(d)).collect();
+    diagonals.extend(others);
+    (diagonals.iter().flat_map(|d| (0..ng).map(move |g| (g, (g + d) % ns))).map(|(g, k)| at(g, k)).collect(), cover)
+}
+
+/// Which neighbour stands beside the shape in each of `turns` chats. Every neighbour that is no phone gets a turn; of
+/// the phones (every grouping with every separator: the largest part of the neighbours) as many as the turns allow, in
+/// the order of `phone_turns`, so that every grouping and every separator has a turn; phones and the others are spread
+/// evenly. With fewer turns than that (the harness's own small runs) a quarter are phones and the others are sampled
+/// evenly; with more turns than neighbours the order starts again.
+fn turn_plan(all: &[Piece], turns: usize) -> (Vec<usize>, bool) {
+    let rest: Vec<usize> = (0..all.len()).filter(|i| all[*i].phone.is_none()).collect();
+    let (phones, cover) = phone_turns(all);
+    let (np, nr) = (phones.len(), rest.len());
+    let every_class = turns >= nr + cover;
+    let take_p = if turns >= nr + np { np } else if every_class { turns - nr } else { (turns / 4).min(np) };
+    let take_r = (turns - take_p).min(nr);
+    let others: Vec<usize> = (0..take_r).map(|k| rest[k * nr / take_r]).collect();
+    let total = take_p + take_r;
+    let mut plan = Vec::with_capacity(turns);
+    let (mut a, mut b) = (0, 0);
+    for t in 0..total {
+        if a < take_p && ((t + 1) * take_p / total > a || b >= take_r) {
+            plan.push(phones[a]);
+            a += 1;
+        } else {
+            plan.push(others[b]);
+            b += 1;
+        }
+    }
+    while total > 0 && plan.len() < turns {
+        plan.push(plan[plan.len() - total]);
+    }
+    (plan, every_class)
+}
+
+/// How many chats of `chats` hold a shape (every fifth is a control chat)
+fn turns_of(chats: usize) -> usize {
+    (0..chats).filter(|i| i % 5 != 4).count()
+}
+
+/// With the chats of these seeds, every neighbour that is no phone, every phone grouping and every phone separator
+/// stands beside a shape at least once
+pub fn every_class_has_a_turn(seeds: &Seeds) -> bool {
+    turn_plan(&neighbours(), turns_of(seeds.chats)).1
+}
+
+/// The chats of a rule: beside a shape of the rule stands a neighbour by the plan of `turn_plan` (every neighbour that is
+/// no phone; every phone grouping and every separator, not every pair of them), and every fifth chat has no shape (a
 /// control chat: nothing of it holds a tag of `own`). The same seeds give the same chats.
 pub fn cases(seeds: &Seeds) -> Vec<Case> {
     let all = neighbours();
+    let (plan, _) = turn_plan(&all, turns_of(seeds.chats));
     let mut dice = Dice(seeds.seed);
     let mut out = Vec::new();
     let mut turn = 0;
@@ -1194,14 +1752,14 @@ pub fn cases(seeds: &Seeds) -> Vec<Case> {
             continue;
         }
         let shape = seeds.shapes[dice.roll(seeds.shapes.len())].clone();
-        let n = &all[turn % all.len()];
+        let n = &all[plan[turn]];
         turn += 1;
         out.push(build(&mut dice, &all, n, Some(shape.as_str())));
     }
     out
 }
 
-/// How many neighbours the generator has (a rule that wants every one beside its shapes asks for 5/4 of it)
+/// How many neighbours the generator has
 pub fn neighbour_count() -> usize {
     neighbours().len()
 }

@@ -206,24 +206,44 @@ passes a hook that does nothing and `Seeds::extra_on` (the `extra` of the reques
   the chat (also the later ones: what the engine learned);
 - `glued`: a digit of the text stands directly behind the number of a label (`Kişi 334`);
 - `differs`: a control chat (no shape, no tag of the rule) whose whole reply is not identical on a path;
-- `sent`: a web round that is refused with the rule off (`leak`, `mismatch`) and goes out with it on is read directly: no
-  name token of the chat (as written, without hidden characters, by its bare letters), no e-mail address or handle of it
-  and no seven digits in a row of one of its numbers may be readable.
-A hook that switches nothing (no output differs) is an error too. At most ten cases are printed, one of each kind and
+- `sent`: a web round that is refused with the rule off (`leak`, `mismatch`) and goes out with it on has no "before" of
+  its own. It is read in two ways. By the lists of the chat (`shown_all`): no name token of a person of the generator
+  (as written, without hidden characters, by its bare letters), no e-mail address or handle and no seven digits in a row
+  of a digit run of ANY text of the chat (neighbours, the shapes of the rule, later forms) may be readable. And against
+  the file path, which refuses nothing (`sent_against_the_file_path`): what the file path masks, with the rule off or
+  on, must not be readable in the round. The second way sees a name in the rule's own shapes (`Zorvan Bey`) without a
+  list; a name that no path masks is no finding.
+A hook that switches nothing (no output differs) is an error too, and so is a path on which too little is compared: per
+path and pack selection the chats whose two sides both went out and were compared message by message are counted
+(`pairs`, in the summary line), and `verdict` asks at least nine of ten chats on the file path and one of four in the web
+round (`least_pairs`). At most ten cases are printed, one of each kind and
 path first, each with packs, path, the chat and both outputs; `show_both` prints both sides for given messages (for
 reducing a case).
 
-**The generator** (the same seeds give the same chats). Beside a shape stands every neighbour in turn: the phone
+**The generator** (the same seeds give the same chats). Beside a shape stands a neighbour by the plan of `turn_plan`:
+every neighbour that is no phone gets a turn; of the phones (16 groupings x every separator, the largest part of the
+neighbours) every grouping and every separator gets one, NOT every pair of them (at 900 chats about 180 of the pairs;
+`only_adds` fails when the chats of a call are too few for this, `every_class_has_a_turn`). The neighbours: the phone
 groupings of both packs with EVERY separator that a phone pattern of `data/packs.json` allows (read from the patterns at
 test time, `separators`), ids, IBANs, card-like runs, plates, parts of numbers, e-mail addresses, handles, profile links,
 links with tracking parameters (plain, full-width `？`, nested), map links, coordinates, typed labels (`Kişi 3`,
-`Person 5550147`, `Kişi 234`, `Chat-12`), and ten invented people in every form: name, surname first, lower and upper
-case, letter and mark apart, with a title (`Bey`, `Hanım`, `Sayın`, `Sn.`, `Mr`, `Mrs`, `Dr`, `müdür`), with a suffix (with
-and without an apostrophe), contact line, signature, a long name between a keyword and a number, glued by `_` or digits.
+`Person 5550147`, `Kişi 234`, `Chat-12`, the label of a shared name `Kişi ?`), order and code words beside a phone
+(`Sipariş`, `Kod`, `Order`, `Ref`), company and brand names, and ten invented people in every form: name, surname first,
+lower and upper case, letter and mark apart, with a title (`Bey`, `Hanım`, `Sayın`, `Sn.`, `Mr`, `Mrs`, `Dr`, `Rev`, `Prof`,
+`müdür`), with a suffix (with and without an apostrophe), contact line, signature, a long name between a keyword and a
+number, glued by `_` or digits, beside a namesake (the same given name, the same surname), the short forms of a name of
+three words, as a company with a legal form (`Ltd`, `A.Ş.`, `Ltd. Şti.`, `Inc`, `GmbH`), with an initial before the surname
+(`z. Quell`, `Z. Quell`), as dotted initials (`Z.Q.`).
 Places: before, after, in brackets, glued by `_`, a digit, `.`, `&`, `-` or nothing, across a line break, across the
 quote boundary; numbers over two and three lines; a hidden character (U+200B, U+200C, U+200E, U+00AD, no-break space, a
 combining mark) in the neighbour, in the shape or at the line break; then up to two later messages with the same person
-and the same number in other forms, in either order; the person as a participant or not.
+and the same number in other forms, in either order; the person as a participant or not. Every fourth chat also gets
+messages that belong together (`related`: a title teaches a name and a later message has a new title word or the name
+alone; a title before a name after an asking word; a name between keyword and number in the quote with the rest of the
+number in the text; a brand that begins with a filler word, a place name in a company name, a company name joined by a
+dot). In every eighth chat without a quote the text of one message goes into the web round as the transcript of a voice
+message (`transcript_at`; on the file path it stays a text). `the_generator_holds_...` in tests/only_adds.rs assert by
+predicates that these shapes stand in the chats of a call.
 
 **The comparison is its own.** `read` puts an output beside its input: a label stands for any stretch of the input, any
 other character is a character of the input in order, was put in, or is gone. It uses no function of the engine
@@ -231,16 +251,27 @@ other character is a character of the input in order, was put in, or is gone. It
 with the rule on so that as few characters as possible count as opened: a finding is readable in every cheapest reading.
 `the_reading_sees_what_a_rule_opens` and `the_reading_accepts_what_only_adds` hold the cases of the reviews;
 `a_rule_that_takes_a_mask_away_fails_the_comparison` runs three test-only "rules" through the engine path and requires
-that each is reported.
+that each is reported; `a_leak_only_in_the_web_round_is_reported_with_the_filters_active` does it for a rule that leaks
+in the web round alone, with every named filter active. A label stands where something stood: a label that stands for
+nothing costs a step, so a readable stretch keeps its place between the labels (`[x] 22 33 [y]` is not the `22 33` that
+stood before everything), and letters in square brackets that no pack names are read as a label.
 
 **What it cannot see** (a reviewer still reviews; this test only takes the known class off the reviewer):
-- anything outside the generator: other languages, real-life sentence shapes, attachments, transcripts, system lines,
-  edited or deleted messages, more than one shape of the rule in a text, chats longer than five messages, the chat
-  title, names with an apostrophe inside, phone groupings that are not in `PHONES`;
+- anything outside the generator: other languages, real-life sentence shapes, attachments other than one voice message
+  with a transcript, system lines, edited or deleted messages, more than one shape of the rule in a text, chats longer
+  than seven messages, the chat title, names with an apostrophe inside, phone groupings that are not in `PHONES`, a phone
+  grouping with a separator that had no turn (see the generator);
+- what "off against on" cannot show by design: text that is readable on both sides, a label that is lost without
+  anything becoming readable, an entry compared with another kind of entry (the "off" side runs without an entry), a
+  rule that shares its hook with another rule (it is measured together with it);
 - over-masking and wrong labels: it only asks whether something became readable;
 - a rule without a way to switch it off (no hook on main: nothing to compare with);
-- the same letters or digits readable elsewhere in the message: of several cheapest readings the most lenient one counts,
-  so a short piece (one or two characters) that also stands readable nearby can be missed;
+- the same letters or digits readable elsewhere in the message: of several cheapest readings the most lenient one counts.
+  A piece of ANY length that also stood readable elsewhere is missed when the true reading needs as many steps as the
+  reading that takes the piece for the other one: when the rule also rewrites what stands around it (another separator,
+  a line break put in). A label between the two places settles it (see above), text of the rule does not;
+- a name of no list in the rule's own shapes in a round sent only with the rule, when the file path does not mask it
+  either;
 - letters behind an apostrophe directly behind a label (up to six): they are read as the suffix of the label;
 - `Kişi 12` against `Kişi 1` and a typed `2`: a label number of one or two digits is taken as it stands;
 - the sender labels, the people list, the statistics and the review words of a chat with a shape (only control chats
@@ -249,7 +280,10 @@ that each is reported.
 - speed, the module (this is a native test), the browser, the Python hosts.
 
 **Known findings on main** (left out by a named filter in the call, each with its issue; remove the filter with the
-fix): #62 (web round: the rest of a digit run that the leak check cleared as one number is readable once `phone_rest`,
+fix). Each filter is one marked block in tests/common/only_adds.rs: it matches the SHAPE of its issue (which
+characters opened, what stood over them with the rule off, what the rule took), and the number of findings it leaves
+out is asserted per call (`EXCLUDED_<issue>`): fewer fails (the issue may be fixed: lower the number or remove the
+filter), more fails too (a new finding hides behind the filter). The issues: #62 (web round: the rest of a digit run that the leak check cleared as one number is readable once `phone_rest`,
 the tracking removal or a plain form takes a part of the run; `digits_of_a_run_in_the_web_round`), #63 (a
 participant's surname in ASCII letters glued by `_` goes out readable in any chat; `bare_surname_glued_by_underscore`),
 #64 (web round: the tracking removal takes the ASCII head of a name in capitals glued to a parameter value, the
