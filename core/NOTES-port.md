@@ -188,7 +188,7 @@ first.
 
 ## English names and the company label (issue #5)
 `Active::cap_rules`: a pack of the set writes names with a capital (no `lower_case_context`), so the Turkish pack alone never runs
-these rules. `scan.rs`: the initial (`letter_words`: 'plan B. Invoices'), `asked_name` (`name_ask`, `name_after`; found names are
+these rules. `scan.rs`: the initial (`initials`, `letter_words`: 'plan B. Invoices'), `asked_name` (`name_ask`, `name_after`; found names are
 `TITLE_BARE`, or `ctx` when the word is an ordinary word too or only 'from' stands before it), `joined_name` (`name_join`),
 `before_verb` (`name_verbs`; only names of `lists.x`, the ordinary words of the other language) and, in `special`,
 `firm_descriptive`. In a chat of both languages the chain still takes the lower-case words before the name ('send it to'): ending it
@@ -198,6 +198,26 @@ allows new masks and a company label that covers more words; `tests/names_en.rs`
 `en-common.txt` is no full word list ('invoice' is missing): a word that is not in it is not proved to be a name.
 Issue #4 (un-mask `Art supplies`, `the Mason jar`, `via Paris`) was left: each signal tried (a lower-case common word after it, 'the',
 'via', 'learned', a legal form) also un-masked persons in invented sentences ('the Mason invoice is open', 'via Mason').
+
+Why none of the five rules can keep the engine from learning a name (review round 2: the initial rule had emitted a LISTED name
+as a find of the line under the key 'j. kelly', so 'kelly' was no longer learned and 'kellynin' opened). `learn` keys a find by
+`key(disp)` (anonymizer.rs `learn`), the first scan learns `rx` finds and gives `ctx` finds a label of their own key (`ctx_label`,
+which returns the learned label when the key is learned); `merge` (names.rs) turns an `rx` find inside another find into `learn`.
+1. Initial (`init` in `scan`, `initials`): `ctx` for the name alone under the name's own key, and only where the code below it
+   emits nothing (a word of no list or a surname that is no given name: the `!g` exit; a calendar word) or `review`; a listed
+   given name falls through to the unchanged code and is found and learned (`rx`) as without the rule. The initial is a `join`
+   onto a person label that is already in the text, skipped when any other find touches it. The find of 'J. Kelly' in an
+   English-only chat is the old code, word for word.
+2. `asked_name`: `rx` with `TITLE_BARE`, or `ctx`. Only words that are no listed given name and that the chat does not know
+   (`g`, `by_key` end the run), and it stands after the title rule: for such a word the code below emits nothing (`!g` exit).
+   A later word of the run that a title follows ends the run (the title rule learns it alone), and the find is dropped where
+   a find of `special` crosses its edge (`merge` would key both as one name; one inside it stays a `learn`).
+   `TITLE_BARE` is learned after all other evidence of the first scan, so it never takes the place of a stronger `learn`.
+3. `joined_name`: `ctx`, in the last `else` chain only, after the `rx` and `ctx` arms: it replaces `review` (nothing learned).
+4. `before_verb`: `ctx`, the same arm as 3.
+5. `firm_descriptive` (`special`): no find of its own; it moves the END of the `company` find to the right, over words between
+   the trade name and the legal form. `merge` keeps the `rx` finds inside a company find as `learn`, as before.
+A `ctx` find of one word cannot change another find in `merge`: it never reaches past its token, so it is kept or dropped whole.
 
 ## `// py set order` spots (Python iterates a set; here: code point order, then stable by length)
 - `patterns.rs` `sorted_len_desc`: `_alt`, sector keys, `_WEB_KEYS` (also the replace order in `_web_distinct`).
