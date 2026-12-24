@@ -197,64 +197,168 @@ fn shown(src: &str, out: &str) -> Vec<String> {
     words(src).into_iter().filter(|w| out.contains(w)).collect()
 }
 
-/// The sector and legal words of the generated names: the only ones a company entry leaves readable
-const GENERIC: [&str; 9] = ["uluslararasi", "lojistik", "ltd", "şti", "san", "tic", "a", "ş", "aş"];
+/// Lower case for a comparison in the test: `İ`, `I` and `ı` are `i`
+fn fold(w: &str) -> String {
+    w.to_lowercase().replace('\u{307}', "").replace('ı', "i")
+}
+
+/// The sector and legal words of the generated names AS THEY ARE WRITTEN, without the signs around them: the only words a
+/// company entry leaves readable. `l.t.d` and `ş.t.i` are not among them: initials are a name.
+const GENERIC: [&str; 8] = ["uluslararasi", "lojistik", "ltd", "şti", "san", "tic", "a.ş", "ltd.şti"];
 const ENDINGS: [&str; 6] = ["", "'un", "'dan", "\u{2019}a", "dan", "un"];
+const SIGNS: [char; 4] = ['&', '-', '.', '\''];
+
+/// What of the line `src` may stay readable beside a company label: the pieces of a word that is a sector or legal word as
+/// it is written (with an ending or without), and an ending after an apostrophe (it follows the label)
+fn may_stay(src: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    for w in src.split_whitespace() {
+        let (stem, end) = match w.find(['\'', '\u{2019}']) {
+            Some(i) => (&w[..i], &w[i..]),
+            None => (w, ""),
+        };
+        let t = fold(stem);
+        let t = t.trim_matches(|c: char| !c.is_alphanumeric());
+        if GENERIC.iter().any(|g| t.strip_prefix(g).is_some_and(|e| ["", "un", "dan", ".un", ".dan"].contains(&e))) {
+            out.extend(t.split(|c: char| !c.is_alphanumeric()).filter(|p| !p.is_empty()).map(str::to_string));
+        }
+        let e = fold(end.trim_start_matches(['\'', '\u{2019}']));
+        if ["un", "dan", "a"].contains(&e.as_str()) {
+            out.push(e);
+        }
+    }
+    out
+}
+
+/// First words of the first two review rounds, then the shapes they did not have: initials with dots (two to four letters,
+/// also those that spell a legal, sector, everyday or common word) and words joined by `&`, `-`, `.`, `'` in every pairing
+fn first_words() -> (Vec<String>, usize) {
+    let mut out: Vec<String> = ["Vexlund", "Vex-lund", "VEX-LUND", "V&X", "D&R", "Tur'an", "M.K.Vex", "Vexlund7", "Vex7-lund", "K-Pop",
+                                "Zor&Bek", "7Vex"].iter().map(|s| s.to_string()).collect();
+    let old = out.len();
+    out.extend(["D.R.", "B.İ.Z.", "S.E.N.", "İ.Ş.", "V.E.", "T.I.R.", "L.T.D.", "Ş.T.İ.", "B.E.Y.", "B.İ.R.", "Q.X.", "Z.Q.W.", "X.Q.Z.W.",
+                "D.R", "d.r."].iter().map(|s| s.to_string()));
+    for a in SIGNS {
+        out.push(format!("Zorbek{a}Tuvaq"));
+        out.push(format!("Zor{a}Bek"));
+        out.extend(SIGNS.iter().map(|b| format!("Zorbek{a}Tuvaq{b}Plomm")));
+    }
+    out.push("Zor&Bek-Tuv".to_string());
+    (out, old)
+}
 
 /// Invented names of one to four words, some with a legal form behind: (own words, all words)
-fn generated_names() -> Vec<(Vec<&'static str>, Vec<&'static str>)> {
-    let first = ["Vexlund", "Vex-lund", "VEX-LUND", "V&X", "D&R", "Tur'an", "M.K.Vex", "Vexlund7", "Vex7-lund", "K-Pop", "Zor&Bek", "7Vex"];
+fn generated_names() -> Vec<(Vec<String>, Vec<String>)> {
     let second = ["Tuvaq", "Tu-vaq", "Q&Tuv", "O'Plimm", "TUVAQ9"];
     let tails: [&[&str]; 6] = [&[], &["Lojistik"], &["Uluslararası", "Lojistik"], &["Lojistik", "A.Ş."],
                                &["Uluslararası", "Lojistik", "Ltd.", "Şti."], &["Lojistik", "San.", "Tic.", "Ltd.Şti."]];
-    let joined = |a: &[&'static str], b: &[&'static str]| a.iter().chain(b).copied().collect::<Vec<_>>();
+    let joined = |a: &[&str], b: &[&str]| a.iter().chain(b).map(|s| s.to_string()).collect::<Vec<_>>();
     let mut out = Vec::new();
-    for f in first {
-        for t in tails {
-            out.push((vec![f], joined(&[f], t)));
-        }
-        for s in second {
-            for t in &tails[..3] {
-                out.push((vec![f, s], joined(&[f, s], t)));
+    let (first, old) = first_words();
+    for (i, f) in first.iter().enumerate() {
+        let f = f.as_str();
+        if i < old {
+            for t in tails {
+                out.push((joined(&[f], &[]), joined(&[f], t)));
             }
+            for s in second {
+                for t in &tails[..3] {
+                    out.push((joined(&[f, s], &[]), joined(&[f, s], t)));
+                }
+            }
+        } else {
+            for t in [tails[0], tails[1], tails[4]] {
+                out.push((joined(&[f], &[]), joined(&[f], t)));
+            }
+            out.push((joined(&[f, "Brumel"], &[]), joined(&[f, "Brumel"], tails[1])));
         }
     }
-    out.extend(second.iter().map(|s| (vec![*s], vec!["Lojistik", *s])));
+    for s in second {
+        out.push((joined(&[s], &[]), joined(&["Lojistik", s], &[])));
+    }
+    out
+}
+
+fn push_new(out: &mut Vec<String>, t: String) {
+    if !out.contains(&t) {
+        out.push(t);
+    }
+}
+
+/// The parts of a word between its signs, with the sign that follows each
+fn parts(w: &str) -> Vec<(String, Option<char>)> {
+    let (mut out, mut cur) = (Vec::new(), String::new());
+    for c in w.chars() {
+        if SIGNS.contains(&c) {
+            if !cur.is_empty() {
+                out.push((std::mem::take(&mut cur), Some(c)));
+            }
+        } else {
+            cur.push(c);
+        }
+    }
+    if !cur.is_empty() {
+        out.push((cur, None));
+    }
     out
 }
 
 /// The whole name, its beginnings, its first and last word, each own word, the name as one word; as given, in lower and in
-/// upper case; with every ending
-fn texts_with(own: &[&str], all: &[&str]) -> Vec<String> {
+/// upper case; with every ending. Then what the third round adds: every word alone, every pair of neighbouring words, of
+/// a word with signs every part, every pair of neighbouring parts (with their sign and with a blank) and every beginning;
+/// in the three cases with three endings. Last, every form with an unknown capitalised word before it and after it and
+/// with a surname after it.
+fn texts_with(own: &[String], all: &[String]) -> Vec<String> {
     let mut forms: Vec<String> = (1..=all.len()).map(|n| all[..n].join(" ")).collect();
     forms.push(format!("{} {}", all[0], all[all.len() - 1]));
-    forms.extend(own.iter().map(|w| w.to_string()));
+    forms.extend(own.iter().cloned());
     forms.push(all.concat().chars().filter(|c| c.is_alphanumeric()).collect());
-    let mut out: Vec<String> = Vec::new();
-    for f in forms {
-        let lower = f.replace('I', "ı").replace('İ', "i").to_lowercase();
-        let upper = f.replace('i', "İ").to_uppercase();
-        for v in [f, lower, upper] {
-            for e in ENDINGS {
-                let t = format!("dün {v}{e} aradı");
-                if !out.contains(&t) {
-                    out.push(t);
-                }
+    let mut more: Vec<String> = all.to_vec();
+    more.extend(all.windows(2).map(|w| w.join(" ")));
+    for w in own {
+        let ps = parts(w);
+        if ps.len() < 2 {
+            continue;
+        }
+        let mut begin = String::new();
+        for (i, (p, sign)) in ps.iter().enumerate() {
+            more.push(p.clone());
+            begin.push_str(p);
+            more.push(begin.clone());
+            if let (Some(s), Some(next)) = (sign, ps.get(i + 1)) {
+                more.push(format!("{p}{s}{}", next.0));
+                more.push(format!("{p} {}", next.0));
+                begin.push(*s);
             }
         }
+    }
+    let lower = |f: &str| f.replace('I', "ı").replace('İ', "i").to_lowercase();
+    let upper = |f: &str| f.replace('i', "İ").to_uppercase();
+    let mut out: Vec<String> = Vec::new();
+    for f in &forms {
+        for v in [f.clone(), lower(f), upper(f)] {
+            for e in ENDINGS {
+                push_new(&mut out, format!("dün {v}{e} aradı"));
+            }
+        }
+    }
+    for f in &more {
+        for v in [f.clone(), lower(f), upper(f)] {
+            for e in ["", "'un", "dan"] {
+                push_new(&mut out, format!("dün {v}{e} aradı"));
+            }
+        }
+    }
+    for f in forms.iter().chain(&more) {
+        push_new(&mut out, format!("dün Brondal {f} aradı"));
+        push_new(&mut out, format!("dün {f} Brondal aradı"));
+        push_new(&mut out, format!("dün {f} Yılmaz aradı"));
     }
     out
 }
 
-/// A word that may stay readable beside a company label: an ending (it follows the label), a sector or legal word
-fn may_stay(w: &str) -> bool {
-    let w = w.replace('\u{307}', "").replace('ı', "i");
-    ENDINGS.iter().any(|e| !e.is_empty() && e.trim_start_matches(['\'', '\u{2019}']) == w)
-        || GENERIC.iter().any(|g| w.strip_prefix(g).is_some_and(|e| ["", "un", "dan"].contains(&e)))
-}
-
 /// Nothing that is masked without the entry becomes visible with it, and what a person entry of the same name hides the
-/// company entry hides too, apart from the words that are no name on their own
+/// company entry hides too, apart from the words that are a sector or legal word as they are written
 #[test]
 fn the_entry_only_adds_masks() {
     let lines = [
@@ -287,14 +391,42 @@ fn the_entry_only_adds_masks() {
         let (without, person, with) = (mask(&lines, &[]), mask(&lines, &[name.as_str()]), mask(&lines, &[format!("company:{name}").as_str()]));
         for (i, src) in lines.iter().enumerate() {
             pairs += 1;
-            let (n, p) = (shown(src, &without[i]), shown(src, &person[i]));
-            let more: Vec<String> = shown(src, &with[i]).into_iter().filter(|w| !(n.contains(w) && p.contains(w)) && !may_stay(w)).collect();
+            let (n, p, stay) = (shown(src, &without[i]), shown(src, &person[i]), may_stay(src));
+            let more: Vec<String> = shown(src, &with[i]).into_iter()
+                .filter(|w| !(n.contains(w) && p.contains(w)) && !stay.contains(&fold(w))).collect();
             if !more.is_empty() {
                 wrong.push(format!("{name:?}: {src:?}: {:?} shows {more:?}, a person entry gives {:?}", with[i], person[i]));
             }
         }
     }
     println!("{pairs} name/text pairs compared");
-    assert!(pairs > 5000, "{pairs}");
-    assert!(wrong.is_empty(), "{} of {pairs} name/text pairs:\n{}", wrong.len(), wrong[..wrong.len().min(60)].join("\n"));
+    assert!(pairs > 60000, "{pairs}");
+    assert!(wrong.is_empty(), "{} of {pairs} name/text pairs:\n{}", wrong.len(), wrong[..wrong.len().min(80)].join("\n"));
+}
+
+/// The shapes of review round 2: initials are a name, whatever word their letters spell; the words that `&` joins
+#[test]
+fn initials_and_joined_words_are_the_name() {
+    check(&["company:D.R. Uluslararası Lojistik Ltd. Şti."], &[
+        ("D.R. Uluslararası Lojistik aradı", "[firma] aradı"), ("D.R. aradı", "[firma] aradı"),
+        ("Uluslararası Lojistik kuruldu", "Uluslararası Lojistik kuruldu"),
+    ]);
+    check(&["company:B.İ.Z. Lojistik"], &[("B.İ.Z. aradı", "[firma] aradı"), ("biz aradık", "biz aradık")]);
+    check(&["company:İ.Ş. Lojistik"], &[("İ.Ş. aradı", "[firma] aradı")]);
+    check(&["company:Zorbek&Tuvaq-Plomm Lojistik"], &[("Zorbek&Tuvaq aradı", "[firma] aradı")]);
+    check(&["company:Zor&Bek-Tuv Lojistik"], &[("Zor&Bek aradı", "[firma] aradı")]);
+    check(&["company:Zorbek Lojistik"], &[("Zorbek&Tuvaq aradı", "[firma] aradı")]);
+}
+
+/// The one named exception besides the words that stand alone (docs/options.md): a link whose host is only a sector word
+/// of the name keeps that word, as it does without the entry; a person entry masks it
+#[test]
+fn a_link_of_a_sector_word_only_keeps_it() {
+    config(&["tr"], "tr");
+    let line = ["www.Kargo.com/x"];
+    let (without, person, with) = (mask(&line, &[]), mask(&line, &["Vexlund Kargo"]), mask(&line, &["company:Vexlund Kargo"]));
+    assert_eq!(without[0], line[0]);
+    assert!(!person[0].contains("Kargo"), "{person:?}");
+    assert!(with[0].starts_with("www.Kargo.com/"), "{with:?}");
+    assert_eq!(mask(&["www.vexlund.com/x"], &["company:Vexlund Kargo"]), ["www.[firma].com/[yol]"]);
 }
