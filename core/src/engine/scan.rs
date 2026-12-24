@@ -727,6 +727,23 @@ impl Anonymizer {
         })
     }
 
+    /// Token `x`, an English given name that is an everyday word of the other language only ('Ben' is Turkish for 'I'), before
+    /// an English verb ('Ben said he would be late', issue #5). A verb that is also a word there ('is' is 'iş' without its
+    /// cedilla) counts only before a word of the common list ('Ben is late', not 'Ben is yerindeyim').
+    fn before_verb(&self, sc: &Sc, x: usize) -> bool {
+        let a = &self.a;
+        if !a.lists.x.contains(&sc.keys[x]) || !a.lists.gcap.contains(&sc.keys[x]) || sc.bases[x] != sc.toks[x].w {
+            return false;
+        }
+        let next = |i: usize| sc.toks.get(i + 1).filter(|t| t.st > sc.toks[i].en && blank(&sc.line[sc.toks[i].en..t.st]));
+        let v = match next(x) {
+            Some(t) if !first_upper(&t.w) => a.key(&t.w.replace('’', "'")),
+            _ => return false,
+        };
+        a.name_verbs.contains(&v)
+            || (a.name_verbs_unsure.contains(&v) && next(x + 1).is_some() && a.lists.c.contains(&sc.keys[x + 2]))
+    }
+
     /// `_scan` -> decisions of one line
     pub fn scan(&mut self, line: &[char]) -> Vec<Dec> {
         let a = self.a.clone();
@@ -940,7 +957,7 @@ impl Anonymizer {
                 self.emit(&mut sc, s, s + blen, &k, &base, "rx", "dictionary");
             } else if cap && !is_upper(&base) && (w != base || (!ini && !titled && !dom_x.contains(&k))) {
                 self.emit(&mut sc, s, s + blen, &k, &base, "ctx", "dictionary");
-            } else if cap && !is_upper(&base) && a.cap_rules() && self.joined_name(&sc, i - 1) {
+            } else if cap && !is_upper(&base) && a.cap_rules() && (self.joined_name(&sc, i - 1) || self.before_verb(&sc, i - 1)) {
                 self.emit(&mut sc, s, s + blen, &k, &base, "ctx", "dictionary");
             } else if !cap && (w != base || (a.lcc && !a.lists.x.contains(&k) && near_known(self, &sc))) {
                 self.emit(&mut sc, s, s + blen, &k, &base, "ctx", "dictionary");
