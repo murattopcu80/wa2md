@@ -6,16 +6,18 @@
 //! - `Active::number_finds`: the number after a card, IBAN, identity, tax or bank account word (pack fields
 //!   `card_words`, `id_words`, `account_words`).
 //!
-//! None of them replaces text: `Active::number_finds` gives places, and `Anonymizer::with_numbers` unites them with the
-//! finds of the chat pattern, which are computed as without these rules (`plain::united`: places that overlap are one,
-//! the longest names it). So a number never ends inside a phone, a plate or a link and leaves the rest readable; with
-//! these rules everything is masked that is masked without them (tests/numbers.rs, `nothing_is_masked_less`).
+//! None of them replaces text: `Active::number_finds` gives places. The engine masks the text as without these rules
+//! (the chat pattern, the phone shapes read after it, the names of the context, the paths of links), and
+//! `Anonymizer::with_numbers` unites the places of that result with these (`plain::united`: places that overlap are
+//! one, the longest names it). Nothing decides about the text after the union, so a number never ends inside a phone, a
+//! plate or a link and leaves the rest readable, and no rule sees a number label where it saw digits before; with these
+//! rules everything is masked that is masked without them (tests/numbers.rs, `nothing_is_masked_less`).
 //!
 //! A number takes the whole digit run it stands in, as the leak check of the web path reads a run (`LeakRx::digits` in
 //! crate::tab: digits with spaces, dots, hyphens, slashes, brackets and line breaks between them), also on into the
-//! next line of the message (`carry`): without the label that check masked the run as a whole, so a piece of it left
-//! next to the label would be readable only because of the label. For the same reason a number at the start of a line
-//! is left to the older rules when the line above ends in a readable digit (`digit_above`).
+//! next line of the message (`carry`). What this engine cannot see of such a run (the quote above a text, the line
+//! behind a hidden character) is the leak check's: it reads the labels of these rules (`labels`) as digits
+//! (`LeakRx::beside` in crate::tab), so the rest of a run beside a label is masked there as it was without the label.
 //!
 //! Three rules know an IBAN, and the union decides between them: `iban` of the pack (its own country, check sum not
 //! computed), `IBAN_ANY` with `iban_valid` (any country, the check sum must fit), `iban_num` here (the length of the
@@ -171,10 +173,10 @@ impl Active {
     /// The numbers of a text: the IBANs, the cards and the numbers after a keyword, each with the whole digit run it
     /// stands in. Nothing is replaced here. `above` is the text above it in the same message (a keyword at its end
     /// names the number at the start of this one), `carry` the kind of the number that reached the end of that text (it
-    /// goes on at the start of this one), `digit_above`: what is shown of the text above ends in a digit. `taken[i]`:
-    /// character i is masked by another rule or stands in a label; a run ends there.
+    /// goes on at the start of this one). `taken[i]`: character i is masked by another rule or stands in a label; a
+    /// run ends there.
     /// -> (the finds, the kind of the number that reaches the end of this text)
-    pub fn number_finds(&self, s: &[char], above: &[char], carry: Option<&'static str>, digit_above: bool, taken: &[bool])
+    pub fn number_finds(&self, s: &[char], above: &[char], carry: Option<&'static str>, taken: &[bool])
         -> (Vec<Find>, Option<&'static str>)
     {
         let n = &self.numbers;
@@ -245,10 +247,6 @@ impl Active {
                 }
                 f.0 = start;
             }
-        }
-        if digit_above {
-            // the check reads the digits above and this number as one run and masks both; a label here would end that
-            finds.retain(|f| !(uni::is_decimal(s[f.0]) && s[..f.0].iter().all(|c| joins(*c))));
         }
         let open = finds.iter().find(|f| uni::is_decimal(s[f.1 - 1]) && s[f.1..].iter().all(|c| joins(*c))).map(|f| f.2);
         (finds, open)

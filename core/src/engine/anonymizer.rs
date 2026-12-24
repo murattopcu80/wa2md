@@ -68,8 +68,6 @@ pub struct Anonymizer {
     above: Vec<char>,
     /// the kind of the number that reached the end of that text: it goes on at the start of the next one (numbers.rs)
     carry: Option<&'static str>,
-    /// what is shown of the text above ends in a digit
-    digit_above: bool,
     secrets: Sink,
     cand: HashMap<usize, u32>,
     own: HashMap<usize, HashSet<String>>,
@@ -300,7 +298,7 @@ impl Anonymizer {
             labels: IndexMap::new(), found: IndexMap::new(), found_cap: IndexMap::new(), ctx_labels: IndexMap::new(),
             label_counts: HashMap::new(), origin: HashMap::new(), by_key: HashMap::new(), people: HashSet::new(),
             single: HashSet::new(), media: IndexMap::new(), stats: IndexMap::new(), review: IndexMap::new(),
-            counting: false, cur: None, pend: 0, above: Vec::new(), carry: None, digit_above: false, secrets: BTreeSet::new(), cand: HashMap::new(), own: HashMap::new(),
+            counting: false, cur: None, pend: 0, above: Vec::new(), carry: None, secrets: BTreeSet::new(), cand: HashMap::new(), own: HashMap::new(),
             cand_code: HashSet::new(), route_keys: HashSet::new(), mstart: HashSet::new(), compiled: false,
             lazy: HashSet::new(), quiet: HashSet::new(), pkeys: HashSet::new(), capk: HashSet::new(), title_only: HashSet::new(),
             capparts: HashMap::new(), contact_keys: HashSet::new(), adctx: HashMap::new(), sigs: HashMap::new(),
@@ -1095,56 +1093,64 @@ impl Anonymizer {
         finds
     }
 
-    /// The text with the finds of the chat pattern (`rx_finds`) and the numbers of issue #57 (numbers.rs) replaced. The
-    /// pattern's finds are those of the engine without the number rules; a number that overlaps one of them is united
-    /// with it (`plain::united`: one place, named by the longest), so with the rules everything is masked that is
-    /// masked without them. A united place is counted once, for the label it got.
-    fn with_numbers(&mut self, c: &[char], found: Vec<(Sub, Vec<String>)>) -> Vec<char> {
+    /// The places that the number rules of issue #57 (numbers.rs) propose in `c`, each with the kind that names it.
+    /// `found`: what the chat pattern masks there; a digit run ends at such a place and at a label.
+    fn number_subs(&mut self, c: &[char], found: &[(Sub, Vec<String>)]) -> Vec<(Sub, &'static str)> {
+        let mut out = Vec::new();
+        if !c.iter().any(|x| !numbers::joins(*x)) {
+            return out;
+        }
         let a = self.a.clone();
-        let (mut subs, cats): (Vec<Sub>, Vec<Vec<String>>) = found.into_iter().unzip();
-        let own = subs.len();
-        let mut kinds: Vec<&'static str> = Vec::new();
-        if c.iter().any(|x| !numbers::joins(*x)) {
-            let mut taken = vec![false; c.len()];
-            if numbers::on() && c.iter().any(|x| uni::is_decimal(*x)) {
-                for x in &subs {
-                    taken[x.st..x.en].fill(true);
-                }
-                for (i, j, label) in plain::tokens(c, &self.label_shapes()) {
-                    if label {
-                        taken[i..j].fill(true);
-                    }
+        let mut taken = vec![false; c.len()];
+        if numbers::on() && c.iter().any(|x| uni::is_decimal(*x)) {
+            for (x, _) in found {
+                taken[x.st..x.en].fill(true);
+            }
+            for (i, j, label) in plain::tokens(c, &self.label_shapes()) {
+                if label {
+                    taken[i..j].fill(true);
                 }
             }
-            let (finds, carry) = a.number_finds(c, &self.above, self.carry, self.digit_above, &taken);
-            for (st, en, kind) in finds {
-                // a number over several lines: every line keeps its label, the text keeps its lines
-                let label = a.p.labels.mask(kind);
-                let lines: Vec<String> = c[st..en].split(|x| *x == '\n')
-                    .map(|l| if l.iter().any(|x| uni::is_alnum(*x)) { label.to_string() } else { l.iter().collect() }).collect();
-                subs.push(Sub { st, en, to: cv(&lines.join("\n")) });
-                kinds.push(kind);
-            }
-            self.above = c.to_vec();
-            self.carry = carry;
         }
-        let one = plain::united(subs);
-        if self.counting && !kinds.is_empty() {
+        let (finds, carry) = a.number_finds(c, &self.above, self.carry, &taken);
+        for (st, en, kind) in finds {
+            // a number over several lines: every line keeps its label, the text keeps its lines
+            let label = a.p.labels.mask(kind);
+            let lines: Vec<String> = c[st..en].split(|x| *x == '\n')
+                .map(|l| if l.iter().any(|x| uni::is_alnum(*x)) { label.to_string() } else { l.iter().collect() }).collect();
+            out.push((Sub { st, en, to: cv(&lines.join("\n")) }, kind));
+        }
+        self.above = c.to_vec();
+        self.carry = carry;
+        out
+    }
+
+    /// `res`, the text `c` as the engine masks it without the number rules of issue #57, with the places of those rules
+    /// (`number_subs`) masked too. The engine's places are read back from `res` (`plain::subs`, as `masked` reads them
+    /// for the readers of the plain forms) and united with the numbers (`plain::united`: places that overlap are one,
+    /// the longest names it). So with the rules everything is masked that is masked without them, whatever rule masked
+    /// it and in whatever order the rules ran, and no rule reads a text in which a number is already a label. A united
+    /// place is counted once, for the label it got.
+    fn with_numbers(&mut self, c: &[char], res: &str, numbers: Vec<(Sub, &'static str)>) -> String {
+        let shapes = self.label_shapes();
+        let engine = plain::subs(c, &cv(res), &shapes);
+        let own = engine.len();
+        let kinds: Vec<&'static str> = numbers.iter().map(|x| x.1).collect();
+        let one = plain::united(engine.iter().cloned().chain(numbers.into_iter().map(|x| x.0)).collect());
+        if self.counting {
             let named: HashSet<usize> = one.iter().map(|(_, by)| *by).collect();
-            for (i, cs) in cats.iter().enumerate() {
+            for (i, x) in engine.iter().enumerate() {
                 if !named.contains(&i) {
-                    for cat in cs {
-                        self.unbump(cat);
-                    }
+                    self.count_label(&x.to, &shapes, -1);
                 }
             }
-            for i in own..own + kinds.len() {
-                if named.contains(&i) {
-                    self.bump(kinds[i - own], 1);
+            for (i, kind) in kinds.iter().enumerate() {
+                if named.contains(&(own + i)) {
+                    self.bump(kind, 1);
                 }
             }
         }
-        plain::put(c, one)
+        st(&plain::put(c, one))
     }
 
     /// The phone shapes of `Active::rest` in a text that all other patterns have masked
@@ -1520,9 +1526,9 @@ impl Anonymizer {
                     if !(self.by_key.contains_key(&k) || self.a.lists.g.contains(&k) || self.a.lists.f.contains(&k)) {
                         continue;
                     }
-                    let (pend, cur, above, carry, digit) = (self.pend, self.cur, std::mem::take(&mut self.above), self.carry, self.digit_above);
+                    let (pend, cur, above, carry) = (self.pend, self.cur, std::mem::take(&mut self.above), self.carry);
                     let masked = cv(&self.text_as(&one, None, title, false, false));
-                    (self.pend, self.cur, self.above, self.carry, self.digit_above) = (pend, cur, above, carry, digit);
+                    (self.pend, self.cur, self.above, self.carry) = (pend, cur, above, carry);
                     out.extend(plain::subs(&p.c[x..y], &masked, shapes).into_iter().map(|d| Sub { st: x + d.st, en: x + d.en, to: d.to }));
                 }
             }
@@ -1538,7 +1544,7 @@ impl Anonymizer {
             self.cur = m;
             self.pend = 0;
             self.above.clear();
-            (self.carry, self.digit_above) = (None, false);
+            self.carry = None;
         }
         let cand: u32 = m.and_then(|i| self.cand.get(&i).copied()).unwrap_or(0);
         let mut out: Vec<String> = Vec::new();
@@ -1666,11 +1672,14 @@ impl Anonymizer {
                 self.bump("username", n);
             }
         }
-        // the pattern of the chat as without the number rules of issue #57, then its finds and theirs united. A number
-        // takes the whole digit run it stands in, so it never leaves the tail of a phone that `rest_sub` would find.
+        // The text as without the number rules of issue #57: the pattern of the chat, the phone shapes read after it
+        // (`rest_sub`), the names of the context, the paths of links. The number rules only propose places, read in the
+        // text before any of that (`number_subs`); `with_numbers` unites them with the places of the result. Nothing
+        // decides about the text after the union.
         let c = cv(&joined);
         let found = self.rx_finds(&rx, &c);
-        let masked = st(&self.with_numbers(&c, found));
+        let numbers = self.number_subs(&c, &found);
+        let masked = st(&plain::unite(&c, found.into_iter().map(|x| x.0).collect()));
         let masked = self.rest_sub(masked);
         let mut res = self.ctx(&masked, Some(&joined));
         if (res.contains(a.person_word.as_str()) || res.contains(a.firma.as_str()) || res.contains(self.code.as_str()))
@@ -1679,10 +1688,10 @@ impl Anonymizer {
             let c = cv(&res);
             res = st(&self.url_rx.sub(&c, |mm| self.url_rest(mm, &c)));
         }
-        self.counting = false;
-        if let Some(last) = res.chars().rev().find(|x| !numbers::joins(*x)) {
-            self.digit_above = uni::is_decimal(last);
+        if !numbers.is_empty() {
+            res = self.with_numbers(&c, &res, numbers);
         }
+        self.counting = false;
         res
     }
 
