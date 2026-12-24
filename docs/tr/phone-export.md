@@ -15,7 +15,7 @@ python wa2md.py <girdi> [<girdi>...] --out <klasör> [--only "ad1,ad2"] [--sohbe
                [--inceleme-dizini KLASÖR] [--sozluksuz] [--no-anonim] [--lang tr|en]
 ```
 
-Girdi: zip dosyası, açılmış klasör, birden çok zip içeren klasör, WhatsApp Web'in kendi **Sohbeti dışa aktar** zip'i ya da WhatsApp-Chat-Exporter JSON'u (ikisi de aşağıda). Sadece Python 3 gerekir (ek paket yok).
+Girdi: zip dosyası, açılmış klasör, birden çok zip içeren klasör, WhatsApp Web'in kendi **Sohbeti dışa aktar** zip'i ya da WhatsApp-Chat-Exporter JSON'u (ikisi de aşağıda). Python 3 ve `wasmtime` paketi gerekir.
 
 ```
 python wa2md.py "C:\Users\kullanici\Downloads\WhatsApp Chat with Ali Veli.zip" --out C:\Users\kullanici\wa-out

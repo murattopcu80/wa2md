@@ -17,7 +17,7 @@ licence (CC BY-SA and similar) is copied in.** Each file's header repeats its so
 | `adlar/en-surnames.txt` | 6,732 | US Census Bureau, Frequently Occurring Surnames from the 2010 Census | public domain (US federal government work, 17 U.S.C. 105) |
 | `adlar/en-word-names.txt` | 390 | candidates from Wikidata Lexemes (English lemmas), reviewed by hand for this project | CC0 1.0 source; the selection is MIT (as the code) |
 | `adlar/en-places.txt` | 204 | this project's own hand-compiled list of public geographic names | MIT (as the code) |
-| `adlar/en-common.txt` | 8,119 | Wikidata Lexemes (English lemmas, CC0) combined with the lower-case word counts of 54 public-domain Project Gutenberg books (ebook numbers in the file header), plus hand-reviewed lists of this project; `tools/build_common_lists.py` | CC0 / public-domain sources; the compiled list is MIT (as the code) |
+| `adlar/en-common.txt` | 8,119 | Wikidata Lexemes (English lemmas, CC0) combined with the lower-case word counts of 54 public-domain Project Gutenberg books (ebook numbers in the file header and in `tools/books_en.tsv`), plus hand-reviewed lists of this project; `tools/build_common_lists.py` | CC0 / public-domain sources; the compiled list is MIT (as the code) |
 | `adlar/tr-common.txt` | 43 | this project's own hand-compiled list (everyday Turkish words that are also English given names), `tools/build_common_lists.py` | MIT (as the code) |
 
 Test fixtures under `tests/fixtures/` are synthetic (invented names and numbers); no real chat or person was used.

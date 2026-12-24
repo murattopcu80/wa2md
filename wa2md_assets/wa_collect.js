@@ -75,6 +75,7 @@
     video: ["video", '[data-icon="media-play"]', '[data-testid="video-content"]'], // [U]
     audio: ["audio", '[data-icon="audio-play"]', '[data-testid="audio-play"]', '[data-icon="ptt-status"]'], // [U]
     document: ['[data-testid="document-thumb"]'], // [V] (title=dosya adi + ayrintilar)
+    document_icon: ['[data-icon^="document-"]'], // [U] 'document-PDF-icon': the type of a document
     msg_menu_btn: ['[data-testid="icon-down-context"]'], // [V] satirin baglam menusu oku (fareyle uzerine gelince gorunur)
     menu_item: ['[role=application] li', '[role=menu] li', '[role=menuitem]'], // [V] baglam menusu ogeleri (Cevapla, Indir, Ilet, Sil...)
     reaction: ['[data-testid="reaction-bubble"]'], // [V] (yok sayilir)
@@ -356,8 +357,69 @@
     }
     const more = qf(mc, "album_more");
     if (more && items.length && !inQuote(more)) addHidden(r, more);
-    if (state.att) for (const m of r.media) { const e = /\.([a-z0-9]{1,5})(?![a-z0-9])[^.]*$/i.exec(m.label); if (e) m.ext = e[1].toLowerCase(); }
+    if (state.att) for (const m of r.media) { const e = extOf(m.label); if (e) m.ext = e; }
     return { row: r, items };
+  }
+
+  // ------------------------------------------------------------------ what a downloaded file is (issue #39)
+  const extOf = (label) => { const e = /\.([a-z0-9]{1,5})(?![a-z0-9])[^.]*$/i.exec(label); return e ? e[1].toLowerCase() : ""; };
+  /** The type the page shows for a document: the extension in its name, else the word of its icon; "" when it shows none. */
+  function typeShown(item) {
+    const icon = qf(item.el, "document_icon");
+    const word = icon && /^document-([a-z0-9]+)-icon$/i.exec(icon.getAttribute("data-icon"));
+    return extOf(item.label) || (word ? word[1].toLowerCase() : "");
+  }
+  /** The format the first bytes of a file say, "" when they say nothing. */
+  function formatOf(u) {
+    const at = (i, s) => [...s].every((c, j) => u[i + j] === c.charCodeAt(0));
+    if (at(0, "%PDF")) return "pdf";
+    if (at(0, "PK\x03\x04") || at(0, "PK\x05\x06")) return "zip";
+    if (at(0, "\xd0\xcf\x11\xe0")) return "ole";          // office files before docx, and those with a password
+    if (at(0, "Rar!")) return "rar";
+    if (at(0, "7z\xbc\xaf")) return "7z";
+    if (at(0, "\x1f\x8b\x08")) return "gz";
+    if (at(0, "OggS")) return "ogg";
+    if (at(4, "ftyp")) return at(8, "M4A ") || at(8, "M4B ") ? "m4a" : ["hei", "hev", "mif1", "msf1", "avi"].some((b) => at(8, b)) ? "heic" : "mp4";
+    if (u[0] === 0 && (at(4, "moov") || at(4, "mdat") || at(4, "wide"))) return "mp4";      // old QuickTime
+    if (at(0, "\x1a\x45\xdf\xa3")) return "webm";
+    if (at(0, "RIFF")) return at(8, "WEBP") ? "webp" : at(8, "WAVE") ? "wav" : at(8, "AVI ") ? "avi" : "";
+    if (at(0, "\xff\xd8\xff")) return "jpeg";
+    if (at(0, "\x89PNG")) return "png";
+    if (at(0, "GIF8")) return "gif";
+    if (at(0, "ID3")) return "mp3";
+    if (at(0, "#!AMR")) return "amr";
+    if (at(0, "fLaC")) return "flac";
+    if (at(0, "\xff\xf1") || at(0, "\xff\xf9")) return "aac";
+    // an MPEG audio frame without a tag (FF FE is the mark of a UTF-16 text)
+    const mpeg = u[0] === 0xff && (u[1] & 0xe0) === 0xe0 && u[1] !== 0xfe && (u[1] & 0x18) !== 0x08 && (u[1] & 0x06) !== 0 && (u[2] & 0xf0) !== 0xf0 && (u[2] & 0x0c) !== 0x0c;
+    return mpeg ? "mp3" : "";
+  }
+  const SOUND = ["ogg", "mp3", "m4a", "mp4", "aac", "amr", "wav", "flac", "webm"];
+  const MOVIE = ["mp4", "webm", "avi"];
+  const PICTURE = ["jpeg", "png", "webp", "gif", "heic"];
+  // awaited kind -> [the formats that fit, the declared types (before the '/') that go with them]
+  const FITS = { audio: [SOUND, ["audio"]], video: [MOVIE, ["video"]], gif: [MOVIE.concat("gif"), ["video", "image"]],
+    image: [PICTURE, ["image"]], sticker: [PICTURE, ["image"]] };
+  // the type the page shows for a document -> the formats such a file can have; a type not listed here is not checked
+  const DOC_FITS = [["pdf", ["pdf"]], ["doc docx xls xlsx xlsm ppt pptx odt ods odp", ["zip", "ole"]], ["zip apk jar epub", ["zip"]],
+    ["rar", ["rar"]], ["7z", ["7z"]], ["gz", ["gz"]], ["jpg jpeg png webp gif heic", PICTURE],
+    ["mp3 m4a aac ogg opus wav amr flac mp4 m4v mov 3gp mkv webm avi", SOUND.concat("avi")], ["txt csv vcf", []]];
+  /** Can a downloaded file be the attachment that is waited for? The first bytes (head) decide over the declared mime.
+   * type: what the page shows as the type of an awaited document (typeShown). A document can be a picture, a video or a
+   * sound, so only a clear mismatch with that type refuses it. Of the other kinds, bytes that say nothing need a mime
+   * of that kind. */
+  function fitsKind(kind, type, mime, head) {
+    const format = formatOf(head);
+    if (kind === "document") {
+      const row = DOC_FITS.find(([types]) => types.split(" ").includes(type));
+      return !format || !row || row[1].includes(format);
+    }
+    const [formats, majors] = FITS[kind];
+    const major = String(mime || "").split("/")[0].toLowerCase();
+    if (!format) return majors.includes(major);
+    if (!formats.includes(format)) return false;
+    // mp4 and webm hold a sound as well as a video: there the declared type tells them apart
+    return !((format === "mp4" || format === "webm") && (major === "audio" || major === "video") && !majors.includes(major));
   }
 
   // ------------------------------------------------------------------ medya
@@ -394,11 +456,13 @@
     }
     return progressive && low > 0;
   }
-  /** picture: a photo of the page or the viewer, not a file somebody sent: that one is kept as it is. */
-  async function fetchBlob(url, picture) {
+  /** picture: a photo of the page or the viewer, not a file somebody sent: that one is kept as it is.
+   * fits(mime, first bytes): asked before anything is kept of the file; false -> {misfit: true}. */
+  async function fetchBlob(url, picture, fits) {
     try {
       const resp = await fetch(url);
       const b = await resp.blob();
+      if (fits && !fits(b.type || "", new Uint8Array(await b.slice(0, 16).arrayBuffer()))) return { misfit: true };
       if (picture && unfinished(new Uint8Array(await b.arrayBuffer()))) return null;
       if (state.att && (b.size > state.att.maxBytes || state.att.held + b.size > HELD_MAX)) return { skip: "too_large" };
       if (b.size > BLOB_MAX) return null;
@@ -569,7 +633,7 @@
       const grab = (a) => {
         if (!a.hasAttribute("download") || !String(a.href).startsWith("blob:")) return false;
         const name = a.getAttribute("download") || "", w = D.run && D.run.waiting;
-        if (w && w.want(name)) { D.run.waiting = null; w.take(name, a.href); return true; }
+        if (w && w.want(name)) { w.take(name, a.href); return true; }      // the slot stays open: menuFetch closes it
         return !!D.run || owedNow(D).length > 0;
       };
       proto.click = function () { if (!grab(this)) return click0.apply(this, arguments); };
@@ -615,17 +679,28 @@
     if (!await wait(3000, menuOpen)) { state.att.lateMenu = true; return null; }
     const dl = await wait(600, () => qa(document, "menu_item").find((li) => DOWNLOAD_ITEM_RE.test(words(li))));
     if (!dl) { escape(); return { skip: "not_on_server" }; } // the menu is there and offers no download
-    const mine = D.run;
+    const mine = D.run, type = typeShown(item), taken = [];
+    let misfit = false;
     const came = new Promise((res) => {
       mine.waiting = {
         want: (name) => !(named(item) && name && !names(item.label, name)) && !(D.owed.length && (!name || D.owed.some((o) => named(o) && names(o.label, name)))),
-        take: (name, url) => res({ name, p: fetchBlob(url) }),            // read at once: the page revokes the address
+        // Read at once: the page revokes the address. A file of another kind (one the user downloads by hand, issue #39) is
+        // dropped and the wait goes on; it ends as soon as a file fits, before that one is read to its end. A document that
+        // comes under its own name is the awaited one, whatever it holds: files with a wrong extension are common.
+        take: (name, url) => {
+          let p = null;
+          const end = () => res({ name, p });
+          p = fetchBlob(url, false, (mime, head) => ((named(item) && name) || fitsKind(item.kind, type, mime, head)) && (end(), true));
+          taken.push({ name, p });
+          p.then((r) => { if (r && r.misfit) misfit = true; else end(); });
+        },
       };
     });
     click(dl);                                                         // once: a second click would bring a second file
-    const got = await Promise.race([came, sleep(state.att.waitMs).then(() => null)]);
+    let got = await Promise.race([came, sleep(state.att.waitMs).then(() => null)]);
     mine.waiting = null;
-    item.why = got ? "not_read" : "never_came";
+    for (const x of got ? [] : taken) if (!((await x.p) || {}).misfit) { got = x; break; }     // it came in time and was still being read
+    item.why = got ? "not_read" : misfit ? "wrong_kind" : "never_came";
     if (got) {
       const r = await got.p;
       const e = /\.([a-z0-9]{1,5})$/i.exec(got.name);
@@ -1884,7 +1959,7 @@
     return status;
   }
 
-  window.__waCollect = { SEL, run, stop, loadCore, hookDownloads, stopped: () => stopRequested, seal, headerAad, listChats, openChat, parseRow, pickChat, normName, squash, partBlob, blobToB64, textOf, quoteText, shortId, mergeOrder, mergeSegments, makeBundler, stampDay, countMarked, startFacts };
+  window.__waCollect = { SEL, run, stop, loadCore, hookDownloads, stopped: () => stopRequested, seal, headerAad, listChats, openChat, parseRow, pickChat, normName, squash, partBlob, fitsKind, blobToB64, textOf, quoteText, shortId, mergeOrder, mergeSegments, makeBundler, stampDay, countMarked, startFacts };
   if (window.__WA_OPTS) {
     const o = window.__WA_OPTS;
     delete window.__WA_OPTS;
