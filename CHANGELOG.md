@@ -49,7 +49,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
-- `--extra-names` (and `@file`, and the request field `extra` of the core): an entry `company:NAME` is a business or brand name and gets the company label instead of a person number; its sector, legal and everyday words are not masked on their own. An unknown marker or a missing name is an argument error ([#11](../../issues/11)).
+- `--extra-names` (and `@file`, and the request field `extra` of the core): an entry `company:NAME` is a business or brand name and gets the company label instead of a person number; it is found with the rules of a person entry, so it hides what the same entry without the marker hides, except its sector, legal and everyday words standing alone. An unknown marker or a missing name is an argument error ([#11](../../issues/11)).
 - `wa2md` reads the JSON of WhatsApp-Chat-Exporter (`--json`): the `.json` file, or a folder or zip that holds it; messages of unsupported kinds and damaged fields are counted. Names of the address book are masked in every spelling. Written from the exporter's source, not tried on a real export ([#14](../../issues/14)).
 - `wa2md` reads the zip of WhatsApp Web's own "Export chat": the chat is named after the zip, system rows are system lines, `You` is the exporting person and not a name to mask. No real export was seen, and the wording of a Turkish WhatsApp Web is not known ([#16](../../issues/16)).
 - `tab_round` with `attachments`: the reason `viewer_stuck` for the rest of an album whose viewer does not move.
