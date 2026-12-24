@@ -57,7 +57,7 @@ fn parity() {
 
 /// Issues #40, #49 and #9: with the name rules made after the recording, the replay of the whole corpus differs from the record
 /// only where a name is a person label now (or a later label has a new number, or a label covers the capitalised words after
-/// it too); prints every newly masked name of the invented corpus, by kind.
+/// it too, never one less); prints every newly masked name of the invented corpus, by kind.
 #[test]
 fn the_later_name_rules_only_add_masks() {
     let changed = replay(false, true);
@@ -87,7 +87,7 @@ fn the_later_name_rules_only_add_masks() {
 }
 
 /// The names of `was` (one to three words) that are person labels in `now`, each with the word that follows; `#` for a changed
-/// label number, `+` before capitalised words that the label before them covers now. None: the texts differ in something else.
+/// label number, `+` before words that the label before them covers now. None: the texts differ in something else.
 fn new_masks(was: &str, now: &str) -> Option<Vec<(String, String)>> {
     let (a, b): (Vec<char>, Vec<char>) = (was.chars().collect(), now.chars().collect());
     walk(&a, &b, 0, 0)
@@ -95,7 +95,8 @@ fn new_masks(was: &str, now: &str) -> Option<Vec<(String, String)>> {
 
 /// The end of the person label that begins at `j`
 fn label(b: &[char], j: usize) -> Option<usize> {
-    ["Kişi ", "Kişi-", "Person ", "Person-"].iter().find_map(|w| {
+    // `Pers`: the label of a custom pack of the corpus
+    ["Kişi ", "Kişi-", "Person ", "Person-", "Pers ", "Pers-"].iter().find_map(|w| {
         let w: Vec<char> = w.chars().collect();
         let digits = b[j..].strip_prefix(&w[..])?.iter().take_while(|c| c.is_ascii_digit() || **c == '?').count();
         (digits > 0).then_some(j + w.len() + digits)
@@ -114,20 +115,35 @@ fn walk(a: &[char], b: &[char], mut i: usize, mut j: usize) -> Option<Vec<(Strin
         if i == a.len() && j == b.len() {
             return Some(found);
         }
-        // a label of the record with another number
+        // a label of the record with another number (from its first digit: 1 and 11)
+        while i > 0 && j > 0 && a[i - 1].is_ascii_digit() && a[i - 1] == b[j - 1]
+            && (a.get(i).map_or(false, |c| c.is_ascii_digit()) || b.get(j).map_or(false, |c| c.is_ascii_digit()))
+        {
+            i -= 1;
+            j -= 1;
+        }
         if i < a.len() && j < b.len() && a[i].is_ascii_digit() && b[j].is_ascii_digit() {
             i += a[i..].iter().take_while(|c| c.is_ascii_digit()).count();
             j += b[j..].iter().take_while(|c| c.is_ascii_digit()).count();
             found.push(("#".to_string(), String::new()));
             continue;
         }
-        // a label that covers the capitalised words after it now
-        let after_label = (j.saturating_sub(12)..j).any(|x| label(b, x) == Some(j));
-        if after_label && a.get(i) == Some(&' ') {
+        // back to the start of the word
+        while i > 0 && j > 0 && a[i - 1].is_alphabetic() && a[i - 1] == b[j - 1] {
+            i -= 1;
+            j -= 1;
+        }
+        // a label that covers the words after it now
+        let ends_label = |at: usize| (at.saturating_sub(12)..at).any(|x| label(b, x) == Some(at));
+        if label(b, j).is_none() && i > 0 && j > 0 && a[i - 1] == ' ' && b[j - 1] == ' ' && ends_label(j - 1) {
+            i -= 1;
+            j -= 1;
+        }
+        if ends_label(j) && a.get(i) == Some(&' ') {
             let mut end = i;
             for _ in 0..2 {
                 let next = word((end + 1).min(a.len()));
-                if a.get(end) != Some(&' ') || next == end + 1 || !a[end + 1].is_uppercase() {
+                if a.get(end) != Some(&' ') || next == end + 1 {
                     break;
                 }
                 end = next;
@@ -138,11 +154,6 @@ fn walk(a: &[char], b: &[char], mut i: usize, mut j: usize) -> Option<Vec<(Strin
                 }
             }
             return None;
-        }
-        // back to the start of the word
-        while i > 0 && j > 0 && a[i - 1].is_alphabetic() && a[i - 1] == b[j - 1] {
-            i -= 1;
-            j -= 1;
         }
         let after = label(b, j)?;
         let mut end = word(i);

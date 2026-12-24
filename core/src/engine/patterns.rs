@@ -1126,7 +1126,8 @@ impl Active {
             let k = self.key(w);
             let c = written(w);
             let listed = g.contains(&k) || f.contains(&k);
-            let everyday = self.ordinary_word(&k) || self.hon_name_stop.contains(&k) || self.hon_name_unit.contains(&k) || self.line_stop.contains(&k);
+            let heading = self.hon_name_unit.contains(&k) || self.line_stop.contains(&k);
+            let everyday = heading || self.ordinary_word(&k) || self.hon_name_stop.contains(&k);
             if person(&k) {
                 // 'Velko Tarvo' belongs to the participant Velko: the join rule masks it
                 if words.len() == 2 {
@@ -1138,7 +1139,7 @@ impl Active {
             } else if listed && !self.ordinary_word(&k) {
                 // 'Çoban', 'Terzi': a surname and a job
                 if everyday { word = true } else { known = true }
-            } else if self.hon_name_look.contains(&k) {
+            } else if self.hon_name_look.contains(&k) && !heading {
                 unknown = true;
             } else if everyday || self.hon_name_verb.fullmatch(&c).is_some()
                 || [&self.hon_name_stem, &self.hon_unit_stem, &self.line_stop_stem].iter().any(|s| self.inflected(&c, s))

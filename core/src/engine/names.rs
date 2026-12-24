@@ -33,7 +33,7 @@ pub fn dec(st: usize, en: usize, k: &str, disp: &str, act: &'static str, why: &s
 pub const TITLE_BARE: &str = "honorific_bare";
 
 /// `why` of a full name alone in a line (issue #49; counted as "dictionary"): without a known name in it, it spreads in its
-/// capitalised forms only
+/// capitalised forms only; the first scan learns it after all other evidence, like `TITLE_BARE`
 pub const NAME_LINE: &str = "name_line";
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

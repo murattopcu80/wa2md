@@ -440,7 +440,7 @@ impl Anonymizer {
             .map(|n| a.key(&split_ws(n)[0])).collect();
         z.pkeys = z.by_key.iter().filter(|(_, lab)| z.participant(Some(lab.as_str()))).map(|(k, _)| k.clone()).collect();
         // first scan of the chat's own messages
-        let mut bare: Vec<String> = Vec::new();
+        let mut late: Vec<(String, &str)> = Vec::new();
         for (mi, (m, ps)) in msgs.iter().zip(&mparts).enumerate() {
             if m.sender.is_none() {
                 continue;
@@ -472,7 +472,9 @@ impl Anonymizer {
                     for d in &dec {
                         z.note_word_person(d);
                         if d.why == TITLE_BARE {
-                            bare.push(d.disp.clone());
+                            late.push((d.disp.clone(), TITLE_BARE));
+                        } else if d.why == NAME_LINE {
+                            late.push((d.disp.clone(), NAME_LINE));
                         } else if d.act == "rx" || d.act == "learn" {
                             z.learn(&d.disp, &d.why);
                         } else if d.act == "ctx" {
@@ -551,8 +553,8 @@ impl Anonymizer {
                 }
             }
         }
-        for disp in &bare {
-            z.learn(disp, TITLE_BARE);
+        for (disp, why) in &late {
+            z.learn(disp, why);
         }
         let found_single: Vec<String> = z.found.keys().filter(|n| count_ws(n) == 1).cloned().collect();
         // py set order
@@ -647,7 +649,8 @@ impl Anonymizer {
         let why = if weak { "honorific" } else if line { "dictionary" } else { why };
         let by_contact = why == "contact" || why == "signature";
         let known = self.by_key.contains_key(&k);
-        if weak && known {
+        // a name that a contact line gave as well keeps what that rule knows of its parts
+        if (weak || line) && known {
             return self.by_key[&k].clone();
         }
         let parts = split_ws(disp);

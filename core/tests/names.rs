@@ -72,6 +72,8 @@ fn ordinary_sentences_before_mudur_measured() {
     assert_eq!(lines.len(), 40);
     let wrong: Vec<&String> = lines.iter().filter(|l| chat(&[l.as_str()])[0] != **l).collect();
     println!("issue 49 measurement: {} of 40 ordinary sentences with 'müdür' falsely masked: {wrong:?}", wrong.len());
+    // a count, not a target: no words because of this file
+    assert!(wrong.len() <= 3);
 }
 
 // ---- a full name alone in a line (issue #49, point 2)
@@ -107,6 +109,15 @@ fn a_name_found_in_a_line_is_known_in_the_chat() {
 }
 
 #[test]
+fn a_name_line_takes_nothing_from_a_contact_name() {
+    // the contact rule gives the parts of a name the label of the person; the line alone before it must not end that
+    let out = chat(&["Arvo Dortel", "Arvo Dortel 0500 000 12 34", "dün Arvo Dortel gelmedi", "Zümrüt Çervo\n0500 000 12 35", "Zümrüt Çervo"]);
+    for name in ["Arvo", "Dortel", "Zümrüt", "Çervo"] {
+        assert!(!out.join("\n").contains(name), "{out:?}");
+    }
+}
+
+#[test]
 fn places_products_headings_and_greetings_stay() {
     stay(&["Üç Palet Su", "Yeni Fiyat Listesi", "1- Üç Palet Su", "2. Yeni Fiyat Listesi", "Kırmızı Biber", "Ankara İstanbul",
            "Atatürk Caddesi", "Mimar Sinan Üniversitesi", "İyi Bayramlar", "Teşekkür Ederim", "Toplantı Saati", "Satış Raporu",
@@ -135,6 +146,8 @@ fn ordinary_lines_measured() {
     assert_eq!(lines.len(), 80);
     let wrong: Vec<&String> = lines.iter().filter(|l| chat(&[l.as_str()])[0] != **l).collect();
     println!("issue 49 measurement: {} of 80 ordinary lines falsely masked: {wrong:?}", wrong.len());
+    // a count, not a target: no words because of this file
+    assert!(wrong.len() <= 8);
 }
 
 // ---- a name that is also an everyday word, at the start of a sentence (issue #9)
