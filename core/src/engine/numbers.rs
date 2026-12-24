@@ -169,6 +169,24 @@ pub fn joins(c: char) -> bool {
     uni::is_space(c) || matches!(c, '(' | ')' | '.' | '-' | '/')
 }
 
+/// Is `v` an amount in thousands grouping and nothing else: one to three digits, then groups of exactly three, all with
+/// the same separator (a dot, a comma or a space), then at most one or two decimals after a dot or a comma?
+fn thousands(v: &[char]) -> bool {
+    let digits = |x: &[char]| !x.is_empty() && x.iter().all(|c| c.is_ascii_digit());
+    let sep = match v.iter().find(|c| !c.is_ascii_digit()) {
+        Some(c) if matches!(*c, '.' | ',' | ' ' | '\u{a0}') => *c,
+        _ => return false,
+    };
+    let mut groups: Vec<&[char]> = v.split(|c| *c == sep).collect();
+    let last = groups.pop().unwrap_or(&[]);
+    let whole = match last.iter().position(|c| matches!(*c, '.' | ',')) {
+        Some(i) if (1..=2).contains(&(last.len() - i - 1)) && digits(&last[i + 1..]) => &last[..i],
+        Some(_) => return false,
+        None => last,
+    };
+    !groups.is_empty() && groups[0].len() <= 3 && digits(groups[0]) && groups[1..].iter().chain([&whole]).all(|g| g.len() == 3 && digits(*g))
+}
+
 impl Active {
     /// The numbers of a text: the IBANs, the cards and the numbers after a keyword, each with the whole digit run it
     /// stands in. Nothing is replaced here. `above` is the text above it in the same message (a keyword at its end
@@ -260,9 +278,16 @@ impl Active {
         if k == 0 && s[a..b].iter().filter(|c| uni::is_alnum(**c)).count() < 13 {
             return None;
         }
-        // an amount ('hesap numarasına 25.000 TL attım'): a currency or unit follows, and no eight digits stand together
-        let run = s[a..b].split(|c| !uni::is_decimal(*c)).map(|x| x.len()).max().unwrap_or(0);
-        if run < 8 && n.unit.match_at(s, b).is_some() {
+        // an amount ('hesap numarasına 25.000 TL attım'): thousands grouping and nothing else, with the decimals that
+        // follow it, and a currency or unit after it. Any other writing before a unit is a number ('hesap no 1234 5678 TL').
+        let mut end = b;
+        if end < s.len() && matches!(s[end], '.' | ',') {
+            let decimals = s[end + 1..].iter().take_while(|c| c.is_ascii_digit()).count();
+            if (1..=2).contains(&decimals) {
+                end += 1 + decimals;
+            }
+        }
+        if thousands(&s[a..end]) && n.unit.match_at(s, end).is_some() {
             return None;
         }
         let whole = n.iban_rx.match_at(s, a).is_some() || self.iban_rx.match_at(s, a).is_some()
