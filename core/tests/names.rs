@@ -200,3 +200,96 @@ fn a_stray_capital_is_no_evidence_for_a_common_word() {
     assert_eq!(chat(&["Ege'ye gidiyoruz", "Ege çok sıcak"])[1], "Ege çok sıcak");
     assert_eq!(chat(&["Ege abi aradı", "Ege yarın izinli"]), ["Kişi 4 abi aradı", "Kişi 4 yarın izinli"]);
 }
+
+// ---- a name of a line opens nothing that was masked without it (review of issue #49)
+
+/// The words (two letters and more) of a text
+fn words_of(s: &str) -> Vec<String> {
+    s.split(|c: char| !c.is_alphabetic()).filter(|w| w.chars().count() > 1).map(|w| w.to_string()).collect()
+}
+
+/// The invariant of the rule of full names alone in a line: no word of the chat is readable more often with the rule than
+/// without it (the same engine with `name_lines_off_for_test`). Returns the words that are, with both results.
+fn opened_by_name_lines(texts: &[&str]) -> Vec<String> {
+    wa2md_core::engine::patterns::name_lines_off_for_test(true);
+    let without = chat(texts);
+    wa2md_core::engine::patterns::name_lines_off_for_test(false);
+    let with = chat(texts);
+    let count = |out: &[String], w: &str| out.iter().flat_map(|t| words_of(t)).filter(|x| x == w).count();
+    let mut all: Vec<String> = texts.iter().flat_map(|t| words_of(t)).collect();
+    all.sort();
+    all.dedup();
+    all.into_iter().filter(|w| count(&with, w) > count(&without, w))
+        .map(|w| format!("{w:?} of {texts:?}\n    without {without:?}\n    with    {with:?}")).collect()
+}
+
+fn upper_tr(s: &str) -> String {
+    s.replace('i', "İ").replace('ı', "I").to_uppercase()
+}
+
+#[test]
+fn a_name_line_that_begins_a_longer_name_leaves_the_rest_masked() {
+    // the surname was masked before the rule ('Zelvo Kişi 4 yarın gelecek') and was readable with it ('Kişi 5 Karakoç ...')
+    for texts in [["1- Zelvo Rasim", "Zelvo Rasim Karakoç yarın gelecek"], ["Zelvo Rasim Karakoç yarın gelecek", "1- Zelvo Rasim"],
+                  ["1- Zelvo Rasim", "ZELVO RASİM KARAKOÇ yarın gelecek"], ["1- ZELVO RASİM", "Zelvo Rasim Karakoç yarın gelecek"],
+                  ["1- Zelvo Rasim", "dün Zelvo Rasim Karakoç'e sor"], ["Zelvo Rasim", "Zelvo Rasim Karakoç'e sor"]] {
+        let out = chat(&texts).join("\n").to_lowercase();
+        assert!(!out.contains("karakoç") && !out.contains("rasim") && !out.contains("rasi̇m"), "{texts:?}: {out:?}");
+    }
+    // two names before a phone number
+    for line in ["Tarvo Umut", "1- Tarvo Umut", "Zelvo Nur", "Tarvo Umut Zelvo"] {
+        let texts = [line, "Tarvo Umut Zelvo Nur 0500 000 12 34"];
+        assert_eq!(opened_by_name_lines(&texts), Vec::<String>::new());
+        assert_eq!(opened_by_name_lines(&[texts[1], texts[0]]), Vec::<String>::new());
+    }
+}
+
+#[test]
+fn a_name_line_opens_nothing_that_was_masked_without_it() {
+    // a line name of two and of three words, with listed and unlisted parts, as the start of a longer name: the word after it is
+    // a listed surname, an unlisted one, or a name that is a word too; the line before and after the sentence
+    let lines = ["Zelvo Rasim", "Selvi Nur", "Zelvo Narvik", "Belgin Sönmezer", "Tarvo Umut", "Zelvo Rasim Nur", "Selvi Nur Tarvo",
+                 "Belgin Sönmezer Tarvo"];
+    let tails = ["Karakoç", "Yıldırım", "Mirdan", "Kaya", "Deniz"];
+    let frames = ["{} yarın gelecek", "dün {}'e sordum", "{} 0500 000 12 34", "{}\n0500 000 12 35", "Sayın {}", "{} bey aradı",
+                  "tamam. {} gelmez", "yetkili: {}"];
+    let (mut wrong, mut chats, mut masked) = (Vec::new(), 0, 0);
+    for line in lines {
+        for tail in tails {
+            let long = format!("{line} {tail}");
+            let mut texts: Vec<String> = frames.iter().map(|f| f.replace("{}", &long)).collect();
+            texts.push(format!("{} çıktı", upper_tr(&long)));
+            texts.push(format!("{} {} geldi", line.split(' ').next().unwrap(), long));
+            for text in &texts {
+                for numbered in [format!("1- {line}"), line.to_string()] {
+                    for order in [[numbered.as_str(), text.as_str()], [text.as_str(), numbered.as_str()]] {
+                        chats += 1;
+                        wrong.extend(opened_by_name_lines(&order));
+                    }
+                }
+                // the test has teeth only where the engine without the rule masks the word after the line name
+                wa2md_core::engine::patterns::name_lines_off_for_test(true);
+                masked += !words_of(&chat(&[text.as_str()])[0]).contains(&tail.to_string()) as usize;
+                wa2md_core::engine::patterns::name_lines_off_for_test(false);
+            }
+        }
+    }
+    println!("name lines: {chats} generated chats, in {masked} of {} sentences the word after the line name is masked without the rule",
+             lines.len() * tails.len() * (frames.len() + 2));
+    assert!(masked >= 100, "{masked}");
+    assert!(wrong.is_empty(), "{} words readable only with the rule:\n{}", wrong.len(), wrong[..wrong.len().min(20)].join("\n"));
+}
+
+// ---- an office of two words before 'müdür' (review of issue #49)
+
+#[test]
+fn an_office_of_two_words_before_mudur_stays() {
+    stay(&["satın alma müdürü geldi", "Satın Alma Müdürü geldi", "satın alma müdürüne sor", "bilgi işlem müdürü aradı",
+           "tedarik zinciri müdürü geldi", "ürün yönetimi müdürü geldi", "kredi kartları müdürü geldi",
+           "bireysel bankacılık müdürü geldi", "sivil savunma müdürü geldi", "hasta hakları müdürü geldi",
+           "insan kaynakları müdürü aradı", "iş geliştirme müdürü geldi", "kalite kontrol müdürü geldi", "genel müdür geldi",
+           "halkla ilişkiler müdürü yazmış", "milli eğitim müdürüne dilekçe yazdık"]);
+    // the second word alone is still a name there, and so is it after another word
+    check(&[("alma müdüre sor", "Kişi 4 müdüre sor"), ("dün alma müdür geldi", "dün Kişi 4 müdür geldi"),
+            ("işlem müdürü geldi", "Kişi 4 müdürü geldi"), ("yeni alma müdürü geldi", "yeni Kişi 4 müdürü geldi")]);
+}
