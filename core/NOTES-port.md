@@ -201,6 +201,7 @@ first.
   pattern: the combined pattern of all names, phones and links entered each alternative at each character. With the
   prefilters `mask_chat` on 50,000 invented lines takes 192 million steps instead of 531 (Turkish) and 345 instead of
   1,036 (English); tests/api.rs `ordinary_text_stays_cheap` holds the steps per byte.
+- `resolve_when` differs from the port below the last dated row (issue #55): the clock is compared with the row above, and one that went back means today; `unsure_days` names the messages whose day is not proved.
 - Two short date functions exist on both sides: `wa2md.detect_mdy` / `to_datetime` read the dates of a phone export
   (`parse`), `web.rs` has the same rules for the rows of the tab. The phone export is parsed in Python and never
   reaches `web.rs`; not unified in this fix.
