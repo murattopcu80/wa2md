@@ -12,6 +12,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- WhatsApp Web collector: a voice message as WhatsApp Web draws it (test ids `ptt_audio_body`, `ptt-message-waveform`, no audio element) was counted in `unreadRows` and left out; it is now read as audio like the others. `collect.unreadKinds` says what kind the rest of the unread rows are, by the `data-testid` / `data-icon` names found in them and without any text, counted in the tab, and `export` and `import` print it after the unread warning ([#50](../../issues/50)). Docs: the order of an album holds within one round only ([#44](../../issues/44)).
 - Tracking parameters in a link: a second run over the result could remove more (`?igsh=abc?fbclid=x`, `?fbclid=x'y&igsh=z`). The removal is now repeated until nothing more goes, up to nine passes in all, and a label glued to a value keeps the parameter as the mask did ([#47](../../issues/47)).
 - Tracking parameters in a link: the removal could bring a number of the link and the digits behind it together (`…/123456?igsh=abc 10.30`), and the masked round of the WhatsApp Web tab then masked both as one long number. The `?` or `&` of the removed parameter now stays between them (`…/123456? 10.30`) ([#47](../../issues/47)).
 - Two chats of one name in a run (also through `--name`) overwrote each other without a word; the second one is now written to `Name (2)` ([#16](../../issues/16)).
