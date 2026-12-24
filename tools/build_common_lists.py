@@ -210,9 +210,12 @@ def fetch(books, directory, sums_path, retrieved, opener=urllib.request.urlopen,
         if asked:
             sleep(PAUSE)
         asked = True
-        with opener(urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Accept": "text/csv, text/plain"}),
-                    timeout=180) as response:
-            data = response.read()
+        request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Accept": "text/csv, text/plain"})
+        try:
+            with opener(request, timeout=180) as response:
+                data = response.read()
+        except OSError as e:
+            raise SystemExit(f"{name} could not be downloaded from {url}: {e}")
         if name == LEXEMES_FILE:        # the query service returns the rows in no fixed order
             rows = data.decode("utf-8").splitlines()
             data = "".join(r + "\n" for r in rows[:1] + sorted(rows[1:])).encode("utf-8")

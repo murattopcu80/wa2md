@@ -3,7 +3,7 @@
 # 1900-1929, plays, letters and diaries, non-fiction (biography, history, essays, household, travel) and science. Every
 # book is public domain in the United States, has an English text in Project Gutenberg and is a widely known work of its
 # kind; one e-text per work, at most three works of one author in a section; where the catalogue has several e-texts of
-# a title, the lowest ebook number (of a multi-volume work that is its first e-text).
+# a title, the lowest ebook number that has a plain text (of a multi-volume work that is its first e-text).
 # Columns, tab-separated: ebook number, title, year or period of first publication.
 # Fiction, 1900-1929
 24	O Pioneers!	1913
@@ -94,17 +94,14 @@
 # Science
 1228	On the Origin of Species By Means of Natural Selection Or, the ...	1859
 944	The Voyage of the Beagle	1839
-5001	Relativity : the Special and General Theory	1916
+30155	Relativity : the Special and General Theory	1916
 37423	How We Think	1910
 852	Democracy and Education: An Introduction to the Philosophy of ...	1916
 57628	The Principles of Psychology, Volume 1 (of 2)	1890
 38219	A General Introduction to Psychoanalysis	1920
 15489	Dream Psychology: Psychoanalysis for Beginners	1920
 14474	The Chemical History of a Candle	1860
-33283	Calculus Made Easy Being a very-simplest introduction to those ...	1910
 5827	The Problems of Philosophy	1912
-41654	Introduction to Mathematical Philosophy	1919
 12439	Notes on Nursing: What It Is, and What It Is Not	1859
-29782	Space, Time and Gravitation: An Outline of the General Relativity ...	1920
 3422	The Life of the Fly; With Which are Interspersed Some Chapters of ...	1915
 6435	The Principles of Scientific Management	1911
