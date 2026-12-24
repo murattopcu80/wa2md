@@ -78,3 +78,52 @@ fn the_uk_number_behind_keeps_its_tail() {
         assert!(!got.contains(tail), "{text:?}: {got:?}");
     }
 }
+
+/// One message (its quote, its text) as a web round with the English pack alone -> (state, the text parts, one per line)
+fn web_en(quote: Option<&str>, text: &str) -> (String, String) {
+    let row = json!({"id": "3EB0000000000001", "system": null, "out": false, "stamp": "[10:01, 20.12.2026] Orhan Plimm: ",
+                     "meta": "10:01", "author": "Orhan Plimm", "text": text, "quote": quote, "deleted": false, "forwarded": false,
+                     "media": [], "divider": null});
+    let r = call(json!({"op": "tab_round", "rows": [row], "chat": "Deneme Grubu", "today": "2026-12-21", "lang": "en",
+                        "packs": ["en"], "opts": {}, "select": {}}));
+    assert!(r["error"].is_null(), "{quote:?} {text:?}: {r}");
+    let out = r["chat"]["msgs"][0]["parts"].as_array()
+        .map(|a| a.iter().filter_map(|p| p[1].as_str()).collect::<Vec<_>>().join("\n")).unwrap_or_default();
+    println!("web59 {quote:?} {text:?} -> {} {out:?}", r["state"]);
+    (r["state"].as_str().unwrap_or("").to_string(), out)
+}
+
+/// Digits in front of the number that the shape's own guard does not see (a hidden character, a mark, six and more blanks,
+/// the line or the quote above): the leak check reads the phone label as digits (issue #62) and clears them with it.
+#[test]
+fn a_web_round_clears_the_digits_in_front_that_the_guard_does_not_see() {
+    let cases = [
+        (None, "1234567\u{200b} 0532 111 22 33 15:00"),
+        (None, "1234567      0532 111 22 33 15:00"),
+        (None, "1234567       0532 111 22 33 15:00"),
+        (None, "1234567\u{301} 0532 111 22 33 15:00"),
+        (None, "1234567\u{fe0f} 0532 111 22 33 15:00"),
+        (None, "123456\n\u{200b}0532 111 22 33 15:00"),
+        (Some("123456"), "\u{200b}0532 111 22 33 15:00"),
+    ];
+    let mut wrong = Vec::new();
+    for (quote, text) in cases {
+        let (state, out) = web_en(quote, text);
+        // up to the last label nothing but labels: a digit there is one of the run in front (or of the number)
+        let clear = out.rsplit_once(']').map_or(false, |(front, _)| !front.chars().any(|c| c.is_numeric()));
+        if state != "new" || !clear {
+            wrong.push(format!("{quote:?} {text:?}: {state} {out:?}"));
+        }
+    }
+    assert!(wrong.is_empty(), "digits in front of the number readable:\n{}", wrong.join("\n"));
+}
+
+/// The cost in a web round with the English pack: what is left of a count behind the number that can be sensitive
+#[test]
+fn a_web_round_and_a_sensitive_count_behind_the_number() {
+    for text in ["0532 111 22 33 123 cvv", "0532 111 22 33 34 ABC-123", "0532 111 22 33 15:00", "0532 111 22 33 5 kişi",
+                 "0532 111 22 33 250 koli", "15:00 0532 111 22 33", "15:00 0532 111 22 33 16:00"] {
+        let (state, _) = web_en(None, text);
+        assert_eq!(state, "new", "{text:?}");
+    }
+}
