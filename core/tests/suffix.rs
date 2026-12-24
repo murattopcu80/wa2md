@@ -239,6 +239,26 @@ fn words_after_a_label_are_no_suffix() {
     assert_eq!(got, ["Kişi 1 'dün geldim' dedi", "Kişi 1\u{200b}dün geldi", "[telefon]dedi", "Kişi 1'ise", "Kişi 1'dedi"]);
 }
 
+/// Issue #45: a third person possessive before the question word. After a name that ends in a vowel (`'sinimi`) or in a
+/// consonant (`'inimi`) the same stands after the label, and masking the result again changes nothing
+#[test]
+fn a_third_possessive_before_the_question_word() {
+    // (as typed after a vowel, after a consonant, after `Kişi 1`, after `Kişi 6`)
+    let forms = [("sinimi", "inimi", "mi", "mı"), ("sunumu", "unumu", "mi", "mı"), ("nimi", "inimi", "mi", "mı"),
+                 ("sinimiydi", "inimiydi", "miydi", "mıydı"), ("SİNİMİ", "İNİMİ", "Mİ", "MI"),
+                 ("lerinimi", "larınımı", "lerimi", "larımı")];
+    let mut table = Vec::new();
+    for (vowel, consonant, one, six) in forms {
+        for typed in [vowel, consonant] {
+            table.push((format!("Kişi 1'{typed} sor"), format!("Kişi 1'{one} sor")));
+            table.push((format!("Kişi 6'{typed} sor"), format!("Kişi 6'{six} sor")));
+        }
+    }
+    check(&table.iter().map(|x| (x.0.as_str(), x.1.as_str())).collect::<Vec<_>>());
+    let once = turkish(&table.iter().map(|x| x.0.as_str()).collect::<Vec<_>>());
+    assert_eq!(turkish(&once.iter().map(|x| x.as_str()).collect::<Vec<_>>()), once);
+}
+
 /// Chains that 9a8ff71 left as typed: capitals with a plain `I`, "I am", the question, `-ceğiz`, other apostrophes, `-`
 #[test]
 fn no_suffix_is_left_over() {
