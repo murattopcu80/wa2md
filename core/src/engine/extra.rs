@@ -60,6 +60,22 @@ pub fn parse(entry: &str) -> Result<Entry, Bad> {
     }
 }
 
+/// Is `w`, a word of a name as it is written, a sector, legal or everyday word? The signs around it and its dots do not
+/// count (`Ltd.`, `A.Ş.`, `Ltd.Şti.`); a word with another sign in it (`D&R`, `Vex-lund`) is in no list.
+fn generic(a: &Active, w: &str) -> bool {
+    let word = |c: char| uni::is_alnum(c) || c == '_';
+    let listed = |w: &str| {
+        let k = a.key(w);
+        a.ordinary_word(&k) || (a.lists.c.contains(&k) && !a.lists.g.contains(&k) && !a.lists.f.contains(&k))
+    };
+    let w = w.trim_matches(|c| !word(c));
+    if !w.chars().all(|c| word(c) || c == '.') {
+        return false;
+    }
+    w.is_empty() || listed(&w.replace('.', "")) || a.as_.full_s(w)
+        || (w.contains('.') && w.split('.').all(|p| p.chars().count() > 1 && listed(p)))
+}
+
 /// The finder of the company names of a chat
 pub struct Firms {
     rx: Rx,
@@ -70,10 +86,7 @@ impl Firms {
     /// What is masked for `names`: each whole name, and of its words and word combinations what a person entry would
     /// mask and is no sector, legal or everyday word. `persons` (keys of person names and of their words) stays theirs.
     pub fn build(a: &Active, names: &[String], persons: &HashSet<String>) -> Result<Option<Firms>, String> {
-        let own = |w: &str| {
-            let k = a.key(w);
-            !(a.ordinary_word(&k) || (a.lists.c.contains(&k) && !a.lists.g.contains(&k) && !a.lists.f.contains(&k)))
-        };
+        let own = |w: &str| !generic(a, w);
         let free = |w: &str| !persons.contains(&a.key(w));
         let (mut phrases, mut joined) = (BTreeSet::new(), BTreeSet::new());
         for name in names {
@@ -84,19 +97,24 @@ impl Firms {
                     continue;
                 }
                 phrases.insert(n.clone());
-                let toks: Vec<String> = split_ws(n).iter().map(|t| a.k.not_word.sub_lit(t, "")).filter(|t| !t.is_empty()).collect();
-                for (i, t) in toks.iter().enumerate() {
-                    if t.chars().count() >= if i == 0 { 2 } else { 4 } && first_alpha(t) && own(t) && free(t) {
-                        phrases.insert(t.clone());
+                // the words as they are written, which is what a person entry looks for, and also without their signs
+                let raw = split_ws(n);
+                let bare: Vec<String> = raw.iter().map(|t| a.k.not_word.sub_lit(t, "")).filter(|t| !t.is_empty()).collect();
+                for toks in [&raw, &bare] {
+                    for (i, t) in toks.iter().enumerate() {
+                        if t.chars().count() >= if i == 0 { 2 } else { 4 } && first_alpha(t) && own(t) && free(t) {
+                            phrases.insert(t.clone());
+                        }
+                    }
+                    if toks.len() > 2 {
+                        phrases.extend(part_combos(toks).into_iter().filter(|w| w.iter().any(|t| own(t))).map(|w| w.join(" "))
+                            .filter(|w| free(w)));
                     }
                 }
-                if toks.len() > 2 {
-                    phrases.extend(part_combos(&toks).into_iter().filter(|w| w.iter().any(|t| own(t))).map(|w| w.join(" "))
-                        .filter(|w| free(w)));
-                }
+                let own_bare: HashSet<String> = raw.iter().filter(|t| own(t)).map(|t| a.k.not_word.sub_lit(t, "")).collect();
                 // written as one word, as a file name or a handle has it
                 for f in a.concat_forms(n) {
-                    if f.len() == toks.len() || f.iter().any(|t| own(t)) {
+                    if f.len() == bare.len() || f.iter().any(|t| own_bare.contains(t)) {
                         joined.insert(f.iter().enumerate()
                             .map(|(i, p)| format!("{}{}", a.name_regex(p, false), if i == f.len() - 1 { "" } else { r"[._\-]?" }))
                             .collect::<String>());
@@ -109,8 +127,9 @@ impl Firms {
             alts.push(format!("(?P<cat>{})", sorted_len_desc(joined).join("|")));
         }
         if !phrases.is_empty() {
-            // the endings as for a person: after an apostrophe, without one only after a word of 4 characters and more
-            alts.push(format!(r"(?<!\w)@?(?P<nm>{})(?:['\u2019]\w+|(?<=\w{{4}})(?P<sx>{}))?(?!\w)",
+            // the endings as for a person: after an apostrophe, without one only after a word of 4 characters and more,
+            // signs included (`K-Pop`)
+            alts.push(format!(r"(?<!\w)@?(?P<nm>{})(?:['\u2019]\w+|(?<=\S{{4}})(?P<sx>{}))?(?!\w)",
                               a.first_alt(&phrases.into_iter().collect::<Vec<_>>()), a.sfx_rx));
         }
         if alts.is_empty() {
