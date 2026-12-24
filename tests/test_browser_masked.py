@@ -625,6 +625,34 @@ class MaskedRound(unittest.TestCase):
                          "no message for the poll rows, the line or the picture of no side")
         self.assertEqual((p["collect"]["emptyRows"], p["collect"]["unreadRows"]), (0, 3))
 
+    def test_a_voice_message_of_the_real_page_is_read_as_audio_and_not_counted_unread(self):
+        # issue #50: ptt_audio_body, ptt-message-waveform and ptt-playback-speed-btn, no audio element and no audio-play icon
+        p = self.flow(lambda page: self.round(page, boundary=ALL_NEW), rows={32: {"kind": "audio", "bare": True}, 37: {"kind": "ptt"}})
+        self.assert_nothing_raw_crossed()
+        msgs = p["chat"]["msgs"]
+        self.assertEqual((p["state"], p["n_new"]), ("new", 40))
+        self.assertEqual((msgs[37]["mk"], msgs[37]["mk"] == msgs[32]["mk"]), (["audio"], True), "as the other voice messages")
+        self.assertEqual(p["collect"]["unreadRows"], 0)
+
+    def test_the_kinds_of_unread_rows_leave_the_page_as_names_and_numbers_only(self):
+        # issue #50: collect.unreadKinds = {signature: rows}; a signature is the sorted data-testid / data-icon names of the row
+        rows = {**self.UNREAD, 34: {"kind": "time"}, 35: {"kind": "time"}}       # 34: tail-in, 35: tail-out
+        p = self.flow(lambda page: self.round(page, boundary=ALL_NEW, max_messages=35), rows=rows)
+        self.assert_nothing_raw_crossed()
+        self.assertNotIn("Gizli", "\n".join(self.crossed))
+        self.assertEqual(p["collect"]["unreadRows"], 5)
+        self.assertEqual(p["collect"]["unreadKinds"], {
+            "msg-container,msg-meta,tail-in": 1, "msg-container,msg-meta,tail-out": 1,
+            "addon-bubble-container,msg-meta,poll-bubble": 1,                       # 36, without a message container
+            "msg-container,msg-meta,poll-bubble,tail-out": 1,                       # 37
+            "addon-bubble-container,image-thumb,media-album-grid-cell,media-url-provider,msg-meta": 1})   # 39: a picture whose side does not show
+        sent = [x for x in self.parts() if x.get("masked") and x.get("final")]
+        self.assertEqual(sum(sent[-1]["unreadKinds"].values()), sent[-1]["unreadRows"])
+
+    def test_a_round_without_unread_rows_has_no_kinds(self):
+        p = self.flow(lambda page: self.round(page, boundary=ALL_NEW))
+        self.assertEqual((p["collect"]["unreadRows"], "unreadKinds" in p["collect"]), (0, False))
+
     def test_a_side_once_seen_is_kept_and_a_row_unclear_at_first_is_read_later(self):
         album = self.OWN_ALBUM
         rows = {31: {"kind": "loading", "bare": True, "notick": True,     # own by the side its placeholder stands on

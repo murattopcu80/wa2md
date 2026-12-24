@@ -85,7 +85,7 @@ const ORDINARY_EN: &[&str] = &[
         "0800 123 4567 1234 is the account",
         "at 202 555 0147 kg",
         "version 10.4.1234 is out, build 2.14.1033",
-        "coordinates 51.5074, -0.1278",
+        "coordinates 51.50, -0.12",
         "the 2026-11-14 date, 14:30 on 12/11/2026, 12.11.2026",
         "flight BA 2490 lands at 9:41",
         "VAT 20% on 1234567",
@@ -290,7 +290,7 @@ fn cv(s: &str) -> Vec<char> {
 fn shapes() -> wa2md_core::plain::LabelShapes {
     let marks = ["[telefon]", "[firma]", "[yol]", "[e-posta]", "[kullanıcı]", "[parola]", "[kod]", "[iban]", "[tckn]", "[plaka]", "[kart]",
                  "[no]", "[phone]", "[company]", "[path]", "[email]", "[user]", "[password]", "[code]", "[national-id]", "[plate]",
-                 "[card]", "[number]", "[ad]", "[başlık]", "[gizlendi]"];
+                 "[card]", "[number]", "[ad]", "[başlık]", "[gizlendi]", "[name]", "[title]", "[hidden]", "[konum]", "[location]"];
     wa2md_core::plain::LabelShapes { words: ["Kişi", "Sohbet", "Person", "Chat"].iter().map(|w| cv(w)).collect(),
                                      marks: marks.iter().map(|m| cv(m)).collect() }
 }

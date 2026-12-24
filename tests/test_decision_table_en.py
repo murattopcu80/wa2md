@@ -161,14 +161,14 @@ ROWS = [
     ("X", None, ["Meet at 5pm on 12/11/2026"], ["Meet at 5pm on 12/11/2026"]),
     ("X", None, ["It costs 40 USD"], ["It costs 40 USD"]),
     ("X", None, ["Room 214, floor 3"], ["Room 214, floor 3"]),
-    # not phones: order/tracking/reference numbers, versions, coordinates, plain numbers; a card and a number after its
+    # not phones: order/tracking/reference numbers, versions, plain numbers; a card and a number after its
     # keyword have labels of their own (issue #57)
     ("X", None, ["ref 0123456789 for the pallet"], ["ref 0123456789 for the pallet"]),
     ("X", None, ["tracking 1Z999AA10123456784"], ["tracking 1Z999AA10123456784"]),
     ("X", None, ["card 4111 1111 1111 1111 expired"], ["card [card] expired"]),
     ("X", None, ["SSN format 123-45-6789"], ["SSN format [national-id]"]),
     ("X", None, ["version 10.4.1234 is out, build 2.14.1033"], ["version 10.4.1234 is out, build 2.14.1033"]),
-    ("X", None, ["coordinates 51.5074, -0.1278"], ["coordinates 51.5074, -0.1278"]),
+    ("X", None, ["coordinates 51.5074, -0.1278"], ["coordinates [location]"]),
     ("X", None, ["loads 250 300 1500 kg today, 200 300 4000 boxes"], ["loads 250 300 1500 kg today, 200 300 4000 boxes"]),
     ("X", None, ["at 202 555 0147 kg"], ["at 202 555 0147 kg"]),
     ("X", None, ["price £1,250 or 1 250 000"], ["price £1,250 or 1 250 000"]),

@@ -66,7 +66,7 @@ LABELS = Labels(
     unknown_mark="?",
     masks={"phone": "[phone]", "company": "[company]", "path": "[path]", "email": "[email]", "user": "[user]",
            "password": "[password]", "code": "[code]", "iban": "[iban]", "national_id": "[national-id]",
-           "plate": "[plate]", "card": "[card]"},
+           "plate": "[plate]", "card": "[card]", "location": "[location]"},
     cleared_name="[name]", cleared_group="[title]", cleared_number="[number]", cleared_message="[hidden]",
     media="media-{n}{ext}",
     participants="Participants",

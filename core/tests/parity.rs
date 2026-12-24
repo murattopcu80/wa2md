@@ -51,14 +51,14 @@ fn configure(cfg: &Value, packs: &HashMap<String, Value>) -> Value {
 
 #[test]
 fn parity() {
-    replay(false, false, false);
+    replay(false, false, false, false);
 }
 
 /// Issue #40: with the title rule, the replay of the whole corpus differs from the record only where a word is a person
 /// label now (or a later label has a new number); prints every newly masked word of the invented corpus, by kind.
 #[test]
 fn the_title_rule_only_adds_masks() {
-    let changed = replay(false, true, false);
+    let changed = replay(false, true, false, false);
     let mut kinds: std::collections::BTreeMap<(&str, String), usize> = Default::default();
     let mut wrong = Vec::new();
     for (was, now) in &changed {
@@ -135,7 +135,7 @@ fn new_masks(was: &str, now: &str) -> Option<Vec<(String, String)>> {
 /// in such suffixes only: every other byte of every masked text, and the stats and review words, are as recorded.
 #[test]
 fn the_suffix_rewrite_changes_suffixes_only() {
-    let changed = replay(true, false, false);
+    let changed = replay(true, false, false, false);
     let wrong: Vec<&(String, String)> = changed.iter().filter(|(was, now)| !only_suffixes(was, now)).take(20).collect();
     println!("suffix rewrite: {} recorded texts differ", changed.len());
     assert!(changed.len() > 100, "the corpus has Turkish suffixes after labels: {}", changed.len());
@@ -153,10 +153,70 @@ const SUFFIX_RUNS: [(&str, &str); 30] = [
     ("yi", "i u yı ü"), ("yu", "i yi"), ("yı", "i u yi ü"), ("ı", "i yi ü"), ("ım", "m"), ("ın", "in nin nın un ün"),
 ];
 
-/// The two texts differ in suffixes after labels only
+/// The two texts differ in suffixes after labels only, each a listed one in a form that fits its label
 fn only_suffixes(was: &str, now: &str) -> bool {
     suffix_changes(was, now).is_some_and(|runs| {
-        runs.iter().all(|(w, n)| SUFFIX_RUNS.iter().any(|(typed, forms)| *typed == w.as_str() && forms.split(' ').any(|f| f == n.as_str())))
+        runs.iter().all(|(label, w, n)| {
+            SUFFIX_RUNS.iter().any(|(typed, forms)| *typed == w.as_str() && forms.split(' ').any(|f| f == n.as_str()))
+                && form_fits(label_word(label), n)
+        })
+    })
+}
+
+/// The word that ends a label as it is read aloud: the last word of its number (`40`: kırk; `?`: as `bir`), or the word
+/// of a mask in brackets
+fn label_word(label: &str) -> &str {
+    if let Some(mask) = label.strip_suffix(']') {
+        return mask.rsplit('[').next().unwrap_or(mask);
+    }
+    const ONES: [&str; 10] = ["sıfır", "bir", "iki", "üç", "dört", "beş", "altı", "yedi", "sekiz", "dokuz"];
+    const TENS: [&str; 10] = ["sıfır", "on", "yirmi", "otuz", "kırk", "elli", "altmış", "yetmiş", "seksen", "doksan"];
+    if label.ends_with('?') {
+        return ONES[1];
+    }
+    let digits: Vec<usize> = label.chars().rev().map_while(|c| c.to_digit(10)).map(|d| d as usize).collect();
+    let zeros = digits.iter().take_while(|d| **d == 0).count();
+    match (zeros, digits.get(zeros)) {
+        (_, None) => ONES[0],
+        (0, Some(d)) => ONES[*d],
+        (1, Some(d)) => TENS[*d],
+        (2, _) => "yüz",
+        (3..=5, _) => "bin",
+        (6..=8, _) => "milyon",
+        _ => "milyar",
+    }
+}
+
+/// `form` can follow `word`: a buffer y, n or a bare m after a vowel only and a vowel after a consonant only, t/ç after a
+/// voiceless consonant and d/c elsewhere, and every vowel in two- or four-way harmony with the one before it
+fn form_fits(word: &str, form: &str) -> bool {
+    let vowel = |c: char| "aeıioöuü".contains(c);
+    let form: Vec<char> = form.chars().map(|c| match c {
+        'I' => 'ı',
+        'İ' => 'i',
+        _ => c.to_lowercase().next().unwrap_or(c),
+    }).collect();
+    let open = word.ends_with(vowel);
+    let hard = word.ends_with(|c| "çfhkpsşt".contains(c));
+    let starts = match form[0] {
+        'y' | 'n' | 'm' => open,
+        'd' | 'c' => !hard,
+        't' | 'ç' => hard,
+        // `la`, `le` (with) take the buffer y after a vowel; the plural `lar`, `ler` follows both
+        'l' => !open || form.get(2) == Some(&'r'),
+        c => vowel(c) && !open,
+    };
+    let mut last = word.chars().rev().find(|c| vowel(*c)).unwrap_or('e');
+    starts && form.iter().filter(|c| vowel(**c)).all(|v| {
+        let two = if "aıou".contains(last) { 'a' } else { 'e' };
+        let four = match last {
+            'a' | 'ı' => 'ı',
+            'e' | 'i' => 'i',
+            'o' | 'u' => 'u',
+            _ => 'ü',
+        };
+        last = *v;
+        *v == two || *v == four
     })
 }
 
@@ -170,9 +230,25 @@ fn a_rewritten_word_is_no_suffix_difference() {
     }
 }
 
+/// Issue #45: a listed form that does not fit the label's number is no difference in a suffix either
+#[test]
+fn a_form_of_another_number_is_no_suffix_difference() {
+    for (was, now) in [("Kişi 6'ye sor", "Kişi 6'ya sor"), ("Kişi 1'ya sor", "Kişi 1'e sor"), ("Kişi 2'a sor", "Kişi 2'ye sor"),
+                       ("Kişi 3'dan sor", "Kişi 3'ten sor"), ("Pers 40'e sor", "Pers 40'a sor"), ("Kişi 10'in", "Kişi 10'un"),
+                       ("Kişi ?'ya", "Kişi ?'e"), ("[telefon]'den", "[telefon]'dan"),
+                       ("Kişi 6'le", "Kişi 6'yla"), ("Kişi 1'la", "Kişi 1'le"), ("Kişi 2'lar", "Kişi 2'ler")] {
+        assert!(only_suffixes(was, now), "{was:?} -> {now:?} is a suffix difference");
+    }
+    for (was, now) in [("Kişi 6'ye sor", "Kişi 6'a sor"), ("Kişi 1'ya sor", "Kişi 1'ye sor"), ("Kişi 3'dan sor", "Kişi 3'den sor"),
+                       ("Pers 40'e sor", "Pers 40'ye sor"), ("Kişi 10'in", "Kişi 10'ün"), ("[telefon]'den", "[telefon]'ten"),
+                       ("Kişi 6'le", "Kişi 6'la")] {
+        assert!(!only_suffixes(was, now), "{was:?} -> {now:?} passes as a suffix difference");
+    }
+}
+
 /// The two texts are equal except for runs of letters right after a label (and its apostrophe): those runs, as
-/// (recorded, now). None: the texts differ in something else.
-fn suffix_changes(was: &str, now: &str) -> Option<Vec<(String, String)>> {
+/// (the text that ends with the label, recorded, now). None: the texts differ in something else.
+fn suffix_changes(was: &str, now: &str) -> Option<Vec<(String, String, String)>> {
     let (a, b): (Vec<char>, Vec<char>) = (was.chars().collect(), now.chars().collect());
     let apostrophe = |c: char| "'\u{2019}\u{2bc}\u{2018}\u{b4}\u{2032}".contains(c);
     let unseen = |c: char| matches!(c, '\u{ad}' | '\u{200b}'..='\u{200f}' | '\u{2060}' | '\u{feff}') || plain::is_mark(c);
@@ -185,9 +261,10 @@ fn suffix_changes(was: &str, now: &str) -> Option<Vec<(String, String)>> {
         let head: String = a[e.saturating_sub(24)..e].iter().collect();
         let person = head.trim_end_matches('?').trim_end_matches(|c: char| c.is_ascii_digit());
         // `Pers` and `<ph>`: the labels of a custom pack of the corpus
-        head.ends_with(']') || head.ends_with("<ph>")
+        let label = head.ends_with(']') || head.ends_with("<ph>")
             || (person.len() < head.len() && ["Kişi ", "Kişi-", "Person ", "Person-", "Pers ", "Pers-", "Sohbet-", "Chat-"]
-                .iter().any(|w| person.ends_with(w)))
+                .iter().any(|w| person.ends_with(w)));
+        label.then_some(head)
     };
     let (mut i, mut j, mut found) = (0, 0, Vec::new());
     loop {
@@ -205,10 +282,10 @@ fn suffix_changes(was: &str, now: &str) -> Option<Vec<(String, String)>> {
         }
         let run = |c: &[char], from: usize| from + c[from..].iter().take_while(|x| part(**x)).count();
         let (x, y) = (run(&a, i), run(&b, j));
-        if a[i..x] == b[j..y] || x == i || y == j || x - i > 40 || y - j > 40 || !label_before(i) {
+        if a[i..x] == b[j..y] || x == i || y == j || x - i > 40 || y - j > 40 {
             return None;
         }
-        found.push((a[i..x].iter().collect(), b[j..y].iter().collect()));
+        found.push((label_before(i)?, a[i..x].iter().collect(), b[j..y].iter().collect()));
         (i, j) = (x, y);
     }
 }
@@ -217,7 +294,7 @@ fn suffix_changes(was: &str, now: &str) -> Option<Vec<(String, String)>> {
 /// record only where a number has one of their labels now.
 #[test]
 fn the_number_rules_only_mask_numbers() {
-    let changed = replay(false, false, true);
+    let changed = replay(false, false, true, false);
     for (was, now) in &changed {
         println!("number rules: {was:?} -> {now:?}");
     }
@@ -260,11 +337,47 @@ fn only_numbers(was: &str, now: &str) -> bool {
     }
 }
 
-/// Replay the corpus. `numbers`: with the number rules of issue #57, returned like `titles`. `titles`: with the title rule of
-/// issue #40, returned like `fit` (its stats and review words are not compared). `fit`: with the suffix rewrite (issue #38), which the recorded engine did not have; the texts that
+/// Issue #56: with the location rule, the replay of the whole corpus differs from the record only where coordinates have the
+/// location label now.
+#[test]
+fn the_location_rule_only_masks_places() {
+    let changed = replay(false, false, false, true);
+    for (was, now) in &changed {
+        println!("location rule: {was:?} -> {now:?}");
+    }
+    assert!(!changed.is_empty(), "the corpus has a line with coordinates");
+    let wrong: Vec<_> = changed.iter().filter(|(was, now)| !only_places(was, now)).collect();
+    assert!(wrong.is_empty(), "more than a location differs ({}): {:#?}", wrong.len(), &wrong[..wrong.len().min(20)]);
+}
+
+/// `now` is `was` with pairs of numbers replaced by the location label: every other character is as recorded
+fn only_places(was: &str, now: &str) -> bool {
+    let parts: Vec<&str> = now.split("[location]").flat_map(|x| x.split("[konum]")).collect();
+    let mut rest = match was.strip_prefix(parts[0]) {
+        Some(x) if parts.len() > 1 => x,
+        _ => return false,
+    };
+    for (n, &part) in parts.iter().enumerate().skip(1) {
+        let at = if n + 1 == parts.len() { rest.strip_suffix(part).map(str::len) } else { rest.find(part) };
+        let gone = match at {
+            Some(i) => &rest[..i],
+            None => return false,
+        };
+        if gone.chars().filter(char::is_ascii_digit).count() < 10 || !gone.chars().all(|c| c.is_ascii_digit() || " .,-".contains(c)) {
+            return false;
+        }
+        rest = &rest[gone.len() + part.len()..];
+    }
+    true
+}
+
+/// Replay the corpus. `numbers`: with the number rules of issue #57, `places`: with the location rule of issue #56, both
+/// returned like `titles`. `titles`: with the title rule of issue #40, returned like `fit` (its stats and review words are
+/// not compared). `fit`: with the suffix rewrite (issue #38), which the recorded engine did not have; the texts that
 /// then differ from the record are returned as (recorded, now) instead of counted as mismatches.
-fn replay(fit: bool, titles: bool, numbers: bool) -> Vec<(String, String)> {
+fn replay(fit: bool, titles: bool, numbers: bool, places: bool) -> Vec<(String, String)> {
     wa2md_core::engine::numbers::off_for_test(!numbers);
+    wa2md_core::engine::location::off_for_test(!places);
     wa2md_core::suffix::off_for_test(!fit);
     wa2md_core::engine::patterns::title_names_off_for_test(!titles);
     let mut changed = Vec::new();
@@ -298,6 +411,8 @@ fn replay(fit: bool, titles: bool, numbers: bool) -> Vec<(String, String)> {
             }
             assert!(pack["labels"]["masks"]["card"].is_null(), "recorded pack with a label added later");
             pack["labels"]["masks"]["card"] = json!("<cc>");
+            assert!(pack["labels"]["masks"]["location"].is_null(), "recorded pack with a label added later");
+            pack["labels"]["masks"]["location"] = json!("<lo>");
             packs.insert(r["key"].as_str().unwrap().to_string(), pack);
             continue;
         }
@@ -366,7 +481,7 @@ fn replay(fit: bool, titles: bool, numbers: bool) -> Vec<(String, String)> {
                                c["count"], r["cfg"]);
             if !got["error"].is_null() {
                 run.diff(idx, &what, &c["r"], &got);
-            } else if let (true, "text", Some(was), Some(now)) = (fit || titles || numbers, f, c["r"].as_str(), got["r"].as_str()) {
+            } else if let (true, "text", Some(was), Some(now)) = (fit || titles || numbers || places, f, c["r"].as_str(), got["r"].as_str()) {
                 if was != now {
                     changed.push((was.to_string(), now.to_string()));
                 }
@@ -375,7 +490,7 @@ fn replay(fit: bool, titles: bool, numbers: bool) -> Vec<(String, String)> {
             }
         }
         let s = call(json!({"op": "anon_state", "id": id}));
-        if !titles && !numbers {
+        if !titles && !numbers && !places {
             run.diff(idx, "stats", &r["stats"], &s["stats"]);
             run.diff(idx, "review", &r["review"], &s["review"]);
         }

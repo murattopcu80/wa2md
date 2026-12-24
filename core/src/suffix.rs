@@ -110,6 +110,7 @@ fn mask_word(word: &str) -> &str {
         "national-id" => "aydi",
         "plate" => "pleyt",
         "card" => "kard",
+        "location" => "lokeyşın",
         "user" => "yuzır",
         "name" => "neym",
         "title" => "taytıl",
@@ -217,9 +218,10 @@ const COPULA: &[Move] = &[("YDI", "YDI", At::Past), ("YmIŞ", "YmIş", At::Told)
 const QUESTION: &[Move] = &[("mI", "mI", At::Question)];
 /// written onto a case: `'deler` (they are at …), and after a dative, accusative, ablative or instrumental `de` (too): `'yede`.
 /// After the genitive that particle would read as the locative of a possessive (`'ında`). `de mi` (`'yedemi`, `'adamı`: to …
-/// too?) ends the chain: `'adamım` and `'adamlar` are words.
+/// too?) ends the chain: `'adamım` and `'adamlar` are words. Its `d` is literal: the particle is never `te` or `ta`, so
+/// `'sitemi` is a word.
 const PLURAL_COPULA: &[Move] = &[("lAr", "lAr", At::End)];
-const TOO: &[Move] = &[("DA", "DA", At::End), ("DAmI", "DAmI", At::End)];
+const TOO: &[Move] = &[("DA", "DA", At::End), ("dAmI", "DAmI", At::End)];
 const AFTER_PAST: &[Move] = &[("m", "m", At::End), ("n", "n", At::End), ("k", "k", At::End), ("nIz", "nIz", At::End),
                               ("lAr", "lAr", At::End), ("YsA", "YsA", At::Past)];
 const AFTER_TOLD: &[Move] = &[("YIm", "YIm", At::End), ("sIn", "sIn", At::End), ("YIz", "YIz", At::End),
@@ -253,12 +255,13 @@ fn moves(at: At, glued: bool) -> &'static [&'static [Move]] {
 }
 
 /// Common words that the grammar reads as a chain that next to no name takes (`din`: you were; `ne`: to your). A word of
-/// this list stays as it is. Words that are also an ordinary suffix of a name (`de`, `den`, `in`, `ya`) are not on it.
+/// this list stays as it is. Words that are also an ordinary suffix of a name (`de`, `den`, `in`, `ya`) are not on it, nor
+/// are `nede` and `nemi` with their chains: they also read as "to your X too", "to your X?" (`Ayşe'ne`, `Belediyesi'ne`).
 const WORDS: &[&str] = &[
     "aydın", "ayduk", "aysan", "aytun", "cami", "cici", "cide", "cin", "cindi", "cuda", "cuma", "çami", "deniz", "dik", "diler", "din",
     "dün", "esin", "ince", "insan", "lice", "müdür", "nadir", "ne", "nedir", "nedirler", "neler", "nesin", "nesiniz", "neydi", "neyim",
-    "neyiz", "neyken", "neymiş", "neyse", "sak", "sam", "san", "sen", "sina", "sizin", "takım", "tim", "tin", "tüm", "tün", "yasin", "yüz",
-    "ünaydın",
+    "neyiz", "neyken", "neymiş", "neyse", "neydin", "neydiler", "neymişler", "neysek", "neymis", "sak", "sam", "san", "sen", "sina",
+    "sizin", "takım", "tim", "tin", "tüm", "tün", "yasin", "yüz", "ünaydın",
 ];
 
 /// The places of `s` where a match of the template `t` from `i` can end. A buffer letter stands exactly where the letter

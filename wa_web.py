@@ -417,9 +417,12 @@ def import_bundles(inputs, out_dir, date_from=None, date_to=None, max_messages=N
             msgs = select_messages(msgs, d_from, d_to, maxm)
             rows = final["rows"]
             when = core_web("resolve_when", rows, _iso(today))
-            marked = lambda mark: unread_in_range([w for r, w in zip(rows, when) if r.get(mark)],
-                                                  [m["dt"].strftime("%Y-%m-%dT%H:%M") for m in msgs if m["sender"]], d_from, d_to, maxm)
-            unread, cut = marked("unread"), marked("cut")
+            def marked(mark):   # the rows of this mark that stand in what was asked for
+                at = [(r, w) for r, w in zip(rows, when) if r.get(mark)]
+                inside = rows_in_range([w for _, w in at], [m["dt"].strftime("%Y-%m-%dT%H:%M") for m in msgs if m["sender"]], d_from, d_to, maxm)
+                return [r for (r, _), ok in zip(at, inside) if ok]
+            unread_rows = marked("unread")
+            unread, cut = len(unread_rows), len(marked("cut"))
             # messages whose day the page did not prove (issue #55), by the oldest and the newest day they can stand on
             unsure = unread_in_range([[d[1], None] for d in core_web("unsure_days", rows, _iso(today)) if d and not (d_to and d[0] > _iso_day(d_to))],
                                      [m["dt"].strftime("%Y-%m-%dT%H:%M") for m in msgs if m["sender"]], d_from, None, maxm)
@@ -431,7 +434,7 @@ def import_bundles(inputs, out_dir, date_from=None, date_to=None, max_messages=N
             reached = final.get("end") == "chat_start" or bool(d_from and oldest and oldest < _iso_day(d_from)) or \
                 bool(maxm and sum(1 for m in msgs if m["sender"]) >= maxm)
             counts = {"emptyRows": final.get("emptyRows"), "unreadRows": unread, "cutRows": cut, "unsureDays": unsure, "end": final.get("end"), "oldest": oldest,
-                      "complete": reached}
+                      "complete": reached, "unreadKinds": kind_counts(r.get("kinds") for r in unread_rows)}
             if not msgs:
                 print(f"{wa2md.t('warn')} [{ref if red else title}]: " + wa2md.t("empty_range_web"), file=sys.stderr)
                 _warn_rows(counts)
@@ -492,23 +495,77 @@ def _warn_albums(n, ref=None):
         print(f"{wa2md.t('warn')}{' [%s]' % ref if ref else ''}: {text}", file=sys.stderr)
 
 
-def unread_in_range(at, kept, date_from=None, date_to=None, max_messages=None):
-    """`import`: how many of the unread rows (drawn but not read, issue #41; also: the messages cut short, issue #53) stand in what was asked for. at: the core's
+def rows_in_range(at, kept, date_from=None, date_to=None, max_messages=None):
+    """`import`: which of the unread rows (drawn but not read, issue #41; also: the messages cut short, issue #53) stand in what was asked for. at: the core's
     [day, [hour, minute]] of these rows (resolve_when: a row without a date of its own takes its neighbours'); kept: the
     minutes ('YYYY-MM-DDTHH:MM') of the messages that were selected. A row whose place is unclear counts: no day, or no
     time on the day of the oldest selected one, or its minute. (A round in the tab counts in the page: countMarked.)"""
     low, high = _iso_day(date_from), _iso_day(date_to)
     floor = min(kept) if max_messages and kept and len(kept) >= max_messages else None
-    n = 0
+    inside = []
     for day, hm in at:
         if day is None:
-            n += 1
+            inside.append(True)
             continue
         minute = f"{day}T{hm[0]:02d}:{hm[1]:02d}" if hm else None
         older = floor and (minute < floor if minute else day < floor[:10])
-        if not (older or (low and day < low) or (high and day > high)):
-            n += 1
-    return n
+        inside.append(not (older or (low and day < low) or (high and day > high)))
+    return inside
+
+
+def unread_in_range(at, kept, date_from=None, date_to=None, max_messages=None):
+    """How many of them (rows_in_range)."""
+    return sum(rows_in_range(at, kept, date_from, date_to, max_messages))
+
+
+# The kinds of the rows that were drawn and not read (issue #50): a signature is the sorted data-testid / data-icon names found in a
+# row, joined by commas (KIND_NAME and the caps as in wa_collect.js; no text); "-" stands for a row with no name, "+" for the rows of
+# the kinds beyond the biggest KIND_SIGS.
+KIND_NAME = r"[a-z][a-z_-]{1,38}[a-z]"
+KIND_SIG = re.compile(rf"{KIND_NAME}(?:,{KIND_NAME}){{0,7}}")
+KIND_SIGS = 10
+
+
+def _kind_key(k):
+    return k if isinstance(k, str) and (k in ("-", "+") or KIND_SIG.fullmatch(k)) else None
+
+
+def kind_counts(sigs):
+    """`import`: the signatures of unread rows (`kinds` of a row; a row without one, of an older bundle, or with one that is not a
+    plain signature is not counted) -> {signature: rows}, the KIND_SIGS biggest, the rest under "+"."""
+    n = {}
+    for k in sigs:
+        k = "-" if k == "" else k
+        if isinstance(k, str) and KIND_SIG.fullmatch(k) or k == "-":
+            n[k] = n.get(k, 0) + 1
+    return _cap_kinds(n)
+
+
+def _cap_kinds(n):
+    out, more = {}, 0
+    for i, (k, c) in enumerate(sorted(n.items(), key=lambda kc: (-kc[1], kc[0]))):
+        if i < KIND_SIGS:
+            out[k] = c
+        else:
+            more += c
+    if more:
+        out["+"] = more
+    return out
+
+
+def clean_kinds(d):
+    """`tab_round`: the `unreadKinds` the page sent -> {signature: rows} of what is a plain signature and a positive whole number,
+    at most KIND_SIGS + 1 entries (the biggest) | None."""
+    if not isinstance(d, dict):
+        return None
+    good = {k: v for k, v in d.items() if _kind_key(k) and type(v) is int and v > 0}
+    top = sorted(good.items(), key=lambda kv: (-kv[1], kv[0]))[:KIND_SIGS + 1]
+    return dict(top) or None
+
+
+def kinds_text(kinds):
+    """{signature: rows} -> '3 x name,name; 1 x -' (the biggest first)."""
+    return "; ".join(f"{c} x {k}" for k, c in sorted(kinds.items(), key=lambda kc: (-kc[1], kc[0])))
 
 
 # Why the scrolling ended (`end` of a row part and of `collect`, issue #46); the meaning is in docs/whatsapp-web.md.
@@ -525,6 +582,8 @@ def _warn_rows(counts, ref=None, gaps=0):
         print(where + wa2md.t("web_rows_missing", n=counts.get("emptyRows") or 0, gaps=gaps), file=sys.stderr)
     if counts.get("unreadRows"):
         print(where + wa2md.t("web_rows_unread", n=counts["unreadRows"]), file=sys.stderr)
+        if counts.get("unreadKinds"):
+            print(where + wa2md.t("web_rows_unread_kinds", kinds=kinds_text(counts["unreadKinds"])), file=sys.stderr)
     if counts.get("cutRows"):
         print(where + wa2md.t("web_rows_cut", n=counts["cutRows"]), file=sys.stderr)
     if counts.get("unsureDays"):
@@ -757,6 +816,9 @@ def _masked_payload(part, files, media_dir, lang, packs, complete):
                     # the final part, and its rows reach back to the asked start (issue #46)
                     "complete": bool(complete and part.get("startReached")), "end": part.get("end"), "oldest": part.get("oldest"),
                     "gaps": int(p.get("gaps") or part.get("gaps") or 0)}
+    kinds = clean_kinds(part.get("unreadKinds"))
+    if kinds:
+        p["collect"]["unreadKinds"] = kinds
     albums = album_counts((p.get("chat") or {}).get("msgs", []))
     if albums:
         p["collect"]["albums"] = albums

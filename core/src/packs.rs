@@ -65,9 +65,15 @@ impl Pack {
         }
         let mut labels = Labels { person_word: ls("person_word"), person_sep: ls("person_sep"), unknown_mark: ls("unknown_mark"),
                               chat: ls("chat"), media: ls("media"), masks };
-        let need = ["phone", "company", "path", "email", "user", "password", "code", "iban", "national_id", "plate", "card"];
-        if labels.masks.len() != need.len() || need.iter().any(|k| !labels.masks.contains_key(*k)) {
-            return Err(format!("pack {code}: label masks incomplete"));
+        let need = ["phone", "company", "path", "email", "user", "password", "code", "iban", "national_id", "plate", "card", "location"];
+        let missing: Vec<&str> = need.iter().copied().filter(|k| !labels.masks.contains_key(*k)).collect();
+        if !missing.is_empty() {
+            return Err(format!("pack {code}: label masks incomplete, missing: {}", missing.join(", ")));
+        }
+        if labels.masks.len() != need.len() {
+            let mut other: Vec<&str> = labels.masks.keys().map(|k| k.as_str()).filter(|k| !need.contains(k)).collect();
+            other.sort();
+            return Err(format!("pack {code}: label masks incomplete, not known: {}", other.join(", ")));
         }
         // the label of a long number (the tab round's leak check has it too) is a mask like the others
         let number = ls("cleared_number");
