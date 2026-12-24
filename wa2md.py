@@ -199,6 +199,10 @@ MSG = {
                             "of the messages.",
                       "tr": "tarihlerdeki sayılar gün ile ayı ayırt ettirmiyor; mesajların zaman sırasından {order} "
                             "olarak okundu."},
+    "dates_against_time": {"en": "the dates are read as {order}, but the messages then go back in time more often than the "
+                                 "other way round. Check the dates.",
+                           "tr": "tarihler {order} olarak okundu, ama mesajlar böyle öteki sıradakinden daha çok geriye "
+                                 "gidiyor. Tarihleri denetle."},
     "dates_invalid": {"en": "{n} record(s) with an invalid date.", "tr": "tarihi geçersiz {n} kayıt."},
     "dates_invalid_kept": {"en": "{n} record(s) with an invalid date are not messages of their own: their text is kept "
                                  "in the message before them (at the top when there is none). Check these dates.",
@@ -1051,18 +1055,22 @@ def _steps_back(raws, mdy):
 def detect_mdy(raws, notes=None):
     """raws: [(a, b, y, H, M, S, ampm)] -> True ise tarih AA/GG, degilse GG/AA.
     A number above 12 can only be the day: the dates are counted on both sides and the larger count wins. A tie (also
-    none at all): the order in which the dates go back in time less often; still a tie: AM/PM means month/day."""
+    none at all): the order in which the dates go back in time less often; still a tie: AM/PM means month/day.
+    The counts win over the time order, but notes["against_time"] says when it contradicts them (looking only at the
+    dates that are valid both ways: the others exist in one order only)."""
     day_first = sum(1 for r in raws if r[0] > 12 >= r[1])
     month_first = sum(1 for r in raws if r[1] > 12 >= r[0])
-    by_time = False
+    by_time = against = False
     if day_first != month_first:
         mdy = month_first > day_first
+        both = [r for r in raws if r[0] <= 12 and r[1] <= 12]
+        against = _steps_back(both, not mdy) < _steps_back(both, mdy)
     else:
         back = [_steps_back(raws, False), _steps_back(raws, True)]
         by_time = back[0] != back[1]
         mdy = back[1] < back[0] if by_time else any(r[6] for r in raws)
     if notes is not None:
-        notes.update(day_first=day_first, month_first=month_first, mdy=mdy, by_time=by_time)
+        notes.update(day_first=day_first, month_first=month_first, mdy=mdy, by_time=by_time, against_time=against)
     return mdy
 
 
@@ -1451,6 +1459,8 @@ def report_input(export, notes, who, red, found):
         warn(t("dates_conflict", dmy=notes["day_first"], mdy=notes["month_first"], order=order))
     if notes["by_time"]:
         warn(t("dates_by_time", order=order))
+    if notes["against_time"]:
+        warn(t("dates_against_time", order=order))
     if notes["invalid"]:
         warn(t("dates_invalid_kept", n=notes["invalid"]) if found else t("dates_invalid", n=notes["invalid"]))
     if notes["before"] and found:

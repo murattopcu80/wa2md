@@ -293,6 +293,19 @@ class DayMonthOrder(Base):
         self.assertIn("time order", err)
         self.assertIn("2026-02-01", md)
 
+    def test_a_pasted_date_does_not_turn_day_and_month(self):
+        real = [d + " 09:00 - Brin Tamsel: x\n" for d in ("1/11/26,", "1/12/26,", "2/1/26,", "3/2/26,")]
+        want = ["2026-01-11", "2026-01-12", "2026-02-01", "2026-03-02"]
+        self.assertEqual(self.dates("".join(real) + "28.04.2020 19:00 - Bob Test: old line\n"), want)
+        # in the same shape it is a message line like any other and its count wins, but not silently
+        for i, (old, warned) in enumerate((("28/4/20,", True), ("4/28/20,", False))):
+            with self.subTest(old=old):
+                text = "".join(real) + old + " 19:00 - Bob Test: old line\n"
+                inp = self.folder(f"in{i}", {"WhatsApp Chat with Brin Tamsel.txt": text})
+                code, out, err, md, _ = self.run_tool(inp)
+                self.assertEqual(code, 0)
+                self.assertEqual("go back in time more often" in err, warned)
+
     def test_without_any_hint_the_old_defaults_stay(self):
         self.assertEqual(self.dates("1.2.26 09:00 - Brin Tamsel: x\n"), ["2026-02-01"])
         self.assertEqual(self.dates("1/2/26, 9:00 AM - Brin Tamsel: x\n"), ["2026-01-02"])
