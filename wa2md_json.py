@@ -1,0 +1,298 @@
+"""Reader for the JSON of KnugiHK/WhatsApp-Chat-Exporter (`--json`, MIT, a separate program; issue #14). It only turns
+that JSON into the messages wa2md.write_chat takes; the one Markdown writer and the one masking engine do the rest.
+Nothing of the exporter is copied, imported or run here.
+
+The format, from the exporter's source at commit 4fa76703e4ff2e6c771528100af9969d5340663f
+(U = https://github.com/KnugiHK/WhatsApp-Chat-Exporter/blob/4fa76703e4ff2e6c771528100af9969d5340663f/Whatsapp_Chat_Exporter):
+- U/__main__.py#L781-L810 : one object {chat id: chat} (the per-chat files have the same shape);
+- U/data_model.py#L281-L290 : chat = {name, type, media_base, ..., messages: {message id: message}};
+- U/data_model.py#L375-L425 : message = from_me, timestamp (Unix seconds), time ("HH:MM"), data, caption, meta, media,
+  mime, sender, reply, quoted_data, reactions {name: emoji}, poll, message_type, ...;
+- U/android_handler.py and U/ios_handler.py : line breaks in `data` are "<br>", media `data` is a path below the chat's
+  media_base, group events are HTML-escaped sentences with `meta`, contact cards are <a href="...vcf">name</a> links.
+
+Times: the output shows the exporter's own wall clock, the `time` it wrote (local time of the computer that ran the
+exporter, or its --time-offset); the date comes from `timestamp` shifted by the same difference. The time zone of the
+computer running wa2md plays no part.
+
+Personal data: all of it goes to the writer as message parts, which the engine masks. What the engine would not
+recognise by itself is prepared here: phone-number ids are written as "+<digits>" (the phone rule), the names this
+JSON knows are passed as additional names, and when anonymizing the coordinates of a shared location are left out.
+"""
+import collections
+import datetime as dt
+import html
+import json
+import os
+import re
+from dataclasses import dataclass, field
+
+import wa2md
+
+CALLS_CHAT = "000000000000000"          # the exporter's chat of call records
+OWNER, OWNER_MASKED, NOBODY = "Me", "?", "??"
+# The sender of own messages. Anonymized, the writer shows "Person N" anyway, and a word ("Me", "You") would be learned
+# as a name and masked wherever it stands in the text; "?" and "??" are never part of a word.
+KNOWN_FIELDS = frozenset("from_me timestamp time media key_id meta data sender safe mime message_type "
+                         "received_timestamp read_timestamp reply quoted_data caption thumb original_mime sticker "
+                         "reactions poll edited".split())
+MISSING_MEDIA = ("The media is missing", "The media has not been downloaded")
+BINARY = "The message is binary data and its base64 is"
+LOCATION = re.compile(r"^Location shared: \(")
+BREAK = re.compile(r" ?<br\s*/?>")
+LINK = re.compile(r'<a href="([^"]*)">(.*?)</a>', re.S)
+JID = re.compile(r"\+?(?<![\w.])(\d{5,})(?:-\d+)?@(?:s\.whatsapp\.net|lid|g\.us)")
+MENTION = re.compile(r"(?<!\w)@(\d{7,})(?!\w)")
+BARE_NUMBER = re.compile(r"(?<![\w+])(\d{7,15})(?!\w)")
+
+
+class JsonInputError(ValueError):
+    """code: bad_json | telegram | not_exporter. The text never carries content of the file."""
+
+    def __init__(self, code):
+        super().__init__(code)
+        self.code = code
+
+
+@dataclass
+class Chat:
+    name: str               # chat name, as write_chat takes it
+    msgs: list              # [{"dt", "sender" (None: system line), "parts": [(kind, text)]}]
+    export: object          # wa2md.Export: the media files of this chat
+    group: object           # True / False, None: let the writer decide
+    extra_names: list       # names to mask besides the senders
+
+
+@dataclass
+class Result:
+    chats: list = field(default_factory=list)
+    skipped_empty: int = 0                              # chats without a message (the address book)
+    unknown: dict = field(default_factory=collections.Counter)         # kind -> messages shown as "unsupported"
+    unread_fields: dict = field(default_factory=collections.Counter)   # message field this reader does not know -> count
+    media_outside: int = 0                              # media paths that leave the export folder (not read)
+    no_time: int = 0                                    # messages without a usable `time`: shown in UTC
+
+
+class _Media:
+    """The media files of one chat, only from inside the export folder, under unique base names."""
+
+    def __init__(self, root, base, result):
+        self.root = os.path.realpath(root)
+        if base.startswith("file://"):
+            base = re.sub(r"^/(?=[A-Za-z]:)", "", base[len("file://"):])
+        self.base, self.result, self.files, self.names = base, result, {}, {}
+
+    def add(self, rel):
+        """-> the name the writer finds the file by (also when it is not there: then nothing is found by it)."""
+        rel = rel.replace("\\", "/")
+        try:
+            path = os.path.realpath(os.path.join(self.root, self.base, rel))
+            inside = os.path.commonpath([self.root, path]) == self.root
+        except ValueError:          # another drive, a NUL byte
+            path, inside = rel, False
+        if not inside:
+            self.result.media_outside += 1
+        name = self.names.get(path)
+        if name is None:
+            stem, ext = os.path.splitext(wa2md.nfc(os.path.basename(path.replace("\\", "/"))) or "file")
+            name, n = stem + ext, 1
+            used = {v.lower() for v in self.names.values()}
+            while name.lower() in used:
+                n += 1
+                name = "%s-%d%s" % (stem, n, ext)
+            self.names[path] = name
+            if inside and os.path.isfile(path):
+                self.files[name] = (os.path.getsize(path), (lambda p=path: open(p, "rb")))
+        return name
+
+
+def _number(name):
+    """A sender, reactor or voter known only by the number (or the id) -> "+<digits>"."""
+    name = JID.sub(r"+\1", wa2md.INVISIBLE.sub("", str(name))).strip()
+    return "+" + name if name.isdigit() and len(name) >= 7 else name
+
+
+def _clean(text):
+    text = JID.sub(r"+\1", wa2md.INVISIBLE.sub("", text))
+    return MENTION.sub(r"@+\1", text)
+
+
+def _lines(text):
+    """Exporter text -> its non-empty lines."""
+    return [l for l in (l.strip() for l in BREAK.sub("\n", _clean(text)).replace("\r", "\n").split("\n")) if l]
+
+
+def _when(m, result):
+    stamp = m["timestamp"]
+    if stamp > 9999999999:          # milliseconds
+        stamp /= 1000
+    try:
+        utc = dt.datetime(1970, 1, 1) + dt.timedelta(seconds=int(stamp))
+        clock = re.match(r"^(\d{1,2}):(\d{2})$", str(m.get("time")))
+        if not clock:
+            result.no_time += 1
+            return utc
+        diff = (int(clock[1]) * 60 + int(clock[2]) - utc.hour * 60 - utc.minute) % 1440
+        if diff >= 14 * 60:         # the clock says only the time of day: UTC-10:00 .. UTC+13:59
+            diff -= 1440
+        return utc + dt.timedelta(minutes=diff)
+    except (OverflowError, ValueError):
+        raise JsonInputError("not_exporter")
+
+
+def _poll(poll, people):
+    out = [("text", l) for l in _lines("Poll: %s" % poll.get("question"))]
+    for o in poll.get("options") or []:
+        voters = [OWNER if v == "You" else _number(v) for v in o.get("voters") or []]
+        people.update(voters)
+        line = "- %s (%d%s)" % (o.get("text"), len(voters), ": " + ", ".join(voters) if voters else "")
+        out += [("text", l) for l in _lines(line)]
+    return out
+
+
+def _body(m, media, people, result, anonymize):
+    """-> (parts of the message itself, is it a system line)."""
+    data, caption, meta, mime = m.get("data"), m.get("caption"), bool(m.get("meta")), str(m.get("mime") or "")
+    kind = "type %s" % (m["message_type"] if isinstance(m.get("message_type"), int) else "unknown")
+    links = LINK.findall(data) if mime == "text/x-vcard" and isinstance(data, str) else []
+    system, parts, unknown = False, [], None
+    if isinstance(m.get("poll"), dict):
+        parts = _poll(m["poll"], people)
+    elif data is not None and not isinstance(data, str):
+        unknown = kind
+    elif data and data.startswith(BINARY):
+        unknown = "binary data"
+    elif links:
+        for href, label in links:
+            people.add(wa2md.nfc(html.unescape(label)))
+            parts.append(("file", media.add(html.unescape(href))))
+    elif data and mime == "media" and data in MISSING_MEDIA:
+        parts = [("omitted", None)]
+    elif data and m.get("media"):
+        parts = [("file", media.add(data))]
+    elif data and meta and LOCATION.match(data):
+        parts = [("text", "Location shared" if anonymize else data)]
+    elif data and meta and data != "Message deleted":
+        system = True
+        parts = [("text", BARE_NUMBER.sub(r"+\1", l)) for l in _lines(html.unescape(data))]
+    elif data:
+        parts = [("text", l) for l in _lines(data)]
+    elif caption:
+        parts = [("omitted", None)]
+    else:
+        unknown = "event without text (%s)" % kind if meta else kind
+        system = meta
+    if unknown:
+        result.unknown[unknown] += 1
+        parts = [("text" if system else "note", "unsupported message (%s)" % (kind if unknown == kind else unknown))]
+    if isinstance(caption, str) and caption != data:
+        parts += [("text", l) for l in _lines(caption)]
+    return parts, system
+
+
+def _chat(jid, chat, root, result, anonymize):
+    """-> (name, msgs, export, group, people named in it)."""
+    name = chat.get("name")
+    name = wa2md.nfc(_number(name if isinstance(name, str) and name.strip() else jid.split("@")[0]))
+    group = None if jid == "ExportedChat" else not jid.endswith(("@s.whatsapp.net", "@lid"))
+    media = _Media(root, str(chat.get("media_base") or ""), result)
+    raw = sorted(chat["messages"].values(), key=lambda m: m["timestamp"])
+    by_key = {str(m.get("key_id")): m for m in raw}
+    owner = OWNER_MASKED if anonymize else OWNER
+    msgs, people = [], set()
+
+    def author(m):
+        if m.get("from_me"):
+            return owner
+        if m.get("sender"):
+            return wa2md.nfc(_number(m["sender"]))
+        return name if group is False else NOBODY
+
+    for m in raw:
+        for k, v in m.items():
+            if k not in KNOWN_FIELDS and v not in (None, False, "", [], {}):
+                result.unread_fields[k if re.fullmatch(r"\w{1,40}", k) else "?"] += 1
+        parts, system = _body(m, media, people, result, anonymize)
+        quoted = m.get("quoted_data")
+        if m.get("reply") and isinstance(quoted, str) and _lines(quoted):
+            of = by_key.get(str(m["reply"]))
+            who = author(of) if of and not of.get("meta") else None
+            lines = _lines(quoted)
+            if who and who not in (OWNER_MASKED, NOBODY):
+                people.add(who)
+                lines[0] = "%s: %s" % (who, lines[0])
+            parts.insert(0, ("quote", "\n".join(lines)))
+        reactions = m.get("reactions")
+        if isinstance(reactions, dict) and reactions:
+            shown = []
+            for who, emoji in reactions.items():
+                who = OWNER if who == "You" else wa2md.nfc(_number(who))
+                people.add(who)
+                shown.append("%s %s" % (emoji, who))
+            parts.append(("note", "Reactions: " + ", ".join(shown)))
+        sender = None if system or (jid == CALLS_CHAT and m.get("meta")) else author(m)
+        msgs.append({"dt": _when(m, result), "sender": sender, "parts": parts})
+
+    export = wa2md.Export(name, "", b"", media.files)
+    return name, msgs, export, group, people
+
+
+def _check(data):
+    if isinstance(data, dict) and isinstance(data.get("messages"), list):
+        raise JsonInputError("telegram")        # --telegram writes another shape
+    ok = isinstance(data, dict) and data and all(
+        isinstance(c, dict) and "name" in c and isinstance(c.get("messages"), dict) and all(
+            isinstance(m, dict) and "from_me" in m and isinstance(m.get("timestamp"), (int, float))
+            for m in c["messages"].values())
+        for c in data.values())
+    if not ok:
+        raise JsonInputError("not_exporter")
+
+
+def _known_names(data):
+    """Every contact name and phone number the JSON knows (chats without messages are the address book)."""
+    known = set()
+    for jid, chat in data.items():
+        if isinstance(chat.get("name"), str):
+            known.add(wa2md.nfc(_number(chat["name"])))
+        user = jid.split("@")[0]
+        if jid.endswith("@s.whatsapp.net") and jid != CALLS_CHAT and user.isdigit():
+            known.add(user)
+    return known
+
+
+def _worth_masking(name):
+    if name in (OWNER, OWNER_MASKED, NOBODY, "You", "Unknown"):
+        return False
+    return (len(name) >= 3 and any(c.isalpha() for c in name)) or sum(c.isdigit() for c in name) >= 7
+
+
+def read_json(path, anonymize=True, media_root=None):
+    """-> Result. anonymize: must be what write_chat is called with. media_root: the folder media paths may point
+    into (default: the folder of the JSON file). Raises JsonInputError, OSError."""
+    try:
+        with open(path, encoding="utf-8-sig") as f:
+            data = json.load(f)
+    except (ValueError, RecursionError):
+        raise JsonInputError("bad_json") from None
+    _check(data)
+    root = media_root or os.path.dirname(os.path.abspath(path))
+    known = _known_names(data)
+    result, folders = Result(), set()
+    for jid, chat in data.items():
+        if not chat["messages"]:
+            result.skipped_empty += 1
+            continue
+        name, msgs, export, group, people = _chat(jid, chat, root, result, anonymize)
+        text = "\n".join(v for m in msgs for _, v in m["parts"] if v).casefold()
+        people.update(k for k in known if k.casefold() in text)
+        senders = {m["sender"] for m in msgs}
+        extra = sorted(p for p in people - senders if _worth_masking(p))
+        if not anonymize:       # the folder is named after the chat: two chats of one name must not share it
+            base, n = name, 1
+            while wa2md.sanitize(name).casefold() in folders:
+                n += 1
+                name = "%s (%d)" % (base, n)
+            folders.add(wa2md.sanitize(name).casefold())
+        result.chats.append(Chat(name, msgs, export, group, extra))
+    return result
