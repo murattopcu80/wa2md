@@ -1510,6 +1510,10 @@ def process(export, out_dir, args, chat_no=1, ref=None):
     if name:            # not a person, but masked as before; a group name the file name does not say
         named.append(name)
     group = is_group(own, name or chat)          # TUM dosyadan, tarih suzgecinden ONCE: --from olaylari/karsi tarafi disarida biraksa da
+    if not group and is_group(msgs, name or chat):      # only pasted lines look like a group: the chat is none, but the
+        for m, x in zip(msgs, mark_system_lines(name or chat, msgs, True)):     # people of its event lines stay masked
+            if m["sender"] and x["sender"] is None:
+                named.extend(who for who, _ in system_people(" ".join(m["lines"])))
     marked = iter(mark_system_lines(name or chat, own, group))
     msgs = [m if "tail" in m else next(marked) for m in msgs]
     if args.date_from:

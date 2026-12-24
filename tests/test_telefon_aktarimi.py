@@ -263,6 +263,16 @@ class OneLineFormat(Base):
         for word in ("Yelda", "Vortumak", "Ruzgan", "Peltek", "Freight"):
             self.assertNotIn(word, md)
 
+    def test_people_of_a_typed_event_stay_masked_when_only_pasted_lines_look_like_a_group(self):
+        text = ("14.11.2026 09:00 - Brin Tamsel: Odalys Fenwick left\n"
+                "14.11.2026 09:01 - Harriet Plimm: see you\n"
+                "[28.04.2020 19:00:00] Qorvid Plennet: old line\n"
+                "14.11.2026 09:05 - Harriet Plimm: ask Odalys Fenwick\n")
+        out, err, md = self.chat(text, anon=True)
+        for word in ("Odalys", "Fenwick", "Qorvid"):
+            self.assertNotIn(word, md)
+        self.assertIn("**Person 1** 09:00\n", md)
+
     def test_questions_to_the_core_do_not_grow_with_the_pasted_lines(self):
         real, calls = wa2md.wa2md_core.call, []
 
