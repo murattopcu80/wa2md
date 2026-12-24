@@ -56,6 +56,8 @@ struct Rules {
     geo: Rx,
     /// with a decimal point, with a decimal comma
     pairs: [Rx; 2],
+    /// a further pair directly behind one, after a sign: a list of positions is one place
+    more: [Rx; 2],
     degrees: Rx,
     digit_run: Rx,
 }
@@ -74,6 +76,9 @@ impl Rules {
         };
         // one way to read a run of blanks: more of them only after a sign or a line break
         let labelled = r"[ \t\u00a0]*(?:(?:[,;/|~]|\r?\n)\s*)?%WORD%";
+        let point = format!(r"(?:{labelled}|[ \t\u00a0]*[,;/|~][ \t\u00a0]*(?:\r?\n[ \t]*)?|[ \t\u00a0]+)");
+        // a decimal comma: a comma alone does not separate the two numbers
+        let comma = format!(r"(?:{labelled}|[ \t\u00a0]*[;/|~][ \t\u00a0]*(?:\r?\n[ \t]*)?|,?[ \t\u00a0]+|,[ \t]*\r?\n[ \t]*)");
         Rules {
             // also a link that stands percent-encoded inside another one
             map: rx(concat!(r"(?:(?<![\w\-.@])|(?<=%2[Ff])|(?<=%3[Dd]))(?:(?i:https?)://)?(?:[A-Za-z0-9\-]{1,10}\.){0,2}",
@@ -83,12 +88,12 @@ impl Rules {
                                 r"(?:%[0-9A-Fa-f]{2}|![0-9][a-z]|&(?:amp;)?\w*=|[,;/~|+:_ \-])+(?P<b>\d{1,3}\.\d{4,})")),
             geo: rx(r"(?<!\w)(?i:geo):[+\-]?\d{1,3}(?:\.\d+)?,[+\-]?\d{1,3}(?:\.\d+)?%CH%*"),
             pairs: [
-                pair(r"(?<![\d.])(?<!\d,)", r"\d{1,3}\.\d{4,}",
-                     &format!(r"(?:{labelled}|[ \t\u00a0]*[,;/|~][ \t\u00a0]*(?:\r?\n[ \t]*)?|[ \t\u00a0]+)"), r"(?!\d)(?!\.\d)"),
-                // a decimal comma: a comma alone does not separate the two numbers
-                pair(r"(?<![\d.,])", r"\d{1,3},\d{4,}",
-                     &format!(r"(?:{labelled}|[ \t\u00a0]*[;/|~][ \t\u00a0]*(?:\r?\n[ \t]*)?|,?[ \t\u00a0]+|,[ \t]*\r?\n[ \t]*)"),
-                     r"(?!\d)(?!,\d)"),
+                pair(r"(?<![\d.])(?<!\d,)", r"\d{1,3}\.\d{4,}", &point, r"(?!\d)(?!\.\d)"),
+                pair(r"(?<![\d.,])", r"\d{1,3},\d{4,}", &comma, r"(?!\d)(?!,\d)"),
+            ],
+            more: [
+                pair(r"[ \t\u00a0]*[,;/|~][ \t\u00a0]*", r"\d{1,3}\.\d{4,}", &point, r"(?!\d)(?!\.\d)"),
+                pair(r"[ \t\u00a0]*[;/|~][ \t\u00a0]*", r"\d{1,3},\d{4,}", &comma, r"(?!\d)(?!,\d)"),
             ],
             degrees: rx(concat!(r"(?<![\d.,])(?:",
                                 r"%DEG%[ \t\u00a0]?[NSEWKGDB](?![^\W\d_])[ \t\u00a0]*(?:(?:[,;/|]|\r?\n)\s*)?%DEG%[ \t\u00a0]?[NSEWKGDB](?![^\W\d_])",
@@ -105,13 +110,18 @@ fn in_range(rx: &Rx, m: &M, c: &[char]) -> bool {
     a.min(b) <= 90.0 && a.max(b) <= 180.0
 }
 
-/// The places of `c` where `rx` finds two numbers in range
-fn pairs(rx: &Rx, c: &[char], out: &mut Vec<(usize, usize)>) {
+/// The places of `c` where `rx` finds two numbers in range; pairs that `more` finds directly behind one are one place with
+/// it ('41.0123,28.9765,41.0124,28.9766': the first number of the second pair stands behind a comma and starts none)
+fn pairs(rx: &Rx, more: Option<&Rx>, c: &[char], out: &mut Vec<(usize, usize)>) {
     let mut pos = 0;
     while let Some(m) = rx.search_in(c, pos, c.len()) {
         if in_range(rx, &m, c) {
-            out.push((m.start(), m.end()));
-            pos = m.end();
+            let mut end = m.end();
+            while let Some(n) = more.and_then(|x| x.match_at(c, end).filter(|n| in_range(x, n, c))) {
+                end = n.end();
+            }
+            out.push((m.start(), end));
+            pos = end;
         } else {
             // the second number can be the first one of the next pair
             pos = rx.named(&m, "a").map_or(m.end(), |x| x.1);
@@ -142,7 +152,7 @@ fn places(r: &Rules, c: &[char]) -> Vec<(usize, usize)> {
         out.extend(r.map.find_iter(c).iter().map(|m| (m.start(), link_end(c, m.start(), m.end()))));
         for m in r.link.find_iter(c) {
             let mut inside = Vec::new();
-            pairs(&r.in_link, &c[m.start()..m.end()], &mut inside);
+            pairs(&r.in_link, None, &c[m.start()..m.end()], &mut inside);
             if !inside.is_empty() {
                 out.push((m.start(), link_end(c, m.start(), m.end())));
             }
@@ -152,8 +162,8 @@ fn places(r: &Rules, c: &[char]) -> Vec<(usize, usize)> {
         out.extend(r.geo.find_iter(c).iter().map(|m| (m.start(), link_end(c, m.start(), m.end()))));
     }
     if c.iter().filter(|x| uni::is_decimal(**x)).take(10).count() == 10 {
-        for rx in &r.pairs {
-            pairs(rx, c, &mut out);
+        for (rx, more) in r.pairs.iter().zip(&r.more) {
+            pairs(rx, Some(more), c, &mut out);
         }
     }
     if c.iter().any(|x| matches!(x, '\u{b0}' | '\u{ba}')) {
@@ -186,32 +196,78 @@ pub fn spans(c: &[char]) -> Vec<(usize, usize)> {
 /// The places of `c`, each with the rest of the digit run it stands in: the leak check of a tab round reads a number across
 /// blanks and line breaks and clears it as a whole, so a location that takes a part of such a run would leave the other
 /// part readable. `masked`: what the other rules replace; the run ends there, as it does in the text they leave.
+///
+/// One pass (the round runs in the owner's browser tab): `places` and the runs are in the order of the text, a place inside
+/// the one before it as widened is left out, and no place walks back over text that the one before it walked.
 pub fn widened(c: &[char], places: Vec<(usize, usize)>, masked: &[Sub]) -> Vec<(usize, usize)> {
     let runs: Vec<(usize, usize)> = RULES.with(|r| r.digit_run.find_iter(c).iter().map(|m| (m.start(), m.end())).collect());
-    let free = |i: usize| !masked.iter().any(|x| x.st <= i && i < x.en);
-    let mut wide = Vec::with_capacity(places.len());
-    for (mut a, mut b) in places {
-        for &(x, y) in &runs {
-            if x >= b || a >= y {
-                continue;
-            }
-            let (mut s, mut e) = (a, b);
-            while s > x && free(s - 1) {
+    let mut taken = vec![false; c.len()];
+    for x in masked {
+        taken[x.st.min(c.len())..x.en.min(c.len())].fill(true);
+    }
+    let mut wide: Vec<(usize, usize)> = Vec::with_capacity(places.len());
+    let mut first = 0;      // the first run that does not end before the place
+    for (a, b) in places {
+        // where the place before it ends: up to there the text is walked
+        let floor = wide.last().map_or(0, |w| w.1);
+        if b <= floor {
+            continue;
+        }
+        while first < runs.len() && runs[first].1 <= a {
+            first += 1;
+        }
+        let (mut s, mut e, mut touches) = (a, b, false);
+        for &(x, y) in runs[first..].iter().take_while(|r| r.0 < b) {
+            while s > x.max(floor) && !taken[s - 1] {
                 s -= 1;
             }
-            while e < y && free(e) {
+            // the run goes on into the place before it: both are one
+            touches |= s == floor && floor > x && !taken[s - 1];
+            while e < y && !taken[e] {
                 e += 1;
             }
-            // the label takes no blank or sign at an end that the run adds
-            while s < a && !(uni::is_decimal(c[s]) || c[s] == '+') {
-                s += 1;
-            }
-            while e > b && !uni::is_decimal(c[e - 1]) {
-                e -= 1;
-            }
-            (a, b) = (s, e);
         }
-        wide.push((a, b));
+        // the label takes no blank or sign at an end that the run adds
+        while s < a && !(uni::is_decimal(c[s]) || c[s] == '+') {
+            s += 1;
+        }
+        while e > b && !uni::is_decimal(c[e - 1]) {
+            e -= 1;
+        }
+        if touches {
+            if let Some(w) = wide.pop() {
+                (s, e) = (w.0, e.max(w.1));
+            }
+        }
+        wide.push((s, e));
     }
     merged(wide)
+}
+
+/// A mask of another rule that overlaps a place is one with it: (the places, the masks that stay, those inside a place).
+/// The label of the place names the whole, whichever is longer: the leak check of a tab round reads that label as digits
+/// (`tab::LeakRx::beside`), and under the label of the other mask it would not know that digits went. `places` and `masks`
+/// are in the order of the text and the masks do not overlap each other (`plain::subs`); one pass.
+pub fn joined(places: Vec<(usize, usize)>, mut masks: Vec<Sub>) -> (Vec<(usize, usize)>, Vec<Sub>, Vec<Sub>) {
+    let (mut out, mut stay, mut inside): (Vec<(usize, usize)>, Vec<Sub>, Vec<Sub>) = (Vec::new(), Vec::new(), Vec::new());
+    masks.sort_by_key(|x| (x.st, x.en));
+    let mut masks = masks.into_iter().peekable();
+    for (mut a, mut b) in places {
+        // the place before it grew over the start of this one
+        if out.last().map_or(false, |x| a < x.1) {
+            let x = out.pop().unwrap();
+            (a, b) = (x.0, b.max(x.1));
+        }
+        // before the place; something added at its first character belongs to it, as in `plain::unite`
+        while let Some(x) = masks.next_if(|x| if x.st < x.en { x.en <= a } else { x.st < a }) {
+            stay.push(x);
+        }
+        while let Some(x) = masks.next_if(|x| x.st < b) {
+            (a, b) = (a.min(x.st), b.max(x.en));
+            inside.push(x);
+        }
+        out.push((a, b));
+    }
+    stay.extend(masks);
+    (out, stay, inside)
 }

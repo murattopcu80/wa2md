@@ -1279,9 +1279,9 @@ impl Anonymizer {
     }
 
     /// `persons_masked`, then the shared locations of the text (crate::engine::location, issue #56) as one label each. The
-    /// rule reads the text as written and adds its places to what is masked without it (`plain::unite`: places that
-    /// overlap are one). No other rule sees its label, so nothing that they mask can become readable. A label covers the
-    /// masks inside it, which count no more.
+    /// rule reads the text as written and adds its places to what is masked without it. No other rule sees its label, so
+    /// nothing that they mask can become readable. A mask that overlaps a place is one with it under the label of the
+    /// place (`location::joined`), and counts no more.
     fn masked(&mut self, s: &str, m: Option<usize>, title: bool, cred: bool, count: bool) -> String {
         let c = cv(s);
         let places = self.location_places(&c);
@@ -1292,11 +1292,12 @@ impl Anonymizer {
         let review = std::mem::take(&mut self.review);
         let masked = self.persons_masked(s, m, title, cred, count);
         let shapes = self.label_shapes();
-        let mut all = plain::subs(&c, &cv(&masked), &shapes);
+        let all = plain::subs(&c, &cv(&masked), &shapes);
         let places = location::widened(&c, places, &all);
+        let (places, mut all, inside) = location::joined(places, all);
         let label = cv(self.a.p.labels.mask("location"));
         if count {
-            for x in all.iter().filter(|x| places.iter().any(|(a, b)| *a <= x.st && x.en <= *b)) {
+            for x in &inside {
                 self.count_label(&x.to, &shapes, -1);
             }
             self.bump("location", places.len() as i64);
