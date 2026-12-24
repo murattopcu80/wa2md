@@ -124,68 +124,72 @@ fn stays(lang: &str, lines: &[&str]) {
     check(lang, &cases);
 }
 
+const ORDINARY_TR: &[&str] = &[
+    "12.50, 65.40",
+    "1.250,00 TL, 2.300,00 TL",
+    "34.5 x 28.75 cm",
+    "fiyat 12,50 65,40 TL",
+    "12.345 65.432 kg",
+    "kur 34.1234 TL, 36.5678 TL",
+    "pi 3.14159 eder",
+    "190.1234, 200.5678",
+    "1.250.000, 2.300.000",
+    "12.12.2026, 13.12.2026",
+    "2026-12-24 18:05 ile 19:30 arası",
+    "sürüm 10.4.1234, 2.14.1033",
+    "192.168.1.1, 192.168.1.255",
+    "bugün 25°C, yarın 30°C",
+    "5.5 km, 12.7 km yol",
+    "%12.5, %13.5 zam",
+    "3+1 daire 120 m2, 2+1 daire 85 m2",
+    "konum at",
+    "maps.google.com adresine bak",
+    "google.com/maps uygulamasını aç",
+    "https://www.google.com/maps/ açılmıyor",
+    "https://www.example.com/urun/123?renk=mavi&beden=42",
+    "https://www.example.com/maps-poster",
+    "https://www.example.com/harita-seti/12.5x28.75",
+    "https://www.google.com/search?q=harita",
+    "geo: enerji 12, 14",
+];
+
 #[test]
 fn ordinary_lines_stay_turkish() {
-    stays("tr", &[
-        "12.50, 65.40",
-        "1.250,00 TL, 2.300,00 TL",
-        "34.5 x 28.75 cm",
-        "fiyat 12,50 65,40 TL",
-        "12.345 65.432 kg",
-        "kur 34.1234 TL, 36.5678 TL",
-        "pi 3.14159 eder",
-        "190.1234, 200.5678",
-        "1.250.000, 2.300.000",
-        "12.12.2026, 13.12.2026",
-        "2026-12-24 18:05 ile 19:30 arası",
-        "sürüm 10.4.1234, 2.14.1033",
-        "192.168.1.1, 192.168.1.255",
-        "bugün 25°C, yarın 30°C",
-        "5.5 km, 12.7 km yol",
-        "%12.5, %13.5 zam",
-        "3+1 daire 120 m2, 2+1 daire 85 m2",
-        "konum at",
-        "maps.google.com adresine bak",
-        "google.com/maps uygulamasını aç",
-        "https://www.google.com/maps/ açılmıyor",
-        "https://www.example.com/urun/123?renk=mavi&beden=42",
-        "https://www.example.com/maps-poster",
-        "https://www.example.com/harita-seti/12.5x28.75",
-        "https://www.google.com/search?q=harita",
-        "geo: enerji 12, 14",
-    ]);
+    stays("tr", ORDINARY_TR);
 }
+
+const ORDINARY_EN: &[&str] = &[
+    "12.50, 65.40",
+    "$1,250.00, $2,300.00",
+    "34.5 x 28.75 cm",
+    "it is 12.50 or 65.40",
+    "12.345 65.432 kg",
+    "rates 1.2345 USD, 1.5678 USD",
+    "pi is 3.14159",
+    "190.1234, 200.5678",
+    "1,250,000, 2,300,000",
+    "12/12/2026, 13/12/2026",
+    "from 18:05 to 19:30 on 2026-12-24",
+    "version 10.4.1234 is out, build 2.14.1033",
+    "192.168.1.1, 192.168.1.255",
+    "25°C today, 30°C tomorrow",
+    "5.5 km, 12.7 km to go",
+    "12.5%, 13.5% up",
+    "3 bed 120 m2, 2 bed 85 m2",
+    "send your location",
+    "look at maps.google.com",
+    "open google.com/maps",
+    "https://www.google.com/maps/ does not open",
+    "https://www.example.com/product/123?colour=blue&size=42",
+    "https://www.example.com/maps-poster",
+    "https://www.example.com/map-set/12.5x28.75",
+    "https://www.google.com/search?q=map",
+    "geo: energy 12, 14",
+];
 
 #[test]
 fn ordinary_lines_stay_english() {
-    stays("en", &[
-        "12.50, 65.40",
-        "$1,250.00, $2,300.00",
-        "34.5 x 28.75 cm",
-        "it is 12.50 or 65.40",
-        "12.345 65.432 kg",
-        "rates 1.2345 USD, 1.5678 USD",
-        "pi is 3.14159",
-        "190.1234, 200.5678",
-        "1,250,000, 2,300,000",
-        "12/12/2026, 13/12/2026",
-        "from 18:05 to 19:30 on 2026-12-24",
-        "version 10.4.1234 is out, build 2.14.1033",
-        "192.168.1.1, 192.168.1.255",
-        "25°C today, 30°C tomorrow",
-        "5.5 km, 12.7 km to go",
-        "12.5%, 13.5% up",
-        "3 bed 120 m2, 2 bed 85 m2",
-        "send your location",
-        "look at maps.google.com",
-        "open google.com/maps",
-        "https://www.google.com/maps/ does not open",
-        "https://www.example.com/product/123?colour=blue&size=42",
-        "https://www.example.com/maps-poster",
-        "https://www.example.com/map-set/12.5x28.75",
-        "https://www.google.com/search?q=map",
-        "geo: energy 12, 14",
-    ]);
+    stays("en", ORDINARY_EN);
 }
 
 /// The web path: a round of the tab with a location shares nothing of it and is not refused
@@ -208,4 +212,183 @@ fn a_tab_round_masks_locations() {
         let out = round(lang, &[&first, "12.345678, 65.432109", "https://maps.app.goo.gl/AbCdEf123", "12.50, 65.40"]);
         assert_eq!(out, [format!("{word}: {label}"), label.to_string(), label.to_string(), "12.50, 65.40".to_string()]);
     }
+}
+
+/// A word that only a location holds is no suspect of the review file, and no sample of another one shows a location
+#[test]
+fn the_review_file_shows_no_location() {
+    assert!(call(json!({"op": "config", "lang": "tr", "packs": ["tr"], "pinned": null, "missing": []}))["error"].is_null());
+    let text = "deniz kenarı 12.345678, 65.432109";
+    let a = call(json!({"op": "anon_new", "chat": "Deneme Grubu", "msgs": [{"s": "Naime Xandor", "p": [["text", text]]}],
+                        "chat_no": 1, "code": null, "extra": null, "group": true}));
+    assert!(a["error"].is_null(), "{a}");
+    let r = call(json!({"op": "anon_text", "id": a["id"], "s": text, "m": 0, "mx": null, "title": false, "cred": true, "count": true}));
+    assert_eq!(r["r"], "deniz kenarı [konum]", "{r}");
+    let review = call(json!({"op": "anon_state", "id": a["id"]}))["review"].to_string();
+    assert!(review.contains("deniz") && review.contains("[konum]") && !review.contains("345678"), "{review}");
+}
+
+/// What stands next to a location in the invariant test: what other rules mask, whole or in a part
+const NEIGHBOURS: &[&str] = &[
+    "0532 111 22 33", "+90 532 111 22 33", "05321112233", "(0212) 345 67 89", "0532.111.22.33", "07700 900123",
+    "+44 20 7946 0123", "(202) 555-0147", "202-555-0147", "202.555.0147", "+1 202 555 0147", "wa.me/905321112233",
+    "10000000078", "TR33 0006 1005 1978 6457 8413 26", "GB82 WEST 1234 5698 7654 32", "34 ABC 123", "06AB1234",
+    "brin.tamsel@example.com", "65.4321@example.com", "ali.12.3456@example.com", "@brin.tamsel",
+    "https://instagram.com/brin.tamsel", "Brin Tamsel", "Zorlu Bey", "İrtibat: Tavro Kaplo 0532 111 22 33",
+    "şifre: Xy7!kd93qa", "password: Xy7!kd93qa", "0532 111\n22 33", "123 45", "12 34 56 78", "3",
+];
+
+const PLACES: &[&str] = &[
+    "https://maps.google.com/?q=12.345678,65.432109", "12.345678, 65.432109", "12.345678 65.432109",
+    "https://maps.app.goo.gl/AbCdEf123", "geo:12.345678,65.432109", "41.01° N, 28.97° E",
+];
+
+/// No line of a wanted output shows one of these, when the location stands apart from its neighbour
+const PARTS: &[&str] = &["345678", "432109", "AbCdEf123", "28.97"];
+
+/// (the text, whether the location stands apart)
+fn neighbours() -> Vec<(String, bool)> {
+    let mut all = Vec::new();
+    for p in PLACES {
+        for x in NEIGHBOURS {
+            for t in [format!("{p} {x}"), format!("{x} {p}"), format!("({p}) {x}"), format!("{x} ({p})"), format!("{p} ({x})"),
+                      format!("[{p}] {x}"), format!("{x}\n{p}"), format!("{p}\n{x}"), format!("{x}, {p}, {x}")] {
+                all.push((t, true));
+            }
+            all.push((format!("{p}{x}"), false));
+            all.push((format!("{x}{p}"), false));
+        }
+    }
+    // inside the text of a link
+    for x in NEIGHBOURS {
+        let plus = x.replace(|c: char| c == ' ' || c == '\n', "+");
+        for t in [format!("https://maps.google.com/?q={plus}"), format!("https://maps.google.com/?q=12.345678,65.432109&n={x}"),
+                  format!("https://www.google.com/maps/place/{plus}/@12.345678,65.432109"),
+                  format!("https://example.com/u/{plus}?ll=12.345678,65.432109"), format!("https://example.com/{x}/12.345678,65.432109")] {
+            all.push((t, false));
+        }
+    }
+    all.extend(ORDINARY_TR.iter().chain(ORDINARY_EN).map(|x| (x.to_string(), false)));
+    all
+}
+
+/// What stands for something masked: the masks of both packs and of the leak check of a tab round
+const MASKS: &[&str] = &[
+    "[telefon]", "[firma]", "[yol]", "[e-posta]", "[kullanıcı]", "[parola]", "[kod]", "[iban]", "[tckn]", "[plaka]",
+    "[konum]", "[phone]", "[company]", "[path]", "[email]", "[user]", "[password]", "[code]", "[national-id]", "[plate]",
+    "[location]", "[ad]", "[başlık]", "[no]", "[gizlendi]", "[name]", "[title]", "[number]", "[hidden]",
+];
+const NUMBERED: &[&str] = &["Kişi ", "Kişi-", "Person ", "Person-", "Sohbet-", "Chat-"];
+
+/// The pieces of a masked text between its labels
+fn visible(out: &str) -> Vec<String> {
+    let mut parts = vec![String::new()];
+    let mut rest = out;
+    while let Some(c) = rest.chars().next() {
+        if let Some(m) = MASKS.iter().find(|m| rest.starts_with(**m)) {
+            rest = &rest[m.len()..];
+            parts.push(String::new());
+            continue;
+        }
+        if let Some(tail) = NUMBERED.iter().find_map(|w| rest.strip_prefix(w)) {
+            let after = tail.trim_start_matches(|c: char| c.is_ascii_digit() || c == '?');
+            if after.len() < tail.len() {
+                rest = after;
+                parts.push(String::new());
+                continue;
+            }
+        }
+        parts.last_mut().unwrap().push(c);
+        rest = &rest[c.len_utf8()..];
+    }
+    parts
+}
+
+/// Everything that `off` masks is masked in `on` too: each visible piece of `on` stands inside one of `off`, in order
+fn never_less(off: &str, on: &str) -> bool {
+    let old = visible(off);
+    let (mut i, mut at) = (0, 0);
+    for piece in visible(on).iter().filter(|x| !x.is_empty()) {
+        loop {
+            if i == old.len() {
+                return false;
+            }
+            if let Some(k) = old[i][at..].find(piece.as_str()) {
+                at += k + piece.len();
+                break;
+            }
+            (i, at) = (i + 1, 0);
+        }
+    }
+    true
+}
+
+fn compare(what: &str, inputs: &[(String, bool)], off: &[String], on: &[String]) {
+    assert_eq!((off.len(), on.len()), (inputs.len(), inputs.len()), "{what}");
+    let mut wrong = Vec::new();
+    for ((input, apart), (off, on)) in inputs.iter().zip(off.iter().zip(on)) {
+        if !never_less(off, on) {
+            wrong.push(format!("less is masked: {input:?}\n    without {off:?}\n    with    {on:?}"));
+        }
+        if *apart && PARTS.iter().any(|x| on.contains(x)) {
+            wrong.push(format!("a location stays: {input:?}\n    with {on:?}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{what}: {} findings:\n{}", wrong.len(), wrong[..wrong.len().min(40)].join("\n"));
+}
+
+/// The texts as messages of one chat: the phone path, and the tab round of the web path
+fn masked(packs: &[&str], texts: &[(String, bool)]) -> (Vec<String>, Vec<String>) {
+    let lang = packs[0];
+    assert!(call(json!({"op": "config", "lang": lang, "packs": packs, "pinned": null, "missing": []}))["error"].is_null());
+    let mut msgs = vec![json!({"s": "Brin Tamsel", "p": [["text", "selam"]]})];
+    msgs.extend(texts.iter().map(|t| json!({"s": "Naime Xandor", "p": [["text", t.0]]})));
+    let r = call(json!({"op": "mask_chat", "chat": "Deneme Grubu", "msgs": msgs, "chat_no": 1, "code": null, "extra": null,
+                        "group": true, "no_media": true}));
+    assert!(r["error"].is_null(), "{r}");
+    let phone = r["msgs"].as_array().unwrap()[1..].iter().map(|m| m["parts"][0][1].as_str().unwrap().to_string()).collect();
+    let mut web = Vec::new();
+    for batch in texts.chunks(400) {
+        let row = |i: usize, who: &str, text: &str| {
+            json!({"id": format!("3EB0{i:012}"), "system": null, "out": false,
+                   "stamp": format!("[{:02}:{:02}, 20.12.2026] {who}: ", i / 60, i % 60), "meta": format!("{:02}:{:02}", i / 60, i % 60),
+                   "author": who, "text": text, "quote": null, "deleted": false, "forwarded": false, "media": [], "divider": null})
+        };
+        let mut rows = vec![row(0, "Brin Tamsel", "selam")];
+        rows.extend(batch.iter().enumerate().map(|(i, t)| row(i + 1, "Naime Xandor", &t.0)));
+        let r = call(json!({"op": "tab_round", "rows": rows, "chat": "Deneme Grubu", "today": "2026-12-21", "lang": lang,
+                            "packs": packs, "opts": {}, "select": {}}));
+        assert_eq!(r["state"], "new", "{} {}", r["error"], r["leak"]);
+        web.extend(r["chat"]["msgs"].as_array().unwrap()[1..].iter().map(|m| {
+            m["parts"].as_array().unwrap().iter().filter_map(|p| p[1].as_str()).collect::<Vec<_>>().join("\n")
+        }));
+    }
+    (phone, web)
+}
+
+/// The rule adds masks and never takes one away: the same texts with the rule off and on
+fn only_adds(packs: &[&str]) {
+    let inputs = neighbours();
+    wa2md_core::engine::location::off_for_test(true);
+    let (phone_off, web_off) = masked(packs, &inputs);
+    wa2md_core::engine::location::off_for_test(false);
+    let (phone_on, web_on) = masked(packs, &inputs);
+    assert!(phone_off != phone_on && web_off != web_on, "the switch switches");
+    compare(&format!("phone path {packs:?}"), &inputs, &phone_off, &phone_on);
+    compare(&format!("tab round {packs:?}"), &inputs, &web_off, &web_on);
+}
+
+#[test]
+fn the_rule_only_adds_masks_turkish() {
+    only_adds(&["tr"]);
+}
+
+#[test]
+fn the_rule_only_adds_masks_english() {
+    only_adds(&["en"]);
+}
+
+#[test]
+fn the_rule_only_adds_masks_both_packs() {
+    only_adds(&["tr", "en"]);
 }

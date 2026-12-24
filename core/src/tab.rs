@@ -70,6 +70,10 @@ fn parse_iso(s: &str) -> Option<(Dt, i64)> {
 }
 
 // ---------------------------------------------------------------- leak check (the reader's sizinti_girdisi / sizinti_say)
+/// A digit run, as the leak check reads it: across blanks and line breaks. crate::engine::location covers a run it takes a
+/// part of.
+pub(crate) const DIGIT_RUN: &str = r"(?<![\d])(?:\+?\d[\d\s().\-/]{6,}\d)";
+
 struct LeakRx {
     split: Rx,
     email: Rx,
@@ -80,7 +84,7 @@ struct LeakRx {
 impl LeakRx {
     fn new() -> Result<LeakRx, String> {
         Ok(LeakRx { split: Rx::new("[\\s,.'\u{2019}_@-]+")?, email: Rx::new(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")?,
-                    user: Rx::new(r"@[\w.]{3,}")?, digits: Rx::new(r"(?<![\d])(?:\+?\d[\d\s().\-/]{6,}\d)")? })
+                    user: Rx::new(r"@[\w.]{3,}")?, digits: Rx::new(DIGIT_RUN)? })
     }
 
     /// The places (start, end) of the digit runs of a text: every match of `digits` that is not a column of amounts.

@@ -7,10 +7,14 @@
 //!   within -180..180, in either order.
 //! - Two positions in degrees with a hemisphere letter, with any number of decimals or with minutes and seconds.
 //!
+//! The rule only finds places. `Anonymizer::masked` adds them to what the other rules mask in the text as written, so it
+//! can add a mask and never take one away. A place covers the digit run it takes a part of (`widened`).
+//!
 //! Known cost: two other numbers with that many decimals side by side ('3.14159, 2.71828') are taken for a place.
 
 use super::rx::{Rx, M};
-use crate::pystr::cv;
+use crate::plain::Sub;
+use crate::tab::DIGIT_RUN;
 use crate::uni;
 
 /// The characters of a link: up to a blank, an angle bracket or a double quote
@@ -53,6 +57,7 @@ struct Rules {
     /// with a decimal point, with a decimal comma
     pairs: [Rx; 2],
     degrees: Rx,
+    digit_run: Rx,
 }
 
 fn rx(src: &str) -> Rx {
@@ -88,6 +93,7 @@ impl Rules {
             degrees: rx(concat!(r"(?<![\d.,])(?:",
                                 r"%DEG%[ \t\u00a0]?[NSEWKGDB](?![^\W\d_])[ \t\u00a0]*(?:(?:[,;/|]|\r?\n)\s*)?%DEG%[ \t\u00a0]?[NSEWKGDB](?![^\W\d_])",
                                 r"|%BEFORE%%DEG%[ \t\u00a0]*(?:(?:[,;/|]|\r?\n)\s*)?%BEFORE%%DEG%(?!\d))")),
+            digit_run: rx(DIGIT_RUN),
         }
     }
 }
@@ -156,37 +162,56 @@ fn places(r: &Rules, c: &[char]) -> Vec<(usize, usize)> {
     out
 }
 
+/// The places in the order of the text; those that overlap are one (a link and the coordinates that go on behind its end)
+pub fn merged(mut all: Vec<(usize, usize)>) -> Vec<(usize, usize)> {
+    all.sort();
+    let mut one: Vec<(usize, usize)> = Vec::new();
+    for (a, b) in all {
+        match one.last_mut() {
+            Some(x) if a < x.1 => x.1 = x.1.max(b),
+            _ => one.push((a, b)),
+        }
+    }
+    one
+}
+
 /// The shared locations of `c`, in the order of the text
 pub fn spans(c: &[char]) -> Vec<(usize, usize)> {
     if OFF.with(|x| x.get()) {
         return Vec::new();
     }
-    let mut found = RULES.with(|r| places(r, c));
-    // places that overlap are one: a link and the coordinates that go on behind its end
-    found.sort();
-    let mut joined: Vec<(usize, usize)> = Vec::new();
-    for (a, b) in found {
-        match joined.last_mut() {
-            Some(x) if a < x.1 => x.1 = x.1.max(b),
-            _ => joined.push((a, b)),
-        }
-    }
-    joined
+    merged(RULES.with(|r| places(r, c)))
 }
 
-/// `s` with `label` in the place of every shared location, and their number; None when there is none
-pub fn mask(s: &str, label: &str) -> Option<(String, usize)> {
-    let c = cv(s);
-    let joined = spans(&c);
-    if joined.is_empty() {
-        return None;
+/// The places of `c`, each with the rest of the digit run it stands in: the leak check of a tab round reads a number across
+/// blanks and line breaks and clears it as a whole, so a location that takes a part of such a run would leave the other
+/// part readable. `masked`: what the other rules replace; the run ends there, as it does in the text they leave.
+pub fn widened(c: &[char], places: Vec<(usize, usize)>, masked: &[Sub]) -> Vec<(usize, usize)> {
+    let runs: Vec<(usize, usize)> = RULES.with(|r| r.digit_run.find_iter(c).iter().map(|m| (m.start(), m.end())).collect());
+    let free = |i: usize| !masked.iter().any(|x| x.st <= i && i < x.en);
+    let mut wide = Vec::with_capacity(places.len());
+    for (mut a, mut b) in places {
+        for &(x, y) in &runs {
+            if x >= b || a >= y {
+                continue;
+            }
+            let (mut s, mut e) = (a, b);
+            while s > x && free(s - 1) {
+                s -= 1;
+            }
+            while e < y && free(e) {
+                e += 1;
+            }
+            // the label takes no blank or sign at an end that the run adds
+            while s < a && !(uni::is_decimal(c[s]) || c[s] == '+') {
+                s += 1;
+            }
+            while e > b && !uni::is_decimal(c[e - 1]) {
+                e -= 1;
+            }
+            (a, b) = (s, e);
+        }
+        wide.push((a, b));
     }
-    let (mut out, mut pos) = (String::with_capacity(s.len()), 0);
-    for (a, b) in &joined {
-        out.extend(&c[pos..*a]);
-        out.push_str(label);
-        pos = *b;
-    }
-    out.extend(&c[pos..]);
-    Some((out, joined.len()))
+    merged(wide)
 }

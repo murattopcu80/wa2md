@@ -341,10 +341,14 @@ senders who differ only in an accent, one whose own name holds a hidden characte
 readers (`plain_forms_off_for_test`); tests/hidden.rs covers them and compares both.
 
 ### Shared locations (issue #56; `engine/location.rs`)
-Map links and pairs of coordinates become the `location` mask. `text_as` calls it once, after the decisions of the first scan
-are applied and before the link, handle and name rules, so that none of them masks a part of a link. The frozen corpus has
-one line with coordinates; it replays with `location::off_for_test`, and `tests/parity.rs` replays it with the rule on as
-well and allows the location label only. tests/location.rs holds the rule and the ordinary lines that stay.
+Map links and pairs of coordinates become the `location` mask. The rule only finds places: `Anonymizer::masked` reads them
+off the text as written (and its plain forms) and unites them with what the other rules mask without it (`plain::unite`).
+No other rule sees the label, so the rule can add a mask and never take one away; a label written into the text before the
+other rules would cut a phone, an e-mail address or a link in two and leave the rest readable. A place covers the whole
+digit run it takes a part of (`widened`, the run of the tab round's leak check), because that check clears a run as one
+number. The frozen corpus has one line with coordinates; it replays with `location::off_for_test`, and `tests/parity.rs`
+replays it with the rule on as well and allows the location label only. tests/location.rs holds the rule, the ordinary
+lines that stay and the comparison of rule off and on.
 
 ### Tracking parameters of links (issue #10, after the port; `engine/tracking.rs`)
 `Anonymizer::text` takes them out of its result as the last step, after the masks of the readers are united and the

@@ -944,10 +944,6 @@ impl Anonymizer {
             };
             hit = true;
             let line = cv(&ls[i]);
-            // a decision inside a shared location goes: its label would cut the link that `location::mask` takes as a
-            // whole (issue #56)
-            let places = location::spans(&line);
-            let dec: Vec<Dec> = dec.into_iter().filter(|d| !places.iter().any(|(a, b)| *a <= d.st && d.en <= *b)).collect();
             let mut spans: Vec<(usize, usize)> = Vec::new();
             for mm in rx.find_iter(&line) {
                 for (g1, gn) in [("name", "nm"), ("nsfx", "nn")] {
@@ -1282,10 +1278,72 @@ impl Anonymizer {
         out
     }
 
+    /// `persons_masked`, then the shared locations of the text (crate::engine::location, issue #56) as one label each. The
+    /// rule reads the text as written and adds its places to what is masked without it (`plain::unite`: places that
+    /// overlap are one). No other rule sees its label, so nothing that they mask can become readable. A label covers the
+    /// masks inside it, which count no more.
+    fn masked(&mut self, s: &str, m: Option<usize>, title: bool, cred: bool, count: bool) -> String {
+        let c = cv(s);
+        let places = self.location_places(&c);
+        if places.is_empty() {
+            return self.persons_masked(s, m, title, cred, count);
+        }
+        // the review words of this text alone: `review_again` puts them back to the others
+        let review = std::mem::take(&mut self.review);
+        let masked = self.persons_masked(s, m, title, cred, count);
+        let shapes = self.label_shapes();
+        let mut all = plain::subs(&c, &cv(&masked), &shapes);
+        let places = location::widened(&c, places, &all);
+        let label = cv(self.a.p.labels.mask("location"));
+        if count {
+            for x in all.iter().filter(|x| places.iter().any(|(a, b)| *a <= x.st && x.en <= *b)) {
+                self.count_label(&x.to, &shapes, -1);
+            }
+            self.bump("location", places.len() as i64);
+        }
+        all.extend(places.into_iter().map(|(a, b)| Sub { st: a, en: b, to: label.clone() }));
+        let out = st(&plain::unite(&c, all));
+        self.review_again(review, &out);
+        out
+    }
+
+    /// The shared locations of a text, also those that only its plain forms show (crate::plain, issue #37)
+    fn location_places(&self, c: &[char]) -> Vec<(usize, usize)> {
+        let mut all = location::spans(c);
+        if self.seed.is_some() && !PLAIN_OFF.with(|x| x.get()) && !c.iter().all(|x| x.is_ascii()) {
+            for f in plain::FORMS {
+                if let Some(p) = plain::reading(c, f) {
+                    all.extend(location::spans(&p.c).into_iter().map(|(a, b)| plain::origin(c, &p, a, b)));
+                }
+            }
+        }
+        location::merged(all)
+    }
+
+    /// The review words of a text that has locations: one that only a location held is no suspect, and no sample shows
+    /// what a location label covers. `before`: the review words without this text, `out`: the text with its labels.
+    fn review_again(&mut self, before: IndexMap<String, (String, i64, String, Vec<String>)>, out: &str) {
+        let now = std::mem::replace(&mut self.review, before);
+        let c = cv(out);
+        for (k, (disp, n, why, _)) in now {
+            let found = Rx::new(&format!(r"(?<!\w){}(?!\w)", re_escape(&disp))).map(|rx| rx.find_iter(&c)).unwrap_or_default();
+            let at = match found.first() {
+                Some(x) => x.start(),
+                None => continue,
+            };
+            let end = (at + clen(&disp) + 40).min(c.len());
+            let r = self.review.entry(k).or_insert_with(|| (disp, 0, why, Vec::new()));
+            r.1 += n.min(found.len() as i64);
+            if r.3.len() < 3 {
+                r.3.push(strip(&st(&c[at.saturating_sub(40)..end])).to_string());
+            }
+        }
+    }
+
     /// The masks of `Anonymizer.text`. In a chat with characters that hide what a person reads (crate::plain, issue #37) the readers mask
     /// the text too, and every place that the engine or one of them masks is masked; the rest of the text keeps its
     /// characters. The engine itself never sees the plain forms, so nothing it masks depends on them.
-    fn masked(&mut self, s: &str, m: Option<usize>, title: bool, cred: bool, count: bool) -> String {
+    fn persons_masked(&mut self, s: &str, m: Option<usize>, title: bool, cred: bool, count: bool) -> String {
         let res = self.text_as(s, m, title, cred, count);
         if self.seed.is_none() || PLAIN_OFF.with(|x| x.get()) {
             return res;
@@ -1552,13 +1610,6 @@ impl Anonymizer {
         if self.pre_keys.contains(&self.actx.0) {
             let key = self.actx.0.clone();
             joined = self.pre_apply(&joined, &key, &rx);
-        }
-        // map links and coordinates (crate::engine::location, issue #56), before the rules that would mask a part of one
-        if let Some((out, n)) = location::mask(&joined, l.mask("location")) {
-            joined = out;
-            if self.counting {
-                self.bump("location", n as i64);
-            }
         }
         if a.web_q.has_s(&joined) {
             let c = cv(&joined);
