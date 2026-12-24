@@ -507,6 +507,30 @@ fn what_the_leak_check_would_count_is_masked() {
     assert!(r.get("cleared").is_none() && r.get("hidden").is_none());
 }
 
+/// Issue #57: cards, IBANs and the numbers a keyword names have their own label before the leak check runs, which knows
+/// digit runs only: it left the bank code of an IBAN, and numbers of six digits (`12-34-56`) altogether.
+#[test]
+fn cards_ibans_and_named_numbers_are_masked_in_the_tab() {
+    let cases = [
+        ("Kart no: 4111 1111 1111 1111", "Kart no: [kart]"),
+        ("4111 1111 1111 1112 ile öde", "[kart] ile öde"),
+        ("IBAN: de89370400440532013000", "IBAN: [iban]"),
+        ("IBAN: NL91-ABNA-0417-1643-00", "IBAN: [iban]"),
+        ("IBAN: DE90370400440532013000", "IBAN: [iban]"),
+        ("TC kimlik no: 100 000 000 78", "TC kimlik no: [tckn]"),
+        ("Vergi no: 1234567890", "Vergi no: [no]"),
+        ("SSN: 536-22-8145", "SSN: [tckn]"),
+        ("National Insurance number: AB 12 34 56 C", "National Insurance number: [tckn]"),
+        ("Sort code: 12-34-56", "Sort code: [no]"),
+        ("Hesap no: 41270863", "Hesap no: [no]"),
+    ];
+    for (text, want) in cases {
+        let r = call(group_round("Lale Craft", &[text]));
+        assert_eq!((r["state"].as_str(), text_of(&r, 0), r["leak"].as_u64()), (Some("new"), want, Some(0)), "{text}: {r}");
+        assert!(r.get("cleared").is_none() && r.get("hidden").is_none(), "masked by the rules, not by the check: {text}: {r}");
+    }
+}
+
 /// What cannot be masked in place (a title word that is also in the label put there) hides that one message, not the chat;
 /// a hit in the senders still refuses the round.
 #[test]
