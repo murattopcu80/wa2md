@@ -319,7 +319,7 @@ fn words_that_only_look_like_de_mi_stay() {
     stay(&["sitemi", "atamı", "matemi", "ATAMI"]);
 }
 
-/// Issue #45: the question word `ne` with whatever is written onto it
+/// Issue #45: the listed forms of the question word `ne`
 #[test]
 fn the_word_ne_with_its_endings_stays() {
     stay(&["neydin", "neydiler", "neymişler", "neysek", "neymis", "NEYDİN"]);
