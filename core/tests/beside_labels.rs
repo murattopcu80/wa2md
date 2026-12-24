@@ -1,7 +1,8 @@
 //! Issue #62: in the web round the rest of a raw digit run stays masked when a rule wrote a label over a part of it.
 //! The leak check reads every label that stands where digits stood as digits (`tab::digit_labels`, `LeakRx::beside`), so
 //! what is left of the run beside the label is a find, as the whole run was one before the rule took its part.
-//! The generated comparison of the same class is `phone_rest_6` in tests/only_adds.rs. Invented numbers only.
+//! The generated comparison of the same class is the shared one of #61 (`phone_rest_6` in tests/only_adds.rs, with that
+//! harness). Invented numbers only.
 
 mod common;
 
@@ -192,14 +193,18 @@ fn the_number_of_a_label_the_engine_wrote_stays_beside_a_phone() {
 /// labels from 1 without a gap), so it is cleared beside a phone as it is beside a location (#56, review round 1)
 #[test]
 fn a_typed_number_behind_the_label_word_is_cleared_beside_a_phone() {
-    let mut cases: Vec<(Option<&str>, String)> = Vec::new();
-    for word in ["Kişi ", "Person ", "Kişi-", "Person-"] {
-        // (`3` and `1` are numbers the engine gives in this chat of five; typed, they are numbers of the chat)
-        for n in ["5550147", "555014", "99", "07", "0", "3", "1"] {
-            cases.push((None, format!("{word}{n} 0532 111 22 33")));
-            cases.push((None, format!("{word}{n}\n07700 900123")));
+    // the label word of the pack (with the other pack's word the engine takes `Person` for a name beside a phone and
+    // gives it a label of its own)
+    let mut bad = Vec::new();
+    for (lang, words) in [("tr", ["Kişi ", "Kişi-"]), ("en", ["Person ", "Person-"])] {
+        for word in words {
+            // (`3` and `1` are numbers the engine gives in this chat of five; typed, they are numbers of the chat)
+            for n in ["5550147", "555014", "99", "07", "0", "3", "1"] {
+                bad.extend(nothing_readable(lang, None, &format!("{word}{n} 0532 111 22 33")).err());
+                bad.extend(nothing_readable(lang, None, &format!("{word}{n}\n07700 900123")).err());
+            }
         }
     }
-    all_masked(&cases);
+    assert!(bad.is_empty(), "a typed number behind the label word is readable beside a phone:\n{}", bad.join("\n"));
 }
 
