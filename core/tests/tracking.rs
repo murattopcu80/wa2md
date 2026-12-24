@@ -305,20 +305,31 @@ fn a_removal_brings_no_numbers_together() {
     check(&both);
 }
 
+/// The numbers of a text: the digits of each stretch of digits, blanks and `().-/`
+fn numbers(s: &str) -> Vec<String> {
+    s.split(|c: char| !(c.is_ascii_digit() || c.is_whitespace() || "().-/\u{200b}\u{2013}".contains(c)))
+        .map(|x| x.chars().filter(char::is_ascii_digit).collect::<String>()).filter(|x| !x.is_empty()).collect()
+}
+
 /// Texts of links, parameters, secrets and separators in random order (env TRACKING_SEED=<n> for another walk): the output
 /// is the one of the masking alone with characters taken out, nothing it masks is readable, and its masks outside the
-/// parameters are all there.
+/// parameters are all there. No ordinary parameter or path is deleted, no number is made of two, a second run removes
+/// nothing more, and a tab round over the same messages masks no number that it would not mask without the removal.
 #[test]
 fn random_texts_are_masked_as_before_outside_the_parameters() {
     let hex = "0a".repeat(16);
     let (long, param) = (format!("?a={TOKEN}"), format!("?gclid={TOKEN}"));
     let links = ["https://example.com/s", "https://example.org/Xandor", "www.example.com/5", "https://youtu.be/x",
-                 "https://a.example.com/?u=https://example.org/", "example.com/7"];
+                 "https://a.example.com/?u=https://example.org/", "example.com/7", "https://example.com/ilan/123456"];
     let params = ["?igsh=abc", "&fbclid=x1", "?a=12&igsh=abc", "&igsh=", param.as_str(), "&si=34", "?igsh=905320000000", "?igsh=Xandor",
                   "&igsh=parola", "?gclid=kod", "?mc_eid=naime@ornek.com", "?fbclid=x'y", "&igsh=Bearer"];
-    let others = ["&b=2", long.as_str(), "?token=abc"];
+    let others = ["&b=2", long.as_str(), "?token=abc", "&page=7"];
     let secrets = ["0532 000 00 00", "TR33 0006 1005 1978 6457 8413 26", "34 ABC 123", TOKEN, "naime@ornek.com", "Xandor",
-                   "Naime Xandor", "\u{15f}ifre: Zorlu61ab", "Bearer aaaabbbbcccc1234", "kod 482913", hex.as_str(), "@Tavro", "482913"];
+                   "Naime Xandor", "\u{15f}ifre: Zorlu61ab", "Bearer aaaabbbbcccc1234", "kod 482913", hex.as_str(), "@Tavro", "482913",
+                   "10.30", "2026 10 30"];
+    // what no tracking parameter is: it stays wherever the masking alone leaves it
+    let ordinary = ["https://example.com/s", "https://example.org/", "www.example.com/5", "https://youtu.be/x", "example.com/7",
+                    "/ilan/123456", "?u=https://example.org/", "b=2", "a=", "token=", "page=7"];
     let seps = [" ", " ", ",", ":", "/", ".", "'", "&", "#", "?", "\u{1f447}", "\u{2013}", "\n", "(", ")", "\u{200b}", "=", "-", "", ""];
     let raw = ["0532 000 00 00", "0006 1005", "34 ABC 123", TOKEN, "naime@ornek.com", "Xandor", "Naime", "Zorlu61ab", "aaaabbbb",
                "482913", hex.as_str(), "Tavro"];
@@ -332,7 +343,7 @@ fn random_texts_are_masked_as_before_outside_the_parameters() {
         seed ^= seed << 17;
         ((seed.wrapping_mul(0x2545_F491_4F6C_DD1D) >> 33) % n as u64) as usize
     };
-    let (mut wrong, mut shorter, mut all) = (Vec::new(), 0, 0);
+    let (mut wrong, mut shorter, mut all, mut rounds) = (Vec::new(), 0, 0, 0);
     for _ in 0..500 {
         // a text, and how many secrets stand glued to a value, so that they are a part of it
         let made: Vec<(String, usize)> = (0..12).map(|_| {
@@ -352,6 +363,26 @@ fn random_texts_are_masked_as_before_outside_the_parameters() {
         }).collect();
         let texts: Vec<String> = made.iter().map(|x| x.0.clone()).collect();
         let (now, old) = (chat(&texts).0, before(&texts).0);
+        // the removal run again over its own output
+        for (a, b) in chat(&now).0.iter().zip(&before(&now).0) {
+            if a != b {
+                wrong.push(format!("a second run removes more\n    masked  {b:?}\n    removed {a:?}"));
+            }
+        }
+        // the tab round, which masks long numbers after the masking: none more than without the removal
+        let tab = round(&texts);
+        wa2md_core::engine::tracking::off_for_test(true);
+        let tab_off = round(&texts);
+        wa2md_core::engine::tracking::off_for_test(false);
+        if tab["state"] == "new" && tab_off["state"] == "new" {
+            rounds += 1;
+            for ((t, a), b) in texts.iter().zip(round_texts(&tab)).zip(round_texts(&tab_off)) {
+                let cleared = |s: &str| s.matches("[no]").count() + s.matches("[gizlendi]").count();
+                if cleared(&a) > cleared(&b) {
+                    wrong.push(format!("the tab round masks a number more: {t:?}\n    masked  {b:?}\n    removed {a:?}"));
+                }
+            }
+        }
         for (((t, glued), a), b) in made.iter().zip(&now).zip(&old) {
             all += 1;
             shorter += (a.len() < b.len()) as usize;
@@ -362,13 +393,18 @@ fn random_texts_are_masked_as_before_outside_the_parameters() {
                 "readable"
             } else if labels.iter().any(|(l, from)| count(a, l) + glued + from.iter().map(|p| count(t, p)).sum::<usize>() < count(b, l)) {
                 "a mask outside a parameter is missing"
+            } else if ordinary.iter().any(|x| count(a, x) < count(b, x)) {
+                "an ordinary part is gone"
+            } else if numbers(a).iter().any(|x| numbers(b).iter().all(|y| !y.contains(x.as_str()))) {
+                "two numbers are brought together"
             } else {
                 continue;
             };
             wrong.push(format!("{why}: {t:?}\n    masked  {b:?}\n    removed {a:?}"));
         }
     }
-    println!("random texts: {all}, with a removal {shorter}, wrong {}", wrong.len());
+    println!("random texts: {all}, with a removal {shorter}, tab rounds {rounds} of 500, wrong {}", wrong.len());
     assert!(wrong.is_empty(), "{} of {all}:\n{}", wrong.len(), wrong[..wrong.len().min(12)].join("\n"));
     assert!(shorter * 2 > all, "{shorter} of {all}");
+    assert!(rounds * 2 > 500, "{rounds} tab rounds");
 }
