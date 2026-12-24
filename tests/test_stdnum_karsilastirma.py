@@ -77,7 +77,8 @@ class Core(unittest.TestCase):
         rx = re.compile("|".join(ONLINE))
         read = 0
         for folder, dirs, files in os.walk(ROOT):
-            dirs[:] = [d for d in dirs if d not in (".git", ".venv", "venv", "target", "build", "dist")]
+            dirs[:] = [d for d in dirs if d not in (".git", "target", "build", "dist")    # nor a venv: it may hold stdnum
+                       and not os.path.isfile(os.path.join(folder, d, "pyvenv.cfg"))]
             for name in files:
                 if name.endswith((".py", ".rs", ".js")):
                     with open(os.path.join(folder, name), encoding="utf-8", errors="replace") as fh:
