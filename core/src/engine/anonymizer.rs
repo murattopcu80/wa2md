@@ -1321,9 +1321,11 @@ impl Anonymizer {
         }
         let shapes = self.label_shapes();
         let own = plain::subs(&c, &cv(&res), &shapes);
-        let mut all = plain::neighbours(&c, own);
-        let own = all.len();
         let named = !firms.is_empty();
+        // next to a company name the engine's places stay apart: joined, a longer company name would take the label of
+        // a person beside it
+        let mut all = if named { own } else { plain::neighbours(&c, own) };
+        let own = all.len();
         for x in firms {
             if count && !all.iter().any(|o| o.st < x.en && x.st < o.en) {
                 self.bump("company", 1);

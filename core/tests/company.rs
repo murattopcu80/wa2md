@@ -51,6 +51,8 @@ fn whole_name_gets_the_company_label() {
         ("@Mertoğlu Lojistik bakar mı", "[firma] bakar mı"),
         ("MertoğluLojistik yazdı", "[firma] yazdı"),
         ("mertoglu.lojistik yazdı", "[firma] yazdı"),
+        // a person next to the name keeps their own label
+        ("Ahmet, Mertoğlu Lojistik geldi", "Kişi 2, [firma] geldi"),
     ]);
 }
 
