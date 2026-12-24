@@ -432,7 +432,8 @@ only where `_` or a digit is glued to it and no letter stands directly before or
 `Taş`, `Çan`, `Şan`): `bunu sen yap` is what it is on main, and so is `gul geldi` beside `Gül` (a miss, as before). A
 bare name that only the title gave has the label of a title word, as the word in its own spelling has.
 
-The reading never refuses a round (review of round 1). Two bounds keep it where the clearing step can act:
+A round that goes out without the reading goes out with it (reviews of rounds 1 and 2): what the reading counts is
+something the clearing step can take away, and what that step writes for it is no find. Three bounds:
 - it reads the texts of the messages only (`spelled_count`: the strings `clear_texts` replaces), not the sender labels,
   the people, the code or the media keys. `leak_count` itself is what it is on main. So `media-1` beside a participant
   `Média` or `Chat-1` beside a title word `Chát` is no hit.
@@ -440,9 +441,20 @@ The reading never refuses a round (review of round 1). Two bounds keep it where 
   by the round when the labels are known): the engine and the clearing step write those words into the texts
   (`Person 2` beside a participant `Pérson`, `[phone]` beside `Phöne`, `[hidden]` beside `Hídden`). Typed by somebody,
   such a word stays readable as on main (`person_1` in an English output).
+- the label of a find of the reading is `[-]` (`NEUTRAL`, the label without a word) when the label of the pack holds a
+  name of the round as the check counts one (`ClearLabels::held`: a token, or the bare letters of one, which a text
+  read in `Form::Bare` is searched for). With the English labels `ask nguyen about it` beside the participants
+  `Nam Nguyễn` and `Jan van den Berg` is `ask [-] about it`: with `[name]` the check as it was counted `nam`, left
+  the message out as `[hidden]`, counted `den` there and refused the round. Only a find of the reading: a find the
+  check made before keeps its label, also in a word the reading finds too (`clear_texts`: of two finds of one
+  length the label of the older reading holds), so what main does with its own label (`Nguyễn_a` in that chat:
+  refused) is unchanged.
 tests/spelled_names.rs compares the round with the reading against the check as it was for a participant and a title
 word that is a word of the labels of either pack or `media` (as written, in ASCII letters, with a mark): a round that
-goes out without the reading goes out with it. What main does with a name that is literally a label word (`Kişi`,
+goes out without the reading goes out with it; and for pairs of name parts that are pieces of the cleared labels and
+of the label of a left-out message of either pack (`Nam` and `Den`, `Baş` and `Len`; two participants, one participant,
+two title words): the round goes out and no message is left out only with the reading. What main does with a name
+that is literally a label word (`Kişi`,
 `Person`: refused, the label of every sender is a hit) is unchanged.
 
 Nothing is taken from the readings that were there: `tokens` and `Form::Bare` are unchanged, so a round without a bare
@@ -452,7 +464,7 @@ on main. Miss: a short bare name on its own or inside a longer run of letters (`
 mark. NOT changed: the file path (`mask_chat` has no such check): there `demiroglu_a` and `demiroğlu_a` stay readable
 as before, by the word boundary of the engine's name pattern (issue #66). `tab::spelled_names_off_for_test` is the
 check as it was: tests/spelled_names.rs compares both and holds the rows of the issue and the words that stay; the
-shared comparison of issue #61 has the line `spelled_names_63` for it. None of the recorded rounds has such a word
+shared only-adds test of #61 (not yet on main) has a line for it. None of the recorded rounds has such a word
 (tab parity is unchanged; `tools/reader_ref.py` does not know the reading, a new record with one would differ).
 
 ### A column of amounts is no number (issue #54; deliberate difference from the reader)
