@@ -634,6 +634,11 @@ impl Anonymizer {
         a.compile_cached(&alts.join("|"))
     }
 
+    /// How many person labels this chat has: they are numbered 1 to this, without a gap (`new_label`)
+    pub fn label_count(&self) -> usize {
+        self.label_counts.len()
+    }
+
     fn new_label(&mut self, origin: &str) -> String {
         let lab = self.a.p.labels.person(self.label_counts.len() + 1);
         self.origin.insert(lab.clone(), origin.to_string());
