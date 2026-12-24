@@ -63,6 +63,20 @@ def native(lines):
     return p.stdout.decode("utf-8").splitlines(), times
 
 
+# Records in which the name rules made after the recording (issues #49, #9) mask more. The native replay (tab_parity.rs) runs
+# without these rules; the module has no such switch.
+NEWER = {"chat-19/all-new", "chat-42/all-new", "bench-200/all-new"}
+
+
+def more_names(k, was, now):
+    """Do the counts differ in more masked names and fewer words to review only?"""
+    if k == "review_count":
+        return now < was
+    names = ("dictionary", "honorific")
+    return (k == "stats" and all(now.get(c, 0) >= was.get(c, 0) for c in names)
+            and {c: n for c, n in now.items() if c not in names} == {c: n for c, n in was.items() if c not in names})
+
+
 def main():
     with gzip.open(os.path.join(CORE, "tests", "data", "tab.jsonl.gz"), "rt", encoding="utf-8") as f:
         recs = [json.loads(l) for l in f]
@@ -90,7 +104,7 @@ def main():
             continue
         if exp["state"] == "mismatch" and got.get("state") == "new" and got["n_new"] == got["n_real"] == exp["n_new"]:
             continue                            # complete since issue #36 (start day; tab_parity.rs)
-        d = [k for k, v in exp.items() if got.get(k) != v]
+        d = [k for k, v in exp.items() if got.get(k) != v and not (r["name"] in NEWER and more_names(k, v, got.get(k)))]
         if exp["state"] != "new" and ("chat" in got or "md" in got):
             d.append("chat present")
         if d:
