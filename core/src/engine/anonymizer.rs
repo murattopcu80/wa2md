@@ -1127,6 +1127,23 @@ impl Anonymizer {
         out
     }
 
+    /// The phone shapes of `Active::rest` in a text that all other patterns have masked
+    fn rest_sub(&mut self, s: String) -> String {
+        let a = self.a.clone();
+        let c = cv(&s);
+        let Some(rest) = a.rest().filter(|_| a.k.phone_q.has(&c)) else { return s };
+        let tel = cv(&a.tel);
+        let mut n = 0;
+        let out = rest.sub(&c, |_| {
+            n += 1;
+            tel.clone()
+        });
+        if self.counting && n > 0 {
+            self.bump("phone", n);
+        }
+        st(&out)
+    }
+
     /// `_web`
     fn web(&mut self, m: &M, s: &[char]) -> Vec<char> {
         let a = self.a.clone();
@@ -1706,6 +1723,7 @@ impl Anonymizer {
             }
         }
         let masked = st(&self.rx_sub(&rx, &cv(&joined)));
+        let masked = self.rest_sub(masked);
         let res = self.ctx(&masked, Some(&joined));
         let res = self.url_paths(res);
         self.counting = false;
