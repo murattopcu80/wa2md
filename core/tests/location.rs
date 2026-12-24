@@ -201,6 +201,10 @@ fn a_number_on_the_line_beside_a_location_is_cleared_in_a_tab_round() {
         assert_eq!(out, [label, number]);
         let out = round_parts(lang, "123 45\n12.345678, 65.432109");
         assert_eq!(out, [number, label]);
+        // the number of a person label is no number of the chat
+        let me = if lang == "tr" { "Kişi 1" } else { "Person 1" };
+        let out = round_parts(lang, "Naime Xandor\nhttps://maps.google.com/?q=12.345678,65.432109");
+        assert_eq!(out, [me, label]);
     }
 }
 

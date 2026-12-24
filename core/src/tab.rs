@@ -486,7 +486,12 @@ fn clear_beside_locations(labels: &Value, chat: &mut Value) -> Result<(), String
     if place.is_empty() {
         return Ok(());
     }
-    let number = cv(labels.get("cleared_number").and_then(|x| x.as_str()).unwrap_or("[-]"));
+    let get = |k: &str| labels.get(k).and_then(|x| x.as_str());
+    let number = cv(get("cleared_number").unwrap_or("[-]"));
+    // what stands before the number of a person or chat label: that number is no data, a run ends there
+    let word = get("person_word").unwrap_or("");
+    let own = [cv(&format!("{word}{}", get("person_sep").unwrap_or(""))), cv(&format!("{word}-")),
+               cv(get("chat").and_then(|x| x.split("{n}").next()).unwrap_or(""))];
     let rx = LeakRx::new()?;
     for m in chat["msgs"].as_array_mut().into_iter().flatten() {
         let mut c = cv(m["s"].as_str().and(m["dt"].as_str()).and_then(|d| d.split_once('T')).map_or("\u{0}", |x| x.1));
@@ -510,6 +515,17 @@ fn clear_beside_locations(labels: &Value, chat: &mut Value) -> Result<(), String
         }
         if !label.contains(&true) {
             continue;
+        }
+        for before in own.iter().filter(|x| !x.is_empty()) {
+            for i in 0..c.len() {
+                if c[i..].starts_with(before) {
+                    let mut j = i + before.len();
+                    while j < c.len() && uni::is_decimal(c[j]) {
+                        read[j] = 'x';
+                        j += 1;
+                    }
+                }
+            }
         }
         let runs: Vec<(usize, usize)> = rx.finds(&read).into_iter().filter(|&(a, b)| label[a..b].contains(&true)).collect();
         for ((start, end), p) in lines.into_iter().zip(m["parts"].as_array_mut().into_iter().flatten()) {
