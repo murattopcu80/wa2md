@@ -216,9 +216,10 @@ const COPULA: &[Move] = &[("YDI", "YDI", At::Past), ("YmIŞ", "YmIş", At::Told)
 const QUESTION: &[Move] = &[("mI", "mI", At::Question)];
 /// written onto a case: `'deler` (they are at …), and after a dative, accusative, ablative or instrumental `de` (too): `'yede`.
 /// After the genitive that particle would read as the locative of a possessive (`'ında`). `de mi` (`'yedemi`, `'adamı`: to …
-/// too?) ends the chain: `'adamım` and `'adamlar` are words.
+/// too?) ends the chain: `'adamım` and `'adamlar` are words. Its `d` is literal: the particle is never `te` or `ta`, so
+/// `'sitemi` is a word.
 const PLURAL_COPULA: &[Move] = &[("lAr", "lAr", At::End)];
-const TOO: &[Move] = &[("DA", "DA", At::End), ("DAmI", "DAmI", At::End)];
+const TOO: &[Move] = &[("DA", "DA", At::End), ("dAmI", "DAmI", At::End)];
 const AFTER_PAST: &[Move] = &[("m", "m", At::End), ("n", "n", At::End), ("k", "k", At::End), ("nIz", "nIz", At::End),
                               ("lAr", "lAr", At::End), ("YsA", "YsA", At::Past)];
 const AFTER_TOLD: &[Move] = &[("YIm", "YIm", At::End), ("sIn", "sIn", At::End), ("YIz", "YIz", At::End),
