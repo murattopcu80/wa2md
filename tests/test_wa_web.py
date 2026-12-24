@@ -116,6 +116,56 @@ class Dividers(unittest.TestCase):
         self.assertEqual(m["dt"], dt.datetime(2026, 11, 14, 14, 5))
 
 
+class LastRowsWithoutStamp(unittest.TestCase):
+    """Issue #55: the last rows of a chat have no dated row below them. TODAY is 16 Nov 2026."""
+    VIDEO = [{"kind": "video", "key": None, "label": ""}]
+
+    def days(self, *rows):
+        return [m["dt"] for m in wa_web.messages_from_rows(list(rows), "G", TODAY, no_media=True)]
+
+    def test_the_clock_went_back_so_the_day_changed(self):
+        got = self.days(synth(1, stamp="[17:31, 15.11.2026] Naime: ", text="a"), synth(2, meta="09:23", media=self.VIDEO),
+                        synth(3, meta="09:23", media=self.VIDEO))
+        self.assertEqual(got[1:], [dt.datetime(2026, 11, 16, 9, 23)] * 2)
+
+    def test_the_clock_is_compared_with_the_row_above_also_when_that_has_no_stamp(self):
+        got = self.days(synth(1, stamp="[17:31, 15.11.2026] Naime: ", text="a"), synth(2, meta="23:10", media=self.VIDEO),
+                        synth(3, meta="19:02", media=self.VIDEO))
+        self.assertEqual(got[1:], [dt.datetime(2026, 11, 15, 23, 10), dt.datetime(2026, 11, 16, 19, 2)])
+
+    def test_a_small_step_back_is_a_message_that_came_late(self):
+        got = self.days(synth(1, stamp="[23:58, 15.11.2026] Naime: ", text="a"), synth(2, meta="23:57", media=self.VIDEO))
+        self.assertEqual(got[1], dt.datetime(2026, 11, 15, 23, 57))
+
+    def test_never_later_than_today_and_a_day_heading_wins(self):
+        late = self.days(synth(1, stamp="[09:23, 16.11.2026] Naime: ", text="a"), synth(2, meta="09:20", media=self.VIDEO))
+        self.assertEqual(late[1], dt.datetime(2026, 11, 16, 9, 20), "a message that came late, on the day itself")
+        for heading, day in (("BUGÜN", 16), ("Dün", 15)):
+            got = self.days(synth(1, stamp="[17:31, 15.11.2026] Naime: ", text="a"), synth(2, meta="09:23", divider=heading, media=self.VIDEO))
+            self.assertEqual(got[1], dt.datetime(2026, 11, day, 9, 23))
+
+
+    def test_a_day_the_page_did_not_prove_is_said(self):
+        """unsure_days: the oldest and the newest day such a message can stand on; None for the others."""
+        text = lambda i, stamp: synth(i, stamp=f"[{stamp}] Naime: ", text="a")
+        def unsure(*rows):
+            return wa_web.core_web("unsure_days", list(rows), TODAY.isoformat())
+        old, today = text(1, "08:10, 15.11.2026"), ["2026-11-15", "2026-11-16"]
+        self.assertEqual(unsure(old, synth(2, meta="09:23")), [None, today], "yesterday or today: the clock cannot tell")
+        self.assertEqual(unsure(old, synth(2, meta="07:00")), [None, today])
+        self.assertEqual(unsure(old, synth(2, meta="09:23"), text(3, "10:00, 15.11.2026")), [None] * 3)
+        self.assertEqual(unsure(old, synth(2, meta="09:23"), text(3, "10:00, 16.11.2026")), [None, today, None])
+        self.assertEqual(unsure(old, synth(2, meta="09:23", divider="Dün")), [None, None])
+        self.assertEqual(unsure(old, synth(2, meta="07:00", divider="Dün")), [None, today], "the clock contradicts the heading")
+        dun = [synth(i, meta=m, divider="Dün") for i, m in ((2, "07:00"), (3, "07:00"), (4, "09:00"))]
+        self.assertEqual(unsure(old, *dun), [None] + [today] * 3, "and all rows it dates below")
+        self.assertEqual(unsure(old, synth(2, meta="07:00"), synth(3, meta="07:00")), [None, today, today], "each from the last dated row on")
+        self.assertEqual(unsure(old, synth(2, meta="08:09")), [None, today], "a late message, or the next day")
+        self.assertEqual(unsure(text(1, "08:10, 16.11.2026"), synth(2, meta="09:23")), [None, None], "nothing is later than today")
+        self.assertEqual(unsure(synth(1, meta="09:23"), old), [None, None], "above all dated rows: only older")
+        self.assertEqual(unsure(old, synth(2, meta="09:23", unread=True), synth(3, system="x")), [None] * 3, "no message")
+
+
 class Build(unittest.TestCase):
     def test_sender_rules(self):
         rows = [synth(1, stamp="[14:05, 14.11.2026] Naime: ", text="a"),
@@ -395,6 +445,15 @@ class Bundles(unittest.TestCase):
                     redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()) as e:
                 self.assertEqual(wa_web._export_masked(None, "Some Chat", args, 1, 1), (1, False))
             self.assertEqual([l.split(": ", 1)[1] for l in e.getvalue().splitlines()], want)
+
+    def test_import_warns_about_messages_whose_day_is_not_certain(self):
+        rows = [synth(1, stamp="[14:05, 15.11.2026] A: ", text="x"), synth(2, meta="15:00", text="y")]
+        self.assertIn(wa2md.t("web_days_unsure", n=1), self.run_import(self.part(1, True, rows, today="2026-11-16"))[2])
+        # it can stand on the last day asked for, although it was given today's date
+        rows = [synth(1, stamp="[10:00, 10.11.2026] A: ", text="x"), synth(2, meta="07:00", text="y"), synth(3, meta="07:00", text="z")]
+        for to, n in (("2026-11-12", 2), ("2026-11-09", 0)):
+            err = self.run_import(self.part(1, True, rows, today="2026-11-16", opts={"to": to}))[2]
+            self.assertEqual(wa2md.t("web_days_unsure", n=n or 2) in err, bool(n), to)
 
     def test_unsafe_media_key_ignored(self):
         evil = self.img("../evil")
