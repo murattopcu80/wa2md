@@ -206,9 +206,26 @@ suffix from other letters, which go with the name. Three guards keep "only taken
 - The pieces of a word that `glued` masks on their own are not looked at: they have no line.
 - In a text with a label that somebody typed (`Kişi 3 demiroğlu`) no word goes with a label: there the word would go
   without a replacement, and `plain::unite` glued two labels when another reader masked a part of that place.
+- A text with a combining mark is not touched (review round 2), by the engine's pass and by the readers (`piece`): the word
+  that goes takes its mark along, and the leak check of the tab round reads names by their bare letters (`Form::Bare`)
+  only in a text with a mark, so with the last mark gone it no longer saw `solen_a` beside a participant `Şölen`. The
+  marks of the output are therefore those of the output without the rule. Miss: a surname with an accent of its own or in
+  decomposed letters stays, as without the rule. Not changed: the check itself. It decides on the masked text whether it
+  reads bare letters, so a mask of the engine that takes the last mark switches that reading off as before (open, also
+  without this rule: with the participants `Naime Yılmaz` and `Veli Şölen`, `dün yılmaz` + U+0301 + ` geldi, solen_a burada`
+  goes out as `dün Kişi 2 geldi, solen_a burada`); deciding on the raw rows, or always, would change such rounds, which
+  have no surname form of this rule.
+- The number of a label and the number behind it (review round 2; `tab.rs` `unnumbered`): `Kişi 3 12345678 [telefon]`
+  read as the run `312345678`, which is no part of the raw run (the phone mask took its rest) and does not hold it, so
+  eight raw digits stayed readable. That is not the rule's doing alone (`Selin 12345678 0532 000 00 00` gave the same
+  without it), but the rule puts a label number before digits where a word stood (`Ayşe demiroğlu 12345678 …`, also at
+  the end of the line above the number, which the rule cannot see: a line is a text of its own). So the check reads
+  digit runs a second time with the numbers of the person labels cut out and ADDS those runs, in the count and in the
+  clearing; nothing is taken from the first reading, so a typed `Kişi 5550147000` is found as before.
 The corpus is older than the rule and replays with `typed_surnames_off_for_test`; `tests/parity.rs` replays it with the rule
 on as well, allows only such words to be gone and prints them. tests/surname_only_adds.rs compares generated chats on / off,
-through `mask_chat` and through `tab_round`.
+through `mask_chat` and through `tab_round`; for web rounds also: the whole reply is equal without a surname form, and a
+round that goes out only with the rule is read by a check of the test's own (`readable`: names, addresses, digits).
 
 ## `// py set order` spots (Python iterates a set; here: code point order, then stable by length)
 - `patterns.rs` `sorted_len_desc`: `_alt`, sector keys, `_WEB_KEYS` (also the replace order in `_web_distinct`).
