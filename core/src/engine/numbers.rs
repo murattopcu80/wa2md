@@ -169,6 +169,16 @@ pub fn joins(c: char) -> bool {
     uni::is_space(c) || matches!(c, '(' | ')' | '.' | '-' | '/')
 }
 
+/// The labels of these rules in a pack (none with the rules off). Where one stands, digits stood: the leak check of the
+/// web path reads it as digits (`LeakRx::beside` in crate::tab), so the rest of a digit run beside it is masked as it
+/// was without the label.
+pub fn labels(p: &Pack) -> Vec<&str> {
+    if !on() {
+        return Vec::new();
+    }
+    KINDS.iter().map(|k| p.labels.mask(k)).filter(|l| !l.is_empty()).collect()
+}
+
 /// Is `v` an amount in thousands grouping and nothing else: one to three digits, then groups of exactly three, all with
 /// the same separator (a dot, a comma or a space), then at most one or two decimals after a dot or a comma?
 fn thousands(v: &[char]) -> bool {
