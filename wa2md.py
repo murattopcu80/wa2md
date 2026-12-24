@@ -199,6 +199,13 @@ MSG = {
                             "of the messages.",
                       "tr": "tarihlerdeki sayılar gün ile ayı ayırt ettirmiyor; mesajların zaman sırasından {order} "
                             "olarak okundu."},
+    "dates_invalid": {"en": "{n} record(s) with an invalid date.", "tr": "tarihi geçersiz {n} kayıt."},
+    "dates_invalid_kept": {"en": "{n} record(s) with an invalid date are not messages of their own: their text is kept "
+                                 "in the message before them (at the top when there is none). Check these dates.",
+                           "tr": "tarihi geçersiz {n} kayıt ayrı mesaj sayılmadı: metinleri önceki mesajın içinde "
+                                 "(yoksa en üstte) duruyor. Bu tarihleri denetle."},
+    "lines_before": {"en": "{n} line(s) before the first message are not a message: kept at the top of the output.",
+                     "tr": "ilk mesajdan önceki {n} satır mesaj değil: çıktının en üstünde duruyor."},
     "txt_size": {"en": "{lines} message lines, {kb} KB", "tr": "{lines} mesaj satırı, {kb} KB"},
     "several_chats": {"en": "{n} chat files in the input. Read: {read}. Skipped: {skipped}. To read another one: "
                             "--chat-file NAME.",
@@ -1003,7 +1010,7 @@ def parse(text, notes=None):
             unparsed.append(line)
             ahead.extend(names)
     notes["ios"] = fmt is IOS_RE
-    resolve_dates(msgs, notes)
+    resolve_dates(msgs, notes, unparsed, ahead)
     return msgs, unparsed
 
 
@@ -1052,11 +1059,32 @@ def to_datetime(raw, mdy):
         return None
 
 
-def resolve_dates(msgs, notes=None):
+def resolve_dates(msgs, notes=None, ahead=(), ahead_names=()):
+    """Sets "dt". Nothing is dropped: a record whose date is invalid is no message of its own, its lines go into the
+    message before it. ahead: the lines before the first message (ahead_names: the people they name); they and records
+    without a message before them become one line without a sender at the top."""
     mdy = detect_mdy([m["raw"] for m in msgs], notes)
+    kept, top, names, bad = [], list(ahead), list(ahead_names), 0
     for m in msgs:
         m["dt"] = to_datetime(m["raw"], mdy)
-    msgs[:] = [m for m in msgs if m["dt"] is not None]
+        head = m.pop("head")
+        if m["dt"] is not None:
+            kept.append(m)
+            continue
+        bad += 1
+        who = _people_of(m["sender"], m["lines"][0]) + m.get("quoted", [])
+        text = _as_text(head, m["lines"][0]) + m["lines"][1:]
+        if kept:
+            kept[-1]["lines"].extend(text)
+            kept[-1].setdefault("quoted", []).extend(who)
+        else:
+            top.extend(text)
+            names.extend(who)
+    if kept and any(x.strip() for x in top):
+        kept.insert(0, {"raw": kept[0]["raw"], "sender": None, "lines": top, "dt": kept[0]["dt"], "quoted": names})
+    if notes is not None:
+        notes.update(invalid=bad, before=sum(1 for x in ahead if x.strip()))
+    msgs[:] = kept
 
 
 def split_line(line):
@@ -1337,7 +1365,7 @@ def copy_media(export, names, dest, rename=None):
     return copied
 
 
-def report_input(export, notes, who, red):
+def report_input(export, notes, who, red, found):
     """What reading the export did that the user has to know. Anonymous mode: counts and sizes, no names, no text."""
     def warn(key, **kw):
         print(f"{t('warn')} [{who}]: " + t(key, **kw), file=sys.stderr)
@@ -1364,6 +1392,10 @@ def report_input(export, notes, who, red):
         warn("dates_conflict", dmy=notes["day_first"], mdy=notes["month_first"], order=order)
     if notes["by_time"]:
         warn("dates_by_time", order=order)
+    if notes["invalid"]:
+        warn("dates_invalid_kept" if found else "dates_invalid", n=notes["invalid"])
+    if notes["before"] and found:
+        warn("lines_before", n=notes["before"])
 
 
 def process(export, out_dir, args, chat_no=1, ref=None):
@@ -1379,7 +1411,7 @@ def process(export, out_dir, args, chat_no=1, ref=None):
     who = ref if red else chat
     notes = {}
     msgs, unparsed = parse(decode(export.txt_bytes), notes)
-    report_input(export, notes, who, red)
+    report_input(export, notes, who, red, bool(msgs))
     if not msgs:
         if red:  # yalniz sayi; ayrintili tani icin --no-anonim
             print(f"{t('err')} [{who}]: " + t("no_messages_count", n=len(unparsed)), file=sys.stderr)
