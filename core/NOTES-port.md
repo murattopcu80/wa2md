@@ -189,14 +189,20 @@ first.
 
 ## Cards, IBANs and numbers after a keyword (issue #57)
 `engine/numbers.rs`. Nothing there replaces text: `Active::number_finds` gives places (`iban_num`: country and length, `card_num`,
-the value after a keyword), `Anonymizer::rx_finds` gives the places of the chat pattern, which is the pattern without these rules,
-and `Anonymizer::with_numbers` puts both through `plain::united`, the union that the readers of the plain forms use: places that
-overlap are one, the longest names it. Never make one of these rules an alternative of the chat pattern or a replacement before
-it again: a label that ends inside a phone, a plate or a link leaves the rest readable (review round 1, findings 1 to 5;
-`tests/numbers.rs` `nothing_is_masked_less` and `nothing_is_masked_less_in_the_tab` compare every text with the rules off).
+the value after a keyword), read in the text before the chat pattern ran (`Anonymizer::number_subs`). `text_as` then masks the
+text exactly as without these rules (chat pattern, `rest_sub`, the names of the context, link paths), and
+`Anonymizer::with_numbers` reads the places of that result back (`plain::subs`) and puts them and the numbers through
+`plain::united`, the union that the readers of the plain forms and the location rule use: places that overlap are one, the
+longest names it. Never make one of these rules an alternative of the chat pattern, a replacement before it, or a step that
+another rule runs after: a label that ends inside a phone, a plate or a link leaves the rest readable, and a rule that reads a
+number label where it read digits decides differently (review rounds 1 and 2; `tests/numbers.rs` `nothing_is_masked_less` and
+`nothing_is_masked_less_in_the_tab` compare every text with the rules off, with the packs tr, en and tr+en).
 A number takes the whole digit run it stands in, as `LeakRx::digits` of the web path reads a run, and goes on at the start of
-the next line (`carry`); a number at the start of a line whose line above ends in a readable digit is left alone
-(`digit_above`): the leak check would mask both as one run, and a label would end that run.
+the next line (`carry`). The engine never looks at what is shown of the line above: what it cannot see of a run (the quote
+above a text, a line behind a hidden character) is cleared by the leak check of the tab round, which reads the labels of
+`tab::digit_labels` (the location label and `numbers::labels`) as digits in `LeakRx::beside`. That list is the ONE place that
+tells the leak check that digits stood where a label stands; a new rule whose label replaces digits adds its label there.
+Before a currency or unit only thousands grouping is an amount (`numbers::thousands`); every other writing is a number.
 Three rules know an IBAN and the union decides: `iban` of the pack (its own country, no check sum), `IBAN_ANY` with `iban_valid`
 (any country, the check sum must fit; it is what masks a country that is not in `LENGTHS`), `iban_num` (the length of the country,
 any writing, no check sum). All three give `[iban]`; where two match, the longer place names the union. No check digit takes part. The number label is `cleared_number` of the pack, read as the mask
