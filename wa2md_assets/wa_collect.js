@@ -73,7 +73,8 @@
     album_more: ['[data-testid="media-album-overflow-count-container"]'], // [V] '+3' on the last tile = 6 pictures: that tile's own is counted too
     viewer_video: ['[data-testid="media-gif"] video', "video"], // [U] gif/video (ornek sohbette gorulmedi)
     video: ["video", '[data-icon="media-play"]', '[data-testid="video-content"]'], // [U]
-    audio: ["audio", '[data-icon="audio-play"]', '[data-testid="audio-play"]', '[data-icon="ptt-status"]'], // [U]
+    audio: ["audio", '[data-icon="audio-play"]', '[data-testid="audio-play"]', '[data-icon="ptt-status"]',
+      '[data-testid="ptt_audio_body"]', '[data-testid="ptt-message-waveform"]'], // [U] the last two: a voice message as recorded on the real page [V] (issue #50): no audio element, no audio-play icon
     document: ['[data-testid="document-thumb"]'], // [V] (title=dosya adi + ayrintilar)
     document_icon: ['[data-icon^="document-"]'], // [U] 'document-PDF-icon': the type of a document
     msg_menu_btn: ['[data-testid="icon-down-context"]'], // [V] satirin baglam menusu oku (fareyle uzerine gelince gorunur)
@@ -304,6 +305,29 @@
   /** One that gives nothing and is no sticker: a sticker is recognised also where it is not collected. */
   const notRead = (r) => givesNothing(r) && !r.sticker;
 
+  // What kind a row is that gives nothing (issue #50): the data-testid / data-icon names found in it, sorted, joined by commas. Only
+  // plain names count (lower case letters, hyphen, underscore: an id or a label has capitals or digits), at most KIND_NAMES of
+  // them: no text and no other attribute value leaves a row through this. The element that carries the row's id is left out.
+  const KIND_NAME = /^[a-z][a-z_-]{1,38}[a-z]$/, KIND_NAMES = 8, KIND_SIGS = 10;
+  function kindsOf(rowEl, idEl) {
+    const names = new Set();
+    for (const el of rowEl.querySelectorAll("[data-testid],[data-icon]")) {
+      if (el === idEl) continue;
+      for (const a of ["data-testid", "data-icon"]) for (const n of (el.getAttribute(a) || "").split(/\s+/)) if (KIND_NAME.test(n)) names.add(n);
+    }
+    return [...names].sort().slice(0, KIND_NAMES).join(",");
+  }
+  /** Signatures -> {signature: rows}: the KIND_SIGS biggest (ties: by name), "-" for a row with no name, "+" for the rows of the others. */
+  function kindCounts(sigs) {
+    const n = new Map();
+    for (const s of sigs) n.set(s || "-", (n.get(s || "-") || 0) + 1);
+    const out = {};
+    let more = 0;
+    [...n].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)).forEach(([k, c], i) => { if (i < KIND_SIGS) out[k] = c; else more += c; });
+    if (more) out["+"] = more;
+    return out;
+  }
+
   /** Bir satir ogesi -> {row, items} | null (sanallastirilmis/bos satir: icerik yok).
    * row: JSON'a girer; items: DOM ogeleri (medya kaydi icin), JSON'a girmez. */
   function parseRow(rowEl, scroller) {
@@ -358,6 +382,7 @@
     const more = qf(mc, "album_more");
     if (more && items.length && !inQuote(more)) addHidden(r, more);
     if (state.att) for (const m of r.media) { const e = extOf(m.label); if (e) m.ext = e; }
+    if (notRead(r) || r.out === null) r.kinds = kindsOf(rowEl, idEl);   // a row that may be counted as unread (a pending one: out is null)
     return { row: r, items };
   }
 
@@ -863,7 +888,7 @@
         if (body.rows) { // the rows never leave: the core masks them here and only its reply goes into the part
           const rowCount = body.rows.length;
           this_reply = complete(maskFn(body.rows, body.gaps || 0));
-          const facts = factsFn ? factsFn(body.rows, this_reply) : { unreadRows: 0, cutRows: 0, unsureDays: 0 };   // after the round: the core has its language then
+          const facts = factsFn ? factsFn(body.rows, this_reply) : { unreadRows: 0, unreadKinds: {}, cutRows: 0, unsureDays: 0 };   // after the round: the core has its language then
           delete body.rows;
           body = Object.assign(body, { masked: true, rowCount, round: this_reply }, facts);
         }
@@ -1768,7 +1793,7 @@
       const row = r ? Object.assign({}, r) : Object.assign({}, lost, { author: null, text: "", quote: null, deleted: false,
         forwarded: false, media: [] });
       if (lost) delete row.cut;      // not in the output: counted as unread alone
-      if (lost ? !lost.sticker : notRead(r)) row.unread = true;
+      if (lost ? !lost.sticker : notRead(r)) { row.unread = true; if (typeof row.kinds !== "string") row.kinds = ""; }
       // a pending row is one unread message and nothing else: its pictures are not counted again
       return Object.assign(row, { divider: st.divBefore.get(id) || null, album: r && r.album ? albumOf(r) : undefined });
     }).filter(Boolean);
@@ -1780,24 +1805,26 @@
   // and with a binding max none older than the oldest message returned. (`import` has the same rule: wa_web.unread_in_range.)
   // mark "day" (issue #55): messages whose day the page did not prove, by the oldest and the newest day they can stand
   // on (the core's unsure_days): one that was given the wrong one of them must not fall out of the count for that.
-  function countMarked(mark, core, rows, today, reply, boundary, opts) {
+  function markedRows(mark, core, rows, today, reply, boundary, opts) {
     const days = mark === "day" ? core.call({ op: "web", f: "unsure_days", a: [rows, today] }).r : null;
-    if (!(days || rows.map((r) => r[mark])).some(Boolean)) return 0;
+    if (!(days || rows.map((r) => r[mark])).some(Boolean)) return [];
     const when = core.call({ op: "web", f: "resolve_when", a: [rows, today] }).r;
     const kept = ((reply && reply.chat && reply.chat.msgs) || []).filter((m) => m.s).map((m) => m.dt).sort();
     const low = boundary ? null : opts.from, high = boundary ? null : opts.to;
     const floor = boundary ? boundary.last_iso : opts.max && kept.length >= opts.max ? kept[0] : null;
     const until = boundary && boundary.until_iso;
     const two = (n) => String(n).padStart(2, "0");
-    return when.filter(([day, hm], i) => {
-      if (!(days ? days[i] : rows[i][mark])) return false;
+    return rows.filter((row, i) => {
+      const [day, hm] = when[i];
+      if (!(days ? days[i] : row[mark])) return false;
       if (!day) return true;
       const [first, last] = days ? days[i] : [day, day], at = hm && first === last ? day + "T" + two(hm[0]) + ":" + two(hm[1]) : null;
       if (floor && (at ? at < floor : last < floor.slice(0, 10))) return false;
       if (until && (at ? at >= until : first > until.slice(0, 10))) return false;
       return !(low && last < low) && !(high && first > high);
-    }).length;
+    });
   }
+  const countMarked = (...a) => markedRows(...a).length;
   /** The minute of every row as the core dates it ('YYYY-MM-DDTHH:MM'; without a time the end of its day) | null. */
   function whenOf(core, rows, today) {
     const two = (n) => String(n).padStart(2, "0");
@@ -1844,10 +1871,13 @@
     const today = () => opts.mask.today || new Date().toLocaleDateString("sv-SE");
     const facts = (rows, reply, end) => startFacts(run.core, rows, today(), reply, opts.mask.boundary, opts, end);
     let st = null;
-    const factsFn = maskFn ? (rows, reply) => Object.assign({ unreadRows: countMarked("unread", run.core, rows, today(), reply, opts.mask.boundary, opts),
-      cutRows: countMarked("cut", run.core, rows, today(), reply, opts.mask.boundary, opts),
-      unsureDays: countMarked("day", run.core, rows, today(), reply, opts.mask.boundary, opts) },
-      facts(rows, reply, st && st.end)) : null;
+    const factsFn = maskFn ? (rows, reply) => {
+      const unread = markedRows("unread", run.core, rows, today(), reply, opts.mask.boundary, opts);
+      // unreadKinds (issue #50): the kinds of these rows by names only, counted here like the rows themselves
+      return Object.assign({ unreadRows: unread.length, unreadKinds: kindCounts(unread.map((r) => r.kinds)),
+        cutRows: countMarked("cut", run.core, rows, today(), reply, opts.mask.boundary, opts),
+        unsureDays: countMarked("day", run.core, rows, today(), reply, opts.mask.boundary, opts) }, facts(rows, reply, st && st.end));
+    } : null;
     // asked once, before the long wait at the top of a chat; an error of the core shows at the final reply
     const startShown = maskFn && opts.mask.boundary ? (s) => {
       try { const rows = rowsOf(s); return facts(rows, maskFn(rows, Math.max(0, s.segs.length - 1)), null).startReached; } catch (e) { return false; }
@@ -1959,7 +1989,7 @@
     return status;
   }
 
-  window.__waCollect = { SEL, run, stop, loadCore, hookDownloads, stopped: () => stopRequested, seal, headerAad, listChats, openChat, parseRow, pickChat, normName, squash, partBlob, fitsKind, blobToB64, textOf, quoteText, shortId, mergeOrder, mergeSegments, makeBundler, stampDay, countMarked, startFacts };
+  window.__waCollect = { SEL, run, stop, loadCore, hookDownloads, stopped: () => stopRequested, seal, headerAad, listChats, openChat, parseRow, pickChat, normName, squash, partBlob, fitsKind, blobToB64, textOf, quoteText, shortId, mergeOrder, mergeSegments, makeBundler, stampDay, countMarked, kindCounts, startFacts };
   if (window.__WA_OPTS) {
     const o = window.__WA_OPTS;
     delete window.__WA_OPTS;

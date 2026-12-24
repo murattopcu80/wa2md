@@ -55,6 +55,9 @@ text `wa2md core: regex step limit exceeded` and emits no chat and no media.
   A "no" costs one step and stands for the failed sub-match; results do not depend on it
   (`prefilters_change_no_result` compares random patterns with and without). A text therefore takes fewer steps than
   before; the budgets are unchanged. The largest numbers below were measured before the prefilters.
+- The bit maps of the prefilters and classes (code points below 384) are put together from maps made once per instance
+  (`low_facts`), not by asking the Unicode tables for every code point of every pattern (issue #42): that was four fifths
+  of the building time of a chat's patterns. `low_maps_are_the_slow_answers` compares both ways.
 - Two budgets: one for a MATCH ATTEMPT and one for the whole REQUEST. `find_iter` and `sub` start a new attempt for
   every match and a request runs many patterns, so the steps of all its attempts are summed as well (plus the
   characters the start filter of a search skips); an attempt gets at most what is left of the request. Running out of
@@ -166,7 +169,7 @@ line in tests/suffix.rs. Words must not change: the apostrophe stands directly a
 a name label inside a token (`moves(_, true)`, a smaller grammar), and `WORDS` lists the chains that are everyday words (add one there when a
 word is found to change). The recorded corpus and tab rounds are older than the rule and replay with
 `suffix::off_for_test`; `tests/parity.rs` replays the corpus with the rule on as well and allows a difference in
-suffixes after labels only, and only the runs listed in its `SUFFIX_RUNS` (a new one is a new suffix or a rewritten
+suffixes after labels only, and only the runs listed in its `SUFFIX_RUNS` in a form that fits the label (`form_fits`) (a new one is a new suffix or a rewritten
 word). `settle` drops empty templates (the third person possessive) first: what stands around them is read as
 neighbours, so a stem with a buffer (`'sinimi`) and one without (`'inimi`) give one form.
 
