@@ -187,8 +187,8 @@ MSG = {
                           "tr": "--chat-file ile verilen dosya bu girdide yok: '{name}' ('{path}')."},
     "chat_file_missing_red": {"en": "the file named with --chat-file is not in this input.",
                               "tr": "--chat-file ile verilen dosya bu girdide yok."},
-    "other_format": {"en": "{n} line(s) in the other export format are part of the message they were pasted into.",
-                     "tr": "öteki dışa aktarım biçimindeki {n} satır, içine yapıştırıldığı mesajın parçası sayıldı."},
+    "other_format": {"en": "{n} line(s) in another export format are part of the message they were pasted into.",
+                     "tr": "başka bir dışa aktarım biçimindeki {n} satır, içine yapıştırıldığı mesajın parçası sayıldı."},
     "day_month": {"en": "day/month", "tr": "gün/ay"},
     "month_day": {"en": "month/day", "tr": "ay/gün"},
     "dates_conflict": {"en": "the dates disagree: {dmy} date(s) only work as day/month, {mdy} only as month/day; read "
@@ -793,29 +793,40 @@ class ChatFileError(ValueError):
         self.red = t("chat_file_missing_red")
 
 
-def line_format(lines):
-    """The one line format of a file: of Android and iOS the one more lines match (a tie: the one met first).
-    -> (its pattern, the other pattern, number of its lines)."""
-    n, first = {ANDROID_RE: 0, IOS_RE: 0}, None
+def line_shape(m):
+    """The shape of a matched message line: its date and time with every number replaced by its length (2 for one or
+    two digits) and AM/PM by one word, e.g. "2/2/2, 2:2 AP -". WhatsApp writes a whole export with one date format, so
+    these are the same on every line of a file: Android or iOS, the separators of date and time, the comma, position
+    and number of digits of the year, whether there are seconds and AM/PM. Not fixed, because they change with the
+    value: one or two digits of day, month and hour, and which of AM and PM."""
+    head = m.string[:m.start(11)]
+    if m.group(10):
+        head = head[:m.start(10)] + "AP" + head[m.end(10):]
+    return re.sub(r"\d+", lambda n: str(max(2, len(n.group()))), " ".join(head.split()))
+
+
+def match_lines(lines):
+    """-> per line (match or None, is it a message line of this file). The export itself writes the first message
+    line; a pasted line can only stand inside a message. So the first one fixes the shape for the file, and a line of
+    any other shape is text."""
+    shape, out = None, []
     for line in lines:
         m = ANDROID_RE.match(line) or IOS_RE.match(line)
-        if m:
-            n[m.re] += 1
-            first = first or m.re
-    fmt = (first or ANDROID_RE) if n[ANDROID_RE] == n[IOS_RE] else max(n, key=n.get)
-    return fmt, IOS_RE if fmt is ANDROID_RE else ANDROID_RE, n[fmt]
+        mine = line_shape(m) if m else None
+        shape = shape or mine
+        out.append((m, m is not None and mine == shape))
+    return out
 
 
 def scan_txt(text):
     """One .txt of an input -> (number of message lines, lower-case names of the .txt files it sends as attachments)."""
     lines = text.split("\n")
-    fmt, _, count = line_format(lines)
-    sent = set()
-    for line in lines:
+    count, sent = 0, set()
+    for line, (m, own) in zip(lines, match_lines(lines)):
+        count += own
         if ".txt" not in line.lower():
             continue
-        m = fmt.match(line)
-        for kind, val in split_line(_record(m)[3] if m else line):
+        for kind, val in split_line(_record(m)[2] if own else line):
             if kind == "file" and val.lower().endswith(".txt"):
                 sent.add(nfc(os.path.basename(val.replace("\\", "/"))).lower())
     return count, sent
@@ -954,7 +965,7 @@ def decode(data):
 
 
 def _record(m):
-    """A matched message line -> (raw, sender or None, the line's text after date and time, the text of the message)."""
+    """A matched message line -> (raw, sender or None, the text of the message)."""
     year, month, day, a, b, y, H, M, S, ap, rest = m.groups()
     if year:
         a, b, y = month, day, year
@@ -966,13 +977,7 @@ def _record(m):
     elif rest.endswith(":"):
         if len(rest) - 1 <= 60:
             sender, body = rest[:-1].strip(), ""
-    return (int(a), int(b), int(y), int(H), int(M), int(S or 0), ap), sender, rest, body
-
-
-def _inner(i, line, rest, sender, body):
-    """A message line that stands inside another message: (index in its lines, date and time as written, sender or
-    None, the text after them). split_inner turns it into a unit of its own for the anonymizer."""
-    return i, line[:len(line) - len(rest)], sender, body
+    return (int(a), int(b), int(y), int(H), int(M), int(S or 0), ap), sender, body
 
 
 def split_inner(msgs):
@@ -981,49 +986,53 @@ def split_inner(msgs):
     (a password or code asked for in one message and sent in the next) see it. render joins the units again."""
     units = []
     for m in msgs:
-        inner = m.get("inner")
-        if not inner:
-            units.append(m)
-            continue
-        lines = m["lines"]
-        cuts = [entry[0] for entry in inner] + [len(lines)]
-        units.append(dict(m, lines=lines[:cuts[0]], inner=None))
-        for (i, prefix, sender, body), end in zip(inner, cuts[1:]):
+        lines, inner = m["lines"], m.get("inner", [])
+        units.append(dict(m, lines=lines[:inner[0]]) if inner else m)
+        for i, end in zip(inner, [*inner[1:], len(lines)]):
+            hit = ANDROID_RE.match(lines[i]) or IOS_RE.match(lines[i])
+            _, sender, body = _record(hit)
             units.append({"sender": sender, "lines": [body, *lines[i + 1:end]], "dt": m["dt"],
-                          "tail": (prefix, sender)})
+                          "tail": (lines[i][:hit.start(11)], sender)})
     return units
 
 
 def parse(text, notes=None):
-    """-> (messages, unparsed_lines). message = dict(raw=(a,b,y,H,M,S,ampm), sender, lines, inner)
-    The line format is decided once per file (line_format): a line of the other format is a line of the message it
-    was pasted into (and listed in "inner"). notes (dict), when given, gets what the user has to know."""
+    """-> (messages, unparsed_lines). message = dict(raw=(a,b,y,H,M,S,ampm), sender, lines, dt, inner)
+    Nothing is dropped: a line of another shape (match_lines) and a record with an invalid date are lines of the
+    message they stand in; those and other lines before the first message become one line without a sender at the top.
+    inner: the indexes of such lines that split_inner makes units. notes (dict), when given, gets what the user has to
+    know."""
     notes = {} if notes is None else notes
     lines = text.split("\n")
-    fmt, other, _ = line_format(lines)
-    msgs, unparsed, ahead = [], [], []
-    cur = None
-    notes["other_format"] = 0
-    for line in lines:
-        m = fmt.match(line)
-        if m:
-            raw, sender, rest, body = _record(m)
-            cur = {"raw": raw, "sender": sender, "lines": [body], "head": (line, rest), "ymd": m.group(1) is not None}
-            msgs.append(cur)
-            continue
-        m = other.match(line)
-        record = _record(m) if m else None
-        if cur is not None:
-            if record:
-                notes["other_format"] += 1
-                cur.setdefault("inner", []).append(_inner(len(cur["lines"]), line, record[2], record[1], record[3]))
-            cur["lines"].append(line)
-        elif line.strip():
-            if record:
-                ahead.append(_inner(len(unparsed), line, record[2], record[1], record[3]))
+    hits = match_lines(lines)
+    own = [m for m, mine in hits if mine]
+    year_first = bool(own and own[0].group(1))
+    mdy = detect_mdy([] if year_first else [_record(m)[0] for m in own], notes) or year_first
+    msgs, unparsed, invalid, other = [], [], 0, 0
+    top = cur = {"sender": None, "lines": []}
+    for line, (m, mine) in zip(lines, hits):
+        if mine:
+            raw, sender, body = _record(m)
+            when = to_datetime(raw, mdy)
+            if when is not None:
+                cur = {"raw": raw, "sender": sender, "lines": [body], "dt": when}
+                msgs.append(cur)
+                continue
+            invalid += 1
+        elif m:
+            other += 1
+        elif cur is top and not invalid:
+            if not line.strip():
+                continue
             unparsed.append(line)
-    notes["ios"] = fmt is IOS_RE
-    resolve_dates(msgs, notes, unparsed, ahead)
+        # Pasted lines with a year-first date or with "-" in the date stay plain text: "2026-11-20 10:00 - wifi
+        # password: ..." is a note or a log more often than a message, and as a unit its secret would lose its keyword.
+        if mine or (m and not m.group(1) and "-" not in line[m.start(4):m.end(6)]):
+            cur.setdefault("inner", []).append(len(cur["lines"]))
+        cur["lines"].append(line)
+    if msgs and top["lines"]:
+        msgs.insert(0, dict(top, raw=msgs[0]["raw"], dt=msgs[0]["dt"]))
+    notes.update(ios=bool(own and own[0].re is IOS_RE), other_format=other, invalid=invalid, before=len(unparsed))
     return msgs, unparsed
 
 
@@ -1070,31 +1079,6 @@ def to_datetime(raw, mdy):
         return dt.datetime(y, mon, day, H, M, S)
     except ValueError:
         return None
-
-
-def resolve_dates(msgs, notes=None, ahead=(), ahead_inner=()):
-    """Sets "dt". Nothing is dropped: a record whose date is invalid is no message of its own, its lines go into the
-    message before it. ahead: the lines before the first message (ahead_inner: the message lines among them); they and
-    records without a message before them become one line without a sender at the top."""
-    mdy = detect_mdy([m["raw"] for m in msgs if not m["ymd"]], notes)
-    kept, top, top_inner, bad = [], list(ahead), list(ahead_inner), 0
-    for m in msgs:
-        ymd, (line, rest) = m.pop("ymd"), m.pop("head")
-        m["dt"] = to_datetime(m["raw"], mdy or ymd)
-        if m["dt"] is not None:
-            kept.append(m)
-            continue
-        bad += 1
-        into, inner = (kept[-1]["lines"], kept[-1].setdefault("inner", [])) if kept else (top, top_inner)
-        at = len(into)
-        inner.append(_inner(at, line, rest, m["sender"], m["lines"][0]))
-        inner.extend((at + i, *entry) for i, *entry in m.get("inner", ()))
-        into.extend([line, *m["lines"][1:]])
-    if kept and any(x.strip() for x in top):
-        kept.insert(0, {"raw": kept[0]["raw"], "sender": None, "lines": top, "inner": top_inner, "dt": kept[0]["dt"]})
-    if notes is not None:
-        notes.update(invalid=bad, before=sum(1 for x in ahead if x.strip()))
-    msgs[:] = kept
 
 
 def split_line(line):
@@ -1169,9 +1153,9 @@ def marked_senders(data):
     """iOS export: the senders whose every line carries WhatsApp's direction mark right after the colon. System lines
     do; text a person typed does not (decode() removes the mark, so this reads the bytes)."""
     marked = {}
-    for line in re.split("\r\n|\r|\n", data.decode("utf-8-sig", errors="replace")):
-        m = IOS_RE.match(INVISIBLE.sub("", line))
-        sender = _record(m)[1] if m else None
+    lines = re.split("\r\n|\r|\n", data.decode("utf-8-sig", errors="replace"))
+    for line, (m, own) in zip(lines, match_lines([INVISIBLE.sub("", x) for x in lines])):
+        sender = _record(m)[1] if own else None
         if sender:
             after = line.partition("]")[2].partition(": ")[2]
             marked[sender] = marked.get(sender, True) and after.startswith("\u200e")
@@ -1496,8 +1480,8 @@ def process(export, out_dir, args, chat_no=1, ref=None):
             print(t("file_empty"), file=sys.stderr)
         return False
     # a pasted event of another iOS group ("Group: X added Y"): no sender names X and Y, so the anonymizer is told
-    named = [x for m in msgs for _, _, s, body in m.get("inner") or ()
-             if s and is_group([{"sender": s, "lines": [body]}], s) for x, _ in system_people(body)]
+    named = [x for m in split_inner(msgs) if "tail" in m and m["sender"] and is_group([m], m["sender"])
+             for x, _ in system_people(m["lines"][0])]
     name = group_sender(chat, msgs, export.txt_bytes) if notes["ios"] else None
     if name:            # not a person, but masked as before; a group name the file name does not say
         named.append(name)

@@ -9,7 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Fixed
 
 - Phone export with several `.txt` files: a small `_chat.txt` was read instead of the full chat, without a word. The file with the most message lines is read, the console names what was read and skipped, `--chat-file` picks one; a sent `.txt` document is an attachment again instead of missing ([#25](../../issues/25)).
-- Phone export: a pasted line of the other format became a message of its own and one such line could turn day and month around for the whole file, after which records with invalid dates were dropped silently. The format is decided once per file, the date order by counts on both sides and by time order, and nothing is dropped: invalid dates are counted and their text is kept. Dates with `-` and year-first dates are read ([#25](../../issues/25)).
+- Phone export: a pasted line of the other format became a message of its own and one such line could turn day and month around for the whole file, after which records with invalid dates were dropped silently. The first message line decides the format of the file, the date order by counts on both sides and by time order, and nothing is dropped: invalid dates are counted and their text is kept. Dates with `-` and year-first dates are read ([#25](../../issues/25)).
 - iOS group export whose file name differs from the group name: the group was counted as a participant and system lines were written as its messages ([#7](../../issues/7)).
 
 - WhatsApp Web collector: very long messages were saved without their end. They are now opened step by step, and those that stay cut are counted (`collect.cutRows`) and reported ([#53](../../issues/53)).

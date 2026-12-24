@@ -158,7 +158,7 @@ class OneLineFormat(Base):
         for day in ("2026-12-03", "2026-12-04", "2026-11-27"):
             self.assertIn(day, md)
         self.assertIn("see the old note below  \n[28.04.2020 19:00:54] Bob: pasted line from another chat", md)
-        self.assertIn("1 line(s) in the other export format", err)
+        self.assertIn("1 line(s) in another export format", err)
 
     def test_pasted_block_longer_than_the_first_real_lines(self):
         pasted = "".join(f"[28.04.2020 19:0{i}:00] Odalys Fenwick: old {i}\n" for i in range(5))
@@ -167,28 +167,25 @@ class OneLineFormat(Base):
         self.assertEqual(len(msgs), 9)
         self.assertEqual(len(msgs[0]["lines"]), 6)
 
-    def test_pasted_line_at_the_very_top_is_kept(self):
-        text = "[28.04.2020 19:00:54] Zorbek Tuvaq: on top\n" + android(3)
-        inp = self.folder("in", {"WhatsApp Chat with Brin Tamsel.txt": text})
+    def test_a_line_before_the_first_message_is_kept(self):
+        inp = self.folder("in", {"WhatsApp Chat with Brin Tamsel.txt": "saved from the old phone\n" + android(3)})
         code, out, err, md, _ = self.run_tool(inp)
         self.assertEqual(code, 0)
         self.assertIn("3 messages", out)
-        self.assertIn("on top", md)
+        self.assertIn("saved from the old phone", md)
         self.assertIn("1 line(s) before the first message", err)
 
     def test_names_of_pasted_lines_stay_masked(self):
-        text = ("[28.04.2020 19:00:54] Zorbek Tuvaq: on top\n"
-                "14.11.2026 09:00 - Brin Tamsel: see below\n"
+        text = ("14.11.2026 09:00 - Brin Tamsel: see below\n"
+                "[28.04.2020 19:00:50] Zorbek Tuvaq: on top\n"
                 "[28.04.2020 19:00:54] Qorvid Plennet: pasted\n"
                 "[28.04.2020 19:01:00] Freight Desk: Yelda Vortumak added Ruzgan Peltek\n"
-                "14.11.2026 09:05 - Harriet Plimm: did Qorvid Plennet or Zorbek Tuvaq call? ask Yelda Vortumak\n"
-                + android(3))       # the real lines outnumber the pasted ones: that is what decides the format
+                "14.11.2026 09:05 - Harriet Plimm: did Qorvid Plennet or Zorbek Tuvaq call? ask Yelda Vortumak\n")
         inp = self.folder("in", {"WhatsApp Chat with Brin Tamsel.txt": text})
         code, out, err, md, _ = self.run_tool(inp, anon=True)
         self.assertEqual(code, 0)
         for word in ("Zorbek", "Tuvaq", "Qorvid", "Plennet", "Yelda", "Vortumak", "Ruzgan", "Peltek"):
             self.assertNotIn(word, md)
-
 
     def test_secrets_in_pasted_lines_stay_masked(self):
         # asked for in one message, sent in the "next one": the pasted line still counts as the next one
@@ -206,6 +203,55 @@ class OneLineFormat(Base):
                 self.assertIn("- Message count: 2\n", md)
 
 
+    def chat(self, text, *argv, name="WhatsApp Chat with Brin Tamsel", anon=False):
+        inp = self.zip(f"in{self.runs}.zip", {name + ".txt": text})
+        code, out, err, md, _ = self.run_tool(inp, *argv, anon=anon)
+        self.assertEqual(code, 0)
+        return out, err, md
+
+    def test_more_pasted_lines_than_real_ones(self):
+        text = ("14.11.2026 09:00 - Brin Tamsel: look\n"
+                + "".join(f"[28.04.2020 19:0{i}:00] Odalys Fenwick: old {i}\n" for i in range(6))
+                + "14.11.2026 09:05 - Harriet Plimm: I see\n14.11.2026 09:06 - Brin Tamsel: good\n")
+        out, err, md = self.chat(text)
+        self.assertIn("3 messages", out)
+        self.assertIn("- Participants: Brin Tamsel, Harriet Plimm\n", md)
+        self.assertNotIn("## 2020", md)
+        self.assertIn("6 line(s) in another export format", err)
+        self.assertNotIn("Odalys", self.chat(text, anon=True)[2])
+
+    def test_typed_line_with_another_date_shape_is_text(self):
+        android_chat = "14.11.2026 09:00 - Brin Tamsel: note\n{}\n14.11.2026 09:05 - Harriet Plimm: ok\n"
+        ios_chat = "[14.11.2026 09:00:00] Brin Tamsel: note\n{}\n[14.11.2026 09:05:00] Harriet Plimm: ok\n"
+        for chat, line, shown in (
+                (android_chat, "2026-11-20 10:00 - wifi password: Xk92!abQz", "10:00 - wifi password: [password]"),
+                (android_chat, "20-11-2026 10:00 - wifi password: Xk92!abQz", "10:00 - wifi password: [password]"),
+                (android_chat, "2026-11-20 10:00 - 11:00 budget review", "2026-11-20 10:00 - 11:00 budget review"),
+                (ios_chat, "[2026-11-14 10:00:05] ERROR: disk full", "[2026-11-14 10:00:05] ERROR: disk full")):
+            with self.subTest(line=line):
+                out, err, md = self.chat(chat.format(line), anon=True)
+                self.assertNotIn("Xk92", md)
+                self.assertIn("- Message count: 2\n", md)
+                self.assertIn(shown, md)
+
+    def test_each_part_of_the_shape(self):
+        first = "14.11.2026 09:00 - Brin Tamsel: a\n"
+        for line in ("14/11/2026 09:01 - ", "14.11.26 09:01 - ", "14.11.2026, 09:01 - ", "14.11.2026 09:01:00 - ",
+                     "14.11.2026 09.01 - ", "14.11.2026 9:01 AM - ", "[14.11.2026 09:01] "):
+            with self.subTest(line=line):
+                self.assertEqual(len(wa2md.parse(first + line + "Harriet Plimm: b\n")[0]), 1)
+        for first, line in (("9/11/26, 9:59 AM - ", "10/1/26, 12:00 PM - "), ("[1.11.2026, 9:59:00] ", "[10.1.2026, 12:00:00] ")):
+            with self.subTest(line=line):
+                self.assertEqual(len(wa2md.parse(f"{first}Brin Tamsel: a\n{line}Harriet Plimm: b\n")[0]), 2)
+
+    def test_two_exports_pasted_together(self):
+        second = "".join(f"[28.04.2020 19:0{i}:00] Odalys Fenwick: old {i}\n" for i in range(9))
+        out, err, md = self.chat(android(3) + second)
+        self.assertIn("3 messages", out)
+        self.assertIn("9 line(s) in another export format", err)
+        self.assertIn("old 8", md)
+
+
 class DayMonthOrder(Base):
     def dates(self, text, notes=None):
         msgs, _ = wa2md.parse(wa2md.decode(text.encode()), *([notes] if notes is not None else []))
@@ -213,7 +259,7 @@ class DayMonthOrder(Base):
 
     def test_the_larger_count_wins_and_the_conflict_is_said(self):
         text = ("12/3/26, 09:00 - Brin Tamsel: a\n"
-                "28.04.2026 19:00 - Brin Tamsel: pasted in the same format\n"
+                "28/4/26, 19:00 - Brin Tamsel: pasted in the same format\n"
                 "11/27/26, 09:00 - Brin Tamsel: b\n"
                 "11/28/26, 09:00 - Brin Tamsel: c\n"
                 "12/14/26, 09:00 - Brin Tamsel: d\n")
