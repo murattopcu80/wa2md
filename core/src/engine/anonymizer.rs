@@ -64,7 +64,8 @@ pub struct Anonymizer {
     pub counting: bool,
     cur: Option<usize>,
     pend: u8,
-    /// a piece of a word is being masked (`glued`): the rule for typed surnames, which needs the line, is off
+    /// the rule for typed surnames is off for this pass: a piece of a word is being masked (`glued`; the rule needs the
+    /// line), or a reader masks the plain form of a text that holds a combining mark (`persons_masked`)
     piece: bool,
     secrets: Sink,
     cand: HashMap<usize, u32>,
@@ -1385,9 +1386,14 @@ impl Anonymizer {
         let mut all = plain::neighbours(&c, own);
         let own = all.len();
         let mut readers = std::mem::take(&mut self.readers);
+        // a text with a combining mark is read without the rule for typed surnames (`typed_surnames`): a reader no longer
+        // sees the mark in its plain form
+        let marked = c.iter().any(|x| plain::is_mark(*x));
         for r in &mut readers {
             let p = plain::reading(&c, r.form).unwrap_or_else(|| Plain { c: c.clone(), at: (0..c.len()).collect() });
+            r.an.piece = marked;
             let out = cv(&r.an.text_as(&st(&p.c), m, title, cred, false));
+            r.an.piece = false;
             let mut found: Vec<Sub> = plain::subs(&p.c, &out, &shapes);
             found.extend(r.an.glued(&c, &p, title, &found, &shapes));
             found.sort_by_key(|x| (x.st, x.en));
@@ -1666,7 +1672,7 @@ impl Anonymizer {
             let c = cv(&res);
             res = st(&self.url_rx.sub(&c, |mm| self.url_rest(mm, &c)));
         }
-        if a.typed_surnames() && !self.piece {
+        if a.typed_surnames() && !self.piece && !s.chars().any(plain::is_mark) {
             res = self.typed_surnames(&res, s);
         }
         self.counting = false;
@@ -1687,6 +1693,11 @@ impl Anonymizer {
     /// - in a text with a label that somebody typed (`Kişi 3 demiroğlu`) no word goes with a label: next to a label that
     ///   is no mask the word would go without a replacement, a place that `plain::unite` cannot name when another reader
     ///   masks a part of it (`Kişi 2Kişi 3`). A family form gets its label there as everywhere.
+    /// - a text that holds a combining mark stays as it is (review round 2; `text_as` and the readers of `persons_masked`
+    ///   do not call this then): the word that goes takes its mark along, and the leak check of the tab round reads the
+    ///   names of the participants by their bare letters only in a text with a mark (`plain::plain`, `Form::Bare`). With
+    ///   the last mark gone it no longer saw `solen_a` beside a participant `Şölen`. So the marks of the output are those
+    ///   of the output without the rule. A surname with a mark or in decomposed letters is a miss, as without the rule.
     fn typed_surnames(&mut self, text: &str, src: &str) -> String {
         let a = self.a.clone();
         let c = cv(text);
