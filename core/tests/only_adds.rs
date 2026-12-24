@@ -269,3 +269,14 @@ fn rows_of_the_issues() {
     row(64, track, "Deniz Çelik", "selam", "https://www.example.com/a?igsh=DENİZ");
     row(64, track, "Ayşe Yılmaz", "selam", "https://example.com/s?igsh=AYŞE YILMAZ 020\u{2011}79\n46\u{2011}0123");
 }
+
+#[test]
+fn rows_of_the_new_finding() {
+    use common::only_adds::row;
+    use wa2md_core::engine::patterns::typed_surnames_off_for_test as surnames;
+    for t in ["Zorvanoğullarına507700-900-123", "zorvanoğulları507700-900-123", "zorvanoğulları12 34567", "zorvanoğulları1 234567",
+              "zorvanoğulları_12 34567", "zorvanoğulları12\n34567", "zorvanoğulları12 3456", "zorvanoğulları 12 34567",
+              "Selin yılmaz12 34567", "Ayşe demiroğlu12 34567", "Selin yılmaz34 532 111", "zorvanoğulları1234567"] {
+        row(58, surnames, "Orhan Plimm", "selam", t);
+    }
+}
