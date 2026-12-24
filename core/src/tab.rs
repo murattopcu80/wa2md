@@ -237,9 +237,10 @@ impl LeakInput {
 /// The number of a label is no digit of the chat, but `DIGIT_RUN` reads it as the start of the number behind it
 /// (`Kişi 3 12345678`, also over a line break), and such a run is a find only by the digits of the rows: when another
 /// mask took the rest of the number (`Kişi 3 12345678 [telefon]`), `312345678` is no part of the raw run and the raw run
-/// no part of it, so eight raw digits stayed readable. The runs of this reading are added to those of the text as it is
-/// (`leak_count_in`, `leak_spans`); none is taken away, so the check finds what it found before and a label that
-/// somebody typed with a number as its number (`Kişi 5550147000`) is still one run of the first reading.
+/// no part of it, so eight raw digits stayed readable. The runs of this reading are counted as well (`leak_count_in`: the
+/// higher count of the two readings holds) and cleared as well (`leak_spans`); nothing is taken from the first reading, so
+/// the check finds what it found before and a label that somebody typed with a number as its number
+/// (`Kişi 5550147000`) is still one run of the first reading.
 fn unnumbered(c: &[char], person: &[Vec<char>]) -> Option<Vec<char>> {
     let mut out: Option<Vec<char>> = None;
     let mut i = 0;
@@ -332,16 +333,17 @@ fn leak_count_in(rx: &LeakRx, md: &str, input: &LeakInput, form: Option<Form>) -
     let nt = norm(&text);
     let hit_tok: usize = input.tokens(form).map(|t| count_sub(&nt, &norm(t))).sum();
     let c = cv(&text);
-    let mut seqs = rx.runs(&c);
-    // the number of a person label is no digit of the number behind it: the runs without those numbers count too
-    if let Some(u) = unnumbered(&c, &input.person) {
-        seqs.extend(rx.runs(&u));
-    }
-    let long: Vec<&String> = seqs.iter().filter(|s| s.chars().count() >= 7).collect();
-    let hit_dig = input.digits.iter().filter(|d| long.iter().any(|s| s.contains(d.as_str()) || d.contains(s.as_str()))).count();
+    // the numbers of the rows that a reading of the digit runs shows, and its runs of ten digits or more
+    let numbers = |seqs: BTreeSet<String>| -> usize {
+        let long: Vec<&String> = seqs.iter().filter(|s| s.chars().count() >= 7).collect();
+        let hit_dig = input.digits.iter().filter(|d| long.iter().any(|s| s.contains(d.as_str()) || d.contains(s.as_str()))).count();
+        hit_dig + seqs.iter().filter(|s| s.chars().count() >= 10).count()
+    };
+    // the number of a person label is no digit of the number behind it: the runs are counted without those numbers as
+    // well (`unnumbered`), and the higher count holds, as with the plain forms
+    let digits = numbers(rx.runs(&c)).max(unnumbered(&c, &input.person).map_or(0, |u| numbers(rx.runs(&u))));
     let email = rx.email.find_iter(&c).len();
-    let phone = seqs.iter().filter(|s| s.chars().count() >= 10).count();
-    (hit_tok + hit_dig + email + phone) as u64
+    (hit_tok + digits + email) as u64
 }
 
 // ---------------------------------------------------------------- the text the leak check reads
