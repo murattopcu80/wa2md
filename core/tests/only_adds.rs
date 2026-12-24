@@ -251,3 +251,21 @@ fn a_rule_that_takes_a_mask_away_fails_the_comparison() {
         assert!(said.matches("\n  rule on:  ").count() <= 10 && said.contains("[packs ") && said.contains("rule off: "), "{name}: {said}");
     }
 }
+
+#[test]
+fn rows_of_the_issues() {
+    use common::only_adds::row;
+    use wa2md_core::engine::{anonymizer::plain_forms_off_for_test as plain, patterns::phone_rest_off_for_test as phone, tracking::off_for_test as track};
+    for t in ["07700 900123 0532", "0123 07700 900123", "07700 900123\n0532 11"] {
+        row(62, phone, "Orhan Plimm", "selam", t);
+    }
+    for t in ["https://example.com/a?igsh=12 34567", "https://example.com/s?igsh=07700/900/123"] {
+        row(62, track, "Orhan Plimm", "selam", t);
+    }
+    row(62, plain, "Orhan Plimm", "selam", "900123\n\u{ff10}532 111 22 33");
+    row(63, plain, "Şölen Demiroğlu", "tamam", "demiroglu_a burada");
+    row(63, plain, "Şölen Demiroğlu", "tamam", "demiroglu burada");
+    row(64, track, "Deniz Çelik", "selam", "https://www.example.com/a\u{ff1f}igsh=abc125DENİZ ÇELİK");
+    row(64, track, "Deniz Çelik", "selam", "https://www.example.com/a?igsh=DENİZ");
+    row(64, track, "Ayşe Yılmaz", "selam", "https://example.com/s?igsh=AYŞE YILMAZ 020\u{2011}79\n46\u{2011}0123");
+}

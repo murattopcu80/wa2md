@@ -782,9 +782,7 @@ where H: Fn(bool) + Copy + Send + 'static {
                     match seeds.except.iter().position(|e| (e.is)(case, &f)) {
                         Some(e) => {
                             left_out[e] += 1;
-                            if left_out[e] == 1 {
-                                r.left_out.push(format!("left out for #{}: {}", seeds.except[e].issue, f.text));
-                            }
+                            r.left_out.push(format!("left out for #{}: {}", seeds.except[e].issue, f.text));
                         }
                         None => r.findings.push(f),
                     }
@@ -834,6 +832,26 @@ where H: Fn(bool) + Copy + Send + 'static {
     }
     if let Err(e) = r.verdict() {
         panic!("{e}");
+    }
+    assert!(r.left_out.is_empty(), "FILTER CHECK {}: {:?}", r.name, r.excluded);
+}
+
+/// The rows of the issues: one message of a stranger, with the other participant given
+pub fn row<H>(issue: u32, hook: H, other: &str, says: &str, text: &str)
+where H: Fn(bool) + Copy + Send + 'static {
+    let case = Case { people: vec!["Naime Xandor".to_string(), other.to_string()], shape: true, tags: 0, names: Vec::new(),
+                      marks: Vec::new(), numbers: Vec::new(), what: "row".to_string(),
+                      msgs: vec![Msg { who: 1, quote: None, text: says.to_string() }, Msg { who: 0, quote: None, text: text.to_string() }] };
+    for packs in PACKS.iter() {
+        let packs: &'static [&'static str] = packs;
+        let s: Vec<Vec<[Out; 2]>> = [true, false].into_iter().map(|off| {
+            let mine = vec![case.clone()];
+            std::thread::spawn(move || side(packs, &mine, hook, off, &None)).join().expect("masking thread")
+        }).collect();
+        let (off, on) = (&s[0][0][1], &s[1][0][1]);
+        let found: Vec<String> = judge(&case, "", off, on).iter().map(|f| format!("{} {:?}", f.kind, f.opened)).collect();
+        println!("ROW #{issue} [{}] {text:?} | off {} {:?} | on {} {:?} | {found:?}", packs.join("+"), off.state, off.msgs.last(),
+                 on.state, on.msgs.last());
     }
 }
 
