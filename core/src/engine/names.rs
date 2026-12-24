@@ -178,7 +178,7 @@ impl Active {
             return true;
         }
         let c = cv(line);
-        (self.k.phone_q.has(&c) && self.phone_ctx.has(&c)) || self.contact_field.has(&c)
+        (self.k.phone_q.has(&c) && self.has_phone(&c)) || self.contact_field.has(&c)
     }
 
     /// `_route_adjacent`
@@ -187,7 +187,7 @@ impl Active {
         while ws < s.len() && ws < end + 6 && ROUTE_GAP.contains(s[ws]) {
             ws += 1;
         }
-        if self.phone_ctx.match_at(s, ws).is_some() || self.route_contact.match_at(s, ws).is_some() {
+        if self.phone_at(s, ws) || self.route_contact.match_at(s, ws).is_some() {
             return true;
         }
         let mut pre = &s[start.saturating_sub(40)..start];
@@ -202,7 +202,7 @@ impl Active {
         if pre.ends_with(&tel) || self.route_contact_end.has(pre) {
             return true;
         }
-        pre.last().map_or(false, |c| uni::is_digit(*c)) && self.phone_ctx.find_iter(pre).iter().any(|mo| mo.end() == pre.len())
+        pre.last().map_or(false, |c| uni::is_digit(*c)) && self.phones(pre).iter().any(|x| x.1 == pre.len())
     }
 
     /// `_route`
