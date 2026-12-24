@@ -787,18 +787,18 @@ class MaskedRound(unittest.TestCase):
         self.assertEqual(p["chat"]["msgs"][2]["mr"], [None])
 
     def test_a_document_that_came_under_its_own_name_is_kept_whatever_it_holds(self):
-        """Files with the wrong extension are common (a PDF named .xls); the name already says that it is the awaited one."""
+        """Files with the wrong extension are common (here a zip named .pdf); the name already says that it is the awaited one."""
         media = os.path.join(self.tmp, "media-in")
 
         def go(page):
-            page.evaluate("() => { window.fakeHead = {1: '%PDF-1.4 '}; }")
+            page.evaluate("() => { window.fakeHead = {1: 'PK\\x03\\x04 '}; }")
             return self.round(page, chat="Ekler Grubu", boundary={"last5": [], "last_iso": "2026-11-14T10:59", "until_iso": "2026-11-14T11:10"},
                               media_dir=media, attachments={"kinds": ["document"], "wait_seconds": 5})
         p = self.flow(go)
         self.assertEqual([m["mr"] for m in p["chat"]["msgs"]], [[], [None]])
         name, = os.listdir(media)
         with open(os.path.join(media, name), "rb") as f:
-            self.assertEqual(f.read(), b"%PDF-1.4 uydurma-1")
+            self.assertEqual(f.read(), b"PK\x03\x04 uydurma-1")
 
     def test_a_document_without_a_name_is_told_by_the_type_the_page_shows(self):
         media = os.path.join(self.tmp, "media-in")
