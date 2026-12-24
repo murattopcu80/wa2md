@@ -183,7 +183,7 @@ first.
 
 Before `müdür` (issue #49; `office_title`: a title of `honorific_name` that `honorific_after` does not have) the rule also reads
 `honorific_name_unit`, the words of an office. They are a list of their own because before `Bey` / `Hanım` they must not make
-a name readable.
+a name readable. An entry of two words (`satın alma`) counts only as a whole: `scan` passes the key of the word before.
 
 ## A full name alone in a line (issue #49)
 `patterns.rs` `name_line` decides over the two or three words, `scan.rs` `name_line` finds the line (`Statics::name_line`). It

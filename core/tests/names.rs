@@ -279,3 +279,17 @@ fn a_name_line_opens_nothing_that_was_masked_without_it() {
     assert!(masked >= 100, "{masked}");
     assert!(wrong.is_empty(), "{} words readable only with the rule:\n{}", wrong.len(), wrong[..wrong.len().min(20)].join("\n"));
 }
+
+// ---- an office of two words before 'müdür' (review of issue #49)
+
+#[test]
+fn an_office_of_two_words_before_mudur_stays() {
+    stay(&["satın alma müdürü geldi", "Satın Alma Müdürü geldi", "satın alma müdürüne sor", "bilgi işlem müdürü aradı",
+           "tedarik zinciri müdürü geldi", "ürün yönetimi müdürü geldi", "kredi kartları müdürü geldi",
+           "bireysel bankacılık müdürü geldi", "sivil savunma müdürü geldi", "hasta hakları müdürü geldi",
+           "insan kaynakları müdürü aradı", "iş geliştirme müdürü geldi", "kalite kontrol müdürü geldi", "genel müdür geldi",
+           "halkla ilişkiler müdürü yazmış", "milli eğitim müdürüne dilekçe yazdık"]);
+    // the second word alone is still a name there, and so is it after another word
+    check(&[("alma müdüre sor", "Kişi 4 müdüre sor"), ("dün alma müdür geldi", "dün Kişi 4 müdür geldi"),
+            ("işlem müdürü geldi", "Kişi 4 müdürü geldi"), ("yeni alma müdürü geldi", "yeni Kişi 4 müdürü geldi")]);
+}

@@ -346,7 +346,8 @@ pub struct Active {
     pub hon_name_stop: HashSet<String>,
     /// the words of `hon_name_stop` as the pack writes them, for the endings
     hon_name_stem: HashSet<String>,
-    /// words before an office title ('satış müdürü'), as keys and as the pack writes them
+    /// words before an office title ('satış müdürü'; an entry of two words, 'satın alma', counts only as a whole), as keys
+    /// and as the pack writes them
     pub hon_name_unit: HashSet<String>,
     hon_unit_stem: HashSet<String>,
     /// words that make a line of capitalised words a heading (issue #49), as keys and as the pack writes them
@@ -1054,13 +1055,14 @@ impl Active {
     /// word, not on the rule's stop list, also with an ending ('müdürün hanımı', 'yemeği hanım yaptı'), and no verb form.
     /// First come the names that look like such a word ('Sakine'); a listed surname is not taken for a word with an ending.
     /// The endings of `ordinary` are no proof here: 'Kristin' and 'Jodi' have them. Before an office title (`office_title`,
-    /// issue #49) the words of an office are no names either ('satış müdürü').
-    pub fn name_before_title(&self, base: &str, k: &str, title: &str) -> bool {
+    /// issue #49) the words of an office are no names either ('satış müdürü'), nor is the second word of an office of two
+    /// words after its first one ('satın alma müdürü'; `prev`: the key of the word before, if it is in the same phrase).
+    pub fn name_before_title(&self, base: &str, k: &str, title: &str, prev: Option<&str>) -> bool {
         if BARE_OFF.with(|x| x.get()) || !self.hon_name.full_s(title) {
             return false;
         }
         let office = self.office_title(title);
-        if office && self.hon_name_unit.contains(k) {
+        if office && (self.hon_name_unit.contains(k) || prev.map_or(false, |p| self.hon_name_unit.contains(&format!("{p} {k}")))) {
             return false;
         }
         if self.hon_name_look.contains(k) {

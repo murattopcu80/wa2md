@@ -162,7 +162,8 @@ class LanguagePack:
     honorific_name_verb: str        # regex, word as written in lower case: verb forms, ordinary without a list
     honorific_name_unsure: str      # regex, key form: title + next word where the title may be another word ("beyin ameliyatı"):
     #                                 only a name that is known otherwise counts before it
-    honorific_name_unit: Sequence[str]  # words that are no names before an office title ("satış müdürü"), also with an ending:
+    honorific_name_unit: Sequence[str]  # words that are no names before an office title ("satış müdürü"), also with an ending
+    #                                 (an entry of two words, "satın alma", only as a whole and without an ending):
     #                                 an office title is one that only honorific_name has, not honorific_after
     name_line_stop: Sequence[str]   # words of headings, goods, places and greetings: a line of two or three capitalised words
     #                                 with one of them (also with an ending) is no full name; the everyday words of the other

@@ -487,7 +487,8 @@ PACK = LanguagePack(
     honorific_name_unsure=r"beyin (?:yok|bedava|(?:kana|ameliyat|tumor|kanser|cerrah|goc|firtina|olum|sarsinti|damar|hucre"
                           r"|jimnasti|emar|iltihab|odem|hasar)[a-z]*)",
     # Words before 'müdür' that name an office, a branch or an institution (issue #49). Read before an office title only: before
-    # 'bey' and 'hanım' they decide nothing. A word that is a used given name stays off the list.
+    # 'bey' and 'hanım' they decide nothing. A word that is a used given name stays off the list. The entries of two words at
+    # the end ('satın alma müdürü') count only as a whole: their second word alone is still taken for a name ('alma müdür').
     honorific_name_unit=(
         "satış satınalma pazarlama üretim imalat finans finansman maliye mali muhasebe bütçe personel kaynakları kaynaklar "
         "ilişkileri ilişkiler ilişkilerden işleri işler hizmetleri hizmetler işletme işletmesi işletmeler operasyon lojistik "
@@ -503,7 +504,9 @@ PACK = LanguagePack(
         "havalimanı liman istasyon terminal otogar garaj site sitesi apartman tesisleri vakıf dernek kulüp takım yardımcı "
         "vekil sorumlu koordinasyon organizasyon etkinlik fuar kongre denetim risk uyum kontrol tahsilat hazine "
         "yatırım portföy emlak gayrimenkul kiralama filo araç yedek parça montaj paketleme dağıtım bayi acente saha "
-        "hesap özel resmi eş ortak kurucu kıdemli kısım birim bölüm departman daire vardiya gece").split(),
+        "hesap özel resmi eş ortak kurucu kıdemli kısım birim bölüm departman daire vardiya gece").split() + [
+        "satın alma", "bilgi işlem", "tedarik zinciri", "ürün yönetimi", "kredi kartları", "bireysel bankacılık",
+        "sivil savunma", "hasta hakları"],
     # Issue #49: two or three capitalised words alone in a line are a full name ('1- Selvi Nur Tarvo') unless one is an everyday
     # word: of the lists above (honorific_stop, honorific_name_stop, honorific_name_unit, ordinary_words, listing words,
     # places, institutions), of this list, or one of them with an ending. A used given name stays off the list.

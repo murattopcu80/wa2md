@@ -781,8 +781,10 @@ impl Anonymizer {
             let nk = a.key(&nb);
             // issue #40: a name of no list that only the title after it shows; before 'müdür' (issue #49), which is no form
             // of address, also a listed name that is an everyday word ('deniz müdüre sor')
+            // the word before, when only blanks are between: 'satın alma müdürü'
+            let before: Option<&str> = if i >= 2 && blank(&line[sc.toks[i - 2].en.min(s)..s]) { Some(sc.keys[i - 2].as_str()) } else { None };
             let named = nxt.is_some() && (!g.contains(&k) || (al.contains(&k) && a.office_title(&nk)))
-                && a.name_before_title(&base, &k, &nk);
+                && a.name_before_title(&base, &k, &nk, before);
             let doubt = named && !self.by_key.contains_key(&k) && self.unsure_title(&sc, i, &nk);
             let bare = named && !doubt;
             if !cap && !g.contains(&k) && !bare {
