@@ -1158,6 +1158,40 @@ def mark_system_lines(chat, msgs, group=None):
     return [dict(m, sender=None) if h else m for m, h in zip(msgs, hit)] if any(hit) else msgs
 
 
+def marked_senders(data):
+    """iOS export: the senders whose every line carries WhatsApp's direction mark right after the colon. System lines
+    do; text a person typed does not (decode() removes the mark, so this reads the bytes)."""
+    marked = {}
+    for line in re.split("\r\n|\r|\n", data.decode("utf-8-sig", errors="replace")):
+        m = IOS_RE.match(INVISIBLE.sub("", line))
+        sender = _record(m)[1] if m else None
+        if sender:
+            after = line.partition("]")[2].partition(": ")[2]
+            marked[sender] = marked.get(sender, True) and after.startswith("\u200e")
+    return {s for s, every in marked.items() if every}
+
+
+def group_sender(chat, msgs, data):
+    """iOS group export: system lines carry the group's name in place of a sender. -> that name when the lines show
+    it and the title taken from the file name (`chat`) does not, else None. To be taken for the group, a sender needs
+    an event only a group has, and either WhatsApp's mark on every line, or: it wrote the first line of the file, more
+    than one line, and every line of it is system-shaped. Two such senders: none is taken."""
+    own = {}
+    for m in msgs:
+        if m["sender"]:
+            own.setdefault(m["sender"], []).append(m)
+    if len(own) < 2:
+        return None
+    marked = marked_senders(data)
+    found = [s for s, mine in own.items()
+             if (s in marked or (msgs[0]["sender"] == s and len(mine) > 1
+                                 and all(x["sender"] is None for x in mark_system_lines(s, mine, True))))
+             and is_group(mine, s)]
+    if len(found) != 1 or any(x["sender"] is None for x in mark_system_lines(chat, own[found[0]], True)):
+        return None
+    return found[0]
+
+
 class Anonymizer:
     """Tek anonimlestirme noktasi (telefon ve web yolu write_chat uzerinden kullanir). Diske gercek ad yazmaz.
     Kisiler ilk gorunme sirasiyla 'Kişi N': once gonderenler, sonra sistem satirlarindaki kisiler (eklendi, katildi,
@@ -1426,8 +1460,11 @@ def process(export, out_dir, args, chat_no=1, ref=None):
             print(t("file_empty"), file=sys.stderr)
         return False
     quoted = list(dict.fromkeys(n for m in msgs for n in m.get("quoted", ())))   # pasted lines: masked like senders
-    group = is_group(msgs, chat)          # TUM dosyadan, tarih suzgecinden ONCE: --from olaylari/karsi tarafi disarida biraksa da
-    msgs = mark_system_lines(chat, msgs, group)
+    name = group_sender(chat, msgs, export.txt_bytes) if notes["ios"] else None
+    if name:            # not a person, but masked as before; a group name the file name does not say
+        quoted.append(name)
+    group = is_group(msgs, name or chat)          # TUM dosyadan, tarih suzgecinden ONCE: --from olaylari/karsi tarafi disarida biraksa da
+    msgs = mark_system_lines(name or chat, msgs, group)
     if args.date_from:
         msgs = [m for m in msgs if m["dt"].date() >= args.date_from]
     if args.date_to:
@@ -1439,7 +1476,8 @@ def process(export, out_dir, args, chat_no=1, ref=None):
     write_chat(chat, msgs, export, out_dir, anonim=getattr(args, "anonim", True), chat_no=chat_no,
                label=args.name, no_media=getattr(args, "no_media", False),
                copy_docs=getattr(args, "copy_docs", False), extra_names=extra or None,
-               group=group, review_dir=getattr(args, "review_dir", None), no_dict=getattr(args, "no_dict", False))
+               group=group, review_dir=getattr(args, "review_dir", None), no_dict=getattr(args, "no_dict", False),
+               group_name=name)
     return True
 
 
@@ -1574,14 +1612,14 @@ def write_review(review_dir, shown, review):
 
 
 def write_chat(chat, msgs, export, out_dir, anonim=False, chat_no=1, label=None, no_media=False, copy_docs=False,
-               extra_names=None, group=None, review_dir=None, no_dict=False):
+               extra_names=None, group=None, review_dir=None, no_dict=False, group_name=None):
     """Tek Markdown yazici: <out>/<chat>/<chat>.md + media/ + ekler.md. Telefon ve web yolu burayi kullanir.
     anonim=True: Anonymizer uygulanir, klasor/dosya 'Sohbet-<chat_no>' (label verilirse o); CLI'lar varsayilan True verir.
     Anonim modda gercek ad<->etiket iliskisi hicbir yere (dosya, konsol, log) yazilmaz; anonimlestirilemeyen belge
     turleri (COPY_KINDS disi) copy_docs olmadan kopyalanmaz; supheli kalan sozcukler review_dir'e (varsayilan:
     kullanici durum klasoru, cikti klasorunun disi) yazilir. Ad sozlugu (adlar/) yoksa no_dict olmadan hata.
     group: grup sohbeti mi (None: msgs'ten). -> (md_path, mesaj_sayisi, kopyalanan_medya, eksik_medya)"""
-    msgs = mark_system_lines(chat, msgs, group)
+    msgs = mark_system_lines(group_name or chat, msgs, group)
     select_packs(msgs)
     if anonim and missing_name_lists() and not no_dict:
         raise RuntimeError(t("dict_missing_exc"))
