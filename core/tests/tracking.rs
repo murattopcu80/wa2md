@@ -243,6 +243,29 @@ fn nested_links_odd_values_and_learned_names() {
     assert_eq!(now[1], old[1]);
 }
 
+/// Issue #47: the removal leaves nothing that it would remove from its own output in a second run
+#[test]
+fn a_second_run_finds_nothing_more() {
+    let cases = [
+        // a `?` behind a removed value would open the next query
+        ("https://example.com/s?igsh=abc?fbclid=x", "https://example.com/s"),
+        ("https://example.com/s?fbclid=x'y?igsh=z", "https://example.com/s'y"),
+        ("https://example.com/s?igsh=abc/?fbclid=x?gclid=y bak", "https://example.com/s/ bak"),
+        ("https://example.com/s?igsh=abc'?b=2?fbclid=x", "https://example.com/s'?b=2?fbclid=x"),
+        // a value with other text stays only for a parameter behind it that stays
+        ("https://example.com/s?fbclid=x'y&igsh=z", "https://example.com/s'y"),
+        ("https://example.com/s?igsh=abc?b=2&fbclid=x", "https://example.com/s?b=2"),
+        ("https://example.com/s?fbclid=x'y&gclid=z?b=2", "https://example.com/s'y?b=2"),
+        ("https://example.com/s?fbclid=x'y&igsh=z&b=2", "https://example.com/s?fbclid=x'y&b=2"),
+        // the label of a mask that went on behind the value
+        ("https://youtu.be/x?si=abc-Naime Xandor", "https://youtu.be/x?si=abc-Kişi 1"),
+        ("https://youtu.be/x?si=abc\u{200b}TR33 0006 1005 1978 6457 8413 26", "https://youtu.be/x?si=abc\u{200b}[iban]"),
+        ("https://youtu.be/x?si=abc\u{200b}0532 000 00 00", "https://youtu.be/x?si=abc\u{200b}[telefon]"),
+    ];
+    let both: Vec<(&str, &str)> = cases.iter().flat_map(|(i, want)| [(*i, *want), (*want, *want)]).collect();
+    check(&both);
+}
+
 /// Texts of links, parameters, secrets and separators in random order (env TRACKING_SEED=<n> for another walk): the output
 /// is the one of the masking alone with characters taken out, nothing it masks is readable, and its masks outside the
 /// parameters are all there.
