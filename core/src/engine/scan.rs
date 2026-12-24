@@ -706,6 +706,27 @@ impl Anonymizer {
         Some((end, j, unsure))
     }
 
+    /// Is token `x`, a name that is an everyday word too, joined to a name ('Pat and Chris both said yes', issue #5)? That is
+    /// a given name that is no word, a name the chat knows, or a person label. 'Grace and Hope are virtues' has none.
+    fn joined_name(&self, sc: &Sc, x: usize) -> bool {
+        let a = &self.a;
+        if sc.bases[x] != sc.toks[x].w {
+            return false;
+        }
+        let at = match a.name_join.match_at(sc.line, sc.toks[x].en) {
+            Some(m) => m.end(),
+            None => return false,
+        };
+        if a.label_at.match_at(sc.line, at).is_some() {
+            return true;
+        }
+        (x + 1..sc.n.min(x + 3)).find(|j| sc.toks[*j].st == at).map_or(false, |j| {
+            let k = &sc.keys[j];
+            first_upper(&sc.bases[j]) && clen(&sc.bases[j]) >= 2 && !a.takvim.contains(k) && !a.capword.contains(k)
+                && ((a.lists.g.contains(k) && !a.lists.a.contains(k)) || (self.by_key.contains_key(k) && !self.title_only.contains(k)))
+        })
+    }
+
     /// `_scan` -> decisions of one line
     pub fn scan(&mut self, line: &[char]) -> Vec<Dec> {
         let a = self.a.clone();
@@ -918,6 +939,8 @@ impl Anonymizer {
             } else if !al.contains(&k) {
                 self.emit(&mut sc, s, s + blen, &k, &base, "rx", "dictionary");
             } else if cap && !is_upper(&base) && (w != base || (!ini && !titled && !dom_x.contains(&k))) {
+                self.emit(&mut sc, s, s + blen, &k, &base, "ctx", "dictionary");
+            } else if cap && !is_upper(&base) && a.cap_rules() && self.joined_name(&sc, i - 1) {
                 self.emit(&mut sc, s, s + blen, &k, &base, "ctx", "dictionary");
             } else if !cap && (w != base || (a.lcc && !a.lists.x.contains(&k) && near_known(self, &sc))) {
                 self.emit(&mut sc, s, s + blen, &k, &base, "ctx", "dictionary");

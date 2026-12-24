@@ -387,6 +387,8 @@ pub struct Active {
     pub name_ask: Rx,
     pub name_after: Rx,
     pub name_ask_stop: HashSet<String>,
+    /// what joins two names ('Pat and Chris'; issue #5)
+    pub name_join: Rx,
     /// words that a single letter follows ('plan B'): it is no initial (issue #5)
     pub letter_words: HashSet<String>,
     pub route_load: Rx,
@@ -881,6 +883,7 @@ impl Active {
             name_ask: Rx::new(&format!(r"(?:{})[ \t]*:?[ \t]+\Z", p.s("name_ask")))?,
             name_after: Rx::new(&format!(r"(?:{})[ \t]*:?[ \t]+\Z", p.s("name_after")))?,
             name_ask_stop: keyset("name_ask_stop"),
+            name_join: Rx::new(p.s("name_join"))?,
             letter_words: keyset("letter_words"),
             route_load,
             route_from,

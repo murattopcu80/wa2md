@@ -249,6 +249,7 @@ PACK = LanguagePack(
     name_ask_stop=("back new free good long house street google amazon uber lyft zoom netflix youtube facebook instagram "
                    "skype outlook excel gmail apple microsoft paypal ebay airbnb booking fedex tesco asda ikea spotify "
                    "chatgpt claude cortana bixby").split(),
+    name_join=r"[ \t]+and[ \t]+|[ \t]*&[ \t]*",      # "Pat and Chris both said yes"
     letter_words=("plan option vitamin hepatitis exit entrance section type class grade part unit gate group team block door bay "
                   "terminal platform size appendix version level zone row series point building wing schedule annex").split(),
     # ---- listings and routes
