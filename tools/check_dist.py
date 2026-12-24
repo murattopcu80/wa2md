@@ -14,7 +14,7 @@ import zipfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PACKAGES = ("adlar/", "wa2md_assets/", "wa2md_lang/")
-SOURCE = PACKAGES + ("core/", "docs/", "tests/")
+SOURCE = PACKAGES + ("core/", "docs/", "tests/", "tools/")
 LICENCES = ("LICENSE", "DATA-LICENSES.md")
 METADATA = ("METADATA", "WHEEL", "RECORD", "entry_points.txt", "top_level.txt")
 
