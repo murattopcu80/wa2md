@@ -92,8 +92,10 @@ fn only_less(a: &[char], b: &[char]) -> bool {
 /// name in capitals, a short title with digits. Review round 2, finding 1: a title whose word is a word of the label that
 /// the round writes for it (`[başlık]`, `[title]`: main's round leaves such a message out as a whole), glued behind
 /// digits that the round without the removal reads as one number with the digits of the value (`12 3456 78başlık`); and
-/// a title word of value characters, which the removal takes whole (`igsh=grubu`).
-const PEOPLE: [(&str, &str, &[&str]); 9] = [
+/// a title word of value characters, which the removal takes whole (`igsh=grubu`). And two titles with the word of the
+/// label that stands for a message left out (`[gizlendi]`, `[hidden]`): a round that leaves a message out is refused
+/// there, so the state of the round is compared too.
+const PEOPLE: [(&str, &str, &[&str]); 11] = [
     ("Deneme Grubu", "Deniz Çelik", &["DENİZ", "ÇELİK", "Deniz", "çelik", "DENİZ ÇELİK", "C\u{327}ELİK", "DENİZ1987", "Çelik 34"]),
     ("Deneme Grubu", "Ayşe Yılmaz", &["AYŞE", "YILMAZ", "Ayşe", "yılmaz", "AYŞE YILMAZ", "Ays\u{327}e", "AYŞE4821 geldi"]),
     ("Deneme Grubu", "Şule Öztürk", &["ŞULE", "ÖZTÜRK", "Şule", "öztürk", "SULE ÖZTÜRK", "O\u{308}ZTÜRK", "ŞULE1987", "Şule4821"]),
@@ -103,6 +105,8 @@ const PEOPLE: [(&str, &str, &[&str]); 9] = [
     ("Çam 34", "Çağ Su", &["Çam 34", "ÇAM 34", "Çam 34 geldi", "Çağ Su", "ÇAĞ SU geldi", "çam 345"]),
     ("Başlık Grubu", "Deniz Çelik", &["3456 78başlık", "78başlık", "3456 78BAŞLIK geldi", "başlık", "grubu", "Başlık Grubu", "34 56 78başlık", "DENİZ"]),
     ("Title Fight", "Ayşe Yılmaz", &["3456 78title", "78title", "3456 78TITLE geldi", "title", "fight", "Title Fight", "34 56 78title", "AYŞE"]),
+    ("Gizlendi Başlık", "Deniz Çelik", &["3456 78başlık", "geldi", "3456 78BAŞLIK geldi", "gizlendi", "DENİZ", "34 56 78başlık"]),
+    ("Hidden Title", "Ayşe Yılmaz", &["3456 78title", "geldi", "3456 78TITLE geldi", "hidden", "AYŞE", "34 56 78title"]),
 ];
 
 /// Is this the text of a message that the round left out as a whole?
@@ -147,6 +151,8 @@ fn a_find_that_a_removal_cuts_opens_nothing() {
     // messages left out as a whole: [on main and not without the removal, without the removal and not on main, by both, now];
     // rounds refused: [on main, without the removal, now]
     let (mut out, mut refused) = ([0usize; 4], [0usize; 3]);
+    // rounds refused [on main and not without the removal, without the removal and not on main]
+    let mut only = [0usize; 2];
     for k in 0..chats {
         let (title, who, forms) = PEOPLE[k % PEOPLE.len()];
         // every fifth chat has no link at all; in the others each text has a link
@@ -210,6 +216,8 @@ fn a_find_that_a_removal_cuts_opens_nothing() {
                 for (k, x) in [&main_web, &alone_web, &now_web].iter().enumerate() {
                     refused[k] += x.is_none() as usize;
                 }
+                only[0] += (main_web.is_none() && alone_web.is_some()) as usize;
+                only[1] += (main_web.is_some() && alone_web.is_none()) as usize;
                 // the state of the round: refused on main or without the removal, refused now; sent by both, sent now
                 if main_web.is_some() && alone_web.is_some() && now_web.is_none() {
                     wrong.push(format!("{at}: the round is refused only with the change: {rows:?}\n    {now_reply}"));
@@ -262,7 +270,7 @@ fn a_find_that_a_removal_cuts_opens_nothing() {
               {} chats without a link, {same_reply} byte-identical replies, {} texts that the round clears without the removal, \
               {} texts that differ from main's round, {typed_texts} texts with a typed label (compared with the label words of the other side), \
               {file_same} chats byte-identical with main on the file path, messages left out {out:?} (on main only, without the \
-              removal only, by both, now), rounds refused {refused:?} (on main, without the removal, now), wrong {}",
+              removal only, by both, now), rounds refused {refused:?} (on main, without the removal, now; {only:?} by one of the two alone), wrong {}",
              n[0], n[1], n[2], n[3], n[4], n[5], n[6], n[7], n[8], wrong.len());
     let mut kinds = std::collections::BTreeMap::new();
     for w in &wrong {
@@ -274,6 +282,10 @@ fn a_find_that_a_removal_cuts_opens_nothing() {
     assert_eq!(n[4], 0, "rounds refused only with the change");
     // the test sees: both decisions are taken by one side alone (review round 2, finding 1, and its mirror)
     assert!(out[0] >= 10 && out[1] >= 10, "messages left out by one side only: {out:?}");
+    // rounds that main's round refuses alone; a round that only the round without the removal refuses is not generated
+    // here (in these chats main refuses for another text): tests/tracking_glued.rs,
+    // `a_round_that_either_round_refuses_is_refused`, has both
+    assert!(only[0] > 0 && refused[1] > 0, "rounds refused: {refused:?}, by one side only: {only:?}");
     assert!(n[2] * 10 > chats * 6, "the change acts in {} of {} comparisons only", n[2], chats * 6);
     assert!(typed_texts * 4 < n[1], "{typed_texts} of {} texts have a typed label", n[1]);
     assert!(n[3] * 2 > chats * 6, "{} rounds went out", n[3]);

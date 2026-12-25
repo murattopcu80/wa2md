@@ -182,6 +182,47 @@ fn a_message_that_main_leaves_out_is_left_out() {
     assert!(wrong.is_empty(), "a message that main leaves out goes out in {} of {seen} rounds:\n{}", wrong.len(), wrong.join("\n"));
 }
 
+/// The state of the round is the stricter one too: a round that main's round or the round without the removal refuses
+/// is refused. The count reads a payload by its letters alone (`Ozvex` for the title word `Özvex`) only when the payload
+/// holds a mark written as a character of its own, wherever it stands; the clearing of a rest, or the removal itself, can
+/// take the only one out. Chat title `Özvex Grubu`, the row above the link says `Ozvex toplantisi yarin`.
+#[test]
+fn a_round_that_either_round_refuses_is_refused() {
+    let texts = [
+        // the mark stands in the rest of a name: main shows the rest and refuses, the round without the removal clears the name
+        "https://example.com/s?igsh=abcDENİZx\u{301} geldi",
+        // the mark stands in the removed value: only the round without the removal has it
+        "https://example.com/s?igsh=abcx\u{301} geldi",
+        "https://example.com/s?igsh=abc\u{301}12 geldi",
+    ];
+    let (mut wrong, mut only) = (Vec::new(), [0, 0]);
+    for packs in [&["tr"][..], &["en"], &["tr", "en"]] {
+        for lang in ["tr", "en"] {
+            for text in texts {
+                let rows = [("Deniz Çelik", "selam"), ("Naime Xandor", "Ozvex toplantisi yarin"), ("Naime Xandor", text)];
+                wa2md_core::engine::tracking::before_off_for_test(true);
+                let main = round_of("Özvex Grubu", lang, packs, &rows);
+                wa2md_core::engine::tracking::before_off_for_test(false);
+                wa2md_core::engine::tracking::off_for_test(true);
+                let off = round_of("Özvex Grubu", lang, packs, &rows);
+                wa2md_core::engine::tracking::off_for_test(false);
+                let now = round_of("Özvex Grubu", lang, packs, &rows);
+                let (main, off) = (main["state"].as_str().unwrap_or("?"), off["state"].as_str().unwrap_or("?"));
+                only[0] += (main == "leak" && off == "new") as usize;
+                only[1] += (main == "new" && off == "leak") as usize;
+                let want = if main == "leak" || off == "leak" { "leak" } else { "new" };
+                if now["state"] != want || (want == "leak" && !now["chat"].is_null()) {
+                    wrong.push(format!("{packs:?} {lang} {text:?}: main {main}, removal off {off}, now {}", now["state"]));
+                }
+            }
+        }
+    }
+    println!("refused by main's round alone {}, by the round without the removal alone {}", only[0], only[1]);
+    // the test sees: each of the two rounds refuses alone
+    assert!(only[0] >= 6 && only[1] >= 6, "refused by one round alone: {only:?}");
+    assert!(wrong.is_empty(), "the state is not the stricter one in {} rounds:\n{}", wrong.len(), wrong.join("\n"));
+}
+
 /// Review round 2, finding 3: what is left of a name is cleared also when it has no letter and no digit. The participant
 /// is called `Ada🌸🌸` (invented); the value takes `xAda`, the flowers stay. Main's round shows them, the round without
 /// the removal clears the whole name.
@@ -261,6 +302,22 @@ fn places_that_do_not_fit_take_the_whole_text() {
         }
     }
     assert!(wrong.is_empty(), "with the places off a cut find is readable in {} of {seen} rounds:\n{}", wrong.len(), wrong.join("\n"));
+}
+
+/// Cost note of review round 2: one word of 32,000 letters behind a removed parameter stopped at the step limit of the
+/// round where main sent it. The steps of a round do not depend on the machine: the heaviest shape measured (a name
+/// glued to the value and to the word, so that the removal cuts a find in it) goes out as on main, with the rest cleared.
+#[test]
+fn a_long_word_behind_a_removed_parameter_goes_out() {
+    let text = format!("https://example.com/s?igsh=abc125DENİZ{}", "a".repeat(32_000));
+    let rows = [("Deniz Çelik", "selam"), ("Naime Xandor", text.as_str())];
+    wa2md_core::engine::tracking::before_off_for_test(true);
+    let main = round("tr", &["tr"], &rows);
+    wa2md_core::engine::tracking::before_off_for_test(false);
+    let now = round("tr", &["tr"], &rows);
+    assert_eq!(main["state"], "new", "main: {}", main["error"]);
+    assert_eq!(now["state"], "new", "now: {}", now["error"]);
+    assert_eq!(whole(&now, 1), "https://example.com/s[ad]");
 }
 
 /// What the change costs and what it leaves (the docs name these): (text, main's round, the round now), Turkish pack,
