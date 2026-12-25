@@ -5,6 +5,7 @@
 
 use serde_json::{json, Value};
 use wa2md_core::engine::patterns::typed_surnames_off_for_test as off;
+use wa2md_core::tab::leave_out_off_for_test as as_main;
 
 fn call(q: Value) -> Value {
     serde_json::from_str(&wa2md_core::api::call(&q.to_string())).expect("reply is JSON")
@@ -41,6 +42,90 @@ fn reply_in(chat: &Chat, quote: Option<&str>, packs: &[&str], lang: &str) -> Val
     }).collect();
     call(json!({"op": "tab_round", "rows": rows, "chat": "Deneme Grubu", "today": "2026-12-21", "lang": lang, "packs": packs,
                 "opts": {}, "select": {}}))
+}
+
+/// `reply_in` as the round was before the follow-up of issue #35 (`leave_out_off_for_test`): a round whose last leak count
+/// is not 0 is refused, no further message is left out. "Refused without the rule" is read from this round, as it was
+/// before that step.
+fn reply_main(chat: &Chat, quote: Option<&str>, packs: &[&str], lang: &str) -> Value {
+    as_main(true);
+    let r = reply_in(chat, quote, packs, lang);
+    as_main(false);
+    r
+}
+
+/// What the step of issue #35 (messages left out so that a round goes out) did in the rounds of a test
+#[derive(Default)]
+struct Step {
+    /// rounds refused without the rule before the step that go out without the rule now
+    off: usize,
+    /// rounds refused with the rule before the step that go out with the rule now
+    on: usize,
+    /// messages of the `off` rounds that are left out without the rule and are not with it
+    left: usize,
+    /// the other texts of the `off` rounds, compared with the round with the rule
+    compared: usize,
+}
+
+impl Step {
+    fn add(&mut self, o: Step) {
+        (self.off, self.on, self.left, self.compared) = (self.off + o.off, self.on + o.on, self.left + o.left, self.compared + o.compared);
+    }
+}
+
+impl std::fmt::Display for Step {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        write!(f, "{} rounds refused without the rule before the step of issue #35 go out without it now ({} messages left out \
+                   only without the rule, {} other texts compared), {} rounds refused with the rule before the step go out with it now",
+               self.off, self.left, self.compared, self.on)
+    }
+}
+
+/// The marker of a message that is left out as a whole (`cleared_message` of the labels)
+fn left_out(t: &str) -> bool {
+    t == "[gizlendi]" || t == "[hidden]"
+}
+
+/// One round in its four replies: with the rule (`with`) and without it (`without`), each as it goes out now and as it was
+/// before the step of issue #35 (`reply_main`). The tests of this file compare the round with the rule with the round
+/// without the rule AS IT WAS BEFORE THE STEP, so every comparison runs on the rounds it ran on before. Here is what the
+/// step adds:
+/// - A round that went out before the step is that round, byte for byte, with the rule and without it.
+/// - A round that is refused with the rule before the step and goes out now shows nothing of the raw rows (`readable`).
+/// - A round that is refused without the rule before the step and goes out without the rule now: a message that is left
+///   out there shows nothing, as the refused round showed nothing, so a text with the rule in its place is no word that
+///   comes back (counted in `left`); every other text is compared as in a round that goes out both ways (`worse`).
+fn step(c: &Chat, what: &str, with: (&Value, &Value), without: (&Value, &Value), wrong: &mut Vec<String>) -> Step {
+    let mut s = Step::default();
+    for (rule, (now, main)) in [("with", with), ("without", without)] {
+        if texts(main).is_some() && now != main {
+            wrong.push(format!("a round that went out before the step of issue #35 differs {rule} the rule, {what}\n    before {main}\n    now    {now}"));
+        }
+    }
+    if let (None, Some(a)) = (texts(with.1), texts(with.0)) {
+        s.on += 1;
+        let shown = readable(c, &a);
+        if !shown.is_empty() {
+            wrong.push(format!("a round that goes out with messages left out shows {shown:?}, {what}\n    with    {a:?}"));
+        }
+    }
+    if let (None, Some(b)) = (texts(without.1), texts(without.0)) {
+        s.off += 1;
+        if let Some(a) = texts(with.0) {
+            assert_eq!(a.len(), b.len(), "{c:?}");
+            for (x, y) in a.iter().zip(&b) {
+                if left_out(y) && !left_out(x) {
+                    s.left += 1;
+                    continue;
+                }
+                s.compared += 1;
+                if worse(x, y) {
+                    wrong.push(format!("tab_round with messages left out without the rule, {what}\n    without {y:?}\n    with    {x:?}"));
+                }
+            }
+        }
+    }
+    s
 }
 
 /// The texts of that round; None when the round shows no chat.
@@ -146,12 +231,17 @@ fn the_comparison_sees_a_word_that_comes_back() {
 }
 
 /// Both ways of masking the chat, with the rule and without it: (what it is, with, without) per text. A round that is
-/// refused without the rule and goes out with it is compared with the phone export without the rule.
-fn both(c: &Chat, packs: &[&str]) -> Vec<(&'static str, String, String)> {
+/// refused without the rule and goes out with it is compared with the phone export without the rule. The round without
+/// the rule is the round as it was before the step of issue #35 (`reply_main`); what that step adds is checked by `step`.
+fn both(c: &Chat, packs: &[&str]) -> (Vec<(&'static str, String, String)>, Step) {
     off(true);
-    let (phone0, web0) = (mask(c, packs), round(c, packs));
+    let (phone0, r0, r0m) = (mask(c, packs), reply(c, packs), reply_main(c, None, packs, "tr"));
     off(false);
-    let (phone1, web1) = (mask(c, packs), round(c, packs));
+    let (phone1, r1, r1m) = (mask(c, packs), reply(c, packs), reply_main(c, None, packs, "tr"));
+    let mut wrong = Vec::new();
+    let s = step(c, &format!("{c:?}"), (&r1, &r1m), (&r0, &r0m), &mut wrong);
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    let (web0, web1) = (texts(&r0m), texts(&r1));
     assert_eq!(phone1.len(), phone0.len());
     let mut all: Vec<(&'static str, String, String)> = phone1.into_iter().zip(phone0.clone()).map(|(a, b)| ("mask_chat", a, b)).collect();
     match (web1, web0) {
@@ -168,7 +258,7 @@ fn both(c: &Chat, packs: &[&str]) -> Vec<(&'static str, String, String)> {
             all.extend(a.into_iter().zip(phone0).map(|(a, b)| ("tab_round that is refused without the rule, against mask_chat", a, b)));
         }
     }
-    all
+    (all, s)
 }
 
 /// The lines of the review, each said by somebody else and by the people whose surnames stand in them, and in a chat where
@@ -216,14 +306,15 @@ fn glued_text_links_and_typed_labels() {
         ("Selin yılmaz şunu attı https://example.com/s?igsh=abcdef", true),
     ];
     let people = ["Veli Yılmaz", "Selin Velmoroğulları", "Emre Zorvanoğulları", "Ayşe Demiroğlu"];
-    let (mut wrong, mut texts) = (Vec::new(), 0);
+    let (mut wrong, mut texts, mut stepped) = (Vec::new(), 0, Step::default());
     for (text, link) in cases {
         let known: Chat = ["Naime Xandor"].iter().chain(&people).map(|p| (p.to_string(), "selam".to_string()))
             .chain(["Naime Xandor"].iter().chain(&people).map(|p| (p.to_string(), text.to_string()))).collect();
         let nobody: Chat = [("Naime Xandor", "selam"), ("Pelin Sönmez", "selam"), ("Naime Xandor", *text), ("Pelin Sönmez", *text)]
             .iter().map(|(p, t)| (p.to_string(), t.to_string())).collect();
         for (chat, c) in [("known", known), ("nobody", nobody)] {
-            let all = both(&c, &["tr"]);
+            let (all, s) = both(&c, &["tr"]);
+            stepped.add(s);
             let said = all.iter().filter(|x| x.2 != "selam").collect::<Vec<_>>();
             if let Some(x) = said.iter().find(|x| x.0 == "mask_chat") {
                 println!("{chat} {text:?}: mask_chat {:?} (without the rule {:?})", x.1, x.2);
@@ -239,7 +330,7 @@ fn glued_text_links_and_typed_labels() {
             }
         }
     }
-    println!("surname rule, review lines: {texts} texts compared, {} show more with the rule", wrong.len());
+    println!("surname rule, review lines: {texts} texts compared, {} show more with the rule; {stepped}", wrong.len());
     assert!(wrong.is_empty(), "{} of {texts}:\n{}", wrong.len(), wrong.join("\n"));
 }
 
@@ -306,6 +397,7 @@ fn no_word_is_readable_that_was_masked_without_the_rule() {
         ((seed.wrapping_mul(0x2545_F491_4F6C_DD1D) >> 33) % n as u64) as usize
     };
     let (mut chats, mut rounds, mut refused, mut texts, mut more, mut wrong) = (0, 0, 0, 0, 0, Vec::new());
+    let mut stepped = Step::default();
     for n in 0..1000 {
         let one: Chat = (0..3 + below(4)).map(|_| {
             (SENDER[below(SENDER.len())].to_string(), fill(LINE[below(LINE.len())], &mut below))
@@ -314,7 +406,8 @@ fn no_word_is_readable_that_was_masked_without_the_rule() {
         let back: Chat = one.iter().rev().cloned().collect();
         for c in [one, back] {
             let packs: &[&str] = if n % 4 == 0 { &["tr", "en"] } else { &["tr"] };
-            let all = both(&c, packs);
+            let (all, s) = both(&c, packs);
+            stepped.add(s);
             chats += 1;
             rounds += all.iter().any(|x| x.0 == "tab_round") as usize;
             let let_out = all.iter().any(|x| x.0.starts_with("tab_round that"));
@@ -330,7 +423,7 @@ fn no_word_is_readable_that_was_masked_without_the_rule() {
         }
     }
     println!("surname rule: {chats} chats and {rounds} web rounds ({refused} of them refused without the rule), {texts} texts compared, \
-              {more} with more masked, {} with a word readable again", wrong.len());
+              {more} with more masked, {} with a word readable again; {stepped}", wrong.len());
     assert!(wrong.is_empty(), "{} of {texts}:\n{}", wrong.len(), wrong[..wrong.len().min(60)].join("\n"));
     assert!(chats == 2000 && rounds * 2 > chats && more * 10 > texts, "{chats} chats, {rounds} rounds, {more} of {texts}");
 }
@@ -617,6 +710,7 @@ fn web_rounds_show_nothing_new() {
     let plain: Vec<&str> = LINE3.iter().filter(|x| !x.1).map(|x| x.0).collect();
     let (mut same, mut both_out, mut released, mut refused, mut compared) = (0, 0, 0, 0, 0);
     let mut wrong: Vec<String> = Vec::new();
+    let mut stepped = Step::default();
     for n in 0..1500 {
         // every third chat has no surname form at all
         let picked: Vec<(String, String, bool)> = (0..3 + below(4)).map(|_| {
@@ -627,10 +721,11 @@ fn web_rounds_show_nothing_new() {
         let c: Chat = picked.into_iter().map(|x| (x.0, x.1)).collect();
         let packs: &[&str] = if n % 4 == 0 { &["tr", "en"] } else { &["tr"] };
         off(true);
-        let r0 = reply(&c, packs);
+        let (r0, r0m) = (reply(&c, packs), reply_main(&c, None, packs, "tr"));
         off(false);
-        let r1 = reply(&c, packs);
+        let (r1, r1m) = (reply(&c, packs), reply_main(&c, None, packs, "tr"));
         assert!(r0["error"].is_null() && r1["error"].is_null(), "{c:?}: {r0} {r1}");
+        stepped.add(step(&c, &format!("{c:?}"), (&r1, &r1m), (&r0, &r0m), &mut wrong));
         if !form {
             same += 1;
             if r1 != r0 {
@@ -638,7 +733,8 @@ fn web_rounds_show_nothing_new() {
             }
             continue;
         }
-        match (texts(&r1), texts(&r0)) {
+        // without the rule: the round as it was before the step of issue #35
+        match (texts(&r1), texts(&r0m)) {
             (Some(a), Some(b)) => {
                 both_out += 1;
                 assert_eq!(a.len(), b.len(), "{c:?}");
@@ -660,7 +756,7 @@ fn web_rounds_show_nothing_new() {
         }
     }
     println!("surname rule, web rounds: {same} without a surname form (reply equal), {both_out} shown with and without the rule \
-              ({compared} texts compared), {released} shown only with the rule, {refused} refused with it, {} wrong", wrong.len());
+              ({compared} texts compared), {released} shown only with the rule, {refused} refused with it, {} wrong; {stepped}", wrong.len());
     assert!(wrong.is_empty(), "{}:\n{}", wrong.len(), wrong[..wrong.len().min(40)].join("\n"));
     assert!(same >= 400 && both_out >= 100, "{same} rounds without a surname form, {both_out} shown with and without the rule");
 }
@@ -887,6 +983,7 @@ fn glued_digits_in_generated_chats() {
     let (mut chats, mut same, mut both_out, mut released, mut refused, mut only_off, mut compared, mut more) = (0, 0, 0, 0, 0, 0, 0, 0);
     let mut wrong: Vec<String> = Vec::new();
     let mut taken = 0;
+    let mut stepped = Step::default();
     for n in 0..1800 {
         // every third chat has no form that the rule can take
         let picked: Vec<(String, String, bool)> = (0..3 + below(4)).map(|_| {
@@ -898,12 +995,13 @@ fn glued_digits_in_generated_chats() {
         let acts = picked.iter().any(|x| x.2) && packs[0] == "tr";
         let c: Chat = picked.into_iter().map(|x| (x.0, x.1)).collect();
         off(true);
-        let (m0, r0) = (mask_in(&c, packs, lang), reply_in(&c, None, packs, lang));
+        let (m0, r0, r0m) = (mask_in(&c, packs, lang), reply_in(&c, None, packs, lang), reply_main(&c, None, packs, lang));
         off(false);
-        let (m1, r1) = (mask_in(&c, packs, lang), reply_in(&c, None, packs, lang));
+        let (m1, r1, r1m) = (mask_in(&c, packs, lang), reply_in(&c, None, packs, lang), reply_main(&c, None, packs, lang));
         assert!(r0["error"].is_null() && r1["error"].is_null(), "{c:?}: {r0} {r1}");
         chats += 1;
         let what = format!("packs {packs:?}, labels {lang}, {c:?}");
+        stepped.add(step(&c, &what, (&r1, &r1m), (&r0, &r0m), &mut wrong));
         // The rule reads the masked text: digits glued to a form that the engine masks itself (`demiroğullarından` +
         // U+200B + `507700 0532 000 00 00` -> `demiroğullarından[telefon]`) are no digits of the word any more, and the
         // rule takes the form as it does before any label. Only such a text may differ where the rule cannot act
@@ -927,7 +1025,8 @@ fn glued_digits_in_generated_chats() {
                 wrong.push(format!("mask_chat, {what}\n    without {without:?}\n    with    {with:?}"));
             }
         }
-        match (texts(&r1), texts(&r0)) {
+        // without the rule: the round as it was before the step of issue #35
+        match (texts(&r1), texts(&r0m)) {
             (Some(a), Some(b)) => {
                 both_out += 1;
                 assert_eq!(a.len(), b.len(), "{c:?}");
@@ -954,7 +1053,7 @@ fn glued_digits_in_generated_chats() {
     }
     println!("surname rule, glued digits generated: {chats} chats and {chats} web rounds; {same} where the rule cannot act (export and \
               reply equal), {taken} more where the engine masked the glued digits itself, {both_out} rounds shown with and without the rule, {released} shown only with the rule, {refused} refused \
-              both ways, {only_off} refused only with the rule, {compared} texts compared, {more} with more masked, {} wrong", wrong.len());
+              both ways, {only_off} refused only with the rule, {compared} texts compared, {more} with more masked, {} wrong; {stepped}", wrong.len());
     assert!(wrong.is_empty(), "{}:\n{}", wrong.len(), wrong[..wrong.len().min(40)].join("\n"));
     assert!(chats == 1800 && same >= 600 && both_out >= 40 && more >= 50,"{chats} chats, {same} equal, {both_out} shown both ways, {more} with more masked");
 }
