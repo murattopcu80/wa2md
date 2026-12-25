@@ -70,6 +70,75 @@ fn the_rest_of_a_name_glued_to_a_value_is_not_readable_in_the_web_round() {
     assert!(wrong.is_empty(), "the rest of a name is readable behind a removed parameter in {} rounds:\n{}", wrong.len(), wrong.join("\n"));
 }
 
+/// The reply of a masked tab round of the chat `title`
+fn round_of(title: &str, lang: &str, packs: &[&str], rows: &[(&str, &str)]) -> Value {
+    let rows: Vec<Value> = rows.iter().enumerate().map(|(i, (who, t))| {
+        json!({"id": format!("3EB0{i:012}"), "system": null, "out": false, "stamp": format!("[10:{i:02}, 20.12.2026] {who}: "),
+               "meta": format!("10:{i:02}"), "author": who, "text": t, "quote": null, "deleted": false,
+               "forwarded": false, "media": [], "divider": null})
+    }).collect();
+    call(json!({"op": "tab_round", "rows": rows, "chat": title, "today": "2026-12-21", "lang": lang, "packs": packs,
+                "opts": {}, "select": {}}))
+}
+
+/// The rows of review round 1 and of issue #67: (chat title, participant who sends `selam`, text of the other participant,
+/// what must not be readable, `main`: the round without the change hides it (else: the round without the removal does))
+const CUT_FINDS: [(&str, &str, &str, &str, bool); 16] = [
+    // finding 1: digits glued behind a name
+    ("Deneme Grubu", "Şule Öztürk", "https://example.com/s?igsh=abcŞULE1987 geldi", "1987", false),
+    ("Deneme Grubu", "Şule Öztürk", "https://example.com/s?igsh=abcŞule4821", "4821", false),
+    ("Deneme Grubu", "Şule1987", "https://example.com/s?igsh=abcŞule1987", "1987", false),
+    // finding 2: the second word of a name with two letters, a title with digits
+    ("Deneme Grubu", "Şule Öz", "https://example.com/s?igsh=abcŞule Öz geldi", "Öz", false),
+    ("Deneme Grubu", "Özlem Ak", "https://example.com/s?igsh=abcÖzlem Ak geldi", "Ak", false),
+    ("Deneme Grubu", "Çağ Su", "https://example.com/s?igsh=abcÇağ Su geldi", "Su", false),
+    ("Deneme Grubu", "Şu Li", "https://example.com/s?igsh=abcŞu Li geldi", "Li", false),
+    ("Çam 34", "Deniz Çelik", "https://example.com/s?igsh=abcÇam 34 geldi", "34", false),
+    // finding 3: text of the link that main's round cleared together with the rest of a name
+    ("Deneme Grubu", "Şule Öztürk", "https://example.com/s?tel=532111&igsh=abcŞULE", "532111", true),
+    ("Deneme Grubu", "Şule Öztürk", "https://example.com/s?ad=zorvan&igsh=abcŞULE", "zorvan", true),
+    ("Deneme Grubu", "Şule Öztürk", "https://example.com/532?igsh=abcŞULE 111 2233", "532", true),
+    ("Deneme Grubu", "Şule Öztürk", "https://example.com/ilan/48213?igsh=abcŞULE", "48213", true),
+    // issue #67: the rest of a digit run behind a removed value
+    ("Deneme Grubu", "Deniz Çelik", "https://example.com/a?igsh=12 34567", "34567", false),
+    ("Deneme Grubu", "Deniz Çelik", "https://example.com/s?igsh=07700/900/123", "900", false),
+    ("Deneme Grubu", "Deniz Çelik", "https://example.com/a?igsh=12\n34567", "34567", false),
+    ("Deneme Grubu", "Deniz Çelik", "https://example.com/s?igsh=abc12&fbclid=abc34 07700 9", "07700", false),
+];
+
+/// Review round 1 (findings 1 to 3) and issue #67: a find of the leak check that a removal cuts is cleared as a whole.
+/// What the round without the removal hides, and what the round before this change hid, is not readable.
+#[test]
+fn a_find_that_a_removal_cuts_is_cleared_as_a_whole() {
+    let (mut wrong, mut seen) = (Vec::new(), 0);
+    for packs in [&["tr"][..], &["en"], &["tr", "en"]] {
+        for lang in ["tr", "en"] {
+            for (title, who, text, rest, main) in CUT_FINDS {
+                let rows = [(who, "selam"), ("Naime Xandor", text)];
+                if main {
+                    wa2md_core::engine::tracking::glued_word_off_for_test(true);
+                } else {
+                    wa2md_core::engine::tracking::off_for_test(true);
+                }
+                let off = round_of(title, lang, packs, &rows);
+                wa2md_core::engine::tracking::glued_word_off_for_test(false);
+                wa2md_core::engine::tracking::off_for_test(false);
+                let on = round_of(title, lang, packs, &rows);
+                assert_eq!(off["state"], "new", "{off}");
+                assert_eq!(on["state"], "new", "the round goes out without the change, so with it too: {on}");
+                let (off, on) = (texts(&off).remove(1), texts(&on).remove(1));
+                // the test sees: the other side leaves nothing of it
+                assert!(!off.contains(rest), "{packs:?} {lang} {text:?}: the other side shows {off:?}");
+                seen += 1;
+                if on.contains(rest) {
+                    wrong.push(format!("{packs:?} {lang} {who:?} {text:?}\n    {} {off:?}\n    now {on:?}", if main { "main" } else { "removal off" }));
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "a cut find is readable in {} of {seen} rounds:\n{}", wrong.len(), wrong.join("\n"));
+}
+
 /// The word goes as a whole, also on the file path; what is no part of the word stays as before, and so does a link that
 /// starts in it
 #[test]

@@ -1,11 +1,12 @@
-//! Issue #64, the property: with the glued word going with a tracking value, nothing is readable that is masked without
-//! it. Generated chats through `mask_chat` and `tab_round`, packs tr, en, tr+en, the label language crossed with the pack,
-//! compared with BOTH: the masking alone (`tracking::off_for_test`) and the removal as it was before the issue
-//! (`tracking::glued_word_off_for_test`: exactly main). A round that goes out before goes out now, and a chat that the
-//! change does not concern gives a byte-identical reply. Invented links, names and values only.
+//! Issue #64 (and #67), the property: a find of the web round's leak check that the removal of a tracking parameter cuts
+//! is cleared as a whole. Generated chats through `mask_chat` and `tab_round`, packs tr, en, tr+en, the label language
+//! crossed with the pack, compared with BOTH: the masking alone (`tracking::off_for_test`) and the round as it was before
+//! the issue (`main_for_test`: exactly main). Nothing that either of them hides is readable, a round that goes out before
+//! goes out now, and a chat without a link gives a byte-identical reply. Invented links, names and values only.
 
 use serde_json::{json, Value};
 use wa2md_core::engine::tracking;
+use wa2md_core::engine::tracking::glued_word_off_for_test as main_for_test;
 
 fn call(q: Value) -> Value {
     serde_json::from_str(&wa2md_core::api::call(&q.to_string())).expect("reply is JSON")
@@ -14,23 +15,23 @@ fn call(q: Value) -> Value {
 type Rows = Vec<(String, String)>;
 
 /// The file path: the masked texts
-fn chat(lang: &str, packs: &[&str], rows: &Rows) -> Vec<String> {
+fn chat(title: &str, lang: &str, packs: &[&str], rows: &Rows) -> Vec<String> {
     assert!(call(json!({"op": "config", "lang": lang, "packs": packs, "pinned": null, "missing": []}))["error"].is_null());
     let msgs: Vec<Value> = rows.iter().map(|(who, t)| json!({"s": who, "p": [["text", t]]})).collect();
-    let r = call(json!({"op": "mask_chat", "chat": "Deneme Grubu", "msgs": msgs, "chat_no": 1, "code": null, "extra": null,
+    let r = call(json!({"op": "mask_chat", "chat": title, "msgs": msgs, "chat_no": 1, "code": null, "extra": null,
                         "group": true, "no_media": true}));
     assert!(r["error"].is_null(), "{r}");
     r["msgs"].as_array().unwrap().iter().map(|m| m["parts"][0][1].as_str().unwrap().to_string()).collect()
 }
 
 /// The web round: the reply as it is, and its texts when it went out
-fn round(lang: &str, packs: &[&str], rows: &Rows) -> (String, Option<Vec<String>>) {
+fn round(title: &str, lang: &str, packs: &[&str], rows: &Rows) -> (String, Option<Vec<String>>) {
     let rows: Vec<Value> = rows.iter().enumerate().map(|(i, (who, t))| {
         json!({"id": format!("3EB0{i:012}"), "system": null, "out": false, "stamp": format!("[10:{i:02}, 20.12.2026] {who}: "),
                "meta": format!("10:{i:02}"), "author": who, "text": t, "quote": null, "deleted": false,
                "forwarded": false, "media": [], "divider": null})
     }).collect();
-    let reply = wa2md_core::api::call(&json!({"op": "tab_round", "rows": rows, "chat": "Deneme Grubu", "today": "2026-12-21", "lang": lang,
+    let reply = wa2md_core::api::call(&json!({"op": "tab_round", "rows": rows, "chat": title, "today": "2026-12-21", "lang": lang,
                                               "packs": packs, "opts": {}, "select": {}}).to_string());
     let r: Value = serde_json::from_str(&reply).expect("reply is JSON");
     let texts = (r["state"] == "new").then(|| r["chat"]["msgs"].as_array().expect("msgs").iter()
@@ -38,8 +39,9 @@ fn round(lang: &str, packs: &[&str], rows: &Rows) -> (String, Option<Vec<String>
     (reply, texts)
 }
 
-/// What of an output is readable text of the chat: the output without its labels (`[...]`, a person or chat label with
-/// its number), without the `?` / `&` that a removal leaves or takes (issue #47) and without blanks
+/// What of an output is readable text of the chat: the output without its labels (`[...]`, the word of a person or chat
+/// label), without the `?` / `&` that a removal leaves or takes (issue #47) and without blanks. Every letter and every
+/// digit that is not in a `[...]` label counts, the number behind a label word too.
 fn readable(s: &str) -> Vec<char> {
     let c: Vec<char> = s.chars().collect();
     // The WORD of a person or chat label only: its number stays in the comparison, because a label that somebody typed
@@ -77,48 +79,38 @@ fn only_less(a: &[char], b: &[char]) -> bool {
     a.iter().all(|x| rest.any(|y| x == y))
 }
 
-/// The numbers that belong to the links of this test themselves (two paths, one ordinary parameter). On main the rest of
-/// a name glued to one took it along (`/48213ŞULE` gave `/[ad]`, `?a=1ÇELİK` gave `?a=[ad]`); the rest is gone now and
-/// the link's own part stays, as the masking alone shows it.
-const PATHS: [&str; 3] = ["example.com/5", "ilan/48213", "a=1"];
-
-/// The digits of an output that are text of the chat: without `PATHS`, without the labels and without the
-/// number behind a person or chat label (one digit: a chat of this test has at most a few people)
-fn digits(s: &str) -> Vec<char> {
-    let mut t = PATHS.iter().fold(s.to_string(), |t, p| t.replace(p, "[]"));
-    for w in ["Ki\u{15f}i", "Person", "Sohbet", "Chat"] {
-        for n in 0..10 {
-            t = t.replace(&format!("{w} {n}"), "[]").replace(&format!("{w}-{n}"), "[]");
-        }
-    }
-    readable(&t).into_iter().filter(|x| x.is_numeric()).collect()
-}
-
-/// For the web round against main: there the leak check can clear the last word of the link with the rest of a name
-/// (`.../sİZ` is no find, `.../sçelik` is one), which the change gives back as the link was. Lower-case ASCII letters and
-/// the signs of a link are no part of this comparison; capitals, letters outside ASCII and digits all are.
-fn marked(c: &[char]) -> Vec<char> {
-    c.iter().copied().filter(|x| !(x.is_ascii_lowercase() || "/:.".contains(*x))).collect()
-}
+/// (chat title, participant, forms of the name and the title in a text). Review round 1, finding 4: a second word of
+/// two letters (the check knows it only through the full name), a name with digits glued to it, digits glued behind a
+/// name in capitals, a short title with digits.
+const PEOPLE: [(&str, &str, &[&str]); 7] = [
+    ("Deneme Grubu", "Deniz Çelik", &["DENİZ", "ÇELİK", "Deniz", "çelik", "DENİZ ÇELİK", "C\u{327}ELİK", "DENİZ1987", "Çelik 34"]),
+    ("Deneme Grubu", "Ayşe Yılmaz", &["AYŞE", "YILMAZ", "Ayşe", "yılmaz", "AYŞE YILMAZ", "Ays\u{327}e", "AYŞE4821 geldi"]),
+    ("Deneme Grubu", "Şule Öztürk", &["ŞULE", "ÖZTÜRK", "Şule", "öztürk", "SULE ÖZTÜRK", "O\u{308}ZTÜRK", "ŞULE1987", "Şule4821"]),
+    ("Deneme Grubu", "Şule Öz", &["Şule Öz", "ŞULE ÖZ", "Şule Öz geldi", "şule öz", "Şule", "ŞULE1987 Öz"]),
+    ("Deneme Grubu", "Özlem Ak", &["Özlem Ak", "ÖZLEM AK", "Özlem Ak geldi", "Özlem", "özlem ak 12"]),
+    ("Deneme Grubu", "Şule1987", &["Şule1987", "ŞULE1987", "şule1987 geldi", "Şule19871"]),
+    ("Çam 34", "Çağ Su", &["Çam 34", "ÇAM 34", "Çam 34 geldi", "Çağ Su", "ÇAĞ SU geldi", "çam 345"]),
+];
 
 #[test]
-fn a_glued_word_that_goes_with_a_value_opens_nothing() {
-    let people = [("Deniz Çelik", ["DENİZ", "ÇELİK", "Deniz", "çelik", "DENİZ ÇELİK", "C\u{327}ELİK"]),
-                  ("Ayşe Yılmaz", ["AYŞE", "YILMAZ", "Ayşe", "yılmaz", "AYŞE YILMAZ", "Ays\u{327}e"]),
-                  ("Şule Öztürk", ["ŞULE", "ÖZTÜRK", "Şule", "öztürk", "SULE ÖZTÜRK", "O\u{308}ZTÜRK"])];
+fn a_find_that_a_removal_cuts_opens_nothing() {
     let links = ["https://www.example.com/a", "https://example.com/s", "https://youtu.be/x", "www.example.com/5",
-                 "https://example.com/ilan/48213", "https://example.org/Xandor"];
+                 "https://example.com/ilan/48213", "https://example.org/Xandor", "https://example.com/s?tel=532111",
+                 "https://example.com/s?ad=zorvan", "https://example.com/532"];
     let marks = ["?", "?", "\u{ff1f}"];
-    let params = ["igsh=abc125", "igsh=abc12-", "igsh=", "fbclid=x1", "si=abc", "gclid=12_", "a=1&igsh=ab", "igsh=abc&b=2", "igsh=AB"];
-    let glue = ["", "", "", "\u{200b}", "\u{ad}", " ", "-", ",", "\n", "\u{2013}"];
+    let params = ["igsh=abc125", "igsh=abc12-", "igsh=", "fbclid=x1", "si=abc", "gclid=12_", "a=1&igsh=ab", "igsh=abc&b=2", "igsh=AB",
+                  "igsh=12", "igsh=07700", "igsh=abc12&fbclid=abc34"];
+    let glue = ["", "", "", "\u{200b}", "\u{ad}", " ", "-", ",", "\n", "\u{2013}", "/"];
     let tails = ["\u{15f}ifre: Zorlu61ab", "\u{130}Z0532 000 00 00", "\u{11f}0532 000 00 00", "\u{f6}\u{11f}le 12.30", "Ki\u{15f}i 3", "Person 2",
                  "\u{15e}E 020 7946 0123", "g\u{fc}zel", "Fiyat 500 TL", "0532 000 00 00", "\u{130}Znaime@ornek.com", "\u{e7}ok TR33 0006 1005 1978 6457 8413 26",
                  "\u{130}ZXandor", "\u{15f}Naime Xandor", "\u{130}Zhttps://example.org/x?fbclid=y", "\u{ff11}\u{ff12}\u{ff13}45678",
                  // a number that starts in the glued word and goes on behind it
-                 "\u{130}12 34567", "\u{15f}1-234567", "\u{130}Z1\u{200b}2 345 67", "\u{e7}123.4567", "\u{130}12\u{301} 34567", "\u{15f}\u{663}\u{664} 34567"];
-    let after = ["", "", " bak", " 41.0082, 28.9784", "\n0532 111 22 33", "'e sor", " \u{130}Z"];
+                 "\u{130}12 34567", "\u{15f}1-234567", "\u{130}Z1\u{200b}2 345 67", "\u{e7}123.4567", "\u{130}12\u{301} 34567", "\u{15f}\u{663}\u{664} 34567",
+                 // issue #67: a number that starts in the value
+                 "34567", "900/123", "07700 900", "111 2233"];
+    let after = ["", "", " bak", " 41.0082, 28.9784", "\n0532 111 22 33", "'e sor", " \u{130}Z", " 111 2233", "\n34567"];
     let plain_texts = ["selam", "Deniz geldi", "0532 000 00 00 ara", "yar\u{131}n 12.30 olur mu", "DEN\u{130}Z \u{c7}EL\u{130}K arad\u{131}", "Ay\u{15f}e'ye sor",
-                       "\u{15f}ifre: Zorlu61ab", "34 ABC 123 geldi"];
+                       "\u{15f}ifre: Zorlu61ab", "34 ABC 123 geldi", "\u{15e}ule \u{d6}z geldi", "\u{c7}am 34 nerede"];
     let mut seed = std::env::var("TRACKING_SEED").ok().and_then(|x| x.parse().ok()).unwrap_or(64u64);
     let mut below = |n: usize| {
         seed ^= seed << 13;
@@ -126,16 +118,16 @@ fn a_glued_word_that_goes_with_a_value_opens_nothing() {
         seed ^= seed << 17;
         ((seed.wrapping_mul(0x2545_F491_4F6C_DD1D) >> 33) % n as u64) as usize
     };
-    let chats = 160;
-    let (mut wrong, mut same_reply, mut with_digits) = (Vec::new(), 0, 0);
+    let chats = 210;
+    let (mut wrong, mut same_reply) = (Vec::new(), 0);
     // [compared on the file path, compared in the web round, changed by the change, sent before and now, refused only with the
-    //  change, sent only with the change, chats without a link, chats without a word outside ASCII behind a value]
-    let mut n = [0usize; 8];
+    //  change, sent only with the change, chats without a link, texts that the round without the removal changes more than
+    //  the masking does, texts in which the change clears more than main]
+    let mut n = [0usize; 9];
     for k in 0..chats {
-        let (who, forms) = people[below(people.len())];
-        // every fifth chat has no link at all; in the others each text has a link, and `concerned` says whether a word
-        // with a letter outside ASCII can stand glued to a value
-        let (mut rows, mut concerned): (Rows, bool) = (vec![(who.to_string(), "selam".to_string())], false);
+        let (title, who, forms) = PEOPLE[k % PEOPLE.len()];
+        // every fifth chat has no link at all; in the others each text has a link
+        let mut rows: Rows = vec![(who.to_string(), "selam".to_string())];
         for _ in 0..5 {
             let mut t = String::new();
             if k % 5 == 0 {
@@ -144,34 +136,31 @@ fn a_glued_word_that_goes_with_a_value_opens_nothing() {
                 for _ in 0..1 + below(2) {
                     t += ["", "bak ", "(", "12 "][below(4)];
                     t += links[below(links.len())];
-                    t += marks[below(marks.len())];
+                    let link = t.split(' ').last().unwrap_or("").contains('?');
+                    t += if link { "&" } else { marks[below(marks.len())] };
                     t += params[below(params.len())];
-                    // every fifth chat has links and nothing glued to a value
-                    let g = if k % 5 == 1 { [" ", ",", "\n", "\u{2013}"][below(4)] } else { glue[below(glue.len())] };
+                    let g = glue[below(glue.len())];
                     let tail = if below(2) == 0 { forms[below(forms.len())] } else { tails[below(tails.len())] };
-                    // `-` is a character of a value, so what follows it is glued to the value
-                    concerned |= ["", "\u{200b}", "\u{ad}", "-"].contains(&g) && !tail.is_ascii();
                     t = t + g + tail + after[below(after.len())] + " ";
                 }
             }
             rows.push((["Naime Xandor", who][below(2)].to_string(), t.trim_end().to_string()));
         }
         n[6] += (k % 5 == 0) as usize;
-        n[7] += (k % 5 != 0 && !concerned) as usize;
         for packs in [&["tr"][..], &["en"], &["tr", "en"]] {
             for lang in ["tr", "en"] {
                 let at = format!("chat {k} {packs:?} {lang}");
                 tracking::off_for_test(true);
-                let (alone, (_, alone_web)) = (chat(lang, packs, &rows), round(lang, packs, &rows));
+                let (alone, (_, alone_web)) = (chat(title, lang, packs, &rows), round(title, lang, packs, &rows));
                 tracking::off_for_test(false);
-                tracking::glued_word_off_for_test(true);
-                let (main, (main_reply, main_web)) = (chat(lang, packs, &rows), round(lang, packs, &rows));
-                tracking::glued_word_off_for_test(false);
-                let (now, (now_reply, now_web)) = (chat(lang, packs, &rows), round(lang, packs, &rows));
+                main_for_test(true);
+                let (main, (main_reply, main_web)) = (chat(title, lang, packs, &rows), round(title, lang, packs, &rows));
+                main_for_test(false);
+                let (now, (now_reply, now_web)) = (chat(title, lang, packs, &rows), round(title, lang, packs, &rows));
                 n[2] += (now != main || now_reply != main_reply) as usize;
-                if !concerned {
+                if k % 5 == 0 {
                     if now != main || now_reply != main_reply {
-                        wrong.push(format!("{at}: a chat that the change does not concern differs: {rows:?}\n    main {main:?}\n    now  {now:?}"));
+                        wrong.push(format!("{at}: a chat without a link differs: {rows:?}\n    main {main:?}\n    now  {now:?}"));
                     }
                     same_reply += 1;
                 }
@@ -201,47 +190,29 @@ fn a_glued_word_that_goes_with_a_value_opens_nothing() {
                 };
                 for (i, (_, t)) in rows.iter().enumerate() {
                     n[1] += 1;
-                    if let Some(alone) = &alone_web {
-                        // every character but the digits: the rest of a digit run behind a removed value is issue #67,
-                        // open on main, and no part of this change
-                        let letters = |s: &str| readable(s).into_iter().filter(|x| !x.is_numeric()).collect::<Vec<char>>();
-                        if !only_less(&letters(&now_web[i]), &letters(&alone[i])) {
-                            wrong.push(format!("{at} web round, against the masking alone: {t:?}\n    alone {:?}\n    now   {:?}", alone[i], now_web[i]));
+                    // every letter and every digit: what the round without the removal hides is not readable
+                    if let Some(alone_web) = &alone_web {
+                        n[7] += (alone_web[i] != alone[i]) as usize;
+                        if !only_less(&readable(&now_web[i]), &readable(&alone_web[i])) {
+                            wrong.push(format!("{at} web round, against the masking alone: {t:?}\n    alone {:?}\n    now   {:?}", alone_web[i], now_web[i]));
                         }
                     }
-                    if let Some(main) = &main_web {
-                        // the digits: what main's round clears stays cleared. Not in a chat with a typed label
-                        // (`Kişi 3`), whose number is cleared or kept by what stands beside it (#62)
-                        if !rows.iter().any(|(_, t)| t.contains("Ki\u{15f}i 3") || t.contains("Person 2")) {
-                            with_digits += 1;
-                            // a path that main cleared is shown only where the masking alone shows it
-                            let paths = |s: &str| PATHS.map(|p| s.matches(p).count());
-                            let (p_now, p_main) = (paths(&now_web[i]), paths(&main[i]));
-                            let p_alone = alone_web.as_ref().map_or([0; 3], |a| paths(&a[i]));
-                            let path_opened = (0..3).any(|k| p_now[k] > p_main[k].max(p_alone[k]));
-                            if path_opened || !only_less(&digits(&now_web[i]), &digits(&main[i])) {
-                                wrong.push(format!("{at} web round digits, against main: {t:?}\n    main {:?}\n    now  {:?}", main[i], now_web[i]));
-                            }
-                        }
-                        // what main's round hides and this one shows must be what the masking alone shows too: on main the
-                        // leak check clears a kept part of the link with the rest of a name glued to it (`?a=1ÇELİK`
-                        // gives `?a=[ad]`), and the change gives that part back as the link has it (`?a=1`)
-                        // Letters only, as against the masking alone: in the web round the number of a label is cleared or
-                        // kept by what stands beside it (#62), on both sides; the digits are compared above.
-                        let letters = |s: &str| readable(s).into_iter().filter(|x| !x.is_numeric()).collect::<Vec<char>>();
-                        let as_alone = alone_web.as_ref().map_or(false, |alone| only_less(&letters(&now_web[i]), &letters(&alone[i])));
-                        if !only_less(&marked(&letters(&now_web[i])), &marked(&letters(&main[i]))) && !as_alone {
-                            wrong.push(format!("{at} web round, against main: {t:?}\n    main {:?}\n    now  {:?}", main[i], now_web[i]));
+                    // and what main's round hides is not readable
+                    if let Some(main_web) = &main_web {
+                        n[8] += (main_web[i] != now_web[i]) as usize;
+                        if !only_less(&readable(&now_web[i]), &readable(&main_web[i])) {
+                            wrong.push(format!("{at} web round, against main: {t:?}\n    main {:?}\n    now  {:?}", main_web[i], now_web[i]));
                         }
                     }
                 }
             }
         }
     }
-    println!("glued words: {chats} chats x 3 pack selections x 2 label languages, {} texts compared on the file path, {} in the web round, \
+    println!("cut finds: {chats} chats x 3 pack selections x 2 label languages, {} texts compared on the file path, {} in the web round, \
               {} comparisons changed by the change, {} rounds sent before and now, {} refused only with the change, {} sent only with it, \
-              {} chats without a link, {} with links that the change does not concern, {same_reply} byte-identical replies, {with_digits} texts with their digits compared in the web round, wrong {}",
-             n[0], n[1], n[2], n[3], n[4], n[5], n[6], n[7], wrong.len());
+              {} chats without a link, {same_reply} byte-identical replies, {} texts that the round clears without the removal, \
+              {} texts that differ from main's round, wrong {}",
+             n[0], n[1], n[2], n[3], n[4], n[5], n[6], n[7], n[8], wrong.len());
     let mut kinds = std::collections::BTreeMap::new();
     for w in &wrong {
         let kind = w.split(':').next().unwrap_or("").splitn(5, ' ').last().unwrap_or("").to_string();
@@ -252,6 +223,6 @@ fn a_glued_word_that_goes_with_a_value_opens_nothing() {
     assert_eq!(n[4], 0, "rounds refused only with the change");
     assert!(n[2] * 10 > chats * 6, "the change acts in {} of {} comparisons only", n[2], chats * 6);
     assert!(n[3] * 2 > chats * 6, "{} rounds went out", n[3]);
-    assert!(with_digits * 4 > n[1], "digits compared in {with_digits} of {} texts only", n[1]);
-    assert!(n[6] > 0 && n[7] > 0, "no chat that the change does not concern");
+    assert!(n[7] * 10 > n[1], "the round without the removal clears something in {} of {} texts only", n[7], n[1]);
+    assert!(n[6] > 0 && same_reply > 0, "no chat without a link");
 }
