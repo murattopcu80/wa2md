@@ -259,6 +259,21 @@ pub fn typed_surnames_off_for_test(off: bool) {
 }
 
 thread_local! {
+    static GLUED_OFF: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Test hook (not reachable through `api::call` or the C ABI): the engine without the rule for a participant's name glued
+/// to `_` or digits (issue #66), as the frozen corpus of tests/parity.rs recorded it.
+pub fn glued_names_off_for_test(off: bool) {
+    GLUED_OFF.with(|x| x.set(off));
+}
+
+/// Does the rule of issue #66 run? It needs no field of a pack: it runs with every pack selection.
+pub fn glued_names() -> bool {
+    !GLUED_OFF.with(|x| x.get())
+}
+
+thread_local! {
     static REST_OFF: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 

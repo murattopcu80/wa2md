@@ -85,6 +85,19 @@ fn typed_surnames_58() {
     ], NAME));
 }
 
+/// A participant's name glued to `_` or digits, in its own spelling and typed without its marks (issue #66); also with
+/// digits that run on behind or before the word (issue #65: there the rule gives way)
+#[test]
+fn glued_names_66() {
+    only_adds("glued names (#66)", wa2md_core::engine::patterns::glued_names_off_for_test, Seeds::new(&[
+        "demiroglu_a burada", "demiroğlu_a", "demiroglu34 burada", "demiroğlu34", "a_demiroglu", "34demiroğlu burada", "DEMİROĞLU_1",
+        "zorvan_1 geldi", "quell34", "celik_2 yazdı", "çelik34", "solen_a", "şölen34 burada", "Ayşe yılmaz34 geldi", "yilmaz_34",
+        "demiroglu12 34567", "demiroglu12 34567 {}", "12345 67demiroglu", "quell12\n34567", "zorvan_12 345 67 89",
+        "demiroglu_a {}", "{} demiroglu34", "demiroglu34 {}", "{} 34demiroğlu", "{}_a", "{}34", "a_{}", "34{}", "quell_{}",
+        "yılmaz34'e {}", "tamsel_1\n{}", "{}\nkaplo34",
+    ], NAME));
+}
+
 // ---------------------------------------------------------------- the comparison can fail (without this it proves nothing)
 /// The reading of an output against its input, on the cases of the reviews
 #[test]

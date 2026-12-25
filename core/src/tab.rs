@@ -395,8 +395,9 @@ pub fn leak_input(w: &web::Web, rows: &[Value], title: Option<&str>) -> Result<L
     Ok(LeakInput { tokens, digits, title, bare, person: Vec::new(), label_count: 0, raw, typed: BTreeSet::new() })
 }
 
-/// the reader's `norm`
-fn norm(s: &str) -> String {
+/// the reader's `norm`: how the leak check compares a name. The engine's rule for a name glued to `_` or digits reads a
+/// participant's name the same way (crate::engine::anonymizer, issue #66).
+pub(crate) fn norm(s: &str) -> String {
     let c: Vec<char> = s.chars().map(|c| if matches!(c, '\u{130}' | 'I' | '\u{131}') { 'i' } else { c }).collect();
     uni::py_casefold(&c).into_iter().collect()
 }

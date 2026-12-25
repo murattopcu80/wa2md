@@ -106,6 +106,10 @@ pub struct Anonymizer {
     readers: Vec<Reader>,
     /// the labels made for people that only a reader knows, by the key of the name
     reader_labels: HashMap<String, String>,
+    /// the parts (three letters or more) of the names of the people known from the start, as the leak check of the tab
+    /// round compares a name (`tab::norm`), in their own spelling and without their marks -> the label of the person,
+    /// or the label of a shared name: what the rule for glued names looks up (issue #66, `glued_name`)
+    name_parts: HashMap<String, String>,
     /// the text that `text` gave last, as it was before the removal of tracking parameters took something out of it
     /// (None: nothing went): `api::mask_chat_with` hands it to the tab round, whose leak check reads it (issue #64)
     pub before: Option<super::tracking::Before>,
@@ -167,6 +171,10 @@ pub fn plain_forms(msgs: &[Msg], chat: &str, extra: &[String]) -> Vec<Form> {
 
 /// Runs of more pieces than this are compared as a whole only (`glued`)
 const MAX_PIECES: usize = 12;
+
+/// A part of a name with fewer letters than this is no find of the rule for glued names (issue #66): the leak check of
+/// the tab round knows a name part from three characters on as well (`tab::leak_input`).
+const GLUED_MIN: usize = 3;
 
 pub struct AnonArgs<'a> {
     pub chat: &'a str,
@@ -310,7 +318,7 @@ impl Anonymizer {
             pre_keys: HashSet::new(), quiet_m: HashSet::new(), partof: HashMap::new(), prev_line: None,
             cat_keys: HashMap::new(), rx_t: never.clone(), rx: never, caprx: None, url_rx: Rx::new(&a.never)?,
             mparts: Vec::new(), extra_msgs: HashMap::new(), seed: None, readers: Vec::new(), reader_labels: HashMap::new(),
-            before: None,
+            name_parts: HashMap::new(), before: None,
         };
         let mparts: Vec<Rc<Vec<Part>>> = msgs.iter()
             .map(|m| Rc::new(if m.has_body() { a.message_parts(m) } else { Vec::new() })).collect();
@@ -343,6 +351,19 @@ impl Anonymizer {
         }
         z.people = z.labels.values().cloned().collect();
         z.single = z.labels.keys().filter(|r| count_ws(&nfc(r)) == 1).map(|r| a.key(r)).collect();
+        let mut owners: HashMap<String, BTreeSet<String>> = HashMap::new();
+        for (real, lab) in &z.labels {
+            for w in cv(&nfc(real)).split(|x| !uni::is_alpha(*x)).filter(|w| w.len() >= GLUED_MIN) {
+                let w = st(w);
+                for form in [crate::tab::norm(&w), crate::tab::norm(&plain::bare_name(&w))] {
+                    owners.entry(form).or_default().insert(lab.clone());
+                }
+            }
+        }
+        z.name_parts = owners.into_iter().map(|(k, labs)| {
+            let lab = if labs.len() == 1 { labs.into_iter().next().unwrap() } else { a.unknown.clone() };
+            (k, lab)
+        }).collect();
         let mtext: Vec<String> = mparts.iter().map(|ps| {
             ps.iter().filter(|p| p.0 == "text" || p.0 == "quote").filter_map(pv).collect::<Vec<_>>().join(" ")
         }).collect();
@@ -1699,8 +1720,9 @@ impl Anonymizer {
             let c = cv(&res);
             res = st(&self.url_rx.sub(&c, |mm| self.url_rest(mm, &c)));
         }
-        if a.typed_surnames() && !self.piece && !s.chars().any(plain::is_mark) {
-            res = self.typed_surnames(&res, s);
+        let glued = glued_names() && !self.name_parts.is_empty();
+        if (a.typed_surnames() || glued) && !self.piece && !s.chars().any(plain::is_mark) {
+            res = self.typed_surnames(&res, s, glued);
         }
         self.counting = false;
         res
@@ -1730,8 +1752,21 @@ impl Anonymizer {
     ///   names of the participants by their bare letters only in a text with a mark (`plain::plain`, `Form::Bare`). With
     ///   the last mark gone it no longer saw `solen_a` beside a participant `Şölen`. So the marks of the output are those
     ///   of the output without the rule. A surname with a mark or in decomposed letters is a miss, as without the rule.
-    fn typed_surnames(&mut self, text: &str, src: &str) -> String {
+    ///
+    /// Issue #66, the same step with `glued`: a word in which a part of the name of a person known from the start
+    /// (`name_parts`: a sender, a person of a system line, an extra name, the other side of a chat of two) stands glued to
+    /// `_` or to digits (`demiroglu_a`, `demiroğlu34`, `a_demiroglu`, `34demiroğlu`) becomes the label of that person, with
+    /// every pack selection. The name pattern cannot see such a word (it ends at `(?!\w)`), and on the file path nothing
+    /// reads the text after the engine. `glued_name` says what a find is. The guards above hold for it as they stand (the
+    /// whole word goes, a line with a link, a piece, a text with a mark); the guard for digits is another one, because
+    /// here the digits are the find: the word is left as it is only when its digits run on outside it as the leak check
+    /// reads a digit run (`runs_on`: a digit behind or before it across blanks, line breaks and `().-/`, in this text, in
+    /// one of its plain forms, or in the text above or below it, `beside`). Then a label would take the head or the tail
+    /// of a run that the leak check clears as a whole (issue #65), so the word stays for the check, which clears it with
+    /// the run as before. Nothing is learned and no other rule sees the label: words are only taken out.
+    fn typed_surnames(&mut self, text: &str, src: &str, glued: bool) -> String {
         let a = self.a.clone();
+        let (surnames, beside) = (a.typed_surnames(), self.beside);
         let c = cv(text);
         let person = cv(&a.person_prefix);
         let unknown = cv(&a.p.labels.unknown_mark);
@@ -1743,8 +1778,9 @@ impl Anonymizer {
         let breaks: Vec<usize> = c.iter().enumerate().filter(|x| *x.1 == '\n').map(|x| x.0).collect();
         // the lines of `src` with a link, and the plain forms of the text: made when the first surname is found
         let mut seen: Option<(Vec<bool>, Vec<Plain>)> = None;
-        // Where the word ends that starts at `st` with a surname of `len` letters; None when the surname is left alone
-        let mut whole = |st: usize, len: usize| -> Option<usize> {
+        // Where the word ends that starts at `st` with a surname of `len` letters; None when the surname is left alone.
+        // `name`: the word is a find of issue #66, its digits belong to it unless they run on outside it
+        let mut whole = |st: usize, len: usize, name: bool| -> Option<usize> {
             let (links, forms) = seen.get_or_insert_with(|| {
                 (a.link_lines(src), plain::FORMS.iter().filter_map(|f| plain::plain(&c, *f)).collect())
             });
@@ -1755,7 +1791,15 @@ impl Anonymizer {
             // issue #65: a word that holds a digit, as written or as read, is left alone
             let digit = |s: &[char]| s.iter().any(|d| uni::is_decimal(*d));
             let read = |p: &Plain| digit(&p.c[p.at.partition_point(|k| *k < st)..p.at.partition_point(|k| *k < y)]);
-            if x != st || digit(&c[st..y]) || forms.iter().any(|p| read(p)) {
+            if x != st {
+                return None;
+            }
+            if name {
+                let place = |p: &Plain| (p.at.partition_point(|k| *k < st), p.at.partition_point(|k| *k < y));
+                let on = runs_on(&c, st, y, beside) || forms.iter().any(|p| { let (i, j) = place(p); runs_on(&p.c, i, j, beside) });
+                return if on { None } else { Some(y) };
+            }
+            if digit(&c[st..y]) || forms.iter().any(|p| read(p)) {
                 return None;
             }
             Some(y)
@@ -1776,7 +1820,7 @@ impl Anonymizer {
                     out.extend_from_slice(&c[i..end]);
                     i = end;
                     // at most three words, until one has a suffix or other text glued to it
-                    let words = if typed { 0 } else { 3 };
+                    let words = if typed || !surnames { 0 } else { 3 };
                     for _ in 0..words {
                         let gap = c[i..].iter().take_while(|x| matches!(**x, ' ' | '\t' | '\u{a0}' | '\u{202f}')).count();
                         let st_w = i + gap;
@@ -1786,7 +1830,7 @@ impl Anonymizer {
                         if first_upper(&st(w)) && a.landmark(&c, st_w, st_w + len, None) == Lm::Yes {
                             break;
                         }
-                        let Some(en) = whole(st_w, len) else { break };
+                        let Some(en) = whole(st_w, len, false) else { break };
                         changed = true;
                         i = en;
                         if en != st_w + n {
@@ -1800,11 +1844,25 @@ impl Anonymizer {
                     continue;
                 }
             }
+            // issue #66: a part of a known person's name glued to `_` or digits
+            if glued && plain::word(c[i]) {
+                let n = c[i..].iter().take_while(|x| plain::word(**x)).count();
+                if let Some((lab, en)) = self.glued_name(&c[i..i + n]).and_then(|lab| whole(i, n, true).map(|en| (lab, en))) {
+                    if self.counting {
+                        let cat = self.cat(&lab);
+                        self.bump(&cat, 1);
+                    }
+                    out.extend(lab.chars());
+                    changed = true;
+                    i = en;
+                    continue;
+                }
+            }
             let n = letters(i);
             // `oğulları` and a stem
-            let family = if n >= 10 { a.typed_surname(&c[i..i + n], false) } else { None };
+            let family = if surnames && n >= 10 { a.typed_surname(&c[i..i + n], false) } else { None };
             let family = family.filter(|len| !(uni::is_upper(c[i]) && a.landmark(&c, i, i + len, None) == Lm::Yes));
-            match family.and_then(|len| whole(i, len).map(|en| (len, en))) {
+            match family.and_then(|len| whole(i, len, false).map(|en| (len, en))) {
                 Some((len, en)) => {
                     let name = st(&c[i..i + len]);
                     let lab = self.ctx_label(&a.key(&name), "dictionary", None);
@@ -1826,6 +1884,31 @@ impl Anonymizer {
             }
         }
         if changed { st(&out) } else { text.to_string() }
+    }
+
+    /// Issue #66: the label of the person whose name part stands in the word `w` (a run of `plain::word`) glued to `_` or
+    /// to digits. A find is a run of letters of the word that IS such a part (three letters or more, compared as the leak
+    /// check compares a name, in its own spelling or without its marks: `name_parts`) and has `_`, a digit or the end of
+    /// the word on each side, in a word that holds `_` or a digit. So a name alone is none (the name pattern decides
+    /// there, and a short name typed without its marks is an everyday word: `sen`, `cam`, `gul`), and the letters of a
+    /// name inside a longer run of letters are none (`insan_1`, `uygulama_a`, `customer_1`).
+    fn glued_name(&self, w: &[char]) -> Option<String> {
+        let glue = |x: char| x == '_' || uni::is_decimal(x);
+        if !w.iter().any(|x| glue(*x)) {
+            return None;
+        }
+        let edge = |x: Option<&char>| x.map_or(true, |x| glue(*x));
+        let mut i = 0;
+        while i < w.len() {
+            let n = w[i..].iter().take_while(|x| uni::is_alpha(**x)).count();
+            if n >= GLUED_MIN && edge(i.checked_sub(1).and_then(|k| w.get(k))) && edge(w.get(i + n)) {
+                if let Some(lab) = self.name_parts.get(&crate::tab::norm(&st(&w[i..i + n]))) {
+                    return Some(lab.clone());
+                }
+            }
+            i += n.max(1);
+        }
+        None
     }
 
     /// `Anonymizer.sender`
@@ -1850,6 +1933,21 @@ impl Anonymizer {
         self.media.insert(real.to_string(), name.clone());
         name
     }
+}
+
+/// Issue #66: do the digits of the word `r[i..j]` run on outside it, as the leak check of the tab round reads a digit run
+/// (`tab::DIGIT_RUN`: across blanks, line breaks and `().-/`; hidden characters and marks count as nothing)? `beside`:
+/// the texts above and below this one end and begin with a digit (`Anonymizer::set_beside`), which the end of the text
+/// stands for. One look at what stands between the word and the next other character on each side.
+fn runs_on(r: &[char], i: usize, j: usize, beside: (bool, bool)) -> bool {
+    let nothing = |x: &char| plain::is_hidden(*x) || plain::is_mark(*x);
+    let between = |x: &char| nothing(x) || uni::is_space(*x) || "().-/".contains(*x);
+    let digit = |x: Option<&char>| x.map_or(false, |x| uni::is_decimal(*x));
+    let (i, j) = (i.min(r.len()), j.min(r.len()));
+    if digit(r[i..j].iter().rev().find(|x| !nothing(x))) && r[j..].iter().find(|x| !between(x)).map_or(beside.1, |x| uni::is_decimal(*x)) {
+        return true;
+    }
+    digit(r[i..j].iter().find(|x| !nothing(x))) && r[..i].iter().rev().find(|x| !between(x)).map_or(beside.0, |x| uni::is_decimal(*x))
 }
 
 /// The letters behind a surname that a label replaced: a suffix stays, with an apostrophe; anything else goes with the name.

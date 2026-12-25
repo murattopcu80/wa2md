@@ -1,0 +1,313 @@
+//! Issue #66: on the file path (`mask_chat`, a phone export; nothing checks the text after the engine there) the name of a
+//! participant that is glued to `_` or to digits is masked, in its own spelling and typed without its marks, with every
+//! pack selection. The rows of the issue, its guards, and the same texts in a round of the web page. Invented names only.
+
+use serde_json::{json, Value};
+use wa2md_core::engine::patterns::glued_names_off_for_test as off;
+
+fn call(q: Value) -> Value {
+    serde_json::from_str(&wa2md_core::api::call(&q.to_string())).expect("reply is JSON")
+}
+
+type Chat = Vec<(String, String)>;
+
+const PACKS: [&[&str]; 3] = [&["tr"], &["en"], &["tr", "en"]];
+const LANGS: [&str; 2] = ["tr", "en"];
+
+/// The label word of a person in the labels of `lang`
+fn person(lang: &str) -> &'static str {
+    if lang == "tr" { "Kişi" } else { "Person" }
+}
+
+/// The chat of the issue with `texts` written by the first participant, then one message of every other participant
+fn chat(people: &[&str], texts: &[&str]) -> Chat {
+    let mut c: Chat = texts.iter().map(|t| (people[0].to_string(), t.to_string())).collect();
+    c.extend(people[1..].iter().map(|p| (p.to_string(), "tamam".to_string())));
+    c
+}
+
+/// The texts of the chat as the file path masks them
+fn mask(chat: &Chat, packs: &[&str], lang: &str) -> Vec<String> {
+    assert!(call(json!({"op": "config", "lang": lang, "packs": packs, "pinned": null, "missing": []}))["error"].is_null());
+    let msgs: Vec<Value> = chat.iter().map(|(s, t)| json!({"s": s, "p": [["text", t]]})).collect();
+    let r = call(json!({"op": "mask_chat", "chat": "Deneme Grubu", "msgs": msgs, "chat_no": 1, "code": null, "extra": null,
+                        "group": true, "no_media": true}));
+    assert!(r["error"].is_null(), "{r}");
+    r["msgs"].as_array().unwrap().iter().map(|m| m["parts"][0][1].as_str().unwrap().to_string()).collect()
+}
+
+/// A round of the web page over the same messages, one row each; `quote`: the last message quotes this text.
+fn reply(chat: &Chat, quote: Option<&str>, packs: &[&str], lang: &str) -> Value {
+    let rows: Vec<Value> = chat.iter().enumerate().map(|(i, (s, t))| {
+        let q = if i + 1 == chat.len() { quote } else { None };
+        json!({"id": format!("3EB0{i:012}"), "system": null, "out": false, "stamp": format!("[10:{i:02}, 20.12.2026] {s}: "),
+               "meta": format!("10:{i:02}"), "author": s, "text": t, "quote": q, "deleted": false, "forwarded": false,
+               "media": [], "divider": null})
+    }).collect();
+    call(json!({"op": "tab_round", "rows": rows, "chat": "Deneme Grubu", "today": "2026-12-21", "lang": lang, "packs": packs,
+                "opts": {}, "select": {}}))
+}
+
+/// The texts of a reply, one per message (its parts under each other); None when it shows no chat.
+fn texts(r: &Value) -> Option<Vec<String>> {
+    let msgs = r["chat"]["msgs"].as_array()?;
+    Some(msgs.iter().map(|m| {
+        let parts = m["parts"].as_array().map(|p| p.iter().filter_map(|x| x[1].as_str()).collect::<Vec<_>>());
+        parts.unwrap_or_default().join("\n")
+    }).collect())
+}
+
+/// Every pack selection crossed with both label languages
+fn every(mut f: impl FnMut(&[&str], &str)) {
+    for packs in PACKS {
+        for lang in LANGS {
+            f(packs, lang);
+        }
+    }
+}
+
+const ISSUE: [&str; 2] = ["Naime Xandor", "Şölen Demiroğlu"];
+
+/// The table of the issue and the shapes of its "Expected": each is the label of the participant and the rest of the text.
+#[test]
+fn the_rows_of_the_issue_are_masked_on_the_file_path() {
+    let rows = ["demiroglu_a burada", "demiroğlu_a burada", "demiroglu34 burada", "demiroğlu34 burada", "a_demiroglu burada",
+                "34demiroğlu burada", "DEMİROĞLU_A burada", "Demiroglu_34 burada", "solen_demiroglu burada", "şölen34 burada",
+                "DEMİROĞLU_1 burada", "solen_1 burada", "DEMIROGLU_2 burada", "x_demiroğlu_y burada"];
+    let mut bad = Vec::new();
+    every(|packs, lang| {
+        let out = mask(&chat(&ISSUE, &rows), packs, lang);
+        for (row, got) in rows.iter().zip(&out) {
+            if *got != format!("{} 2 burada", person(lang)) {
+                bad.push(format!("packs {packs:?} labels {lang}: {row:?} -> {got:?}"));
+            }
+        }
+    });
+    assert!(bad.is_empty(), "{} rows are not masked:\n{}", bad.len(), bad.join("\n"));
+}
+
+/// The comment of the issue: since #65 the rule for typed surnames leaves a word with a digit alone, and a participant's
+/// own surname with a glued digit was readable again.
+#[test]
+fn a_participants_surname_with_a_glued_digit_is_masked_again() {
+    let people = ["Naime Xandor", "Veli Kaplo", "Selin Yılmaz"];
+    let mut bad = Vec::new();
+    every(|packs, lang| {
+        for text in ["Selin yılmaz34 geldi", "Selin yilmaz34 geldi", "Selin yılmaz_34 geldi"] {
+            let got = &mask(&chat(&people, &[text]), packs, lang)[0];
+            let low = got.to_lowercase();
+            if low.contains("lmaz") || low.contains("34") || !got.ends_with(" geldi") || !got.contains(&format!("{} 3", person(lang))) {
+                bad.push(format!("packs {packs:?} labels {lang}: {text:?} -> {got:?}"));
+            }
+        }
+    });
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+const SHORT: [&str; 5] = ["Naime Xandor", "Şölen Demiroğlu", "Elif Şen", "Arda Çam", "Nur Gül"];
+
+/// The guards of the issue: everyday words with `_`, file names, a short name typed without its marks when it stands alone,
+/// and the letters of a short name inside another word stay as they are.
+#[test]
+fn everyday_words_stay_readable() {
+    let stay = ["rapor_son.pdf geldi", "toplanti_notu hazır", "dosya_2026_v2 nerede", "bunu sen yap", "cam kırıldı", "gul geldi",
+                "insan_1 yazdı", "uygulama_a bak", "customer_1 burada", "sensin_1", "x_camlar_2", "gulmek_3"];
+    let mut bad = Vec::new();
+    every(|packs, lang| {
+        let out = mask(&chat(&SHORT, &stay), packs, lang);
+        for (text, got) in stay.iter().zip(&out) {
+            if got != text {
+                bad.push(format!("packs {packs:?} labels {lang}: {text:?} -> {got:?}"));
+            }
+        }
+    });
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+/// A short name typed without its marks is a find where `_` or a digit is glued to it.
+#[test]
+fn a_short_name_glued_to_a_digit_is_masked() {
+    let mut bad = Vec::new();
+    every(|packs, lang| {
+        let rows = [("sen_1 yazdı", 3, "yazdı"), ("gul34 geldi", 5, "geldi"), ("1_cam burada", 4, "burada")];
+        let out = mask(&chat(&SHORT, &rows.map(|r| r.0)), packs, lang);
+        for ((text, n, rest), got) in rows.iter().zip(&out) {
+            if *got != format!("{} {n} {rest}", person(lang)) {
+                bad.push(format!("packs {packs:?} labels {lang}: {text:?} -> {got:?}"));
+            }
+        }
+    });
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+/// A handle keeps its own label.
+#[test]
+fn a_handle_keeps_its_label() {
+    every(|packs, lang| {
+        let out = mask(&chat(&ISSUE, &["@demiroglu_a burada", "bana @demiroglu_a yazdı"]), packs, lang);
+        let user = if lang == "tr" { "[kullanıcı]" } else { "[user]" };
+        assert_eq!(out[..2], [format!("{user} burada"), format!("bana {user} yazdı")], "packs {packs:?} labels {lang}");
+    });
+}
+
+/// A name that two people of the chat share has the label of a shared name, as it has when it stands alone.
+#[test]
+fn a_shared_name_has_the_label_of_a_shared_name() {
+    let people = ["Naime Xandor", "Şölen Demiroğlu", "Veli Demiroğlu"];
+    every(|packs, lang| {
+        let out = mask(&chat(&people, &["demiroglu_a burada"]), packs, lang);
+        assert_eq!(out[0], format!("{} ? burada", person(lang)), "packs {packs:?} labels {lang}");
+    });
+}
+
+/// Run `f` with the rule off
+fn without<T>(f: impl FnOnce() -> T) -> T {
+    off(true);
+    let r = f();
+    off(false);
+    r
+}
+
+/// The letters and digits of a text that are no part of a label (`[...]`, the label word of a person and its number)
+fn readable(s: &str) -> String {
+    let mut out = String::new();
+    let mut inside = false;
+    for w in s.split_inclusive(|x: char| !(x.is_alphanumeric() || x == '_' || x == '[' || x == ']' || x == '?')) {
+        let t = w.trim_end_matches(|x: char| !(x.is_alphanumeric() || x == '_' || x == '[' || x == ']' || x == '?'));
+        if t.starts_with('[') || t == "Kişi" || t == "Person" {
+            inside = t == "Kişi" || t == "Person";
+            continue;
+        }
+        if inside && (t == "?" || t.chars().all(|x| x.is_ascii_digit())) {
+            inside = false;
+            continue;
+        }
+        inside = false;
+        out.extend(t.chars().filter(|x| x.is_alphanumeric()));
+        out.push(' ');
+    }
+    out
+}
+
+/// The rows of the issue in a round of the web page: the round goes out, and nothing of the name is readable.
+#[test]
+fn the_rows_of_the_issue_in_a_round_of_the_web_page() {
+    let rows = ["demiroglu_a burada", "demiroğlu_a burada", "demiroglu34 burada", "demiroğlu34 burada", "a_demiroglu burada",
+                "34demiroğlu burada"];
+    every(|packs, lang| {
+        for row in rows {
+            let r = reply(&chat(&ISSUE, &[row]), None, packs, lang);
+            assert_eq!(r["state"], "new", "packs {packs:?} labels {lang}: {row:?} -> {r}");
+            let got = &texts(&r).unwrap()[0];
+            let low = got.to_lowercase();
+            assert!(!low.contains("demiro") && !low.contains("34") && got.ends_with(" burada"), "packs {packs:?} labels {lang}: {row:?} -> {got:?}");
+        }
+    });
+}
+
+/// Issue #65 must stay closed: glued digits can be the head (or the tail) of a digit run that the leak check of the web
+/// round clears as a whole, also over a line break and across the quote boundary. A label over the word would leave the
+/// rest too short to be a run. So the word is left to the check there, and what the round shows with the rule is what it
+/// shows without it: no digit and no letter more.
+#[test]
+fn digits_that_run_on_behind_the_word_are_still_cleared_in_a_round() {
+    let texts_of = |packs: &[&str], lang: &str, text: &str, quote: Option<&str>| {
+        let c: Chat = [(ISSUE[1], "tamam"), (ISSUE[0], "selam"), (ISSUE[0], text)].map(|(s, t)| (s.to_string(), t.to_string())).into();
+        let r = reply(&c, quote, packs, lang);
+        (r["state"].clone(), texts(&r))
+    };
+    let cases: [(&str, Option<&str>); 9] = [
+        ("demiroglu12 34567 geldi", None), ("demiroglu12\n34567 geldi", None), ("90demiroglu geldi", Some("ara 12345678")),
+        ("12345 67demiroğlu geldi", None), ("demiroglu_12 345 67 geldi", None), ("demiroglu12 \u{200b}34567 geldi", None),
+        ("demiroglu12\u{200b} 34567", None), ("12345\n67_demiroglu", None), ("demiroğlu12 (345) 67-89", None),
+    ];
+    every(|packs, lang| {
+        for (text, quote) in cases {
+            let (state, with) = texts_of(packs, lang, text, quote);
+            let (state_off, before) = without(|| texts_of(packs, lang, text, quote));
+            assert_eq!(state, state_off, "packs {packs:?} labels {lang}: {text:?}");
+            assert_eq!(state, "new", "packs {packs:?} labels {lang}: {text:?}");
+            let (with, before) = (with.unwrap(), before.unwrap());
+            let got = with.last().unwrap();
+            assert_eq!(with, before, "packs {packs:?} labels {lang}: {text:?} differs from the round without the rule");
+            let shown = readable(got);
+            // the name typed without its marks is no find of the check on main (issue #63, not merged): it stays there
+            let own = text.contains("demiroğlu");
+            assert!(!shown.chars().any(|x| x.is_ascii_digit()) && !(own && shown.to_lowercase().contains("demiro")),
+                    "packs {packs:?} labels {lang}: {text:?} -> {got:?}");
+        }
+    });
+}
+
+/// The cost of that on the file path, which has no check: such a word stays as it is without the rule (a miss, not new).
+#[test]
+fn a_word_whose_digits_run_on_stays_as_without_the_rule_on_the_file_path() {
+    every(|packs, lang| {
+        let c = chat(&ISSUE, &["demiroglu12 34567 geldi", "12345 67demiroğlu geldi", "demiroglu12\n34567"]);
+        assert_eq!(mask(&c, packs, lang), without(|| mask(&c, packs, lang)), "packs {packs:?} labels {lang}");
+    });
+}
+
+/// Digits that do not touch the word's own digits are no run with them: the word is masked, on both paths.
+#[test]
+fn digits_apart_from_the_word_do_not_keep_it() {
+    every(|packs, lang| {
+        let rows = ["demiroglu_a 5 kişi", "3 demiroglu34 geldi", "demiroglu34, 5 dk", "saat 5 a_demiroglu 7"];
+        let out = mask(&chat(&ISSUE, &rows), packs, lang);
+        let label = format!("{} 2", person(lang));
+        let want = [format!("{label} 5 kişi"), format!("3 {label} geldi"), format!("{label}, 5 dk"), format!("saat 5 {label} 7")];
+        assert_eq!(out[..4], want, "packs {packs:?} labels {lang}");
+    });
+}
+
+/// What the rule leaves alone, as the rule for typed surnames does: a line with a link and a text with a combining mark.
+#[test]
+fn a_line_with_a_link_and_a_text_with_a_mark_stay_as_without_the_rule() {
+    every(|packs, lang| {
+        let c = chat(&ISSUE, &["https://example.com/s?igsh=abc demiroglu_a", "de\u{301}miroglu_a burada demiroglu_b"]);
+        assert_eq!(mask(&c, packs, lang), without(|| mask(&c, packs, lang)), "packs {packs:?} labels {lang}");
+    });
+}
+
+/// The hook switches the rule: without it the rows of the issue are what they are on main.
+#[test]
+fn the_hook_switches_the_rule_off() {
+    let c = chat(&ISSUE, &["demiroglu_a burada", "demiroğlu34 burada"]);
+    let out = without(|| mask(&c, &["en"], "en"));
+    assert_eq!(out[..2], ["demiroglu_a burada", "demiroğlu34 burada"]);
+}
+
+/// What follows from the rule beside the other rules: the surname of the comment has its own label behind the label of the
+/// first name, a suffix behind the word stays behind the label, and the rest of a file name stays.
+#[test]
+fn the_label_beside_other_text() {
+    let people = ["Naime Xandor", "Şölen Demiroğlu", "Selin Yılmaz"];
+    let out = mask(&chat(&people, &["Selin yılmaz34 geldi", "demiroglu34'e sor", "demiroglu_34.pdf geldi", "bana @demiroglu34 yazdı"]), &["tr"], "tr");
+    println!("{out:?}");
+    assert_eq!(out[0], "Kişi 3 Kişi 3 geldi");
+    assert!(out[1].starts_with("Kişi 2'") && out[1].ends_with(" sor"), "{:?}", out[1]);
+    assert_eq!(out[2], "Kişi 2.pdf geldi");
+    assert!(!out[3].contains("demiro"), "{:?}", out[3]);
+}
+
+/// A name part with a suffix or other letters glued to it is no find of this rule: the text is what it is without the rule.
+#[test]
+fn letters_glued_to_the_name_part_are_no_find() {
+    every(|packs, lang| {
+        let c = chat(&ISSUE, &["demiroglunun_a burada", "xdemiroglu_a burada", "demiroglux34 burada"]);
+        let out = mask(&c, packs, lang);
+        assert_eq!(out, without(|| mask(&c, packs, lang)), "packs {packs:?} labels {lang}");
+        assert_eq!(out[1..3], ["xdemiroglu_a burada", "demiroglux34 burada"], "packs {packs:?} labels {lang}");
+    });
+}
+
+/// The cost: an everyday word that is a name part of a participant is masked when `_` or a digit is glued to it.
+#[test]
+fn an_everyday_word_that_is_a_name_part_is_masked_when_glued() {
+    let people = ["Naime Xandor", "Deniz Çelik"];
+    every(|packs, lang| {
+        let out = mask(&chat(&people, &["deniz_1 dosyası", "celik34 geldi"]), packs, lang);
+        let label = format!("{} 2", person(lang));
+        assert_eq!(out[..2], [format!("{label} dosyası"), format!("{label} geldi")], "packs {packs:?} labels {lang}");
+    });
+}
