@@ -130,3 +130,34 @@ fn a_find_that_a_removal_cuts_is_cleared_as_a_whole() {
     }
     assert!(wrong.is_empty(), "a cut find is readable in {} of {seen} rounds:\n{}", wrong.len(), wrong.join("\n"));
 }
+
+/// What the change costs and what it leaves (the docs name these): (text, main's round, the round now), Turkish pack,
+/// participant `Şule Öz`
+#[test]
+fn what_the_second_reading_costs() {
+    let rows = [
+        // the cost: digits behind a value that ends in digits are one run with them for the round without the removal
+        // (seven digits here), so a time and a count behind the link are cleared, which main showed
+        ("https://youtu.be/x?si=abC12 18.30 5 olur", "https://youtu.be/x 18.30 5 olur", "https://youtu.be/x[no] olur"),
+        // with seven digits of their own they were cleared on main too
+        ("https://youtu.be/x?si=abC9 18.30 2026 olur", "https://youtu.be/x [no] olur", "https://youtu.be/x[no] olur"),
+        // as on main: a name behind a value that main's round finds whole, a number that a word parts from the value,
+        // a rest that is no part of a find, text of the link
+        ("https://example.com/s?igsh=abcŞule Öz geldi", "https://example.com/[ad] geldi", "https://example.com/[ad] geldi"),
+        ("https://example.com/s?igsh=abc12 geldi 34567", "https://example.com/s geldi 34567", "https://example.com/s geldi 34567"),
+        ("https://example.com/s?igsh=abcİZ geldi", "https://example.com/sİZ geldi", "https://example.com/sİZ geldi"),
+        ("https://example.com/s?tel=532111&igsh=abc geldi", "https://example.com/s?tel=532111 geldi", "https://example.com/s?tel=532111 geldi"),
+    ];
+    let mut got = Vec::new();
+    for (text, main, now) in rows {
+        let chat = [("Şule Öz", "selam"), ("Naime Xandor", text)];
+        wa2md_core::engine::tracking::before_off_for_test(true);
+        let a = texts(&round("tr", &["tr"], &chat)).remove(1);
+        wa2md_core::engine::tracking::before_off_for_test(false);
+        let b = texts(&round("tr", &["tr"], &chat)).remove(1);
+        if (a.as_str(), b.as_str()) != (main, now) {
+            got.push(format!("({text:?}, {a:?}, {b:?}),"));
+        }
+    }
+    assert!(got.is_empty(), "\n{}", got.join("\n"));
+}
