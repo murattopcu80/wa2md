@@ -329,7 +329,8 @@ fn a_word_of_such_a_phrase_is_masked_on_the_file_path() {
             let c = chat(people, &[text]);
             let (with, before) = (mask_in(&c, title, packs, lang), without(|| mask_in(&c, title, packs, lang)));
             let at = format!("packs {packs:?} labels {lang}: {people:?} in {title:?}, {text:?} -> {:?}, without the rule {:?}", with[0], before[0]);
-            let (now, then) = (words(&with[0]), words(&before[0]));
+            // `unlabelled`: a person label can stand glued to the mask of another rule (`[telefon]Kişi 2 er`)
+            let (now, then) = (words(&unlabelled(&with[0])), words(&unlabelled(&before[0])));
             assert!(now.iter().all(|w| then.contains(w)), "{at}");
             let low = with[0].to_lowercase();
             assert!(!["demiro", "ayşe", "şölen", "quell", "zorvan"].iter().any(|n| low.contains(n)), "{at}");
@@ -405,29 +406,31 @@ const BESIDE_A_LABEL: [&str; 10] = [
 ];
 
 /// A text without its labels (`[...]`, and the label word of a person with its number), each as a blank: the helper
-/// `readable` reads a label that is glued to a word (`Kişi 2[telefon]`) as text.
+/// `readable` reads a label that is glued to a word (`Kişi 2[telefon]`) as text. The suffix behind a label goes with
+/// it: the Turkish pack writes it in the form that fits the label (`kowalczyk'e` -> `Kişi 2'ye`, `[ad]'a`; issue #38).
 fn unlabelled(s: &str) -> String {
     let c: Vec<char> = s.chars().collect();
     let (mut out, mut i) = (String::new(), 0);
     while i < c.len() {
+        let mut n = 0;
         if c[i] == '[' {
-            if let Some(n) = c[i..].iter().position(|x| *x == ']') {
-                out.push(' ');
-                i += n + 1;
-                continue;
-            }
+            n = c[i..].iter().position(|x| *x == ']').map_or(0, |n| n + 1);
         }
         let word = ["Kişi ", "Person "].iter().map(|w| w.chars().collect::<Vec<char>>()).find(|w| c[i..].starts_with(w));
         if let Some(w) = word {
             let d = usize::from(c.get(i + w.len()) == Some(&'?')).max(c[i + w.len()..].iter().take_while(|x| x.is_ascii_digit()).count());
-            if d > 0 {
-                out.push(' ');
-                i += w.len() + d;
-                continue;
-            }
+            n = if d > 0 { w.len() + d } else { n };
         }
-        out.push(c[i]);
-        i += 1;
+        if n == 0 {
+            out.push(c[i]);
+            i += 1;
+            continue;
+        }
+        out.push(' ');
+        i += n;
+        if matches!(c.get(i), Some('\'' | '\u{2019}')) {
+            i += 1 + c[i + 1..].iter().take_while(|x| x.is_alphabetic()).count();
+        }
     }
     out
 }

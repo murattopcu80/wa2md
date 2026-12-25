@@ -1781,6 +1781,8 @@ impl Anonymizer {
         let c = cv(text);
         let person = cv(&a.person_prefix);
         let dashed = cv(&format!("{}-", a.person_word));
+        // issue #66: the masks of the engine as they stand in a text (`label_shapes`, the one list of label shapes)
+        let marks = if glued { self.label_shapes().marks } else { Vec::new() };
         let unknown = cv(&a.p.labels.unknown_mark);
         let typed = src.match_indices(a.person_prefix.as_str()).any(|(k, p)| {
             let rest = &src[k + p.len()..];
@@ -1880,7 +1882,10 @@ impl Anonymizer {
             // is none: its first digits are the number of that label, and a label over the word would take it
             if glued && plain::word(c[i]) && !(uni::is_decimal(c[i]) && (c[..i].ends_with(&person) || c[..i].ends_with(&dashed))) {
                 let n = c[i..].iter().take_while(|x| plain::word(**x)).count();
-                if let Some((lab, en)) = self.glued_name(&c[i..i + n]).and_then(|lab| whole(i, n, true).map(|en| (lab, en))) {
+                // fix round 2: a mask of another rule directly before or behind the word is glue, as the digits were that
+                // it replaced (`07700 900 123Kowalczyk` -> `[telefon]Kowalczyk`, `kowalczyk0532…` -> `kowalczyk[telefon]`)
+                let label = marks.iter().any(|m| c[..i].ends_with(m) || c[i + n..].starts_with(m));
+                if let Some((lab, en)) = self.glued_name(&c[i..i + n], label).and_then(|lab| whole(i, n, true).map(|en| (lab, en))) {
                     if self.counting {
                         let cat = self.cat(&lab);
                         self.bump(&cat, 1);
@@ -1925,9 +1930,14 @@ impl Anonymizer {
     /// the word on each side, in a word that holds `_` or a digit. So a name alone is none (the name pattern decides
     /// there, and a short name typed without its marks is an everyday word: `sen`, `cam`, `gul`), and the letters of a
     /// name inside a longer run of letters are none (`insan_1`, `uygulama_a`, `customer_1`).
-    fn glued_name(&self, w: &[char]) -> Option<String> {
+    /// `label` (fix round 2): a mask of the engine stands directly before or behind the word (`[telefon]Kowalczyk`,
+    /// `kowalczyk[telefon]`). That is glue too: the mask stands where another rule found digits or other text glued to
+    /// the word, and with that rule off the same word is a find by its digits (`07700 900 123Kowalczyk`). Without this
+    /// the label of another rule took the find away (the call of issue #6 in tests/only_adds.rs). The end of the word
+    /// that touches the mask is an edge like any end of the word, so the same letters decide: `[telefon]sensin` is none.
+    fn glued_name(&self, w: &[char], label: bool) -> Option<String> {
         let glue = |x: char| x == '_' || uni::is_decimal(x);
-        if !w.iter().any(|x| glue(*x)) {
+        if !label && !w.iter().any(|x| glue(*x)) {
             return None;
         }
         let edge = |x: Option<&char>| x.map_or(true, |x| glue(*x));

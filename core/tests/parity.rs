@@ -105,7 +105,8 @@ fn the_surname_rule_only_takes_words_out() {
 }
 
 /// Issue #66: with the rule for a participant's name glued to `_` or digits, the corpus differs from the record only in
-/// whole words with `_` or a digit that are a person label now. Prints them.
+/// whole words with `_` or a digit, or directly beside the mask of another rule (fix round 2), that are a person label
+/// now. Prints them.
 #[test]
 fn the_glued_name_rule_only_masks_words_with_a_name() {
     let changed = replay(false, false, false, false, true);
@@ -125,7 +126,8 @@ fn the_glued_name_rule_only_masks_words_with_a_name() {
 }
 
 /// The words of `was` (letters, digits, `_`) that are a person label in `now`; None when anything else differs, or when
-/// such a word has no `_` or digit glued to three letters or more. The suffix behind a label is left out.
+/// such a word has no `_`, digit or mask (`[...]` directly before or behind it) glued to three letters or more. The suffix
+/// behind a label is left out.
 fn glued_gone(was: &str, now: &str) -> Option<Vec<String>> {
     let words = |s: &str| -> Vec<String> {
         let mut out: Vec<String> = Vec::new();
@@ -140,6 +142,21 @@ fn glued_gone(was: &str, now: &str) -> Option<Vec<String>> {
         }
         out
     };
+    // fix round 2: the words of `was` that stand directly beside a mask (`[telefon]kowalczyk`, `kowalczyk[telefon]`); the
+    // mask of another rule is glue as the digits were that it replaced
+    let beside: std::collections::BTreeSet<String> = {
+        let c: Vec<char> = was.chars().collect();
+        let word = |x: char| x.is_alphanumeric() || x == '_';
+        let (mut out, mut i) = (std::collections::BTreeSet::new(), 0);
+        while i < c.len() {
+            let n = c[i..].iter().take_while(|x| word(**x)).count();
+            if n > 0 && ((i > 0 && c[i - 1] == ']') || c.get(i + n) == Some(&'[')) {
+                out.insert(c[i..i + n].iter().collect::<String>());
+            }
+            i += n.max(1);
+        }
+        out
+    };
     let (a, b) = (words(was), words(now));
     let (mut j, mut gone) = (0, Vec::new());
     for w in &a {
@@ -148,7 +165,7 @@ fn glued_gone(was: &str, now: &str) -> Option<Vec<String>> {
             continue;
         }
         let word = w.split('\'').next().unwrap_or("");
-        let glue = word.chars().any(|c| c == '_' || c.is_numeric());
+        let glue = word.chars().any(|c| c == '_' || c.is_numeric()) || beside.contains(word);
         let name = word.split(|c: char| !c.is_alphabetic()).any(|x| x.chars().count() >= 3);
         if !(glue && name && b.get(j).map_or(false, |x| x == "#")) {
             return None;
