@@ -872,7 +872,7 @@ fn generated_rounds_go_out_only_without_every_message_of_a_find() {
         }
     }
     println!("generated rounds: {chats}, {} go out without the step, {} refused with and without it, {} go out only with it: {} messages \
-              left out by the step, at most {most} in a round; {unmarked} of them have no mark on a letter in their rows, {on_digits} \
+              left out by the step, at most {most} in a round; {unmarked} of them have neither U+0301 nor U+0308 in their rows, {on_digits} \
               have a mark on a digit; main finds nothing in what any of the {} shows (the oracle)", n[0], n[1], n[2], n[3], n[2]);
     // the test sees: all three kinds, and rounds with a mark on a digit among those that go out only now
     assert!(n[0] >= 50 && n[1] >= 1 && n[2] >= 20 && on_digits >= 10, "{n:?} {on_digits}");
