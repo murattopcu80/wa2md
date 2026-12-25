@@ -1006,10 +1006,10 @@ const LEAVE_OUT_SEARCHES: u64 = 16;
 
 /// The most counting steps of `to_leave_out` between its first and its last one, for a round with `n` messages that
 /// can be left out: `LEAVE_OUT_SEARCHES` times what the search for one message takes at most (two counts per halving
-/// of n, and two to ask what stands in for it). 16 * (2 * 9 + 2) = 320 for 500 messages.
+/// of n). 16 * 2 * 9 = 288 for 500 messages.
 fn count_limit(n: usize) -> u64 {
     let halvings = (n.max(1) as u64).next_power_of_two().trailing_zeros() as u64;
-    LEAVE_OUT_SEARCHES * (2 * halvings + 2)
+    LEAVE_OUT_SEARCHES * 2 * halvings
 }
 
 /// The search of `to_leave_out`: it asks only whether the count of the whole round is 0 with a set of messages left out.
@@ -1067,49 +1067,21 @@ impl Halving<'_> {
 ///
 /// 1. All of them left out: when the count is not 0 then, no choice of messages helps (the find is in a sender label, in
 ///    the people line, in a media key, or the marker itself is one) and nothing is left out.
-/// 2. `Halving::least` finds a smallest set that is enough.
-/// 3. What stands in for a message of that set is left out as well. The count cannot say in which of two messages a find
-///    stands when either of them alone takes it away: one of them can hold the word and the other only what makes the
-///    check read that word as a find (a mark written as a character of its own makes it read the whole round by its
-///    letters alone). So for every message m of the set: when the count is 0 with m shown and every other message left
-///    out, the find is not in m alone, and the smallest set that is enough WITHOUT leaving m out (`least` again) goes
-///    too. A message whose find is its own has nothing that stands in for it: that costs one count.
-/// 4. The count of the round as it will go out, always: only 0 hands it over. Anything else (it cannot happen when
-///    leaving more out never raises the count) leaves out all of them, which step 1 counted.
-/// At the limit of counting steps a question of step 3 that cannot be asked any more leaves out all of them as well.
-/// Counting steps: at most `limit` + 2 (steps 1 and 4 are always taken).
+/// 2. `Halving::least` finds a smallest set that is enough. With the count of `leave_out_more` that is the set of the
+///    messages that hold a find: a find stands in one message (`payload_text` cuts between two messages), and the
+///    names are read the way the refused round read them whichever messages are left out (`count_as_refused`), so
+///    that no message can take a find away that it does not hold.
+/// 3. The count with that set left out: only 0 keeps it. `least` returns only a set that was counted as 0 (one it asked
+///    for, or the range it was given), so this is a guard against a mistake in the search: anything else leaves out all
+///    of them, which step 1 counted.
+/// Counting steps: at most `limit` + 2 (steps 1 and 3 are always taken).
 fn to_leave_out(cand: &[usize], limit: u64, zero: &mut dyn FnMut(&BTreeSet<usize>) -> bool) -> (Option<BTreeSet<usize>>, u64) {
     let all: BTreeSet<usize> = cand.iter().copied().collect();
     let mut h = Halving { zero, seen: HashMap::new(), counts: 0, limit };
     if all.is_empty() || h.ask(&all, true) != Some(true) {
         return (None, h.counts);
     }
-    let first: BTreeSet<usize> = h.least(&BTreeSet::new(), cand).into_iter().collect();
-    let mut out = first.clone();
-    for m in &first {
-        let rest: Vec<usize> = cand.iter().copied().filter(|i| !out.contains(i)).collect();
-        if rest.is_empty() {
-            break;
-        }
-        let mut without = out.clone();
-        without.remove(m);
-        // what is left out by now stands in for it already (without a stand-in so far the answer is known: `first` is a
-        // smallest set)
-        if out.len() > first.len() {
-            match h.ask(&without, false) {
-                Some(true) => continue,
-                Some(false) => {}
-                None => return (Some(all), h.counts),
-            }
-        }
-        let mut alone = without.clone();
-        alone.extend(&rest);
-        match h.ask(&alone, false) {
-            Some(true) => out.extend(h.least(&without, &rest)),
-            Some(false) => {}
-            None => return (Some(all), h.counts),
-        }
-    }
+    let mut out: BTreeSet<usize> = h.least(&BTreeSet::new(), cand).into_iter().collect();
     if out != all && h.ask(&out, true) != Some(true) {
         out = all;
     }
@@ -1130,10 +1102,50 @@ pub fn to_leave_out_for_test(n: usize, zero: &mut dyn FnMut(&BTreeSet<usize>) ->
 /// the round is: the text of every other message is what `clear_leaks` wrote, and a left-out message is one of
 /// `clear_leaks` in everything the round returns (its place, sender, media, `k`; the statistics, the review count, the
 /// people and `last5` are those of the masking, which ran before).
+///
+/// The count never gets weaker by what is left out (`count_as_refused`): when a payload of the refused round was read
+/// with the names by their bare letters as well (`Form::Bare`: it held a mark written as a character of its own), every
+/// payload of this step is read so, also when the message with the mark is left out. A round goes out only when the
+/// unchanged count AND that reading count nothing, and the last count is taken over `chat` as it goes out.
 /// -> (messages left out, the replacements `clear_leaks` counted in them), with `chat` as it goes out; None, with `chat`
 /// as it came: the round is refused as before
 fn leave_out_more(labels: &Value, chat: &mut Value, input: &LeakInput, mut s: Stepped) -> Result<Option<(u64, u64)>, String> {
     let rx = LeakRx::new()?;
+    let swap = |chat: &mut Value, i: usize, x: &mut Value| {
+        if let Some(m) = chat["msgs"].get_mut(i) {
+            std::mem::swap(m, x);
+        }
+    };
+    // was a payload of the refused round (this round's, main's round's, that of the round without the removal) read
+    // with the names by their bare letters?
+    let mut bare = plain::plain_str(&payload_text(labels, chat, false), Form::Bare).is_some();
+    for theirs in s.others.iter_mut().filter(|t| !t.is_empty()) {
+        for (i, x) in theirs.iter_mut() {
+            swap(chat, *i, x);
+        }
+        bare |= plain::plain_str(&payload_text(labels, chat, false), Form::Bare).is_some();
+        for (i, x) in theirs.iter_mut() {
+            swap(chat, *i, x);
+        }
+    }
+    // THE count of the round, as `round` takes it after `clear_leaks`: this round's payload and the payloads of the two
+    // other rounds where they are not this one, each with the messages of `set` left out (`chat` has them left out)
+    let count = |chat: &mut Value, others: &mut [Vec<(usize, Value)>], set: &BTreeSet<usize>| -> u64 {
+        let mut n = count_as_refused(&rx, &payload_text(labels, chat, false), input, bare);
+        for theirs in others.iter_mut() {
+            if n > 0 || theirs.iter().all(|(i, _)| set.contains(i)) {
+                continue;
+            }
+            for (i, x) in theirs.iter_mut().filter(|(i, _)| !set.contains(i)) {
+                swap(chat, *i, x);
+            }
+            n = count_as_refused(&rx, &payload_text(labels, chat, false), input, bare);
+            for (i, x) in theirs.iter_mut().filter(|(i, _)| !set.contains(i)) {
+                swap(chat, *i, x);
+            }
+        }
+        n
+    };
     let has_text = |m: &Value| m["parts"].as_array().into_iter().flatten().any(|p| p[1].is_string());
     // What can be left out: a message with text that is not left out yet; and a message that this round leaves out
     // already while one of the two other rounds does not (a message is left out when either round leaves it out,
@@ -1149,30 +1161,11 @@ fn leave_out_more(labels: &Value, chat: &mut Value, input: &LeakInput, mut s: St
         left_out(&mut m, &s.message);
         (*i, m)
     }).collect();
-    let swap = |chat: &mut Value, i: usize, x: &mut Value| {
-        if let Some(m) = chat["msgs"].get_mut(i) {
-            std::mem::swap(m, x);
-        }
-    };
-    // THE count of the round, as `round` takes it after `clear_leaks`: this round's payload and the payloads of the two
-    // other rounds where they are not this one
     let mut zero = |set: &BTreeSet<usize>| -> bool {
         for (i, x) in gone.iter_mut().filter(|(i, _)| set.contains(*i)) {
             swap(chat, *i, x);
         }
-        let mut n = leak_count_with(&rx, &payload_text(labels, chat, false), input);
-        for theirs in s.others.iter_mut() {
-            if n > 0 || theirs.iter().all(|(i, _)| set.contains(i)) {
-                continue;
-            }
-            for (i, x) in theirs.iter_mut().filter(|(i, _)| !set.contains(i)) {
-                swap(chat, *i, x);
-            }
-            n = leak_count_with(&rx, &payload_text(labels, chat, false), input);
-            for (i, x) in theirs.iter_mut().filter(|(i, _)| !set.contains(i)) {
-                swap(chat, *i, x);
-            }
-        }
+        let n = count(chat, &mut s.others, set);
         for (i, x) in gone.iter_mut().filter(|(i, _)| set.contains(*i)) {
             swap(chat, *i, x);
         }
@@ -1180,12 +1173,37 @@ fn leave_out_more(labels: &Value, chat: &mut Value, input: &LeakInput, mut s: St
     };
     let (set, counts) = to_leave_out(&cand, count_limit(cand.len()), &mut zero);
     LEAVE_OUT_COUNTS.with(|x| x.set(counts));
-    Ok(set.map(|set| {
+    let Some(set) = set else {
+        return Ok(None);
+    };
+    // The round as it goes out, counted as it is: only 0 hands it over (the answers of the search are not taken for it)
+    for (i, x) in gone.iter_mut().filter(|(i, _)| set.contains(*i)) {
+        swap(chat, *i, x);
+    }
+    LEAVE_OUT_COUNTS.with(|x| x.set(counts + 1));
+    if count(chat, &mut s.others, &set) > 0 {
         for (i, x) in gone.iter_mut().filter(|(i, _)| set.contains(*i)) {
             swap(chat, *i, x);
         }
-        (more(&set), set.iter().filter_map(|i| s.n.get(*i)).sum())
-    }))
+        return Ok(None);
+    }
+    Ok(Some((more(&set), set.iter().filter_map(|i| s.n.get(*i)).sum())))
+}
+
+/// The count of a payload in the step that leaves more messages out (`leave_out_more`): the count of every round
+/// (`leak_count_with`, unchanged), and where that is 0 and `bare` is set, the same count of the same text with the names
+/// by their bare letters as well (`LeakInput::tokens` of `Form::Bare`). The count reads a payload so only when it holds
+/// a mark written as a character of its own; a payload of the refused round did (`bare`), and with the message of that
+/// mark left out the count would stop reading the names so in every OTHER message (`Ozvex` for the title word `Özvex`
+/// would go out because the message with the mark went). The text is read as `plain::reading` gives the `Bare` form of
+/// a text without such a mark: its `Composed` form, or the text itself.
+fn count_as_refused(rx: &LeakRx, text: &str, input: &LeakInput, bare: bool) -> u64 {
+    let n = leak_count_with(rx, text, input);
+    if n > 0 || !bare || plain::plain_str(text, Form::Bare).is_some() {
+        return n;
+    }
+    let read = plain::plain_str(text, Form::Composed);
+    leak_count_in(rx, read.as_deref().unwrap_or(text), input, Some(Form::Bare))
 }
 
 // ---------------------------------------------------------------- the round
