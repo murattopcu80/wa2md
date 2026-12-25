@@ -1,6 +1,8 @@
 //! Shared by the parity replays of the tab path: the JSON call, the recorded-file reader and the pack configuration.
+//! Also the clock of the linear-time tests (`clock`).
 #![allow(dead_code)]
 
+pub mod clock;
 pub mod only_adds;
 
 use flate2::read::GzDecoder;
