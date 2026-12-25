@@ -1,8 +1,9 @@
 //! Issue #64 (and #67), the property: a find of the web round's leak check that the removal of a tracking parameter cuts
 //! is cleared as a whole. Generated chats through `mask_chat` and `tab_round`, packs tr, en, tr+en, the label language
 //! crossed with the pack, compared with BOTH: the masking alone (`tracking::off_for_test`) and the round as it was before
-//! the issue (`main_for_test`: exactly main). Nothing that either of them hides is readable, a round that goes out before
-//! goes out now, and a chat without a link gives a byte-identical reply. Invented links, names and values only.
+//! the issue (`main_for_test`: exactly main). Nothing that either of them hides is readable; a message that either of
+//! them leaves out as a whole is left out; a round that either of them refuses is refused, a round that both send is
+//! sent; and a chat without a link gives a byte-identical reply. Invented links, names and values only.
 
 use serde_json::{json, Value};
 use wa2md_core::engine::tracking;
@@ -88,8 +89,11 @@ fn only_less(a: &[char], b: &[char]) -> bool {
 
 /// (chat title, participant, forms of the name and the title in a text). Review round 1, finding 4: a second word of
 /// two letters (the check knows it only through the full name), a name with digits glued to it, digits glued behind a
-/// name in capitals, a short title with digits.
-const PEOPLE: [(&str, &str, &[&str]); 7] = [
+/// name in capitals, a short title with digits. Review round 2, finding 1: a title whose word is a word of the label that
+/// the round writes for it (`[başlık]`, `[title]`: main's round leaves such a message out as a whole), glued behind
+/// digits that the round without the removal reads as one number with the digits of the value (`12 3456 78başlık`); and
+/// a title word of value characters, which the removal takes whole (`igsh=grubu`).
+const PEOPLE: [(&str, &str, &[&str]); 9] = [
     ("Deneme Grubu", "Deniz Çelik", &["DENİZ", "ÇELİK", "Deniz", "çelik", "DENİZ ÇELİK", "C\u{327}ELİK", "DENİZ1987", "Çelik 34"]),
     ("Deneme Grubu", "Ayşe Yılmaz", &["AYŞE", "YILMAZ", "Ayşe", "yılmaz", "AYŞE YILMAZ", "Ays\u{327}e", "AYŞE4821 geldi"]),
     ("Deneme Grubu", "Şule Öztürk", &["ŞULE", "ÖZTÜRK", "Şule", "öztürk", "SULE ÖZTÜRK", "O\u{308}ZTÜRK", "ŞULE1987", "Şule4821"]),
@@ -97,7 +101,14 @@ const PEOPLE: [(&str, &str, &[&str]); 7] = [
     ("Deneme Grubu", "Özlem Ak", &["Özlem Ak", "ÖZLEM AK", "Özlem Ak geldi", "Özlem", "özlem ak 12"]),
     ("Deneme Grubu", "Şule1987", &["Şule1987", "ŞULE1987", "şule1987 geldi", "Şule19871"]),
     ("Çam 34", "Çağ Su", &["Çam 34", "ÇAM 34", "Çam 34 geldi", "Çağ Su", "ÇAĞ SU geldi", "çam 345"]),
+    ("Başlık Grubu", "Deniz Çelik", &["3456 78başlık", "78başlık", "3456 78BAŞLIK geldi", "başlık", "grubu", "Başlık Grubu", "34 56 78başlık", "DENİZ"]),
+    ("Title Fight", "Ayşe Yılmaz", &["3456 78title", "78title", "3456 78TITLE geldi", "title", "fight", "Title Fight", "34 56 78title", "AYŞE"]),
 ];
+
+/// Is this the text of a message that the round left out as a whole?
+fn left_out(t: &str) -> bool {
+    t == "[gizlendi]" || t == "[hidden]"
+}
 
 #[test]
 fn a_find_that_a_removal_cuts_opens_nothing() {
@@ -115,7 +126,9 @@ fn a_find_that_a_removal_cuts_opens_nothing() {
                  "\u{130}12 34567", "\u{15f}1-234567", "\u{130}Z1\u{200b}2 345 67", "\u{e7}123.4567", "\u{130}12\u{301} 34567", "\u{15f}\u{663}\u{664} 34567",
                  // issue #67: a number that starts in the value
                  "34567", "900/123", "07700 900", "111 2233"];
-    let after = ["", "", " bak", " 41.0082, 28.9784", "\n0532 111 22 33", "'e sor", " \u{130}Z", " 111 2233", "\n34567"];
+    let after = ["", "", " bak", " 41.0082, 28.9784", "\n0532 111 22 33", "'e sor", " \u{130}Z", " 111 2233", "\n34567",
+                 // an unknown name and digits that no rule masks: readable unless the message is left out
+                 "\nTavro Quell kap\u{131}da, dahili 5321"];
     let plain_texts = ["selam", "Deniz geldi", "0532 000 00 00 ara", "yar\u{131}n 12.30 olur mu", "DEN\u{130}Z \u{c7}EL\u{130}K arad\u{131}", "Ay\u{15f}e'ye sor",
                        "\u{15f}ifre: Zorlu61ab", "34 ABC 123 geldi", "\u{15e}ule \u{d6}z geldi", "\u{c7}am 34 nerede"];
     let mut seed = std::env::var("TRACKING_SEED").ok().and_then(|x| x.parse().ok()).unwrap_or(64u64);
@@ -131,6 +144,9 @@ fn a_find_that_a_removal_cuts_opens_nothing() {
     //  change, sent only with the change, chats without a link, texts that the round without the removal changes more than
     //  the masking does, texts in which the change clears more than main]
     let mut n = [0usize; 9];
+    // messages left out as a whole: [on main and not without the removal, without the removal and not on main, by both, now];
+    // rounds refused: [on main, without the removal, now]
+    let (mut out, mut refused) = ([0usize; 4], [0usize; 3]);
     for k in 0..chats {
         let (title, who, forms) = PEOPLE[k % PEOPLE.len()];
         // every fifth chat has no link at all; in the others each text has a link
@@ -189,13 +205,18 @@ fn a_find_that_a_removal_cuts_opens_nothing() {
                 }
                 // the web round
                 n[3] += (main_web.is_some() && now_web.is_some()) as usize;
-                n[4] += (main_web.is_some() && now_web.is_none()) as usize;
+                n[4] += (main_web.is_some() && alone_web.is_some() && now_web.is_none()) as usize;
                 n[5] += (main_web.is_none() && now_web.is_some()) as usize;
-                if main_web.is_some() && now_web.is_none() {
+                for (k, x) in [&main_web, &alone_web, &now_web].iter().enumerate() {
+                    refused[k] += x.is_none() as usize;
+                }
+                // the state of the round: refused on main or without the removal, refused now; sent by both, sent now
+                if main_web.is_some() && alone_web.is_some() && now_web.is_none() {
                     wrong.push(format!("{at}: the round is refused only with the change: {rows:?}\n    {now_reply}"));
                 }
-                if alone_web.is_some() && now_web.is_none() {
-                    wrong.push(format!("{at}: the round goes out with the masking alone and not now: {rows:?}\n    {now_reply}"));
+                if (main_web.is_none() || alone_web.is_none()) && now_web.is_some() {
+                    wrong.push(format!("{at}: the round goes out, and it is refused {}: {rows:?}\n    {now_reply}",
+                                       if main_web.is_none() { "on main" } else { "without the removal" }));
                 }
                 let now_web = match now_web {
                     Some(x) => x,
@@ -205,6 +226,19 @@ fn a_find_that_a_removal_cuts_opens_nothing() {
                     n[1] += 1;
                     let typed = t.contains("Ki\u{15f}i 3") || t.contains("Person 2");
                     typed_texts += typed as usize;
+                    // the decision to leave the message out: taken by main's round or by the round without the removal,
+                    // taken now
+                    let (by_main, by_alone) = (main_web.as_ref().map_or(false, |x| left_out(&x[i])), alone_web.as_ref().map_or(false, |x| left_out(&x[i])));
+                    if main_web.is_some() && alone_web.is_some() {
+                        out[0] += (by_main && !by_alone) as usize;
+                        out[1] += (by_alone && !by_main) as usize;
+                        out[2] += (by_alone && by_main) as usize;
+                    }
+                    out[3] += left_out(&now_web[i]) as usize;
+                    if (by_main || by_alone) && !left_out(&now_web[i]) {
+                        wrong.push(format!("{at} web round, a message left out {} goes out: {t:?}\n    now {:?}",
+                                           if by_main { "on main" } else { "without the removal" }, now_web[i]));
+                    }
                     // every letter and every digit: what the round without the removal hides is not readable
                     if let Some(alone_web) = &alone_web {
                         n[7] += (alone_web[i] != alone[i]) as usize;
@@ -227,7 +261,8 @@ fn a_find_that_a_removal_cuts_opens_nothing() {
               {} comparisons changed by the change, {} rounds sent before and now, {} refused only with the change, {} sent only with it, \
               {} chats without a link, {same_reply} byte-identical replies, {} texts that the round clears without the removal, \
               {} texts that differ from main's round, {typed_texts} texts with a typed label (compared with the label words of the other side), \
-              {file_same} chats byte-identical with main on the file path, wrong {}",
+              {file_same} chats byte-identical with main on the file path, messages left out {out:?} (on main only, without the \
+              removal only, by both, now), rounds refused {refused:?} (on main, without the removal, now), wrong {}",
              n[0], n[1], n[2], n[3], n[4], n[5], n[6], n[7], n[8], wrong.len());
     let mut kinds = std::collections::BTreeMap::new();
     for w in &wrong {
@@ -237,6 +272,8 @@ fn a_find_that_a_removal_cuts_opens_nothing() {
     let step = (wrong.len() / 40).max(1);
     assert!(wrong.is_empty(), "{} wrong {kinds:?}:\n{}", wrong.len(), wrong.iter().step_by(step).take(40).cloned().collect::<Vec<_>>().join("\n"));
     assert_eq!(n[4], 0, "rounds refused only with the change");
+    // the test sees: both decisions are taken by one side alone (review round 2, finding 1, and its mirror)
+    assert!(out[0] >= 10 && out[1] >= 10, "messages left out by one side only: {out:?}");
     assert!(n[2] * 10 > chats * 6, "the change acts in {} of {} comparisons only", n[2], chats * 6);
     assert!(typed_texts * 4 < n[1], "{typed_texts} of {} texts have a typed label", n[1]);
     assert!(n[3] * 2 > chats * 6, "{} rounds went out", n[3]);

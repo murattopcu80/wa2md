@@ -131,6 +131,57 @@ fn a_find_that_a_removal_cuts_is_cleared_as_a_whole() {
     assert!(wrong.is_empty(), "a cut find is readable in {} of {seen} rounds:\n{}", wrong.len(), wrong.join("\n"));
 }
 
+/// All texts of message `i` of a reply, one per line
+fn whole(r: &Value, i: usize) -> String {
+    let parts = r["chat"]["msgs"][i]["parts"].as_array().unwrap_or_else(|| panic!("no chat: {r}"));
+    parts.iter().filter_map(|p| p[1].as_str()).collect::<Vec<_>>().join("\n")
+}
+
+/// Is this the text of a message that the round left out as a whole?
+fn left_out(t: &str) -> bool {
+    t == "[gizlendi]" || t == "[hidden]"
+}
+
+/// Review round 2, finding 1: a message that main's round leaves out as a whole is left out. A word of the chat title
+/// stands glued behind digits behind a removed value, and the label that main's round writes for it (`[başlık]`,
+/// `[title]`) itself holds that title word, so main leaves the message out. The round without the removal reads one
+/// number there (`12 3456 78başlık`), writes `[no]` and sends the message, with the unknown name and the digits of its
+/// second line. The result takes the stricter of the two: (label language, packs, chat title, title word).
+#[test]
+fn a_message_that_main_leaves_out_is_left_out() {
+    let (mut wrong, mut seen, mut only_main) = (Vec::new(), 0, 0);
+    for packs in [&["tr"][..], &["en"], &["tr", "en"]] {
+        for lang in ["tr", "en"] {
+            for (title, word) in [("Başlık Grubu", "başlık"), ("Title Fight", "title")] {
+                let text = format!("https://example.com/s?igsh=abc12 3456 78{word}\nTavro Quell kapıda, dahili 5321");
+                let rows = [("Deniz Çelik", "selam"), ("Naime Xandor", text.as_str())];
+                wa2md_core::engine::tracking::before_off_for_test(true);
+                let main = round_of(title, lang, packs, &rows);
+                wa2md_core::engine::tracking::before_off_for_test(false);
+                wa2md_core::engine::tracking::off_for_test(true);
+                let off = round_of(title, lang, packs, &rows);
+                wa2md_core::engine::tracking::off_for_test(false);
+                let now = round_of(title, lang, packs, &rows);
+                assert_eq!(main["state"], "new", "{main}");
+                assert_eq!(off["state"], "new", "{off}");
+                assert_eq!(now["state"], "new", "the round goes out on main and without the removal, so now too: {now}");
+                let (main, off, now) = (whole(&main, 1), whole(&off, 1), whole(&now, 1));
+                if !left_out(&main) {
+                    continue;
+                }
+                seen += 1;
+                only_main += !left_out(&off) as usize;
+                if !left_out(&now) {
+                    wrong.push(format!("{packs:?} {lang} {title:?}\n    main {main:?}\n    removal off {off:?}\n    now {now:?}"));
+                }
+            }
+        }
+    }
+    // the test sees: main leaves the message out and the round without the removal sends it, in every pack selection
+    assert!(seen >= 3 && only_main >= 3, "main leaves the message out in {seen} rounds, {only_main} of which go out without the removal");
+    assert!(wrong.is_empty(), "a message that main leaves out goes out in {} of {seen} rounds:\n{}", wrong.len(), wrong.join("\n"));
+}
+
 /// What the change costs and what it leaves (the docs name these): (text, main's round, the round now), Turkish pack,
 /// participant `Şule Öz`
 #[test]
