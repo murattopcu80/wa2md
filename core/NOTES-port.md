@@ -596,7 +596,9 @@ refuses as before.
 - Bounded work: `count_limit(n)` = 16 x 2 x ceil(log2 n) counts for the search between its first and its last count,
   and one count of the round as it goes out: at most 16 x 18 + 3 = 291 for 500 messages. One message costs at most
   2 counts per halving (500 messages: at most 18). At the limit a range not searched yet is left out as a whole.
-  Asked sets are remembered, nothing is counted twice.
+  Asked sets are remembered, nothing is counted twice. Measured through `tab_round` on a round of 500 messages
+  (tests/tab_leave_out.rs prints it; native build, a shared machine): with 1, 2, 10 and 499 messages that hold the
+  word 15, 27, 80 and 289 counts in 0.19 s, 0.21 s, 0.43 s and 1.10 s, where the refusal alone took 0.07 to 0.10 s.
 - As few as possible: exactly the messages that hold a find and the messages with a mark, as long as the limit can
   find the first ones one by one (16 of them in a round of any length; 1, 2 and 10 of 500 in the tests). Past the limit
   whole ranges go. A find of the only kind known therefore costs two messages, the word's and the mark's; one message
