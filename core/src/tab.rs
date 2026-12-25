@@ -8,6 +8,7 @@
 use crate::api;
 use crate::engine::rx::Rx;
 use crate::engine::system::Msg;
+use crate::engine::tracking::{self, Before};
 use crate::packs::Pack;
 use crate::plain::{self, Form};
 use crate::pystr::*;
@@ -554,35 +555,27 @@ fn leak_spans<'a>(rx: &LeakRx, c: &[char], input: &LeakInput, form: Option<Form>
     spans
 }
 
-/// The texts of one message with everything the leak check counts in them replaced: e-mail addresses, digit runs, and the
-/// whole word (or label) around a name, handle or title word. The texts are searched as the check reads them, one under
-/// the other after `head` (the time, or a cut): a number split over two lines is one find, and each piece is replaced.
-/// -> number of finds
-fn clear_texts(rx: &LeakRx, head: &str, texts: &mut [Option<String>], input: &LeakInput, l: &ClearLabels) -> u64 {
-    let mut c = cv(head);
-    let mut lines = Vec::new();     // (start, end) of each text in `c`
-    for t in texts.iter() {
-        c.push('\n');
-        let a = c.len();
-        match t {
-            Some(t) => c.extend(t.chars()),
-            None => c.push('\u{0}'),
-        }
-        lines.push((a, c.len()));
-    }
-    let mut spans = leak_spans(rx, &c, input, None, l);
-    // a piece in the time line alone is no find: nothing of it is in a text
-    let texts_from = head.chars().count();
-    spans.extend(rx.beside(&c, &l.digits, input).into_iter().filter(|x| x.1 > texts_from).map(|(a, b)| (a, b, l.number)));
+/// The finds of the leak check in the texts of one message, laid out as `clear_texts` reads them (`c`; the texts start
+/// behind character `texts_from`): those of the text as written (`leak_spans`), the digits that run on into a label
+/// (`LeakRx::beside`) and those of its plain forms, at their places in `c`. The ONE reading of a message for the
+/// clearing step: `clear_texts` asks it for the texts as they go out and for the texts before the removal of tracking
+/// parameters.
+fn text_spans<'a>(rx: &LeakRx, c: &[char], texts_from: usize, input: &LeakInput, l: &ClearLabels<'a>) -> Vec<(usize, usize, &'a str)> {
+    let mut spans = leak_spans(rx, c, input, None, l);
+    spans.extend(rx.beside(c, &l.digits, input).into_iter().filter(|x| x.1 > texts_from).map(|(a, b)| (a, b, l.number)));
     for f in plain::FORMS {
-        if let Some(p) = plain::plain(&c, f) {
+        if let Some(p) = plain::plain(c, f) {
             spans.extend(leak_spans(rx, &p.c, input, Some(f), l).into_iter().map(|(a, b, label)| {
-                let (a, b) = plain::origin(&c, &p, a, b);
+                let (a, b) = plain::origin(c, &p, a, b);
                 (a, b, label)
             }));
         }
     }
-    // overlapping finds are one; its label is that of the longest
+    spans
+}
+
+/// Overlapping finds are one; its label is that of the longest: (start, end, length of that one, label)
+fn joined_spans<'a>(mut spans: Vec<(usize, usize, &'a str)>) -> Vec<(usize, usize, usize, &'a str)> {
     spans.sort_by_key(|s| (s.0, std::cmp::Reverse(s.1)));
     let mut joined: Vec<(usize, usize, usize, &str)> = Vec::new();
     for (a, b, label) in spans {
@@ -596,6 +589,66 @@ fn clear_texts(rx: &LeakRx, head: &str, texts: &mut [Option<String>], input: &Le
             _ => joined.push((a, b, b - a, label)),
         }
     }
+    joined
+}
+
+/// The texts of one message with everything the leak check counts in them replaced: e-mail addresses, digit runs, and the
+/// whole word (or label) around a name, handle or title word. The texts are searched as the check reads them, one under
+/// the other after `head` (the time, or a cut): a number split over two lines is one find, and each piece is replaced.
+///
+/// `before` (issues #64 and #67; per text, or empty): the text as it was before the removal of tracking parameters took
+/// something out of it. The removal is the last step of the engine, so the check reads its result; and a find is a whole
+/// word or a whole digit run, of which a removal can take a part (`igsh=abc125DENİZ`: the value is `abc125DEN`;
+/// `igsh=12 34567`), so that the rest is no find any more. The texts are therefore read a second time as they were
+/// before the removal, with the same `text_spans`, and what is left of each find of that reading is a find here. The
+/// removal only takes characters out, so every character of a text stands in the text before it: whatever the round
+/// clears without the removal is cleared, whatever the removal cut out of it. Nothing is taken from the reading of the
+/// texts as they are, so the round clears at least what it cleared before it read this.
+/// -> number of finds
+fn clear_texts(rx: &LeakRx, head: &str, texts: &mut [Option<String>], before: &[Option<Before>], input: &LeakInput, l: &ClearLabels) -> u64 {
+    let mut c = cv(head);
+    let mut lines = Vec::new();     // (start, end) of each text in `c`
+    // the same texts before the removal, and for each of their characters (and their end) the place in `c` of the first
+    // character at or behind it that is left
+    let (mut was, mut to) = (c.clone(), (0..c.len()).collect::<Vec<usize>>());
+    for (n, t) in texts.iter().enumerate() {
+        c.push('\n');
+        was.push('\n');
+        to.push(c.len() - 1);
+        let a = c.len();
+        match t {
+            Some(t) => c.extend(t.chars()),
+            None => c.push('\u{0}'),
+        }
+        match before.get(n).and_then(|b| b.as_ref()).filter(|_| t.is_some()) {
+            // `at` rises and names every character that is left; if it ever did not, a find anywhere in the text
+            // takes the whole text
+            Some(b) if b.at.len() == c.len() - a && b.at.windows(2).all(|w| w[0] < w[1]) && b.at.last().map_or(true, |x| *x < b.text.len()) => {
+                to.extend((0..b.text.len()).map(|x| a + b.at.partition_point(|k| *k < x)));
+                was.extend(&b.text);
+            }
+            Some(b) => {
+                to.extend((0..b.text.len()).map(|x| if x == 0 { a } else { c.len() }));
+                was.extend(&b.text);
+            }
+            None => {
+                to.extend(a..c.len());
+                was.extend(&c[a..]);
+            }
+        }
+        lines.push((a, c.len()));
+    }
+    to.push(c.len());
+    // a piece in the time line alone is no find: nothing of it is in a text
+    let texts_from = head.chars().count();
+    let mut spans = text_spans(rx, &c, texts_from, input, l);
+    if before.iter().any(|b| b.is_some()) {
+        // What is left of a find of the text before the removal, under the label the find has there (its finds are joined
+        // there first); a rest without anything readable (a sign, a blank) stays
+        spans.extend(joined_spans(text_spans(rx, &was, texts_from, input, l)).into_iter().map(|(a, b, _, label)| (to[a], to[b], label))
+            .filter(|(a, b, _)| a < b && c[*a..*b].iter().any(|x| word(*x))));
+    }
+    let joined = joined_spans(spans);
     for (t, (start, end)) in texts.iter_mut().zip(lines) {
         let t = match t {
             Some(t) => t,
@@ -650,11 +703,42 @@ fn has_digit_label(m: &Value, labels: &[&str]) -> bool {
     m["parts"].as_array().into_iter().flatten().any(|p| p[1].as_str().map_or(false, |t| labels.iter().any(|l| t.contains(*l))))
 }
 
+/// The lines of a transcript as one text before the removal of tracking parameters: `lines` (the masked parts, one per
+/// line) and what `before` has for each, joined as the round joins the lines. None when no line lost anything.
+fn joined_before(lines: &[Value], before: &[Option<Before>]) -> Option<Before> {
+    if before.iter().all(|b| b.is_none()) {
+        return None;
+    }
+    let mut all = Before { text: Vec::new(), at: Vec::new() };
+    for (n, (line, b)) in lines.iter().zip(before).enumerate() {
+        if n > 0 {
+            all.at.push(all.text.len());
+            all.text.push('\n');
+        }
+        let from = all.text.len();
+        match b {
+            Some(b) => {
+                all.at.extend(b.at.iter().map(|x| from + x));
+                all.text.extend(&b.text);
+            }
+            None => {
+                all.text.extend(line[1].as_str().unwrap_or("").chars());
+                all.at.extend(from..all.text.len());
+            }
+        }
+    }
+    Some(all)
+}
+
 /// Mask what `leak_count` counted in the messages of a payload (`found`: it counted something), and the digits that run on
 /// into a label of `digit_labels`; the text of a message that still has a hit of its own is left out as a whole. The caller runs
 /// the unchanged check again: only a payload without a hit leaves the page.
+///
+/// `before` (issues #64 and #67): per message and part, the text before the removal of tracking parameters took something
+/// out of it. Such a message is cleared with the finds of both texts (`clear_texts`), and it is left out as a whole when
+/// the round without the removal leaves it out: that round's step is run on the text before the removal first.
 /// -> (replacements in the text that stays, messages left out)
-fn clear_leaks(pack: &Pack, labels: &Value, chat: &mut Value, input: &LeakInput, found: bool) -> Result<(u64, u64), String> {
+fn clear_leaks(pack: &Pack, labels: &Value, chat: &mut Value, input: &LeakInput, found: bool, before: &[Vec<Option<Before>>]) -> Result<(u64, u64), String> {
     let get = |k: &str| labels.get(k).and_then(|x| x.as_str());
     let marks = digit_labels(pack);
     let l = ClearLabels { name: get("cleared_name").unwrap_or("[-]"), group: get("cleared_group").unwrap_or("[-]"),
@@ -671,36 +755,54 @@ fn clear_leaks(pack: &Pack, labels: &Value, chat: &mut Value, input: &LeakInput,
     // the hits of one message: its text, its sender and its media keys (the people line is checked with the whole payload)
     let hits = |m: &Value| leak_count_with(&rx, &payload_text(labels, &json!({"code": "", "people": [], "msgs": [m]}), false), input);
     let (mut cleared, mut hidden, mut out) = (0, 0, Vec::with_capacity(msgs.len()));
-    for mut m in msgs {
-        // a payload without a hit has no message with one: its text is part of what was counted
-        let hit = found && hits(&m) > 0;
-        if hit || has_digit_label(&m, &marks) {
-            let head = match m["s"].as_str() {
-                Some(_) => m["dt"].as_str().and_then(|d| d.split_once('T')).map_or("", |x| x.1).to_string(),
-                None => "\u{0}".to_string(),
-            };
-            let mut texts: Vec<Option<String>> = m["parts"].as_array().into_iter().flatten().map(|p| p[1].as_str().map(|t| t.to_string())).collect();
-            let n = clear_texts(&rx, &head, &mut texts, input, &l);
-            if !hit && n == 0 {
-                // a label with nothing beside it: the message stays as it is
-                out.push(m);
-                continue;
-            }
-            for (p, t) in m["parts"].as_array_mut().into_iter().flatten().zip(texts) {
-                p[1] = json!(t.map(|t| match &shapes {
-                    Some(x) => suffix::fit(t, x),
-                    None => t,
-                }));
-            }
-            if hits(&m) > 0 {
-                hidden += 1;
-                if let Some(parts) = m["parts"].as_array_mut() {
-                    parts.retain(|p| p[1].is_null());        // a media placeholder stays
-                    parts.push(json!(["text", l.message]));
+    // One message: -> (replacements, it still has a hit and must be left out). `counted`: the count of the payload saw a
+    // hit, so the message can have one (a payload without a hit has no message with one: its text is part of what was
+    // counted).
+    let clear_one = |m: &mut Value, before: &[Option<Before>], counted: bool| -> (u64, bool) {
+        let hit = counted && hits(m) > 0;
+        if !(hit || has_digit_label(m, &marks) || !before.is_empty()) {
+            return (0, false);
+        }
+        let head = match m["s"].as_str() {
+            Some(_) => m["dt"].as_str().and_then(|d| d.split_once('T')).map_or("", |x| x.1).to_string(),
+            None => "\u{0}".to_string(),
+        };
+        let mut texts: Vec<Option<String>> = m["parts"].as_array().into_iter().flatten().map(|p| p[1].as_str().map(|t| t.to_string())).collect();
+        let n = clear_texts(&rx, &head, &mut texts, before, input, &l);
+        if !hit && n == 0 {
+            // a label with nothing beside it, a removal that cut no find: the message stays as it is
+            return (0, false);
+        }
+        for (p, t) in m["parts"].as_array_mut().into_iter().flatten().zip(texts) {
+            p[1] = json!(t.map(|t| match &shapes {
+                Some(x) => suffix::fit(t, x),
+                None => t,
+            }));
+        }
+        (n, hits(m) > 0)
+    };
+    for (i, mut m) in msgs.into_iter().enumerate() {
+        let before = before.get(i).filter(|b| b.iter().any(|x| x.is_some())).map_or(&[][..], |b| b.as_slice());
+        // the message as the round without the removal has it: left out there, left out here
+        let mut left_out = false;
+        if !before.is_empty() {
+            let mut was = m.clone();
+            for (p, b) in was["parts"].as_array_mut().into_iter().flatten().zip(before) {
+                if let Some(b) = b.as_ref().filter(|_| p[1].is_string()) {
+                    p[1] = json!(st(&b.text));
                 }
-            } else {
-                cleared += n;
             }
+            left_out = clear_one(&mut was, &[], true).1;
+        }
+        let (n, hit) = if left_out { (0, true) } else { clear_one(&mut m, before, found) };
+        if hit {
+            hidden += 1;
+            if let Some(parts) = m["parts"].as_array_mut() {
+                parts.retain(|p| p[1].is_null());        // a media placeholder stays
+                parts.push(json!(["text", l.message]));
+            }
+        } else {
+            cleared += n;
         }
         out.push(m);
     }
@@ -1142,6 +1244,23 @@ fn round(q: &Value, raw: bool, clear: bool) -> R {
         v
     }).collect();
     let mut chat = json!({"code": masked["code"], "people": masked["people"], "msgs": rows});
+    // Per message and part of `chat`: the text as it was before the removal of tracking parameters took something out of
+    // it (issue #64). The leak check reads it too (`clear_texts`). A transcript is one part of its lines.
+    let mut before = api::with_engine(|e| Ok(std::mem::take(&mut e.last_before)))?;
+    if tracking::before_off() {
+        before.clear();
+    }
+    for (i, b) in before.iter_mut().enumerate() {
+        let lines = masked["msgs"][i]["parts"].as_array().unwrap_or(&empty);
+        let own = p.msgs.get(i).map_or(0, |m| m.parts.len()).min(b.len());
+        // the lines of the transcripts: line k of them is part `own + k` of the masked message
+        let (rest, mut k) = (b.split_off(own), 0);
+        for (_, t) in spoken.get(i).into_iter().flatten() {
+            let to = (k + t.lines().count()).min(rest.len());
+            b.push(joined_before(&lines[(own + k).min(lines.len())..(own + to).min(lines.len())], &rest[k..to]));
+            k = to;
+        }
+    }
     // `_L` after select_packs: the labels the writer will use
     let (labels, pack, shipped, label_count) = api::with_engine(|e| {
         Ok((e.active.p.v.get("labels").cloned().unwrap_or(Value::Null), e.active.set_key.clone(), e.active.p.clone(), e.last_label_count))
@@ -1170,8 +1289,10 @@ fn round(q: &Value, raw: bool, clear: bool) -> R {
     // digits that run on into a label of `digit_labels` are no hit of the count (it does not know what the label
     // replaced); the clearing step finds them with the same reading (`LeakRx::beside`)
     let marks = digit_labels(&shipped);
-    if clear && (found || chat["msgs"].as_array().into_iter().flatten().any(|m| has_digit_label(m, &marks))) {
-        let (cleared, hidden) = clear_leaks(&shipped, &labels, &mut chat, &p.leak, found)?;
+    // nor is a find that a removal of tracking parameters cut (`before`)
+    let cut = before.iter().flatten().any(|b| b.is_some());
+    if clear && (found || cut || chat["msgs"].as_array().into_iter().flatten().any(|m| has_digit_label(m, &marks))) {
+        let (cleared, hidden) = clear_leaks(&shipped, &labels, &mut chat, &p.leak, found, &before)?;
         if found || cleared + hidden > 0 {
             leak = leak_count(&payload_text(&labels, &chat, false), &p.leak)?;
             o.insert("cleared".into(), json!(cleared));

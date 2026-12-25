@@ -60,6 +60,9 @@ pub struct Engine {
     /// `Anonymizer::label_count` of the chat that `api::mask_chat_with` masked last: the tab round reads it for its leak
     /// check (crate::tab, `engine_number`); it is no part of a reply
     pub last_label_count: usize,
+    /// For the same reader: per message and part of that chat, the masked text as it was before the removal of tracking
+    /// parameters took something out of it (`tracking::Before`; None: nothing went). No part of a reply.
+    pub last_before: Vec<Vec<Option<tracking::Before>>>,
 }
 
 impl Engine {
@@ -73,7 +76,7 @@ impl Engine {
         cache.insert(format!("{key}|"), active.clone());
         Ok(Engine { data, k, lang: "en".into(), packs: None, pinned: false, absent: HashSet::new(), active, cur: (key, p),
                     active_key: None, dominant: None, cache, anons: HashMap::new(), next_id: 1,
-                    last_label_count: 0 })
+                    last_label_count: 0, last_before: Vec::new() })
     }
 
     /// `_activate`: patterns, dictionaries and caches of a pack set (built once per pack set and dictionary state)

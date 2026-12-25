@@ -162,8 +162,7 @@ fn nothing_else_is_masked_less() {
 fn a_mask_that_goes_on_behind_the_value_keeps_the_parameter() {
     check(&[
         ("https://youtu.be/x?si=abc\u{200b}TR33 0006 1005 1978 6457 8413 26", "https://youtu.be/x?si=abc\u{200b}[iban]"),
-        // issue #64: the word glued to the value goes with it (before: `https://youtu.be/x\u{200b}şifre: [parola]`)
-        ("https://youtu.be/x?si=abc\u{200b}şifre: Zorlu61ab", "https://youtu.be/x: [parola]"),
+        ("https://youtu.be/x?si=abc\u{200b}şifre: Zorlu61ab", "https://youtu.be/x\u{200b}şifre: [parola]"),
         ("https://youtu.be/x?si=abc\u{200b}Bearer abcdefgh12345678", "https://youtu.be/x [parola]"),
         ("https://youtu.be/x?si=abc\u{200b}0532 000 00 00", "https://youtu.be/x?si=abc\u{200b}[telefon]"),
         ("https://youtu.be/x?si=34 ABC 123", "https://youtu.be/x?si=[plaka]"),
@@ -253,26 +252,6 @@ fn a_long_line_of_links_and_parameters_takes_linear_time() {
         }
     }
     assert!(slow.is_empty(), "not linear: {slow:?}");
-    // issue #64: a word glued to the value of every link (each is looked at once, with one search in the masks)
-    let text = "https://a.com?igsh=a\u{15f}\u{15f} ".repeat(1000);
-    let t = std::time::Instant::now();
-    let out = one(&text);
-    let took = t.elapsed();
-    println!("a glued word in every link: {} characters in {took:?}", text.len());
-    assert_eq!(out, "https://a.com ".repeat(1000));
-    assert!(took.as_secs() < 5, "{took:?}");
-    // and one long word glued to a value: four times the word takes under eight times the time (the best of three)
-    let [small, large] = [1, 4].map(|n| {
-        let text = format!("https://a.com?igsh=a{}", "\u{15f}".repeat(8000 * n));
-        (0..3).map(|_| {
-            let t = std::time::Instant::now();
-            assert_eq!(one(&text), "https://a.com");
-            t.elapsed()
-        }).min().unwrap()
-    });
-    let times = large.as_secs_f64() / small.as_secs_f64();
-    println!("one long glued word: 8000 letters in {small:?}, 32000 in {large:?}, {times:.1} times");
-    assert!(times < 8.0, "not linear: {small:?}, four times the word {large:?}");
 }
 
 /// Review finding 4

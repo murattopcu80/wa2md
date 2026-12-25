@@ -6,7 +6,7 @@
 
 use serde_json::{json, Value};
 use wa2md_core::engine::tracking;
-use wa2md_core::engine::tracking::glued_word_off_for_test as main_for_test;
+use wa2md_core::engine::tracking::before_off_for_test as main_for_test;
 
 fn call(q: Value) -> Value {
     serde_json::from_str(&wa2md_core::api::call(&q.to_string())).expect("reply is JSON")
@@ -43,10 +43,17 @@ fn round(title: &str, lang: &str, packs: &[&str], rows: &Rows) -> (String, Optio
 /// label), without the `?` / `&` that a removal leaves or takes (issue #47) and without blanks. Every letter and every
 /// digit that is not in a `[...]` label counts, the number behind a label word too.
 fn readable(s: &str) -> Vec<char> {
+    read(s, false)
+}
+
+/// `readable`; with `words` the word of a person or chat label counts too. For the side that a text with a label that
+/// somebody typed (`Kişi 3`) is compared WITH: a removal can take the head of the typed word with a value
+/// (`igsh=abKişi 3` gives `şi 3`), and `şi` is text that this side shows as well, inside the word.
+fn read(s: &str, words: bool) -> Vec<char> {
     let c: Vec<char> = s.chars().collect();
     // The WORD of a person or chat label only: its number stays in the comparison, because a label that somebody typed
     // (`Kişi 3` with the English pack) is text of the chat, and the removal can take its word and leave its number.
-    let words: Vec<Vec<char>> = ["Ki\u{15f}i", "Person", "Sohbet", "Chat"].iter().map(|w| w.chars().collect()).collect();
+    let label_words: Vec<Vec<char>> = ["Ki\u{15f}i", "Person", "Sohbet", "Chat"].iter().map(|w| w.chars().collect()).collect();
     let (mut out, mut i) = (Vec::new(), 0);
     while i < c.len() {
         if c[i] == '[' {
@@ -55,7 +62,7 @@ fn readable(s: &str) -> Vec<char> {
                 continue;
             }
         }
-        if let Some(w) = words.iter().find(|w| c[i..].starts_with(w.as_slice())) {
+        if let Some(w) = label_words.iter().find(|w| !words && c[i..].starts_with(w.as_slice())) {
             i += w.len();
             continue;
         }
@@ -119,7 +126,7 @@ fn a_find_that_a_removal_cuts_opens_nothing() {
         ((seed.wrapping_mul(0x2545_F491_4F6C_DD1D) >> 33) % n as u64) as usize
     };
     let chats = 210;
-    let (mut wrong, mut same_reply) = (Vec::new(), 0);
+    let (mut wrong, mut same_reply, mut typed_texts, mut file_same) = (Vec::new(), 0, 0, 0);
     // [compared on the file path, compared in the web round, changed by the change, sent before and now, refused only with the
     //  change, sent only with the change, chats without a link, texts that the round without the removal changes more than
     //  the masking does, texts in which the change clears more than main]
@@ -158,6 +165,11 @@ fn a_find_that_a_removal_cuts_opens_nothing() {
                 main_for_test(false);
                 let (now, (now_reply, now_web)) = (chat(title, lang, packs, &rows), round(title, lang, packs, &rows));
                 n[2] += (now != main || now_reply != main_reply) as usize;
+                // the file path has no leak check: the change is none there
+                if now != main {
+                    wrong.push(format!("{at} file path: differs from main: {rows:?}\n    main {main:?}\n    now  {now:?}"));
+                }
+                file_same += 1;
                 if k % 5 == 0 {
                     if now != main || now_reply != main_reply {
                         wrong.push(format!("{at}: a chat without a link differs: {rows:?}\n    main {main:?}\n    now  {now:?}"));
@@ -167,10 +179,11 @@ fn a_find_that_a_removal_cuts_opens_nothing() {
                 // the file path: the masking alone with characters taken out, and main's output with characters taken out
                 for (i, (_, t)) in rows.iter().enumerate() {
                     n[0] += 1;
-                    if !only_less(&readable(&now[i]), &readable(&alone[i])) {
+                    let typed = t.contains("Ki\u{15f}i 3") || t.contains("Person 2");
+                    if !only_less(&readable(&now[i]), &read(&alone[i], typed)) {
                         wrong.push(format!("{at} file path, against the masking alone: {t:?}\n    alone {:?}\n    now   {:?}", alone[i], now[i]));
                     }
-                    if !only_less(&readable(&now[i]), &readable(&main[i])) {
+                    if !only_less(&readable(&now[i]), &read(&main[i], typed)) {
                         wrong.push(format!("{at} file path, against main: {t:?}\n    main {:?}\n    now  {:?}", main[i], now[i]));
                     }
                 }
@@ -190,17 +203,19 @@ fn a_find_that_a_removal_cuts_opens_nothing() {
                 };
                 for (i, (_, t)) in rows.iter().enumerate() {
                     n[1] += 1;
+                    let typed = t.contains("Ki\u{15f}i 3") || t.contains("Person 2");
+                    typed_texts += typed as usize;
                     // every letter and every digit: what the round without the removal hides is not readable
                     if let Some(alone_web) = &alone_web {
                         n[7] += (alone_web[i] != alone[i]) as usize;
-                        if !only_less(&readable(&now_web[i]), &readable(&alone_web[i])) {
+                        if !only_less(&readable(&now_web[i]), &read(&alone_web[i], typed)) {
                             wrong.push(format!("{at} web round, against the masking alone: {t:?}\n    alone {:?}\n    now   {:?}", alone_web[i], now_web[i]));
                         }
                     }
                     // and what main's round hides is not readable
                     if let Some(main_web) = &main_web {
                         n[8] += (main_web[i] != now_web[i]) as usize;
-                        if !only_less(&readable(&now_web[i]), &readable(&main_web[i])) {
+                        if !only_less(&readable(&now_web[i]), &read(&main_web[i], typed)) {
                             wrong.push(format!("{at} web round, against main: {t:?}\n    main {:?}\n    now  {:?}", main_web[i], now_web[i]));
                         }
                     }
@@ -211,7 +226,8 @@ fn a_find_that_a_removal_cuts_opens_nothing() {
     println!("cut finds: {chats} chats x 3 pack selections x 2 label languages, {} texts compared on the file path, {} in the web round, \
               {} comparisons changed by the change, {} rounds sent before and now, {} refused only with the change, {} sent only with it, \
               {} chats without a link, {same_reply} byte-identical replies, {} texts that the round clears without the removal, \
-              {} texts that differ from main's round, wrong {}",
+              {} texts that differ from main's round, {typed_texts} texts with a typed label (compared with the label words of the other side), \
+              {file_same} chats byte-identical with main on the file path, wrong {}",
              n[0], n[1], n[2], n[3], n[4], n[5], n[6], n[7], n[8], wrong.len());
     let mut kinds = std::collections::BTreeMap::new();
     for w in &wrong {
@@ -222,6 +238,7 @@ fn a_find_that_a_removal_cuts_opens_nothing() {
     assert!(wrong.is_empty(), "{} wrong {kinds:?}:\n{}", wrong.len(), wrong.iter().step_by(step).take(40).cloned().collect::<Vec<_>>().join("\n"));
     assert_eq!(n[4], 0, "rounds refused only with the change");
     assert!(n[2] * 10 > chats * 6, "the change acts in {} of {} comparisons only", n[2], chats * 6);
+    assert!(typed_texts * 4 < n[1], "{typed_texts} of {} texts have a typed label", n[1]);
     assert!(n[3] * 2 > chats * 6, "{} rounds went out", n[3]);
     assert!(n[7] * 10 > n[1], "the round without the removal clears something in {} of {} texts only", n[7], n[1]);
     assert!(n[6] > 0 && same_reply > 0, "no chat without a link");
