@@ -326,25 +326,22 @@ is not in the list fails (NEW: a new finding hides behind the filter), an assert
 prints every finding the filter left out, marked new / asserted / missing, the full text of each new one and the list
 as it stands. The lists hold the place of a chat, so a change of the generator (a new neighbour, another seed) moves
 them: run once, look at every NEW line, pin the printed list. Pinned on main b435afe and unchanged on main 34a4532, where
-#65 is fixed and has no filter (the call for the typed surnames has no filter and no finding):
-- #67, the part of #62 that its fix left open (web round: the tracking removal takes the head of a digit run that the
-  leak check cleared as one number, the rest stays; `digits_of_a_run_in_the_web_round`): 21 findings in the tracking
-  call (7 chats x 3 pack selections). The part of #62 that is fixed (a LABEL takes a part of the run: `phone_rest`, the
-  plain forms beside a phone) has no finding and no filter any more;
-- #68, found in this round on the merged main (web round: digits beside an e-mail label that took a part of their run
+#65 is fixed and has no filter (the call for the typed surnames has no filter and no finding). Two filters are left:
+- #68, found on the merged main (web round: digits beside an e-mail label that took a part of their run
   stay readable, the e-mail label is not in `DIGIT_RUN_MASKS`; `digits_of_a_run_beside_an_email_label`): 6 findings in
-  the call for the plain forms (2 chats x 3) and 3 in the tracking call (1 chat x 3);
-- #64 (web round: the tracking removal takes the ASCII head of a participant's name glued to a parameter value, the
-  rest stays; `tail_of_a_name_behind_a_removed_parameter`): 4 findings in the tracking call (one chat x 3, one with en);
+  the call for the plain forms (2 chats x 3);
 - #63 (a participant's name part in ASCII letters glued by `_` or a digit goes out readable in any chat;
   `bare_surname_glued_by_underscore`): 0 in the call for the plain forms.
 tests/only_adds.rs holds for each filter the shape of its issue and look-alikes that must be reported with every
 filter active (`a_filter_leaves_out_the_shape_of_its_issue_and_nothing_else`, `the_filter_of_..._reports_what_only_looks_like_its_issue`).
 A filter leaves out findings, not chats: every other finding of the same chat still counts.
-Two filters are wider than the shape of their issue. The filter of #67 does not check that fewer than seven digits of
-the run are left. The filter of #68 also takes a case of the fixed part of #62 (another label took a part of the run)
-when an e-mail label stands for a digit of the same run. Anything extra they match is not in the asserted list and
-fails as NEW, so a green result stays honest.
+One filter is wider than the shape of its issue. The filter of #68 also takes a case of the fixed part of #62 (another
+label took a part of the run) when an e-mail label stands for a digit of the same run. Anything extra it matches is not
+in the asserted list and fails as NEW, so a green result stays honest.
+The call for the tracking removal has no filter and no finding since the fix of #64 and #67 (the web round reads the
+text before the removal too, "Tracking parameters of links"): the filters of #64 (4 findings) and of #67 (21) went with
+their self-tests, and so did the 3 findings of #68 in that call, whose run a removal had cut. Its hand-built shapes are
+look-alikes in `a_filter_leaves_out_the_shape_of_its_issue_and_nothing_else` now: they must be reported.
 
 ## Surnames as they are typed (issue #58)
 `Anonymizer::typed_surnames` is the last step of `text_as`, on the masked text: a surname directly after a person label goes
@@ -602,8 +599,8 @@ the `?` or `&` of the removed parameter stays between them as it does between tw
 brings no digits together. Beside a location no sign is left: the round clears the digits there as it did before #62, and
 the sign would end the run and show them (`…/ilan/48213?fbclid=abc 41.0082, 28.9784` gives `…/ilan/[no] [konum]`; review
 round 2). What the list cannot see: text that a rule takes OUT without a label (the tracking removal: `…?igsh=12 34567`
-gives `… 34567`); that part of #62 is open as issue #67, and the shared only-adds test of #61 leaves it out by name in
-its tracking call only (the filter of #67, "A new rule only adds masks").
+gives `… 34567`). For that the check reads the text before the removal as well (issues #64 and #67, "Tracking parameters
+of links" below).
 
 **The number of a person label is no digit of the chat when the engine gave it** (review round 1 of #62: a list of
 contacts, `Pelin 0532 111 22 33`, must keep `Kişi 2 [telefon]`). One definition of a label number, `label_number`
@@ -650,24 +647,53 @@ number that the next line starts with. The check is one pass over the text from 
 along, the digit behind each cut is computed from right to left), not a scan per cut. The random test checks both things,
 that no ordinary parameter or path is deleted, and runs the same texts through `tab_round`.
 
-Issue #64, the word glued to a value. A value ends at the first character that is none of such a value (`in_value`:
-ASCII letters and digits, `-_.=%+`), and that can be in the middle of a word: `igsh=abc125DENİZ` has the value
-`abc125DEN`. The head went with the parameter and `İZ` stayed, which the leak check of the web round does not know as
-the name it clears with the removal off (it clears the whole word around a name, `plain::word`). No mask was lost: the
-engine had none there (a name glued to digits or letters is no name for it); the lost cover was the leak check's.
-`Query::add` therefore lets the removal go on to the end of the word (`Param::glued`, read with `plain::word` in the form
-`drop_once` reads, so a hidden character in the word does not end it; a link that starts in the word ends it). In
-`drop_once` the word goes up to the first mask in it (the mask stays, as a mask directly behind a value does), and where
-the longer place cannot go (a typed label goes on behind it, `label_behind`) the value goes alone as on main. A value
-without a character of its own (`igsh=İZ`) and one that a parameter follows stay as before. The change only takes more
-characters out than main did. Two things follow from that in the web round. The digits at the end of the word stay: they
-can be the head of a number that goes on behind it (`…?igsh=abcİ12 34567`: main leaves `İ12 34567` and the check clears
-seven digits; without the head the rest is too short for it and was readable). And a part of the link itself that main's
-check cleared together with the rest of a name glued to it (`…/48213?igsh=abcŞULE` gave `…/[ad]`, `?a=1&igsh=abÖZTÜRK`
-gave `?a=[ad]`) is shown again, as the masking alone shows it. Test hook: `tracking::glued_word_off_for_test` (exactly main);
-tests/tracking_glued.rs has the rows, tests/tracking_glued_only_less.rs the comparison with the masking alone and with
-main on both paths. Open, issue #67: the same for digits (`?igsh=12 34567` gives ` 34567`, which is no run of seven for
-the check); there the rest stands behind a blank or on the next line, which a tab round does not show the removal.
+Issues #64 and #67, a find of the web round that a removal cuts. A value ends at the first character that is none of
+such a value (`in_value`: ASCII letters and digits, `-_.=%+`), and that can be in the middle of a word or of a number:
+`igsh=abc125DENİZ` has the value `abc125DEN`, `igsh=12 34567` the value `12`. The head goes with the parameter and the
+rest stays (`İZ`, ` 34567`). No mask is lost by that: the engine had none there (a name glued to letters or digits is no
+name for it, five digits no number), and on the file path the output is the masking alone with characters taken out. The
+lost cover was the leak check's: with the removal off the web round clears the whole word around a participant's name
+or a title word (`plain::word`) and the whole digit run, and the rest is neither.
+The first cure (review round 1: REJECT) moved the cut: the glued word went with the value. Any cut inside a find opens
+something (digits glued behind a name, a second word of two letters that the check knows only through the full name, a
+title with digits, text of the link that main had cleared with the rest). It is taken back; `tracking.rs` removes what
+it removed before, and the file path is unchanged.
+The cure is in the ONE leak check: it reads the message a second time as it was before the removal.
+- `drop_tracking` returns what it took out as `tracking::Before` (the masked text before the removal, and for every
+  character that is left its place in that text; the places of the later passes are carried through the earlier ones).
+  `Anonymizer::text` keeps it in `Anonymizer::before`, `api::mask_chat_with` collects it per message and part in
+  `Engine::last_before` (as `last_label_count`: no part of a reply), `tab::round` takes it and joins the lines of a
+  transcript (`joined_before`).
+- `clear_texts` lays the texts out twice, as they go out and as they were before the removal, and asks the same reading
+  for both (`text_spans`: `leak_spans`, `LeakRx::beside`, the plain forms). The finds of the text before the removal are
+  joined there (`joined_spans`, so each has the label it has in the round without the removal) and carried to the text
+  that goes out; a rest with nothing readable in it (a sign, a blank) is no find. A message from which a removal took
+  something always comes to `clear_texts` (as one with a label of `digit_labels` does); without a find it stays as it is.
+- `clear_leaks` first runs its step on the message as the round without the removal has it; when that round leaves the
+  message out as a whole (a hit that the clearing cannot take away), this one does too.
+Why it holds without a list of shapes: the removal only takes characters out, so every character that goes out stands
+in the text before the removal. If the round without the removal clears it, it lies in a find of the second reading and
+is cleared; if that round leaves the message out, it is left out. Nothing is taken from the first reading, so whatever
+main's round cleared is cleared (text of the link that main clears together with the rest of a name, `?tel=532111ŞULE`
+gives `?tel=[ad]`, stays cleared).
+Cost, accepted (when in doubt mask): the web round can clear more than main. The rest of a word or run is cleared also
+when it is ordinary text: digits behind a value that ends in digits are one run with them, and the raw rows hold that
+run (`…?si=abC12 18.30 5` gives `…[no]`, main showed `18.30 5`; `what_the_second_reading_costs`); a message is left out
+as a whole where main sent it with a part cleared, when the round without the removal leaves it out; and a label is
+written in a message that had none on main, so a chat in which a cleared label itself holds a token of the round (a
+participant called `Başlık` for `[başlık]`) can lose that message or the round where main sent it. No generated round
+did (tests below: 0 refused only with the change). The count `cleared` of a reply can be higher.
+Not cured, because the round without the removal shows it too: a name that only the removal makes by bringing two
+pieces together is found by the first reading as before; the file path (`…İZ` stays in a converted export, where no
+rule had masked the word).
+Test hooks: `tracking::off_for_test` (the masking alone), `tracking::before_off_for_test` (the check does not read the
+text before the removal: exactly main's round). tests/tracking_glued.rs has the rows of the issues and of the review;
+tests/tracking_glued_only_less.rs compares generated chats on both paths with the masking alone and with main (every
+letter and digit; the file path byte for byte with main); the tracking call of tests/only_adds.rs has no filter.
+What these tests cannot see: a text with a label that somebody typed (`Kişi 3`) is compared with the label words of the
+other side counted as text, because main's removal can cut the typed word (`igsh=abKişi 3` gives `şi 3`); attachments
+and transcripts are in the shared comparison only (8 of 100 chats there); the fallback of `clear_texts` for places that
+do not rise (never seen, a find anywhere in the text would then take the whole text) has no test.
 
 ### Order and state (kept as in Python)
 `config(lang, packs)` (= `init_lang`) -> `build_messages`, hashes, cut, `is_group`, `mark_system_lines` on the pack
