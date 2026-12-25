@@ -545,8 +545,7 @@ still holds a mark or not: `leak_count_with` unchanged, and where that is 0 and 
 `leak_count_in` of the same text (its `Composed` form, as `plain::reading` gives the `Bare` form of a text without such
 a mark) with the tokens of `Form::Bare`. This is the count of every round with one reading more, never with one less:
 the step can refuse what the unchanged count would pass, not the other way round. What follows from it:
-- the message that holds the bare name is the one that goes; the message with the mark holds no find and stays, mark
-  and all (the count of the round that goes out still has its `Bare` form and counts nothing);
+- the search finds the message that holds the bare name, not the message with the mark in its place;
 - a find stands in ONE message for this count: `payload_text` puts a cut (U+0000) between two messages, which no digit
   run and no token crosses, so two neighbouring messages never make one find and a neighbour is not left out for
   being a neighbour;
@@ -557,6 +556,15 @@ the step can refuse what the unchanged count would pass, not the other way round
   alone would pass the round with the message of the mark left out; the kept reading refuses it
   (tests/tab_leave_out.rs `a_round_whose_marker_is_a_find_is_refused_as_before`).
 
+**The message with the mark goes too** (`leave_out_more`, `marked`; decided by the coordinator, when in doubt mask).
+The find of the other message was a find because of that mark, so both messages of it are left out: every message
+whose own text gives a payload the `Bare` form (`plain_str` of `Form::Bare` over the payload of that one message, the
+question the count asks of the whole payload), as this round shows it or as one of the two other rounds of #64 does.
+The cost is one more message per mark; what such a message holds beside the mark does not go out in a round that main
+refused (the shared comparison, tests/only_adds.rs `leave_out_35`, found two texts there that the engine does not
+mask in any round: the name of somebody who is no participant, and a phone number written with `∙` between its
+groups).
+
 **Which messages** (`to_leave_out`; it only asks "is the count 0 with this set left out", and every answer is a count
 of the whole round):
 1. all messages with text left out: not 0 means that no choice helps: nothing is tried, the reply is the refusal of
@@ -566,8 +574,9 @@ of the whole round):
    part of the first half needed with it. With the count above the messages that hold a find are the only smallest
    set, so the result is exactly those.
 3. the count with that set left out (a guard: `least` returns only sets that were counted as 0).
-Then `leave_out_more` leaves the set out in the chat and counts the chat AS IT GOES OUT once more, not from the answers
-of the search: only 0 hands the round over, anything else puts the chat back and refuses as before.
+Then `leave_out_more` adds the messages with a mark, leaves the set out in the chat and counts the chat AS IT GOES OUT
+once more, not from the answers of the search: only 0 hands the round over, anything else puts the chat back and
+refuses as before.
 
 **Invariants, and why they hold by construction.**
 - Never more readable. `leave_out_more` changes nothing but `chat.msgs[i]` of the chosen messages, each by `left_out`.
@@ -588,8 +597,10 @@ of the search: only 0 hands the round over, anything else puts the chat back and
   and one count of the round as it goes out: at most 16 x 18 + 3 = 291 for 500 messages. One message costs at most
   2 counts per halving (500 messages: at most 18). At the limit a range not searched yet is left out as a whole.
   Asked sets are remembered, nothing is counted twice.
-- As few as possible: exactly the messages that hold a find, as long as the limit can find them one by one (16 of
-  them in a round of any length; 1, 2 and 10 of 500 in the tests). Past the limit whole ranges go.
+- As few as possible: exactly the messages that hold a find and the messages with a mark, as long as the limit can
+  find the first ones one by one (16 of them in a round of any length; 1, 2 and 10 of 500 in the tests). Past the limit
+  whole ranges go. A find of the only kind known therefore costs two messages, the word's and the mark's; one message
+  alone is lost only on the search's own test count.
 - A round that goes out without the step is byte for byte the round of before: the step runs only when `leak > 0`
   after the unchanged code. `tab::leave_out_off_for_test` switches it off (exactly the round of before).
 The step limit of the regex engine: the counts of this step book their steps on the request like every match. When a
@@ -597,8 +608,9 @@ pattern runs out of steps INSIDE this step, the step is dropped and the round is
 the step (`round` takes the flag before and after, `pyre::set_exhausted` puts back a flag of the round up to there);
 the patterns of the count are `LeakRx`'s own, no engine state is touched.
 
-**Cost, accepted.** A message with a bare name is left out as a whole although only the word is the find; one mark in
-a round with many such messages loses all of them, past the limit more. The time of a refused round grows by the
+**Cost, accepted.** A message with a bare name is left out as a whole although only the word is the find, and the
+message with the mark with it although it is often an ordinary sentence; one mark in a round with many messages that
+hold a bare name loses all of them, past the limit more. The time of a refused round grows by the
 counts; a round that goes out anyway pays nothing.
 **Not changed by this:** in a round WITHOUT a mark the count does not read the names by their bare letters at all, on
 main and here (`Ozvex toplantisi` goes out in the chat `Özvex Grubu`); the step does not run in such a round.

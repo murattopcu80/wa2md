@@ -188,7 +188,7 @@ fn a_message_that_main_leaves_out_is_left_out() {
 /// take the only one out. Chat title `Özvex Grubu`, the row above the link says `Ozvex toplantisi yarin`.
 /// Since the follow-up of issue #35 a refused round goes out with messages left out where that brings the count to 0
 /// (tests/tab_leave_out.rs); the state compared here is the one before that step (`tab::leave_out_off_for_test`), and
-/// with the step such a round goes out without the message that holds the word.
+/// with the step such a round goes out without the two messages that make the find.
 #[test]
 fn a_round_that_either_round_refuses_is_refused() {
     use wa2md_core::tab::leave_out_off_for_test as leave_out_off;
@@ -221,9 +221,9 @@ fn a_round_that_either_round_refuses_is_refused() {
                 if now["state"] != want || (want == "leak" && !now["chat"].is_null()) {
                     wrong.push(format!("{packs:?} {lang} {text:?}: main {main}, removal off {off}, now {}", now["state"]));
                 }
-                // with the step of issue #35: the round goes out, and when it was refused the message with the word is left out
+                // with the step of issue #35: the round goes out, and when it was refused the word and the link are left out
                 let marker = ["[gizlendi]", "[hidden]"][(lang == "en") as usize];
-                if left["state"] != "new" || (want == "leak" && (whole(&left, 1) != marker || whole(&left, 0) != "selam" || whole(&left, 2).contains("zvex")))
+                if left["state"] != "new" || (want == "leak" && (whole(&left, 1) != marker || whole(&left, 2) != marker || whole(&left, 0) != "selam"))
                     || (want == "new" && left != now) {
                     wrong.push(format!("{packs:?} {lang} {text:?}: with messages left out {} {}", left["state"], left["chat"]["msgs"]));
                 }

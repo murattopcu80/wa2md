@@ -1105,8 +1105,11 @@ pub fn to_leave_out_for_test(n: usize, zero: &mut dyn FnMut(&BTreeSet<usize>) ->
 ///
 /// The count never gets weaker by what is left out (`count_as_refused`): when a payload of the refused round was read
 /// with the names by their bare letters as well (`Form::Bare`: it held a mark written as a character of its own), every
-/// payload of this step is read so, also when the message with the mark is left out. A round goes out only when the
-/// unchanged count AND that reading count nothing, and the last count is taken over `chat` as it goes out.
+/// payload of this step is read so, also when the message with the mark is left out. So the search finds the messages
+/// that hold a find, and a find that is no message's (the marker itself) refuses the round. The messages with such a
+/// mark are left out as well (`marked`): both messages of a find that a mark in one and a word in the other make go. A
+/// round goes out only when the unchanged count AND that reading count nothing, and the last count is taken over `chat`
+/// as it goes out.
 /// -> (messages left out, the replacements `clear_leaks` counted in them), with `chat` as it goes out; None, with `chat`
 /// as it came: the round is refused as before
 fn leave_out_more(labels: &Value, chat: &mut Value, input: &LeakInput, mut s: Stepped) -> Result<Option<(u64, u64)>, String> {
@@ -1155,6 +1158,13 @@ fn leave_out_more(labels: &Value, chat: &mut Value, input: &LeakInput, mut s: St
     let cand: Vec<usize> = chat["msgs"].as_array().into_iter().flatten().enumerate()
         .filter(|(i, m)| if is_out(*i) { shown_elsewhere(*i) } else { has_text(m) }).map(|(i, _)| i).collect();
     let more = |set: &BTreeSet<usize>| set.iter().filter(|i| !s.out.get(**i).copied().unwrap_or(true)).count() as u64;
+    // The messages whose own text makes the count read a payload with the names by their bare letters (`plain_str` of
+    // `Form::Bare`, the question the count asks of the payload, asked of one message as `clear_leaks` asks for its hits),
+    // as this round shows them or as one of the two other rounds does. They are left out with the messages that hold a
+    // find: the find of another message was a find because of their mark (when in doubt mask: the mark and the word).
+    let reads_bare = |m: &Value| plain::plain_str(&payload_text(labels, &json!({"code": "", "people": [], "msgs": [m]}), false), Form::Bare).is_some();
+    let marked: BTreeSet<usize> = cand.iter().copied()
+        .filter(|i| reads_bare(&chat["msgs"][*i]) || s.others.iter().flatten().any(|(k, m)| k == i && reads_bare(m))).collect();
     // each of them as it is when left out
     let mut gone: HashMap<usize, Value> = cand.iter().map(|i| {
         let mut m = chat["msgs"][*i].clone();
@@ -1173,9 +1183,10 @@ fn leave_out_more(labels: &Value, chat: &mut Value, input: &LeakInput, mut s: St
     };
     let (set, counts) = to_leave_out(&cand, count_limit(cand.len()), &mut zero);
     LEAVE_OUT_COUNTS.with(|x| x.set(counts));
-    let Some(set) = set else {
+    let Some(mut set) = set else {
         return Ok(None);
     };
+    set.extend(&marked);
     // The round as it goes out, counted as it is: only 0 hands it over (the answers of the search are not taken for it)
     for (i, x) in gone.iter_mut().filter(|(i, _)| set.contains(*i)) {
         swap(chat, *i, x);
