@@ -91,7 +91,8 @@ fn typed_surnames_58() {
 /// ONE phrase: a full name or a chat title with a part of one or two letters or of digits, which the check never searches
 /// alone (`_Ayşe Er_`, `m demiroğlu34`, `a_demiroğlu 34`, title `Demiroğlu Su`), and a handle of a raw row with a head
 /// before its `@` (`zelvo@demiroglu_a`, `5551234@demiroglu_a`). The participants and titles with such parts are the cast
-/// of this call (`Seeds::cast`).
+/// of this call (`Seeds::cast`). Fix round 2: the name glued to a phone number, which the phone rules mask, so that the
+/// name stands glued to their LABEL (`[telefon]demiroglu`, `quell[telefon]`), also as a word of such a phrase.
 #[test]
 fn glued_names_66() {
     only_adds("glued names (#66)", wa2md_core::engine::patterns::glued_names_off_for_test, Seeds::new(&[
@@ -105,6 +106,10 @@ fn glued_names_66() {
         "zelvo@demiroglu_a geldi", "5551234@demiroglu_a", "x@quell_a", "x@demiroğlu34 geldi", "ab@zorvan_1", "5551234@quell34 burada",
         "_Ayşe Er_ {}", "{} m demiroğlu34", "zelvo@demiroglu_a {}", "{} 5551234@quell_a", "a_demiroğlu su {}", "{}@demiroglu_a",
         "x@{}_a", "5551234@{}34",
+        // fix round 2: the name glued to a number that another rule masks, so to the label of that rule
+        "07700 900 123demiroglu", "0532 111 22 33demiroğlu burada", "quell0532 111 22 33", "zorvan07700 900123 geldi",
+        "07700 900 123{}", "0532 111 22 33{} geldi", "{}0532 111 22 33", "{}07700 900123 burada", "07700 900 123ayşe er",
+        "0532 111 22 33demiroğlu su", "m demiroğlu0532 111 22 33", "x@quell0532 111 22 33",
     ], NAME).cast(&["Ayşe Er", "Şölen Öz", "M Demiroğlu", "Demiroğlu 34", "Su Quell", "Zorvan K 7"],
                   &["Demiroğlu Su", "Quell 7", "Er Zorvan 34 A"]));
 }

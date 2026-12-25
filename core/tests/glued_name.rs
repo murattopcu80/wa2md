@@ -279,7 +279,7 @@ type Phrase = (&'static [&'static str], &'static str, &'static str, &'static str
 /// Review round 1, findings 1 and 2: what the leak check of a round finds as ONE phrase and clears whole. A full name or
 /// a chat title with a part of one or two letters or of digits (the check never searches such a part alone), and a
 /// handle of a raw row with a head before its `@` (the check clears the word on both sides of `@`).
-const PHRASES: [Phrase; 12] = [
+const PHRASES: [Phrase; 15] = [
     (&["Naime Xandor", "Ayşe Er"], "Deneme Grubu", "_Ayşe Er_ geldi", "er"),
     (&["Naime Xandor", "Şölen Öz"], "Deneme Grubu", "34şölen öz geldi", "öz"),
     (&["Naime Xandor", "M Demiroğlu"], "Deneme Grubu", "m demiroğlu34 geldi", "m"),
@@ -292,6 +292,10 @@ const PHRASES: [Phrase; 12] = [
     (&ISSUE, "Deneme Grubu", "x@şölen_1 geldi", "x"),
     (&["Naime Xandor", "Zorvan K 7"], "Deneme Grubu", "1_zorvan k 7 geldi", "k"),
     (&["Naime Xandor", "Zorvan K 7"], "Deneme Grubu", "bak 34zorvan k 7", "k"),
+    // fix round 2: the word stands beside the label of another rule (a phone that is glued to it)
+    (&["Naime Xandor", "Ayşe Er"], "Deneme Grubu", "07700 900 123ayşe er geldi", "er"),
+    (&ISSUE, "Demiroğlu Su", "0532 111 22 33demiroğlu su geldi", "su"),
+    (&["Naime Xandor", "M Demiroğlu"], "Deneme Grubu", "m demiroğlu0532 111 22 33 geldi", "m"),
 ];
 
 /// In a round the rule gives way for a word of such a phrase: the reply is the reply without the rule, byte for byte,
@@ -384,6 +388,102 @@ fn letters_glued_to_the_name_part_are_no_find() {
         assert_eq!(out, without(|| mask(&c, packs, lang)), "packs {packs:?} labels {lang}");
         assert_eq!(out[1..3], ["xdemiroglu_a burada", "demiroglux34 burada"], "packs {packs:?} labels {lang}");
     });
+}
+
+const KOWAL: [&str; 2] = ["Naime Xandor", "John Kowalczyk"];
+
+/// Fix round 2: the glue can be the LABEL of another rule. A phone glued to the name of a participant is masked by the
+/// phone rules, and what was a name glued to digits (`07700 900 123Kowalczyk`, a find of this rule while the digits stand)
+/// is a name glued to a label (`[telefon]Kowalczyk`). The first row is the row of the shared comparison (`phone_rest_6`
+/// in tests/only_adds.rs: masked with the rule of issue #6 off, readable with it on); the others are its mirror shapes:
+/// the label behind the word, a hidden character inside the word and between label and word, a suffix, upper case.
+const BESIDE_A_LABEL: [&str; 10] = [
+    "07700 900 123Kowal\u{200e}czyk", "07700 900 123Kowalczyk geldi", "07700 900 123\u{200e}Kowalczyk geldi",
+    "07700 900 123kowalczyk'e sor", "ara 0532 111 22 33kowalczyk", "kowalczyk0532 111 22 33 geldi",
+    "Kowalczyk\u{200b}0532 111 22 33 geldi", "kowalczyk07700 900123", "+90 532 111 22 33KOWALCZYK burada",
+    "bak 0532 111 22 33kowal\u{ad}czyk0532 111 22 44",
+];
+
+/// A text without its labels (`[...]`, and the label word of a person with its number), each as a blank: the helper
+/// `readable` reads a label that is glued to a word (`Kişi 2[telefon]`) as text.
+fn unlabelled(s: &str) -> String {
+    let c: Vec<char> = s.chars().collect();
+    let (mut out, mut i) = (String::new(), 0);
+    while i < c.len() {
+        if c[i] == '[' {
+            if let Some(n) = c[i..].iter().position(|x| *x == ']') {
+                out.push(' ');
+                i += n + 1;
+                continue;
+            }
+        }
+        let word = ["Kişi ", "Person "].iter().map(|w| w.chars().collect::<Vec<char>>()).find(|w| c[i..].starts_with(w));
+        if let Some(w) = word {
+            let d = usize::from(c.get(i + w.len()) == Some(&'?')).max(c[i + w.len()..].iter().take_while(|x| x.is_ascii_digit()).count());
+            if d > 0 {
+                out.push(' ');
+                i += w.len() + d;
+                continue;
+            }
+        }
+        out.push(c[i]);
+        i += 1;
+    }
+    out
+}
+
+/// The letters and digits of a text in lower case, without what shows nothing
+fn letters(s: &str) -> String {
+    s.to_lowercase().chars().filter(|x| x.is_alphanumeric()).collect()
+}
+
+/// On the file path the name is masked with every pack selection, whichever rule took the digits beside it, and what is
+/// readable with the rule is readable without it.
+/// Red on 8cc4835 (the rule knew `_` and digits as glue only): 40 rows, the first
+/// `packs ["tr"] labels tr: "07700 900 123Kowal\u{200e}czyk" -> "[telefon]Kowal\u{200e}czyk"`.
+#[test]
+fn a_name_glued_to_the_label_of_another_rule_is_masked_on_the_file_path() {
+    let mut bad = Vec::new();
+    every(|packs, lang| {
+        let c = chat(&KOWAL, &BESIDE_A_LABEL);
+        let (with, before) = (mask(&c, packs, lang), without(|| mask(&c, packs, lang)));
+        for ((row, got), was) in BESIDE_A_LABEL.iter().zip(&with).zip(&before) {
+            let (now, then) = (words(&unlabelled(got)), words(&unlabelled(was)));
+            let (shown, open) = (letters(&unlabelled(got)), letters(&unlabelled(was)));
+            // where the name is readable without the rule, the rule writes the label of the person (elsewhere another
+            // rule masked the word, under its own label)
+            let labelled = !(open.contains("kowal") || open.contains("czyk")) || got.contains(&format!("{} 2", person(lang)));
+            if shown.contains("kowal") || shown.contains("czyk") || !labelled || !now.iter().all(|w| then.contains(w)) {
+                bad.push(format!("packs {packs:?} labels {lang}: {row:?} -> {got:?}, without the rule {was:?}"));
+            }
+        }
+    });
+    assert!(bad.is_empty(), "{} rows show the name:\n{}", bad.len(), bad.join("\n"));
+}
+
+/// The same rows in a round of the web page: the round goes out as without the rule, the name is not readable, and no
+/// word or digit is readable that the round without the rule does not show.
+#[test]
+fn a_name_glued_to_the_label_of_another_rule_in_a_round() {
+    let mut bad = Vec::new();
+    every(|packs, lang| {
+        for row in BESIDE_A_LABEL {
+            let c = chat(&KOWAL, &[row]);
+            let (with, before) = (reply(&c, None, packs, lang), without(|| reply(&c, None, packs, lang)));
+            let at = format!("packs {packs:?} labels {lang}: {row:?}");
+            if with["state"] != before["state"] || with["state"] != "new" {
+                bad.push(format!("{at}: state {:?}, without the rule {:?}", with["state"], before["state"]));
+                continue;
+            }
+            let (got, was) = (texts(&with).unwrap()[0].clone(), texts(&before).unwrap()[0].clone());
+            let (now, then) = (words(&unlabelled(&got)), words(&unlabelled(&was)));
+            let shown = letters(&unlabelled(&got));
+            if shown.contains("kowal") || shown.contains("czyk") || !now.iter().all(|w| then.contains(w)) {
+                bad.push(format!("{at} -> {got:?}, without the rule {was:?}"));
+            }
+        }
+    });
+    assert!(bad.is_empty(), "{} rounds:\n{}", bad.len(), bad.join("\n"));
 }
 
 /// The cost: an everyday word that is a name part of a participant is masked when `_` or a digit is glued to it.
