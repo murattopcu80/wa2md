@@ -9,9 +9,12 @@
 //! message alone and sees nothing.
 //!
 //! What goes: the message that holds the word AND the message with the mark (when in doubt mask: both messages of such
-//! a find). The step keeps reading the names by their bare letters whichever messages it leaves out, so that it finds
-//! the message with the word and leaving out the mark alone cannot make a word of another message readable. Where the
-//! find is no message's (a sender label, the marker itself), the round is refused as before.
+//! a find). The step reads every round the way the count reads a round with such a mark, whatever the round holds and
+//! whichever messages it leaves out (the names by their bare letters as well, a word with a mark of its own without
+//! its marks, also when the mark stands on a digit), so that it finds the message with the word and leaving out the
+//! mark alone cannot make a word of another message readable. Where the find is no message's (a sender label, the
+//! marker itself), the round is refused as before. The oracle of review round 1 (`oracle`) asks main's check, with a
+//! mark added, about every round of this file that goes out only with the step.
 
 use serde_json::{json, Value};
 
@@ -211,7 +214,7 @@ fn a_long_round_loses_only_the_messages_of_the_find() {
 // ---------------------------------------------------------------- against the round as it was (the hook)
 use std::collections::BTreeSet;
 use wa2md_core::tab::{leave_out_counts_for_test as counts, leave_out_off_for_test as step_off, round_refused_for_test as refused,
-                      to_leave_out_for_test as search};
+                      to_leave_out_for_test as search, to_leave_out_from_for_test as search_from};
 
 /// The reply of a round as a string, with the step on and off
 fn both(q: &Value) -> (String, String) {
@@ -495,7 +498,7 @@ fn the_search_leaves_out_exactly_the_offenders_in_bounded_steps() {
 /// What the search does NOT decide, and what the count cannot decide. With a made-up count that either of two messages
 /// alone brings to 0 (the message with the word, or the message whose mark makes the count read that word as a name)
 /// the search leaves out ONE of them, a smallest set: that the message with the mark is no such set is the business of
-/// the count of the round (`tab::count_as_refused`; the rounds of this file show it through `tab_round`). And when
+/// the count of the round (`tab::leak_count_read`; the rounds of this file show it through `tab_round`). And when
 /// leaving out more RAISES the count (it never does: a test count that does), the set handed over is still one that
 /// the count allowed.
 #[test]
@@ -517,10 +520,65 @@ fn the_search_hands_over_only_what_the_count_allows() {
     }
 }
 
+/// The messages that the round knows have a find of their own (`own`) are taken without being looked for: when the
+/// count is 0 with them left out, they are the set, after two counts, however many they are (no range is lost at the
+/// limit). When it is not (a find that no message has alone, on a made-up count), the others are found by halving with
+/// those left out; and whatever `own` says, the set handed over is one that the count allowed.
+#[test]
+fn the_search_takes_the_messages_with_a_find_of_their_own_without_looking_for_them() {
+    let many: Vec<usize> = (0..500).step_by(11).collect();
+    let set = |x: &[usize]| -> Option<BTreeSet<usize>> { Some(x.iter().copied().collect()) };
+    assert_eq!(search_from(500, &many, &mut |out: &BTreeSet<usize>| many.iter().all(|i| out.contains(i))), (set(&many), 2));
+    assert_eq!(search_from(500, &[137], &mut |out: &BTreeSet<usize>| out.contains(&137)), (set(&[137]), 2));
+    let all: Vec<usize> = (0..500).collect();
+    assert_eq!(search_from(500, &all, &mut |out: &BTreeSet<usize>| out.len() == 500), (set(&all), 1));
+    // leaving out cannot help: one count, nothing left out
+    assert_eq!(search_from(500, &many, &mut |_: &BTreeSet<usize>| false), (None, 1));
+    // one more message is needed that has no find of its own
+    for other in [0, 6, 300, 499] {
+        let (out, steps) = search_from(500, &[5, 77], &mut |out: &BTreeSet<usize>| [5, 77, other].iter().all(|i| out.contains(i)));
+        assert_eq!(out, set(&[5, 77, other]), "{other}");
+        assert!(steps <= 18 + 3, "{other}: {steps} counting steps");
+    }
+    // a message of `own` that the count does not need goes all the same: the caller counted a find in it
+    assert_eq!(search_from(500, &[5, 9], &mut |out: &BTreeSet<usize>| out.contains(&5)).0, set(&[5, 9]));
+    // a count that does not allow `own` (it never does that): the set handed over is one it allowed
+    let mut one_of_two = |out: &BTreeSet<usize>| out.len() == 8 || (out.contains(&2) != out.contains(&5));
+    let (out, steps) = search_from(8, &[2, 5], &mut one_of_two);
+    let out = out.expect("all left out is enough");
+    assert!(one_of_two(&out) && steps <= 2 * 3 * 8 + 3, "{out:?} {steps}");
+}
+
+/// The reading of the step (`plain::bare_among_marks`) is the `Bare` form that a text has inside a longer text with a
+/// mark on a letter in another line: the count of the step reads what is left of a round as the count of every round
+/// reads it while a message with such a mark is in the round. And for a text with a `Bare` form of its own it is
+/// that form.
+#[test]
+fn the_reading_of_the_step_is_the_bare_form_of_a_text_among_marks() {
+    use wa2md_core::plain::{bare_among_marks_str as among_marks, plain_str, Form};
+    let texts = ["", "selam", "Özvex toplantısı", "1\u{fe0f}\u{20e3}Özvex toplantisi", "Özvex1\u{301} geldi", "2\u{20e3}Cèlik", "1\u{fe0f}\u{20e3} Özvex",
+                 "tama\u{301}m Özvex", "O\u{308}zve\u{300}x Şölen", "ⓧⓐⓝ\u{200b}dor １２", "0\u{fe0f}\u{20e3}5\u{fe0f}\u{20e3}", "👨\u{200d}👩 geldi",
+                 "olur\u{200b}", "\u{200b}Çelik5\u{301}", "a\nb\u{200b}\nÖ5\u{301}x", "Kişi 1\n10:02\n[gizlendi]", "\u{301}Özvex", "İs 5\u{301}Şölen"];
+    let bare = |t: &str| plain_str(t, Form::Bare).unwrap_or(t.to_string());
+    for s in texts {
+        let alone = among_marks(s).unwrap_or(s.to_string());
+        for (before, after) in [("", "\na\u{301}"), ("a\u{301}\n", ""), ("o\u{308}k\n\u{0}\n", "\n\u{0}\nne\u{301} zaman")] {
+            let whole = plain_str(&format!("{before}{s}{after}"), Form::Bare).expect("a mark on a letter");
+            assert_eq!(whole, format!("{}{alone}{}", bare(before), bare(after)), "{s:?} between {before:?} and {after:?}");
+        }
+        if let Some(own) = plain_str(s, Form::Bare) {
+            assert_eq!(alone, own, "{s:?}");
+        }
+    }
+    // what the review found: the word behind a keycap has no `Bare` form of its own, and one among marks
+    assert_eq!((plain_str("1\u{fe0f}\u{20e3}Özvex", Form::Bare), among_marks("1\u{fe0f}\u{20e3}Özvex").as_deref()), (None, Some("1Ozvex")));
+}
+
 /// A long round through `tab_round`: 500 messages in the chat `Özvex Grubu`, one of them with a mark, and 1, 2, 10 and
-/// all 499 others with the title word by its bare letters. With 1, 2 and 10 exactly those and the one with the mark go, each found in at most two
-/// counts per halving; with 499 (more than the bound can find one by one) the ranges not searched go as a whole, within
-/// the bound. One counting step is one count of the whole round.
+/// all 499 others with the title word by its bare letters. Exactly those and the one with the mark go, however many
+/// they are: each has a find of its own, so the round is counted three times (all messages left out, those left out,
+/// the round as it goes out) and nothing is searched; the bound of the search holds as before. One counting step is
+/// one count of the whole round.
 #[test]
 fn a_long_round_takes_a_bounded_number_of_counting_steps() {
     const MARKED: usize = 250;
@@ -549,6 +607,8 @@ fn a_long_round_takes_a_bounded_number_of_counting_steps() {
             assert!(words.iter().all(|i| out.contains(i)), "{out:?}");
         }
         assert!(steps <= LIMIT_500 + 1, "{steps} counting steps");
+        // review round 1: the messages with a find of their own are not looked for
+        assert_eq!((out.len(), steps), (words.len() + 1, 3), "{d} with the word");
     }
 }
 
@@ -653,8 +713,14 @@ fn a_word_with_a_mark_on_a_digit_does_not_go_out_when_the_message_with_the_mark_
                                "opts": {}, "select": {}});
                 let what = format!("{what}, {packs:?} {lang}");
                 let then = refused(&q).unwrap_or_else(|e| panic!("{what}: {e}"));
-                assert_eq!(then["state"], "leak", "{what}: the round was not refused: {}", brief(&then));
                 let now = call(q.clone());
+                if then["state"] != "leak" {
+                    // the round goes out without the step (the English pack alone masks the sender's name behind the
+                    // keycap): the same reply with it
+                    assert_eq!(now, then, "{what}: a round that goes out without the step differs with it");
+                    assert!(!now.to_string().contains(word), "{what}: {word:?} goes out: {}", now["chat"]["msgs"]);
+                    continue;
+                }
                 if now["state"] == "new" {
                     assert!(!now.to_string().contains(word), "{what}: {word:?} goes out: {}", now["chat"]["msgs"]);
                     shows_no_find(&q, &now, lang, &what);
@@ -666,8 +732,8 @@ fn a_word_with_a_mark_on_a_digit_does_not_go_out_when_the_message_with_the_mark_
             }
         }
     }
-    println!("rows of review round 1: {sent} of {} rounds go out, none with the word", cases.len() * 6);
-    assert!(sent >= cases.len() * 3, "{sent}");
+    println!("rows of review round 1: {sent} of {} rounds go out only with the step, none with the word", cases.len() * 6);
+    assert!(sent >= cases.len() * 4, "{sent}");
 }
 
 // ---------------------------------------------------------------- the time of a long round (review round 1, remark)
