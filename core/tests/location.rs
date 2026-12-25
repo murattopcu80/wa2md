@@ -1,6 +1,9 @@
 //! Shared locations (issue #56): a map link and a pair of coordinates are one label each; prices, measures, dates, versions
 //! and ordinary links stay. Invented places, names and links only.
 
+mod common;
+
+use common::clock::{ratio, timed};
 use serde_json::{json, Value};
 
 fn call(q: Value) -> Value {
@@ -276,20 +279,15 @@ fn a_long_line_of_places_and_masks_takes_linear_time() {
     ];
     let mut slow = Vec::new();
     for (name, line) in lines {
-        let [small, large] = [1, 4].map(|n| {
+        let r = ratio(|n| {
             let text = line(n);
-            (0..3).map(|_| {
-                let t = std::time::Instant::now();
-                let out = chat("tr", &[&text]).0.remove(0);
-                let took = t.elapsed();
-                assert!(out.contains("[konum]") && !out.contains("41.0123") && !out.contains("28.9765"), "{name}");
-                took
-            }).min().unwrap()
+            let (out, took) = timed(|| chat("tr", &[&text]).0.remove(0));
+            assert!(out.contains("[konum]") && !out.contains("41.0123") && !out.contains("28.9765"), "{name}");
+            took
         });
-        let times = large.as_secs_f64() / small.as_secs_f64();
-        println!("places {name}: {} characters in {small:?}, {} in {large:?}, {times:.1} times", line(1).len(), line(4).len());
-        if times >= 8.0 {
-            slow.push(format!("{name}: {small:?}, four times the text {large:?}, {times:.1} times"));
+        println!("places {name}: {} and {} characters: {r}", line(1).len(), line(4).len());
+        if !r.linear() {
+            slow.push(format!("{name}: {r}"));
         }
     }
     assert!(slow.is_empty(), "not linear: {slow:?}");

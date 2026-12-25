@@ -1,6 +1,9 @@
 //! Tracking parameters in a link query (issue #10) are removed from the link; nothing else in a query changes and nothing
 //! is masked less than before. Invented links, names and values only.
 
+mod common;
+
+use common::clock::{ratio, timed};
 use serde_json::{json, Value};
 
 fn call(q: Value) -> Value {
@@ -213,17 +216,13 @@ fn text_glued_to_the_value_stays() {
 #[test]
 fn a_long_line_of_links_and_parameters_takes_linear_time() {
     let text = "https://a.com?b=".repeat(2000) + &"&igsh=x".repeat(2000);
-    let t = std::time::Instant::now();
-    let out = one(&text);
-    let took = t.elapsed();
+    let (out, took) = timed(|| one(&text));
     println!("long line: {} characters in {took:?}", text.len());
     assert!(!out.contains("igsh"), "{}", &out[out.len() - 80..]);
     assert!(took.as_secs() < 5, "{took:?}");
     // with a mask in every link
     let text = "https://a.com/34 ABC 123?b=1 https://a.com?igsh=x&b=2 ".repeat(1000);
-    let t = std::time::Instant::now();
-    let out = one(&text);
-    let took = t.elapsed();
+    let (out, took) = timed(|| one(&text));
     println!("long line with masks: {} characters in {took:?}", text.len());
     assert_eq!(out, "https://a.com/[plaka]?b=1 https://a.com?b=2 ".repeat(1000));
     assert!(took.as_secs() < 5, "{took:?}");
@@ -235,20 +234,15 @@ fn a_long_line_of_links_and_parameters_takes_linear_time() {
     ];
     let mut slow = Vec::new();
     for (name, line) in lines {
-        let [small, large] = [1, 4].map(|n| {
+        let r = ratio(|n| {
             let text = line(n);
-            (0..3).map(|_| {
-                let t = std::time::Instant::now();
-                let out = one(&text);
-                let took = t.elapsed();
-                assert_eq!(out, text.replace("&igsh=", ""), "{name}");
-                took
-            }).min().unwrap()
+            let (out, took) = timed(|| one(&text));
+            assert_eq!(out, text.replace("&igsh=", ""), "{name}");
+            took
         });
-        let times = large.as_secs_f64() / small.as_secs_f64();
-        println!("removals {name}: {} characters in {small:?}, {} in {large:?}, {times:.1} times", line(1).len(), line(4).len());
-        if times >= 8.0 {
-            slow.push(format!("{name}: {small:?}, four times the text {large:?}, {times:.1} times"));
+        println!("removals {name}: {} and {} characters: {r}", line(1).len(), line(4).len());
+        if !r.linear() {
+            slow.push(format!("{name}: {r}"));
         }
     }
     assert!(slow.is_empty(), "not linear: {slow:?}");
