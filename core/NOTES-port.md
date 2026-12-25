@@ -326,25 +326,22 @@ is not in the list fails (NEW: a new finding hides behind the filter), an assert
 prints every finding the filter left out, marked new / asserted / missing, the full text of each new one and the list
 as it stands. The lists hold the place of a chat, so a change of the generator (a new neighbour, another seed) moves
 them: run once, look at every NEW line, pin the printed list. Pinned on main b435afe and unchanged on main 34a4532, where
-#65 is fixed and has no filter (the call for the typed surnames has no filter and no finding):
-- #67, the part of #62 that its fix left open (web round: the tracking removal takes the head of a digit run that the
-  leak check cleared as one number, the rest stays; `digits_of_a_run_in_the_web_round`): 21 findings in the tracking
-  call (7 chats x 3 pack selections). The part of #62 that is fixed (a LABEL takes a part of the run: `phone_rest`, the
-  plain forms beside a phone) has no finding and no filter any more;
-- #68, found in this round on the merged main (web round: digits beside an e-mail label that took a part of their run
+#65 is fixed and has no filter (the call for the typed surnames has no filter and no finding). Two filters are left:
+- #68, found on the merged main (web round: digits beside an e-mail label that took a part of their run
   stay readable, the e-mail label is not in `DIGIT_RUN_MASKS`; `digits_of_a_run_beside_an_email_label`): 6 findings in
-  the call for the plain forms (2 chats x 3) and 3 in the tracking call (1 chat x 3);
-- #64 (web round: the tracking removal takes the ASCII head of a participant's name glued to a parameter value, the
-  rest stays; `tail_of_a_name_behind_a_removed_parameter`): 4 findings in the tracking call (one chat x 3, one with en);
+  the call for the plain forms (2 chats x 3);
 - #63 (a participant's name part in ASCII letters glued by `_` or a digit goes out readable in any chat;
   `bare_surname_glued_by_underscore`): 0 in the call for the plain forms.
 tests/only_adds.rs holds for each filter the shape of its issue and look-alikes that must be reported with every
 filter active (`a_filter_leaves_out_the_shape_of_its_issue_and_nothing_else`, `the_filter_of_..._reports_what_only_looks_like_its_issue`).
 A filter leaves out findings, not chats: every other finding of the same chat still counts.
-Two filters are wider than the shape of their issue. The filter of #67 does not check that fewer than seven digits of
-the run are left. The filter of #68 also takes a case of the fixed part of #62 (another label took a part of the run)
-when an e-mail label stands for a digit of the same run. Anything extra they match is not in the asserted list and
-fails as NEW, so a green result stays honest.
+One filter is wider than the shape of its issue. The filter of #68 also takes a case of the fixed part of #62 (another
+label took a part of the run) when an e-mail label stands for a digit of the same run. Anything extra it matches is not
+in the asserted list and fails as NEW, so a green result stays honest.
+The call for the tracking removal has no filter and no finding since the fix of #64 and #67 (the web round reads the
+text before the removal too, "Tracking parameters of links"): the filters of #64 (4 findings) and of #67 (21) went with
+their self-tests, and so did the 3 findings of #68 in that call, whose run a removal had cut. Its hand-built shapes are
+look-alikes in `a_filter_leaves_out_the_shape_of_its_issue_and_nothing_else` now: they must be reported.
 
 ## Surnames as they are typed (issue #58)
 `Anonymizer::typed_surnames` is the last step of `text_as`, on the masked text: a surname directly after a person label goes
@@ -602,8 +599,8 @@ the `?` or `&` of the removed parameter stays between them as it does between tw
 brings no digits together. Beside a location no sign is left: the round clears the digits there as it did before #62, and
 the sign would end the run and show them (`…/ilan/48213?fbclid=abc 41.0082, 28.9784` gives `…/ilan/[no] [konum]`; review
 round 2). What the list cannot see: text that a rule takes OUT without a label (the tracking removal: `…?igsh=12 34567`
-gives `… 34567`); that part of #62 is open as issue #67, and the shared only-adds test of #61 leaves it out by name in
-its tracking call only (the filter of #67, "A new rule only adds masks").
+gives `… 34567`). For that the check reads the text before the removal as well (issues #64 and #67, "Tracking parameters
+of links" below).
 
 **The number of a person label is no digit of the chat when the engine gave it** (review round 1 of #62: a list of
 contacts, `Pelin 0532 111 22 33`, must keep `Kişi 2 [telefon]`). One definition of a label number, `label_number`
@@ -649,6 +646,95 @@ sign also stays before a number on the next line. Open: a tab round masks line b
 number that the next line starts with. The check is one pass over the text from each side (the digit before is carried
 along, the digit behind each cut is computed from right to left), not a scan per cut. The random test checks both things,
 that no ordinary parameter or path is deleted, and runs the same texts through `tab_round`.
+
+Issues #64 and #67, a find of the web round that a removal cuts. A value ends at the first character that is none of
+such a value (`in_value`: ASCII letters and digits, `-_.=%+`), and that can be in the middle of a word or of a number:
+`igsh=abc125DENİZ` has the value `abc125DEN`, `igsh=12 34567` the value `12`. The head goes with the parameter and the
+rest stays (`İZ`, ` 34567`). No mask is lost by that: the engine had none there (a name glued to letters or digits is no
+name for it, five digits no number), and on the file path the output is the masking alone with characters taken out. The
+lost cover was the leak check's: with the removal off the web round clears the whole word around a participant's name
+or a title word (`plain::word`) and the whole digit run, and the rest is neither.
+The first cure (review round 1: REJECT) moved the cut: the glued word went with the value. Any cut inside a find opens
+something (digits glued behind a name, a second word of two letters that the check knows only through the full name, a
+title with digits, text of the link that main had cleared with the rest). It is taken back; `tracking.rs` removes what
+it removed before, and the file path is unchanged.
+The second cure (review round 2: REJECT) read each message a second time as it was before the removal, inside
+`clear_texts`, joined the finds of both readings and asked the round without the removal alone whether to leave the
+message out. A joined find has the label of its longest part, so a label of main's reading could be replaced (`[başlık]`
+by `[no]`); main leaves a message out when that label itself holds a title word, and that decision was lost: an unknown
+name and digits that main hid went out.
+The cure now: a round from which a removal took something is THE STRICTER OF TWO ROUNDS, main's round (the texts as
+they go out) and the round without the removal (the texts before it), at each level at which a round decides. `tab.rs`
+is main's but for this.
+- `drop_tracking` returns what it took out as `tracking::Before` (the masked text before the removal, and for every
+  character that is left its place in that text; the places of the later passes are carried through the earlier ones).
+  `Anonymizer::text` keeps it in `Anonymizer::before`, `api::mask_chat_with` collects it per message and part in
+  `Engine::last_before` (as `last_label_count`: no part of a reply), `tab::round` takes it and joins the lines of a
+  transcript (`joined_before`).
+- `clear_leaks` has ONE step for a message (`step`: the body of main's loop as it is: the hits, `clear_texts`, the
+  suffix fit, the hits again). In such a round it runs on a message twice: as main's round has it, with main's first
+  count (`found`), and as the round without the removal has it (`text_before`; with the first count of that payload,
+  which `round` takes with the same `leak_count`). A message that both rounds have alike is stepped once.
+- Text: `clear_texts` says which pieces it replaced (`Piece`). The pieces of main's step stay as they are, place and
+  label. Of every piece of the other step, what the removal left of it (`carried`) is replaced as well, between main's
+  pieces and under its own label (`united`); an added part that touches a piece with the same label is one label with
+  it (`[ad]`, not `[ad][ad]`). When the other step adds nothing, the message is main's message byte for byte.
+- Message: left out as a whole when main's step or the other step leaves it out, or when the united text has a hit.
+- Round: `clear_leaks` counts the payload that main's round would send and the one that the round without the removal
+  would send (each when it is not this round's payload and that round would count again), and `round` refuses on the
+  highest of the three counts.
+Why no label and no decision of main's reading can be lost, without a list of shapes: nothing reads main's result and
+changes it. Main's pieces are written as main writes them and the other pieces only fill the text between them, so
+every label of main stands where main puts it, and a character goes out only when it lies in no piece of either step,
+that is when both rounds show it (the removal only takes characters out, so every character that goes out stands in
+the text before the removal). Main's decision for a message is taken by main's own step on main's own text before
+anything is united, and it is one side of an OR; main's decision for the round is main's own count of main's own
+payload, one side of a maximum. The same holds for the round without the removal. Only what follows a label can
+differ: the suffix fit runs on the united text (`'e` / `'a` behind a new label).
+A rest without a letter or digit is a rest like any other (review round 2, finding 3): with a participant `Ada🌸🌸`,
+`igsh=xAda🌸🌸` leaves `🌸🌸`, which main shows and the round now clears (`[ad]`).
+Places that do not fit (review round 2, finding 2): `carried` uses `Before::at` only when it names every character of
+the text that goes out, in rising order, as the character it is in the text before the removal. It always does. If it
+ever did not, a piece anywhere in the text before the removal takes the whole text, and a text without one stays
+(`places_that_do_not_fit_take_the_whole_text` forces it with `tracking::before_places_off_for_test`, prints the output
+and runs every row of its file that way).
+Cost, accepted (when in doubt mask), each against main's round:
+- More is cleared. The rest of a word or run goes also when it is ordinary text: digits behind a value that ends in
+  digits are one run with them, and the raw rows hold that run (`…?si=abC12 18.30 5` gives `…[no]`, main showed
+  `18.30 5`; `what_the_second_reading_costs`). The count `cleared` of a reply can be higher.
+- A message is left out as a whole where main sent it, when the round without the removal leaves it out: a name, a
+  title word or a number inside the removed value that the clearing cannot take away there (`igsh=grubu` in the chat
+  `Başlık Grubu` with Turkish labels: the label `[başlık]` holds a title word itself), or a label written in a message
+  that had none on main, in a chat in which that label holds a token of the round.
+- A round is refused where main sent it, when the round without the removal is refused
+  (`a_round_that_either_round_refuses_is_refused`: a mark in the removed value makes the count read the whole payload
+  by its letters alone, and a row says `Ozvex` in the chat `Özvex Grubu`). No generated round was refused or lost a
+  message that both rounds send (tests below).
+- Steps. A round with a removal costs one more count of a payload (the first count of the round without the removal); a
+  message in which the two rounds differ is stepped twice, and each of the two other payloads is counted once more when
+  it differs. Measured on one message with one word of n letters (seconds at 0.8 core; main, now): a word behind the
+  link, glued to the value or the value itself, no find, n = 32,000: 1.9 / 1.9, 3.9 / 5.7, 1.8 / 1.9; a name glued to
+  the value and to the word (`igsh=abc125DENİZaaa…`, a find that the removal cuts), n = 32,000: 3.6 / 8.9. The word
+  of 32,000 letters that stopped at the step limit under the second cure goes out as on main in each of these
+  (`a_long_word_behind_a_removed_parameter_goes_out`); at 40,000 the three shapes without a find go out on both, at
+  48,000 both stop, also without a link. Not measured: where between 32,000 and 48,000 the shape with a cut find
+  stops. A round that reaches the limit is refused (fails closed).
+Not cured, because the round without the removal shows it too: a name that only the removal makes by bringing two
+pieces together is found by main's step as before; the file path (`…İZ` stays in a converted export, where no rule had
+masked the word).
+Test hooks: `tracking::off_for_test` (the masking alone), `tracking::before_off_for_test` (no text before the removal
+reaches the round: exactly main's round), `tracking::before_places_off_for_test` (the places come in falling order).
+tests/tracking_glued.rs has the rows of the issues and of both reviews; tests/tracking_glued_only_less.rs compares
+generated chats on both paths with the masking alone and with main: every letter and digit, the decision to leave a
+message out and the state of the round against BOTH (titles whose word the label holds, `Başlık Grubu` / `Title Fight`,
+and titles with the word of the left-out label, `Gizlendi Başlık` / `Hidden Title`: each round leaves messages out
+alone, main's round refuses alone; a round that only the round without the removal refuses is in tracking_glued.rs),
+the file path byte for byte with main; the tracking call of tests/only_adds.rs has no filter.
+What these tests cannot see: a text with a label that somebody typed (`Kişi 3`) is compared with the label words of the
+other side counted as text, because main's removal can cut the typed word (`igsh=abKişi 3` gives `şi 3`); the suffix
+behind an apostrophe is not compared (the fit rewrites it behind a label); attachments and transcripts are in the
+shared comparison only (8 of 100 chats there); a piece of a find that goes on in another text of the message and of
+which the removal left only signs has no row (the code replaces it: every piece the other step replaces is carried).
 
 ### Order and state (kept as in Python)
 `config(lang, packs)` (= `init_lang`) -> `build_messages`, hashes, cut, `is_group`, `mark_system_lines` on the pack

@@ -106,6 +106,9 @@ pub struct Anonymizer {
     readers: Vec<Reader>,
     /// the labels made for people that only a reader knows, by the key of the name
     reader_labels: HashMap<String, String>,
+    /// the text that `text` gave last, as it was before the removal of tracking parameters took something out of it
+    /// (None: nothing went): `api::mask_chat_with` hands it to the tab round, whose leak check reads it (issue #64)
+    pub before: Option<super::tracking::Before>,
 }
 
 struct Seed {
@@ -307,6 +310,7 @@ impl Anonymizer {
             pre_keys: HashSet::new(), quiet_m: HashSet::new(), partof: HashMap::new(), prev_line: None,
             cat_keys: HashMap::new(), rx_t: never.clone(), rx: never, caprx: None, url_rx: Rx::new(&a.never)?,
             mparts: Vec::new(), extra_msgs: HashMap::new(), seed: None, readers: Vec::new(), reader_labels: HashMap::new(),
+            before: None,
         };
         let mparts: Vec<Rc<Vec<Part>>> = msgs.iter()
             .map(|m| Rc::new(if m.has_body() { a.message_parts(m) } else { Vec::new() })).collect();
@@ -1310,7 +1314,8 @@ impl Anonymizer {
             out = suffix::fit(out, &suffix::Shapes::new(&self.a.p.labels, &[]));
         }
         let shapes = self.label_shapes();
-        let (out, gone) = self.a.drop_tracking(s, out, &shapes);
+        let (out, gone, before) = self.a.drop_tracking(s, out, &shapes);
+        self.before = before;
         if count {
             for to in gone {
                 self.count_label(&to, &shapes, -1);

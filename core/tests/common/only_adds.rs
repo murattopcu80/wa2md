@@ -129,44 +129,6 @@ fn opened_in_the_web_round(f: &Finding, each: impl Fn(usize) -> bool) -> bool {
     f.kind == "opened" && f.path == "web round" && !f.at.is_empty() && f.at.iter().all(|&i| each(i))
 }
 
-/// Character `k` of the message is not there with the rule on: not readable and under no label
-fn absent(f: &Finding, k: usize) -> bool {
-    !f.on_readable[k] && f.on_label[k].is_none()
-}
-
-/// Character `k` of the message was TAKEN OUT by the rule: there with the rule off (readable or under a label), not
-/// there with it on (`absent`)
-fn taken(f: &Finding, k: usize) -> bool {
-    absent(f, k) && (f.off_readable[k] || f.off_label[k].is_some())
-}
-
-/// Character `k` of the message stands in the value of a query parameter that the rule took out with everything from its
-/// sign: before `k` nothing but characters of a value (ASCII letters, digits, `_-.%`; a hidden character or mark does
-/// not end it), then `=`, a name (ASCII letters, digits, `_`), then `?`, `&` or the full-width `？`; and every character
-/// from that sign to `k` is taken out (`taken`; a hidden character or mark only has to be absent). Returns the place of
-/// the sign.
-fn in_a_removed_value(f: &Finding, k: usize) -> Option<usize> {
-    let a = &f.input;
-    let value = |c: char| c.is_ascii_alphanumeric() || "_-.%".contains(c) || is_hidden(c) || is_mark(c);
-    let mut q = k;
-    while q > 0 && value(a[q - 1]) {
-        q -= 1;
-    }
-    if q == 0 || a[q - 1] != '=' {
-        return None;
-    }
-    let eq = q - 1;
-    let mut p = eq;
-    while p > 0 && (a[p - 1].is_ascii_alphanumeric() || a[p - 1] == '_') {
-        p -= 1;
-    }
-    if p == eq || p == 0 || !"?&\u{ff1f}".contains(a[p - 1]) {
-        return None;
-    }
-    let all_out = (p - 1..=k).all(|x| taken(f, x) || ((is_hidden(a[x]) || is_mark(a[x])) && absent(f, x)));
-    if all_out { Some(p - 1) } else { None }
-}
-
 // ==================== issue #63: ONE block (its filter and its asserted findings) ====================
 /// The findings that the filter of #63 leaves out, per call (`Finding::mark` of each; `set_error` compares). An empty
 /// list: the issue is open, but the chats of the generator do not hit it now (the first hit fails as NEW: look at it).
@@ -241,110 +203,10 @@ pub fn bare_surname_glued_by_underscore(case: &Case, f: &Finding) -> bool {
 }
 // ==================== end of issue #63 ====================
 
-// ==================== issue #64: ONE block (its filter and its asserted findings) ====================
-/// The findings that the filter of #64 leaves out, per call (see `EXCLUDED_63`)
-pub const EXCLUDED_64: &[(&str, &[&str])] = &[("tracking (#10, #47)", &[
-    "tr / web round / chat 475 / message 2 / opened şe",
-    "en / web round / chat 475 / message 2 / opened şe",
-    "tr+en / web round / chat 475 / message 2 / opened şe",
-    "en / web round / chat 506 / message 2 / opened İZ",
-])];
-
-/// The exclusion of issue #64, in the shape the issue gives ("What happens"): a PARTICIPANT's name with a letter outside
-/// ASCII is glued to the value of a tracking parameter; the removal takes the parameter and, with its value, the ASCII
-/// HEAD of the name, and stops at the first letter outside ASCII (`?igsh=AYŞE`: `?igsh=AY` goes, `ŞE` stays); the leak
-/// check of the web round does not know the rest. Required, all of it:
-/// - every opened character is a letter of ONE word, and the first of them is no ASCII letter (where the removal stopped);
-/// - the word has a head before it: at least one letter, ASCII letters only, each TAKEN OUT by the rule (`taken`: gone,
-///   not put under a label);
-/// - the word is, by its bare letters, a part of a participant's name (the rows of the issue are in capitals; main also
-///   has it as typed, `?gclid=12_Ayşe`, so the case is not asked);
-/// - the head stands in the value of a query parameter that the rule took out from its `?` / `&` on
-///   (`in_a_removed_value`).
-/// A whole name that stays behind a removed parameter (`?igsh=Zorvan` -> `Zorvan`: no head is gone), a name that is no
-/// participant's and a head that a label took are no findings of this issue.
-pub fn tail_of_a_name_behind_a_removed_parameter(case: &Case, f: &Finding) -> bool {
-    let a = &f.input;
-    if !opened_in_the_web_round(f, |i| a[i].is_alphabetic()) {
-        return false;
-    }
-    let first = f.at[0];
-    let in_word = |c: char| c.is_alphabetic() || is_hidden(c) || is_mark(c);
-    let (mut s, mut e) = (first, first + 1);
-    while s > 0 && in_word(a[s - 1]) {
-        s -= 1;
-    }
-    while e < a.len() && in_word(a[e]) {
-        e += 1;
-    }
-    if a[first].is_ascii() || !f.at.iter().all(|&i| i >= s && i < e) {
-        return false;
-    }
-    let head: Vec<usize> = (s..first).filter(|&k| a[k].is_alphabetic()).collect();
-    if head.is_empty() || !head.iter().all(|&k| a[k].is_ascii() && taken(f, k)) {
-        return false;
-    }
-    let word: String = a[s..e].iter().collect();
-    let of_a_participant = case.people.iter().flat_map(|p| p.split(' ')).any(|part| bare(part).chars().count() >= 3 && bare(part) == bare(&word));
-    of_a_participant && in_a_removed_value(f, first - 1).is_some()
-}
-// ==================== end of issue #64 ====================
-
-// ==================== issue #67 (the part of #62 that its fix left open): ONE block ====================
-/// The findings that the filter of #67 leaves out, per call (see `EXCLUDED_63`): seven chats, each with the three pack
-/// selections
-pub const EXCLUDED_67: &[(&str, &[&str])] = &[("tracking (#10, #47)", &[
-    "tr / web round / chat 17 / message 3 / opened 000",
-    "en / web round / chat 17 / message 3 / opened 000",
-    "tr+en / web round / chat 17 / message 3 / opened 000",
-    "tr / web round / chat 22 / message 1 / opened 25000",
-    "en / web round / chat 22 / message 1 / opened 25000",
-    "tr+en / web round / chat 22 / message 1 / opened 25000",
-    "tr / web round / chat 161 / message 2 / opened 900123",
-    "en / web round / chat 161 / message 2 / opened 900123",
-    "tr+en / web round / chat 161 / message 2 / opened 900123",
-    "tr / web round / chat 195 / message 1 / opened 07700",
-    "en / web round / chat 195 / message 1 / opened 07700",
-    "tr+en / web round / chat 195 / message 1 / opened 07700",
-    "tr / web round / chat 256 / message 2 / opened 112233",
-    "en / web round / chat 256 / message 2 / opened 112233",
-    "tr+en / web round / chat 256 / message 2 / opened 112233",
-    "tr / web round / chat 611 / message 1 / opened 900123",
-    "en / web round / chat 611 / message 1 / opened 900123",
-    "tr+en / web round / chat 611 / message 1 / opened 900123",
-    "tr / web round / chat 873 / message 3 / opened 07700",
-    "en / web round / chat 873 / message 3 / opened 07700",
-    "tr+en / web round / chat 873 / message 3 / opened 07700",
-])];
-
-/// The exclusion of issue #67, what is left of #62 after its fix on main (the leak check now reads the labels that stand
-/// for digits as digits, `LeakRx::beside`): the TRACKING REMOVAL takes the head of a digit run that the leak check of the
-/// web round cleared as one number, and the rest of the run, shorter than a number now, is readable
-/// (`?igsh=12 34567` -> ` 34567`; `&fbclid=abc34 07700·900` -> ` 07700·900`). No label is involved. Required, all of it:
-/// - every opened character is an ASCII digit whose own cover with the rule off was the cleared-number label of the leak
-///   check (`[no]`, `[number]`): `Opened::off_cleared`, which is false as soon as a mask of another rule (`[telefon]`,
-///   `[iban]`, ...) stands in the same stretch of labels, because the output does not say which of two neighbouring
-///   labels stood for a digit;
-/// - in the same raw run of digits, BEFORE the opened digit, stands a digit under that label that the rule took out
-///   (`taken`: gone, not put under a label) as a part of the value of a query parameter that it removed from its `?` /
-///   `&` on (`in_a_removed_value`).
-/// The tail of a phone beside another rule's label, digits beside a label that a rule put where a part of the run stood
-/// (the fixed part of #62) and digits whose head is gone without a removed parameter are no findings of this issue.
-pub fn digits_of_a_run_in_the_web_round(_: &Case, f: &Finding) -> bool {
-    let a = &f.input;
-    opened_in_the_web_round(f, |i| {
-        if !a[i].is_ascii_digit() || !f.off_cleared[i] {
-            return false;
-        }
-        let (lo, _) = run_of(a, i);
-        (lo..i).any(|k| a[k].is_ascii_digit() && f.off_cleared[k] && in_a_removed_value(f, k).is_some())
-    })
-}
-// ==================== end of issue #67 ====================
-
 // ==================== issue #68: ONE block (its filter and its asserted findings) ====================
 /// The findings that the filter of #68 leaves out, per call (see `EXCLUDED_63`): two chats in the call for the plain
-/// forms and one in the call for the tracking removal, each with the three pack selections
+/// forms, each with the three pack selections. (The chat of the call for the tracking removal is no finding since the
+/// fix of #64 and #67: the web round clears what is left of a run that a removal cut.)
 pub const EXCLUDED_68: &[(&str, &[&str])] = &[
     ("plain forms (#37)", &[
         "tr / web round / chat 400 / message 1 / opened 202555",
@@ -353,11 +215,6 @@ pub const EXCLUDED_68: &[(&str, &[&str])] = &[
         "tr / web round / chat 417 / message 3 / opened 2233",
         "en / web round / chat 417 / message 3 / opened 2233",
         "tr+en / web round / chat 417 / message 3 / opened 2233",
-    ]),
-    ("tracking (#10, #47)", &[
-        "tr / web round / chat 813 / message 1 / opened 07700",
-        "en / web round / chat 813 / message 1 / opened 07700",
-        "tr+en / web round / chat 813 / message 1 / opened 07700",
     ]),
 ];
 
@@ -395,8 +252,6 @@ pub fn digits_of_a_run_beside_an_email_label(_: &Case, f: &Finding) -> bool {
 pub fn asserted(issue: u32, name: &str) -> Option<&'static [&'static str]> {
     let table: &[(&str, &[&str])] = match issue {
         63 => EXCLUDED_63,
-        64 => EXCLUDED_64,
-        67 => EXCLUDED_67,
         68 => EXCLUDED_68,
         _ => &[],
     };

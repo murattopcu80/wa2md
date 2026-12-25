@@ -6,6 +6,12 @@
 //! its value is not one of these values. A second run over the result removes nothing more (but for a line built to need
 //! more than the passes of `AGAIN`), and where a removal would bring the digits on its two sides together into one number,
 //! its `?` or `&` stays between them (issue #47).
+//!
+//! The tab round runs its leak check a second time on the text as it was before the removal (`Before`, issues #64 and
+//! #67): the check clears a find by the whole word or the whole digit run around it, and a removal that cuts such a find
+//! leaves a rest that is no find any more (`igsh=abc125DENİZ` has the value `abc125DEN`: `İZ` is no name;
+//! `igsh=12 34567`: `34567` is no number of seven digits). The removal itself does not look for finds: it says what it
+//! took out, and the round is the stricter of the check on both texts (`tab::clear_leaks`).
 
 use super::patterns::Active;
 use crate::packs::Pack;
@@ -26,6 +32,40 @@ thread_local! {
 /// compare with the masking alone.
 pub fn off_for_test(off: bool) {
     OFF.with(|x| x.set(off));
+}
+
+thread_local! {
+    static BEFORE_OFF: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Test hook (not reachable through `api::call` or the C ABI): the leak check of the tab round does not read the text
+/// before the removal, as before issue #64 (exactly that round), so that a test can compare with it.
+pub fn before_off_for_test(off: bool) {
+    BEFORE_OFF.with(|x| x.set(off));
+}
+
+pub(crate) fn before_off() -> bool {
+    BEFORE_OFF.with(|x| x.get())
+}
+
+thread_local! {
+    static PLACES_OFF: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Test hook (not reachable through `api::call` or the C ABI): the places of `Before` come in falling order, which the
+/// removal never gives, so that a test can see what the tab round does with places that say nothing (`tab::carried`:
+/// a find anywhere in the text before the removal takes the whole text).
+pub fn before_places_off_for_test(off: bool) {
+    PLACES_OFF.with(|x| x.set(off));
+}
+
+/// A masked text as it was before the removal took its tracking parameters out, for the leak check of the tab round
+/// (crate::tab, `clear_leaks`): `at[i]` is the place in `text` of character i of the text without them. The removal only
+/// takes characters out, so `at` rises.
+#[derive(Clone)]
+pub struct Before {
+    pub text: Vec<char>,
+    pub at: Vec<usize>,
 }
 
 /// A link does not go past a blank, an angle bracket or a double quote
@@ -167,22 +207,33 @@ impl Active {
     /// `masked`, the masked form of `s`, without the tracking parameters of the links of `s`; and the replacements that
     /// went with them. The result is run again until nothing more goes, at most `AGAIN` times (issue #47): what a removal
     /// uncovers (a `?` behind a removed value, a value with other text whose followers went) and what a mask changed (a
-    /// label with a blank ends the link) shows only there.
-    pub fn drop_tracking(&self, s: &str, masked: String, shapes: &LabelShapes) -> (String, Vec<Vec<char>>) {
-        let (mut out, gone) = self.drop_once(s, masked, shapes);
+    /// label with a blank ends the link) shows only there. Last, when something went: `masked` as it came in, with the
+    /// place of every character that is left (`Before`).
+    pub fn drop_tracking(&self, s: &str, masked: String, shapes: &LabelShapes) -> (String, Vec<Vec<char>>, Option<Before>) {
+        let (mut out, gone, mut before) = self.drop_once(s, masked, shapes);
         for _ in 0..AGAIN {
-            let next = self.drop_once(&out, out.clone(), shapes).0;
+            let (next, _, step) = self.drop_once(&out, out.clone(), shapes);
             if next == out {
                 break;
             }
+            // the places of this pass are places in the result of the one before
+            before = match (before, step) {
+                (Some(b), Some(step)) => Some(Before { at: step.at.iter().map(|i| b.at[*i]).collect(), text: b.text }),
+                (b, step) => b.or(step),
+            };
             out = next;
         }
-        (out, gone)
+        if PLACES_OFF.with(|x| x.get()) {
+            if let Some(b) = before.as_mut() {
+                b.at.reverse();
+            }
+        }
+        (out, gone, before)
     }
 
-    fn drop_once(&self, s: &str, masked: String, shapes: &LabelShapes) -> (String, Vec<Vec<char>>) {
+    fn drop_once(&self, s: &str, masked: String, shapes: &LabelShapes) -> (String, Vec<Vec<char>>, Option<Before>) {
         if !s.contains(['?', '\u{ff1f}', '\u{fe56}']) || OFF.with(|x| x.get()) {
-            return (masked, Vec::new());
+            return (masked, Vec::new(), None);
         }
         let o: Vec<char> = s.chars().collect();
         // a link with characters that show nothing is read as a person reads it (issue #37)
@@ -190,7 +241,7 @@ impl Active {
         let c = p.as_ref().map_or(&o, |p| &p.c);
         let mut queries = self.queries(c);
         if queries.iter().all(|q| q.params.iter().all(|x| x.gone.is_none())) {
-            return (masked, Vec::new());
+            return (masked, Vec::new(), None);
         }
         let m: Vec<char> = masked.chars().collect();
         let changes = plain::changes(&o, &m, shapes);
@@ -207,9 +258,14 @@ impl Active {
         }
         let (mut out, mut pos, mut gone) = (String::with_capacity(masked.len()), 0, Vec::new());
         let cuts: Vec<_> = cuts.into_iter().filter_map(|(a, b)| place(a, b)).collect();
+        if cuts.is_empty() {
+            return (masked, Vec::new(), None);
+        }
+        // the place in `m` of every character of `out`
+        let mut at: Vec<usize> = Vec::with_capacity(m.len());
         // does a number go on behind each cut, in the text without the later cuts? From right to left, so that every
         // character is looked at once however many cuts there are
-        let label = if cuts.is_empty() { Vec::new() } else { digit_labels(&m, &self.p) };
+        let label = digit_labels(&m, &self.p);
         let read = |a: usize, b: usize| m[a..b].iter().zip(&label[a..b]);
         let (mut after, mut next, mut end) = (vec![false; cuts.len()], false, m.len());
         for (n, &(_, _, (from, to))) in cuts.iter().enumerate().rev() {
@@ -222,19 +278,22 @@ impl Active {
         for (&(a, b, (from, to)), after) in cuts.iter().zip(after) {
             let kept = &m[pos..from.max(pos)];
             out.extend(kept);
+            at.extend(pos..from.max(pos));
             before = digit_first(read(pos, from.max(pos)).rev()).unwrap_or(before);
             pos = to.max(pos);
             // a removal that would bring two numbers together leaves its `?` or `&` between them (issue #47)
             if before && after {
                 let sign = &m[from..(from + 1).min(m.len())];
                 out.extend(sign);
+                at.extend(from..(from + 1).min(m.len()));
                 before = digit_first(read(from, (from + 1).min(m.len()))).unwrap_or(before);
             }
             gone.extend(changes[changes.partition_point(|x| x.st < a)..].iter().take_while(|x| x.en <= b).filter(|x| x.en > x.st)
                 .map(|x| m[x.to_st..x.to_en].to_vec()));
         }
         out.extend(&m[pos..]);
-        (out, gone)
+        at.extend(pos..m.len());
+        (out, gone, Some(Before { text: m, at }))
     }
 
     /// The queries of the links of `c`, in one pass over the text. A query ends with its link, at a `#` and at the `?` of

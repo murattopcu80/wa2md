@@ -352,7 +352,7 @@ pub(crate) fn mask_chat_with(q: &Value, raw: bool) -> R {
             }
         }
         let people: Vec<Option<String>> = { let an = e.anon(id)?; people.iter().map(|p| an.sender(Some(p))).collect() };
-        let mut out = Vec::new();
+        let (mut out, mut before) = (Vec::new(), Vec::new());
         for (pos, m) in msgs.iter().enumerate() {
             let i = if handle.is_some() { qm[pos]["i"].as_u64().map_or(pos, |x| x as usize) } else { pos };
             if handle.is_some() && truthy(&qm[pos]["mx"]) {
@@ -361,12 +361,13 @@ pub(crate) fn mask_chat_with(q: &Value, raw: bool) -> R {
             let parts = act.message_parts(m);
             let files = part_files(&parts);
             let sysline = m.sender.is_none();
-            let mut rendered = Vec::new();
+            let (mut rendered, mut texts) = (Vec::new(), Vec::new());
             let mut kinds: Vec<&str> = Vec::new();
             let found = qf.get(pos).and_then(|x| x.as_array()).unwrap_or(&empty);
             for (k, (kind, val)) in parts.iter().enumerate() {
                 let v = val.as_deref().unwrap_or("");
                 e.anon(id)?.set_beside(digits_beside(&parts, k));
+                e.anon(id)?.before = None;
                 match kind.as_str() {
                     "text" | "quote" | "note" if raw => rendered.push(json!([kind, v])),
                     "text" => {
@@ -383,7 +384,9 @@ pub(crate) fn mask_chat_with(q: &Value, raw: bool) -> R {
                         rendered.push(json!(["file", e.anon(id)?.media_name(&name)]));
                     }
                 }
+                texts.push(e.anon(id)?.before.take());
             }
+            before.push(texts);
             e.anon(id)?.set_beside((false, false));
             let s = if sysline { None } else { e.anon(id)?.sender(m.sender.as_deref()) };
             let mut o = json!({"s": s, "parts": rendered});
@@ -398,6 +401,7 @@ pub(crate) fn mask_chat_with(q: &Value, raw: bool) -> R {
                        "review_count": review.as_object().map_or(0, |o| o.len())});
         let labels = an.label_count();
         e.last_label_count = labels;
+        e.last_before = before;
         if handle.is_none() {
             e.anons.remove(&id);
         }
