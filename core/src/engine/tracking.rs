@@ -7,10 +7,11 @@
 //! more than the passes of `AGAIN`), and where a removal would bring the digits on its two sides together into one number,
 //! its `?` or `&` stays between them (issue #47).
 //!
-//! The tab round reads the text a second time as it was before the removal (`Before`, issues #64 and #67): its leak check
-//! clears a find by the whole word or the whole digit run around it, and a removal that cuts such a find leaves a rest
-//! that is no find any more (`igsh=abc125DENİZ` has the value `abc125DEN`: `İZ` is no name; `igsh=12 34567`: `34567` is
-//! no number of seven digits). The removal itself does not look for finds: it says what it took out, and the check reads.
+//! The tab round runs its leak check a second time on the text as it was before the removal (`Before`, issues #64 and
+//! #67): the check clears a find by the whole word or the whole digit run around it, and a removal that cuts such a find
+//! leaves a rest that is no find any more (`igsh=abc125DENİZ` has the value `abc125DEN`: `İZ` is no name;
+//! `igsh=12 34567`: `34567` is no number of seven digits). The removal itself does not look for finds: it says what it
+//! took out, and the round is the stricter of the check on both texts (`tab::clear_leaks`).
 
 use super::patterns::Active;
 use crate::packs::Pack;
@@ -47,8 +48,19 @@ pub(crate) fn before_off() -> bool {
     BEFORE_OFF.with(|x| x.get())
 }
 
+thread_local! {
+    static PLACES_OFF: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Test hook (not reachable through `api::call` or the C ABI): the places of `Before` come in falling order, which the
+/// removal never gives, so that a test can see what the tab round does with places that say nothing (`tab::carried`:
+/// a find anywhere in the text before the removal takes the whole text).
+pub fn before_places_off_for_test(off: bool) {
+    PLACES_OFF.with(|x| x.set(off));
+}
+
 /// A masked text as it was before the removal took its tracking parameters out, for the leak check of the tab round
-/// (crate::tab, `clear_texts`): `at[i]` is the place in `text` of character i of the text without them. The removal only
+/// (crate::tab, `clear_leaks`): `at[i]` is the place in `text` of character i of the text without them. The removal only
 /// takes characters out, so `at` rises.
 #[derive(Clone)]
 pub struct Before {
@@ -210,6 +222,11 @@ impl Active {
                 (b, step) => b.or(step),
             };
             out = next;
+        }
+        if PLACES_OFF.with(|x| x.get()) {
+            if let Some(b) = before.as_mut() {
+                b.at.reverse();
+            }
         }
         (out, gone, before)
     }

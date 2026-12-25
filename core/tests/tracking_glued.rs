@@ -182,6 +182,87 @@ fn a_message_that_main_leaves_out_is_left_out() {
     assert!(wrong.is_empty(), "a message that main leaves out goes out in {} of {seen} rounds:\n{}", wrong.len(), wrong.join("\n"));
 }
 
+/// Review round 2, finding 3: what is left of a name is cleared also when it has no letter and no digit. The participant
+/// is called `Ada🌸🌸` (invented); the value takes `xAda`, the flowers stay. Main's round shows them, the round without
+/// the removal clears the whole name.
+#[test]
+fn the_rest_of_a_name_without_a_letter_is_cleared() {
+    let (mut wrong, mut seen) = (Vec::new(), 0);
+    for packs in [&["tr"][..], &["en"], &["tr", "en"]] {
+        for lang in ["tr", "en"] {
+            let rows = [("Ada\u{1f338}\u{1f338}", "selam"), ("Naime Xandor", "https://example.com/s?igsh=xAda\u{1f338}\u{1f338} geldi")];
+            wa2md_core::engine::tracking::before_off_for_test(true);
+            let main = whole(&round(lang, packs, &rows), 1);
+            wa2md_core::engine::tracking::before_off_for_test(false);
+            wa2md_core::engine::tracking::off_for_test(true);
+            let off = whole(&round(lang, packs, &rows), 1);
+            wa2md_core::engine::tracking::off_for_test(false);
+            let now = whole(&round(lang, packs, &rows), 1);
+            // the test sees: main shows the rest, the round without the removal does not
+            assert!(main.contains('\u{1f338}') && !off.contains('\u{1f338}'), "{packs:?} {lang}: main {main:?}, removal off {off:?}");
+            seen += 1;
+            if now.contains('\u{1f338}') || now != ["https://example.com/s[ad] geldi", "https://example.com/s[name] geldi"][(lang == "en") as usize] {
+                wrong.push(format!("{packs:?} {lang}\n    main {main:?}\n    removal off {off:?}\n    now {now:?}"));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "the rest of a name is readable in {} of {seen} rounds:\n{}", wrong.len(), wrong.join("\n"));
+}
+
+/// Review round 2, finding 2: the places of what a removal left are carried only when they fit (`tab::carried`). They
+/// always do; this test makes them come in falling order (`before_places_off_for_test`) and shows what the round does
+/// then: a find anywhere in the text before the removal takes the whole text, a text without one stays as it is. Every
+/// row of this file holds with the places off too: nothing that the round without the removal hides is readable.
+#[test]
+fn places_that_do_not_fit_take_the_whole_text() {
+    use wa2md_core::engine::tracking::before_places_off_for_test as places_off;
+    let l = "https://example.com/s?igsh=";
+    // (text, the round now, the round with the places off), Turkish pack
+    let rows = [
+        (format!("{l}12 34567"), "https://example.com/s[no]", "[no]"),
+        (format!("bak {l}12 34567 geldi"), "bak https://example.com/s[no] geldi", "[no]"),
+        (format!("bak {l}abc125DENİZ ÇELİK geldi"), "bak https://example.com/s[ad] Kişi 1 geldi", "[ad]"),
+        // main's own find (a word of the chat title) keeps its label and its place; the rest of the text goes under
+        // the label of the other find
+        (format!("bak {l}12 34567 Deneme geldi"), "bak https://example.com/s[no] [başlık] geldi", "[no][başlık][no]"),
+        // no find before the removal: nothing to carry
+        (format!("bak {l}abc geldi"), "bak https://example.com/s geldi", "bak https://example.com/s geldi"),
+    ];
+    let mut got = Vec::new();
+    for (text, now, forced) in &rows {
+        let chat = [("Deniz Çelik", "selam"), ("Naime Xandor", text.as_str())];
+        let a = whole(&round("tr", &["tr"], &chat), 1);
+        places_off(true);
+        let b = whole(&round("tr", &["tr"], &chat), 1);
+        places_off(false);
+        println!("places off: {text:?} -> {b:?} (in order: {a:?})");
+        if (a.as_str(), b.as_str()) != (*now, *forced) {
+            got.push(format!("({text:?}, {a:?}, {b:?}),"));
+        }
+    }
+    assert!(got.is_empty(), "\n{}", got.join("\n"));
+    // the rows of the issues and of the reviews, with the places off
+    let (mut wrong, mut seen) = (Vec::new(), 0);
+    let all = ROWS.iter().map(|(who, text, rest)| ("Deneme Grubu", *who, *text, *rest)).chain(CUT_FINDS.iter().map(|x| (x.0, x.1, x.2, x.3)));
+    for (title, who, text, rest) in all {
+        for packs in [&["tr"][..], &["en"], &["tr", "en"]] {
+            for lang in ["tr", "en"] {
+                let rows = [(who, "selam"), ("Naime Xandor", text)];
+                places_off(true);
+                let on = round_of(title, lang, packs, &rows);
+                places_off(false);
+                assert_eq!(on["state"], "new", "{on}");
+                seen += 1;
+                let on = whole(&on, 1);
+                if on.contains(rest) {
+                    wrong.push(format!("{packs:?} {lang} {who:?} {text:?}\n    places off {on:?}"));
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "with the places off a cut find is readable in {} of {seen} rounds:\n{}", wrong.len(), wrong.join("\n"));
+}
+
 /// What the change costs and what it leaves (the docs name these): (text, main's round, the round now), Turkish pack,
 /// participant `Şule Öz`
 #[test]
