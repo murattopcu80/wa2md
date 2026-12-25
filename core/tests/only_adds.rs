@@ -85,6 +85,20 @@ fn typed_surnames_58() {
     ], NAME));
 }
 
+/// Messages left out until the last count of a web round is 0 (issue #35, the follow-up; `tab::leave_out_more`). The
+/// step acts only in a round that is refused without it, so its rounds have no "before" of their own: each is read for
+/// the raw data of the chat and against the file path (`sent`; `a_round_sent_only_with_the_rule_is_read_for_raw_data`).
+/// The shapes are words with a mark written as a character of its own: such a mark makes the count read the whole
+/// round by its letters alone, and a later message with the bare surname of a participant (`Demiroglu_a burada`) is
+/// then a find that the clearing step, which reads one message, does not see. More chats than usual: few of them
+/// meet both. Every other round, and the file path, must be the same reply with the step off and on.
+#[test]
+fn leave_out_35() {
+    only_adds("leave out (#35)", wa2md_core::tab::leave_out_off_for_test, Seeds::new(&[
+        "tama\u{301}m", "oldu\u{301} mu", "gu\u{308}zel olur", "ne\u{301} zaman", "tama\u{301}m {}", "{} oldu\u{301}",
+    ], HIDDEN).chats(2700));
+}
+
 // ---------------------------------------------------------------- the comparison can fail (without this it proves nothing)
 /// The reading of an output against its input, on the cases of the reviews
 #[test]

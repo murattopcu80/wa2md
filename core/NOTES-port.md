@@ -513,6 +513,182 @@ labels) is `leak` as before. The reply of such a round has `cleared` (replacemen
 round without a hit has neither field and is unchanged. `tab::round_uncleared_for_test` is the check alone: the recorded
 rounds are compared with it, and the full round may differ from it only where the check counted something.
 
+### Leaving more messages out instead of refusing the round (issue #35, the follow-up)
+A refused round is read again by the reader and refused again: a chat could stand still. When the last count is not 0
+after `clear_leaks`, `round` now calls `leave_out_more` (tab.rs) before it answers `leak`: more messages are left out
+until the SAME count is 0, and only then the round goes out; when that cannot be, the reply is the one of before.
+Nothing new is in the reply and the host does nothing new: a message left out here is written by `left_out`, the one
+function that also writes the left-out message of `clear_leaks` (text, quote, caption, notes and transcript parts go,
+media placeholders stay, the marker `cleared_message` is the last part), it is counted in `hidden`, and `cleared` no
+longer counts its replacements.
+
+**Why such a round exists** (the only way known, and what every refused round of the generated runs below is). The
+count reads the payload as written and in its plain forms, and `Form::Bare` exists only for a payload that holds a mark
+written as a character of its own in a word with letters (`plain::plain`, `spelled_out`); in that reading the names
+count by their bare letters too (`LeakInput::bare`: `Ozvex` for `Özvex`), and EVERY word with a mark of its own is read
+without its marks, also one whose mark stands on a digit (a keycap glued to a word: `1️⃣Özvex` is `1Ozvex`).
+`clear_leaks` reads ONE message at a time (`hits`), so a mark in one message and such a word in another are a find of
+the whole round that no message has alone. The same holds for the two other payloads of a round with a removal of
+tracking parameters (#64): the mark can stand only in the text before the removal, or only in what main's round shows.
+
+**The count that decides** (`leave_out_more`, its closure `count`) is the one `round` takes: the count of this round's
+payload and, in a round with a removal, of the payloads of main's round and of the round without the removal
+(`Stepped::others`: the messages of those rounds that are not this round's, kept by `clear_leaks`), each with the same
+messages left out; a message that is left out has the one left-out form in all three. A message that this round leaves
+out already while one of the other two rounds shows it can be "left out" in that payload too (that round would leave it
+out with this step; what goes out does not change by it).
+
+**The reading of the step is fixed** (`leak_count_read` with `among_marks`; review round 1, finding 1). Whether a
+payload has the `Bare` reading is decided from its WHOLE text, so it flips when the message with the mark is left out.
+Until review round 1 the step rebuilt that reading from what was left (`count_as_refused`: the `Composed` form with the
+bare names), which is the `Bare` reading only when no mark is left at all: with the message of the accent left out,
+`1️⃣Özvex toplantisi` in the chat `Ozvex Grubu` (and `Özvex1` + U+0301, and `1️⃣Cèlik` for a sender `Deniz Celik`)
+was no longer read by its bare letters and went out, although that word had refused the round. Now:
+- `leak_count_read(rx, text, input, among_marks)` is THE count of a text in its readings. `leak_count_with`, the count
+  of every round, is `leak_count_read(.., false)`, unchanged. The step calls it with `true`: the `Bare` reading is
+  always taken, with `plain::bare_among_marks`, which is `plain::plain` itself (one function, `plain::read`) with its
+  two conditions on the whole text switched off (plain.rs:151 and :247).
+- `bare_among_marks(t)` is the `Bare` form that `t` has inside any text with a mark on a letter in another line
+  (tests/tab_leave_out.rs `the_reading_of_the_step_is_the_bare_form_of_a_text_among_marks`). So the step finds in the
+  text that is sent whatever the count of a round with such a mark finds in it, and its count is never lower than
+  `leak_count_with` of the same text.
+- The reading is a constant argument. It is not computed from the refused round and not from what is left of it, so
+  there is nothing that leaving a message out could change. This is stricter than "the reading of the refused round":
+  a refused round WITHOUT a mark on a letter is read so in the step as well. Chosen over a value computed once from
+  the refused round because the oracle of the review (below) adds a mark to every round: with a value from the round,
+  a word like `Ozvex` (chat `Özvex Grubu`) would go out of a rescued round without a mark, where main refuses the
+  same rows as soon as one message with a mark is among them. A round goes out only if the count is 0 in every
+  reading that the count of the refused round used, and in the `Bare` reading in any case, over the reply as sent.
+What follows from it:
+- a message that holds a find has a find of its OWN in this reading (`leave_out_more`, `own`: the count of the payload
+  of that one message, the question `clear_leaks` asks with `hits`); the message with the mark is not found in its
+  place;
+- a find stands in ONE message for this count: `payload_text` puts a cut (U+0000) between two messages, which no digit
+  run and no token crosses, so two neighbouring messages never make one find and a neighbour is not left out for
+  being a neighbour;
+- where the find is no message's, nothing helps and the round is refused as before: a sender label, the people line,
+  a media key, and the marker itself. The marker is a find when the chat title or a sender has a word that reads
+  `gizlendi` / `hidden`: as it is written (`Gizlendi Başlık`: refused on main whenever a message is left out), or by
+  its bare letters (`Gîzlendi Başlık`, `Hîdden Title`) in a round that the step reads. In the second case the
+  unchanged count alone would pass the round with the message of the mark left out; the reading of the step refuses
+  it (tests/tab_leave_out.rs `a_round_whose_marker_is_a_find_is_refused_as_before`).
+
+**Everything else the count decides from the whole round** (looked at for the same flaw: can it get less strict when
+messages are left out?):
+- The `Composed` reading (plain.rs:147 `read`): it is None only when it is the text itself, which is counted anyway
+  with the same names. A word is read by its own characters; the neighbours that the reading looks at (a hidden
+  character between two characters, plain.rs:184; a keycap that stands alone, plain.rs:165) end at a line break, and
+  the cut line stands between two messages. Cannot flip.
+- The second reading of the digit runs (`unnumbered`, tab.rs:448): it is counted only where the first reading of the
+  whole payload shows no number. The count is 0 only when BOTH show nothing, so leaving a message out can only switch
+  the second reading on. Cannot flip towards less.
+- The label numbers that are no digits of the chat (`label_number`, `engine_number`, tab.rs:268, :278): they read
+  `LeakInput::person`, `label_count` and `typed`, which `round` sets once from the raw rows and the engine's labels
+  before the first count (`labelled`, tab.rs:1694). The step gets the same `LeakInput` by reference and sets nothing.
+  Pinned to the round as it came.
+- Person numbers: the engine gave them before the count; a left-out message keeps its sender label (`left_out`,
+  tab.rs:965), and `people` is not touched. Nothing is renumbered.
+- `LeakRx::beside` and `digit_labels` (tab.rs:123): read by the clearing step only (`clear_texts`, tab.rs:577), over the
+  texts of ONE message; the count does not use them and the step does not clear again. The texts of the messages
+  that stay are those `clear_leaks` wrote.
+- A column of amounts (`amounts`, tab.rs:206): the lines that one digit run covers; a run does not cross the cut, so
+  they are lines of one message.
+- The three payloads of #64 (`Stepped::others`, tab.rs:956): which messages main's round and the round without the
+  removal show differently is fixed by `clear_leaks` on the refused round and not read again. The step counts each of
+  the two whenever it shows a message that this round does not (more often than `clear_leaks`, which skips a round
+  that would not have counted again). The first counts (`found`, the one of the round without the removal) are taken
+  before the step and only `clear_leaks` reads them.
+
+**The message with the mark goes too** (`leave_out_more`, `marked`; decided by the coordinator, when in doubt mask).
+The find of the other message was a find because of that mark, so both messages of it are left out: every message
+whose own text gives a payload the `Bare` form (`plain_str` of `Form::Bare` over the payload of that one message, the
+question the count asks of the whole payload), as this round shows it or as one of the two other rounds of #64 does.
+The cost is one more message per mark; what such a message holds beside the mark does not go out in a round that main
+refused (the shared comparison, tests/only_adds.rs `leave_out_35`, found two texts there that the engine does not
+mask in any round: the name of somebody who is no participant, and a phone number written with `∙` between its
+groups).
+
+**Which messages** (`to_leave_out`; it asks "is the count 0 with this set left out", and an answer is a count of the
+whole round, or "no" without a count when a message of `own` would be shown):
+1. all messages with text left out: not 0 means that no choice helps: nothing is tried, the reply is the refusal of
+   before (same state, count, fields).
+2. the messages of `own` left out: 0 means that they are the set; nothing is searched. Each of them is needed (shown,
+   it is counted), so this is the smallest set. Every round known ends here.
+3. otherwise `Halving::least` looks among the other messages, with `own` left out, for a smallest set that is enough
+   (a find that no message has alone; no round is known that has one, the made-up counts of
+   tests/tab_leave_out.rs reach it). A half that is enough alone is searched alone; when neither half is, the part of
+   the second half that is needed with the whole first half out is found first, then the part of the first half
+   needed with it.
+4. the count with that set left out (a guard: `least` returns only sets that were counted as 0).
+Then `leave_out_more` adds the messages with a mark, leaves the set out in the chat and counts the chat AS IT GOES OUT
+once more, not from the answers of the search: only 0 hands the round over, anything else puts the chat back and
+refuses as before.
+
+**Invariants, and why they hold by construction.**
+- Never more readable. `leave_out_more` changes nothing but `chat.msgs[i]` of the chosen messages, each by `left_out`.
+  The masking ran before, so person numbers, labels, statistics, review count, `people`, `last5` and the dates are
+  those of the refused round; the text of every message that is shown is what `clear_leaks` wrote for it. A test
+  compares every round that goes out only now with the refused round itself, reply field by reply field and message
+  by message (`tab::round_refused_for_test` returns the chat of a refused round, which otherwise never leaves `round`).
+  Main showed nothing of such a round, so every shown message is new to the host: each is the message of the refused
+  round, and nothing in it is a find in a reading of the count, the `Bare` reading included.
+- The oracle of review round 1 (tests/tab_leave_out.rs `oracle`, `shows_no_find`), which uses nothing of the step: the
+  rows of a round that went out, the left-out ones replaced by an ordinary word, plus one message with a mark, through
+  the round with the step off; main must send that round. It is asked of every round of that file that goes out only
+  with the step. On f737a15 it failed on the rows of the review and on the first generated round.
+- Out only at 0: the last count is taken over the chat that is sent, with `leak_count_read` over the same
+  `payload_text`, the other two payloads with it. `round` sets `leak` to 0 only from that result.
+- No raw text of a left-out message: `left_out` drops every part that is a string. A quote of a left-out message in
+  ANOTHER message is text of that other message, as for the left-out messages of `clear_leaks`: it was masked and
+  cleared with that message, and when it holds the word that message holds a find and goes too.
+  Errors are the fixed texts of before; a refused round has no chat.
+- Bounded work: every message is counted once alone (`own`, as `clear_leaks` counts each with `hits`), and the round
+  three times when `own` is enough (all left out, `own` left out, the round as it goes out). The halving of step 3
+  keeps its limit: `count_limit(n)` = 16 x 2 x ceil(log2 n) questions, at most 16 x 18 + 3 = 291 counts of the round
+  for 500 messages; at the limit a range not searched yet is left out as a whole. Asked sets are remembered.
+  Measured through `tab_round` (tests/tab_leave_out.rs prints it; native build, CPU time of the thread, a shared
+  machine): the round of the review's remark, 500 messages of 457 characters, 46 of them with the word and one with a
+  mark, takes 0.77 s with the step and 0.64 s refused (3 counts of the round, 47 messages left out;
+  f737a15: 289 counts, 91 messages left out, 7.87 s against 0.65 s). The test asserts less than twice the time of the
+  refusal. 500 short messages with 1, 2, 10 and 499 that hold the word: 3 counts each. The module under wasmtime
+  (the probe of the review, wall clock): that round 1.70 s with the step, 1.29 s refused on main (f737a15: 12.7 s
+  against 1.1 s in the review); with one such message 1.64 s against 1.36 s, with all 500 1.54 s against 1.33 s, and
+  a round that stays refused (a find in the sender labels) 1.64 s against 1.49 s. This is the worst case measured.
+- As few as possible: exactly the messages that hold a find and the messages with a mark, however many they are (46 of
+  500 and 499 of 500 in the tests). A find of the only kind known therefore costs two messages, the word's and the
+  mark's.
+- A round that goes out without the step is byte for byte the round of before: the step runs only when `leak > 0`
+  after the unchanged code. `tab::leave_out_off_for_test` switches it off (exactly the round of before).
+The step limit of the regex engine: the counts of this step book their steps on the request like every match. When a
+pattern runs out of steps INSIDE this step, the step is dropped and the round is refused with the reply it had before
+the step (`round` takes the flag before and after, `pyre::set_exhausted` puts back a flag of the round up to there);
+the patterns of the count are `LeakRx`'s own, no engine state is touched.
+
+**Cost, accepted.** A message with a bare name is left out as a whole although only the word is the find, and the
+message with the mark with it although it is often an ordinary sentence; one mark in a round with many messages that
+hold a bare name loses all of them. Because the reading of the step is fixed, a round that is refused WITHOUT a mark
+on a letter also loses every message with a name by its bare letters (`Ozvex` in the chat `Özvex Grubu`; a short
+name can be a common word, as `sen` for a sender `Şen`) when the step rescues it. This follows from `leak_count_read`;
+no such round is known to test it through `tab_round` (every generated round that the step rescues holds U+0301 or
+U+0308). The time of a refused round grows
+by one count per message alone and three counts of the round; a round that goes out anyway pays nothing.
+**Not changed by this:** a round that goes out WITHOUT the step is read as before, on main and here: without a mark on
+a letter the count does not read the names by their bare letters at all (`Ozvex toplantisi` goes out in the chat
+`Özvex Grubu`, `1️⃣Özvex toplantisi` in the chat `Ozvex Grubu`).
+**Still refused every time** (the host shows the refusal again whenever it reads the round): a find in the marker word
+itself or in a sender label (tests/tab_leave_out.rs: the titles `Gizlendi …`, `Gîzlendi …`, `Kişi Listesi`); by reading
+also in the people line or a media key (`payload_text` holds them for every choice of messages). No choice of messages
+helps there. `wa_web.py` `export` prints `web_masked_leak` with the count for that chat and writes nothing for it.
+**Not done:** clearing the bare name in place instead of leaving its message out (the clearing step would have to
+read each message in the readings of the whole round); it would lose no message.
+
+Tests: tests/tab_leave_out.rs (the cases of the issue, the marker as a find, the round against the refused round, hook
+off, quotes, captions, transcripts, the readings of #64, the search on made-up counts with and without `own`, the
+long rounds and their time, the step limit, the rows of review round 1, the reading among marks, generated rounds with
+marks on letters and on digits, the oracle); tests/only_adds.rs `leave_out_35` (the shared comparison; its rounds are
+read as `sent`); tests/tracking_glued.rs `a_round_that_either_round_refuses_is_refused` compares the state with the
+step off and asserts the round with it.
+
 ### A column of amounts is no number (issue #54; deliberate difference from the reader)
 The digit pattern of the check crosses line breaks, so that a number split over lines is one run. Three amounts under each
 other (`120`, `150`, `180`) were therefore one number of nine digits: counted, and replaced by the number label. `amounts`

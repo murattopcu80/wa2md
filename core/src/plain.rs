@@ -121,10 +121,34 @@ fn bare(c: char) -> char {
 /// The plain form of a text, or None when it is the text itself. `Bare` differs from `Composed` only in the words that
 /// hold a mark as a character of its own: all letters of such a word are without marks. None too when there is none.
 pub fn plain(s: &[char], form: Form) -> Option<Plain> {
+    read(s, form, false)
+}
+
+/// The `Bare` form of a text as it is read when ANOTHER text read with it holds a word with letters and a mark of its
+/// own: what `plain(.., Form::Bare)` gives for this text inside any longer text that has such a word behind a line
+/// break (the test `bare_among_marks_is_the_bare_form_inside_a_text_with_a_mark`). `plain` decides from the whole text
+/// whether the `Bare` form exists (`spelled_out`), so the reading of a word with a mark on a DIGIT (a keycap glued to
+/// it, `Özvex1` + U+0301) depends on what else the text holds; this form does not. None when it is the text itself.
+/// Used by the web round where it leaves more messages out (crate::tab, `leak_count_read`): what is left of a round
+/// is read as the round was.
+pub fn bare_among_marks(s: &[char]) -> Option<Plain> {
+    read(s, Form::Bare, true)
+}
+
+/// `bare_among_marks` of a string, as a string
+pub fn bare_among_marks_str(s: &str) -> Option<String> {
+    if s.is_ascii() {
+        return None;
+    }
+    bare_among_marks(&s.chars().collect::<Vec<char>>()).map(|p| p.c.into_iter().collect())
+}
+
+/// `plain`; with `among_marks` the `Bare` form does not ask whether this text holds a mark on a letter (`bare_among_marks`).
+fn read(s: &[char], form: Form, among_marks: bool) -> Option<Plain> {
     if !s.iter().any(|c| (*c as u32) >= 0xAD && (is_hidden(*c) || is_mark(*c) || look_alike(*c).is_some())) {
         return None;
     }
-    if form == Form::Bare && !s.iter().any(|c| is_mark(*c)) {
+    if form == Form::Bare && !among_marks && !s.iter().any(|c| is_mark(*c)) {
         return None;
     }
     // look-alikes first: what stands next to a hidden character is judged as it is read
@@ -220,7 +244,7 @@ pub fn plain(s: &[char], form: Form) -> Option<Plain> {
         p.c.push(c);
         p.at.push(at);
     }
-    if p.c == s || (form == Form::Bare && !spelled_out) { None } else { Some(p) }
+    if p.c == s || (form == Form::Bare && !among_marks && !spelled_out) { None } else { Some(p) }
 }
 
 /// A text as the reader of `form` gets it: `Bare` is `Composed` in a text without marks. None when it is the text itself.
