@@ -1759,16 +1759,28 @@ impl Anonymizer {
     /// every pack selection. The name pattern cannot see such a word (it ends at `(?!\w)`), and on the file path nothing
     /// reads the text after the engine. `glued_name` says what a find is. The guards above hold for it as they stand (the
     /// whole word goes, a line with a link, a piece, a text with a mark); the guard for digits is another one, because
-    /// here the digits are the find: the word is left as it is only when its digits run on outside it as the leak check
-    /// reads a digit run (`runs_on`: a digit behind or before it across blanks, line breaks and `().-/`, in this text, in
-    /// one of its plain forms, or in the text above or below it, `beside`). Then a label would take the head or the tail
-    /// of a run that the leak check clears as a whole (issue #65), so the word stays for the check, which clears it with
-    /// the run as before. Nothing is learned and no other rule sees the label: words are only taken out.
+    /// here the digits are the find. Nothing is learned and no other rule sees the label.
+    /// - On the file path (no round is running: `tab::finds_of_round` is None) every find gets its label. This is the
+    ///   last step and the whole word goes, so words are only taken out of the text that the engine gives without the
+    ///   rule, and nothing reads that text afterwards.
+    /// - In a round of the web page that is not enough: the leak check reads the text after the engine, and a label
+    ///   changes what it finds. The check clears a find as a whole, and a find can be longer than the word: a full name
+    ///   or a chat title as one phrase, with a part that the check never searches alone (`_Ayşe Er_`, `m demiroğlu34`,
+    ///   `a_demiroğlu 34`, title `Demiroğlu Su`), a handle of a raw row with a head before its `@`
+    ///   (`zelvo@demiroglu_a`), a digit run. A label over the word would leave the rest of such a find readable (review
+    ///   round 1; issue #65 for the digits). So the rule gives way, and the word stays for the check as without the
+    ///   rule, wherever (a) a find of the round's check in this text, by the check's own search (`tab::finds_of_round`),
+    ///   reaches over an end of the word, or (b) the digits of the word run on outside it (`runs_on`: a digit behind or
+    ///   before it across blanks, line breaks and `().-/`, in this text, in one of its plain forms, or in the text above
+    ///   or below it, `beside`; any digit, whatever the length of the run, because the engine sees neither the other
+    ///   texts of the message nor the labels of the finished round). A find that lies inside the word is no reason to
+    ///   give way: the whole word goes either way.
     fn typed_surnames(&mut self, text: &str, src: &str, glued: bool) -> String {
         let a = self.a.clone();
         let (surnames, beside) = (a.typed_surnames(), self.beside);
         let c = cv(text);
         let person = cv(&a.person_prefix);
+        let dashed = cv(&format!("{}-", a.person_word));
         let unknown = cv(&a.p.labels.unknown_mark);
         let typed = src.match_indices(a.person_prefix.as_str()).any(|(k, p)| {
             let rest = &src[k + p.len()..];
@@ -1778,6 +1790,10 @@ impl Anonymizer {
         let breaks: Vec<usize> = c.iter().enumerate().filter(|x| *x.1 == '\n').map(|x| x.0).collect();
         // the lines of `src` with a link, and the plain forms of the text: made when the first surname is found
         let mut seen: Option<(Vec<bool>, Vec<Plain>)> = None;
+        // issue #66, in a round of the web page: `inside[k]` says that a find of the round's leak check begins before
+        // character k of the text and ends behind it (one pass over the finds of `tab::finds_of_round`). The inner None:
+        // no round is running. Made when the first glued name is found.
+        let mut inside: Option<Option<Vec<bool>>> = None;
         // Where the word ends that starts at `st` with a surname of `len` letters; None when the surname is left alone.
         // `name`: the word is a find of issue #66, its digits belong to it unless they run on outside it
         let mut whole = |st: usize, len: usize, name: bool| -> Option<usize> {
@@ -1795,6 +1811,21 @@ impl Anonymizer {
                 return None;
             }
             if name {
+                let cuts = inside.get_or_insert_with(|| crate::tab::finds_of_round(&c).map(|finds| {
+                    let mut d = vec![0i32; c.len() + 2];
+                    for (a, b) in finds.into_iter().filter(|(a, b)| *b > a + 1 && *b <= c.len()) {
+                        d[a + 1] += 1;
+                        d[b] -= 1;
+                    }
+                    let mut n = 0;
+                    d.into_iter().map(|x| { n += x; n > 0 }).collect()
+                }));
+                // the file path: nothing reads the text after the engine
+                let Some(cut) = cuts else { return Some(y) };
+                // a find of the check that reaches over an end of the word is cleared as a whole by the check
+                if cut[st] || cut[y] {
+                    return None;
+                }
                 let place = |p: &Plain| (p.at.partition_point(|k| *k < st), p.at.partition_point(|k| *k < y));
                 let on = runs_on(&c, st, y, beside) || forms.iter().any(|p| { let (i, j) = place(p); runs_on(&p.c, i, j, beside) });
                 return if on { None } else { Some(y) };
@@ -1844,8 +1875,10 @@ impl Anonymizer {
                     continue;
                 }
             }
-            // issue #66: a part of a known person's name glued to `_` or digits
-            if glued && plain::word(c[i]) {
+            // issue #66: a part of a known person's name glued to `_` or digits. A word that begins with a digit directly
+            // behind the label word of a person (`Kişi 3_brin`; `Kişi-35çelik`: the dashed label of a piece of a word)
+            // is none: its first digits are the number of that label, and a label over the word would take it
+            if glued && plain::word(c[i]) && !(uni::is_decimal(c[i]) && (c[..i].ends_with(&person) || c[..i].ends_with(&dashed))) {
                 let n = c[i..].iter().take_while(|x| plain::word(**x)).count();
                 if let Some((lab, en)) = self.glued_name(&c[i..i + n]).and_then(|lab| whole(i, n, true).map(|en| (lab, en))) {
                     if self.counting {
@@ -1935,10 +1968,14 @@ impl Anonymizer {
     }
 }
 
-/// Issue #66: do the digits of the word `r[i..j]` run on outside it, as the leak check of the tab round reads a digit run
-/// (`tab::DIGIT_RUN`: across blanks, line breaks and `().-/`; hidden characters and marks count as nothing)? `beside`:
-/// the texts above and below this one end and begin with a digit (`Anonymizer::set_beside`), which the end of the text
-/// stands for. One look at what stands between the word and the next other character on each side.
+/// Issue #66, asked in a round of the web page only: do the digits of the word `r[i..j]` run on outside it, across what
+/// the leak check of the tab round lets a digit run cross (`tab::DIGIT_RUN`: blanks, line breaks and `().-/`; hidden
+/// characters and marks count as nothing)? `beside`: the texts above and below this one end and begin with a digit
+/// (`Anonymizer::set_beside`), which the end of the text stands for. One look at what stands between the word and the
+/// next other character on each side. This is wider than a run of the check, which needs eight characters and seven
+/// digits: ANY digit that runs on counts (`demiroglu34 5 kişi`), because the run can go on in another text of the message
+/// and behind a label of the finished round, which the engine does not see. The cost is a word that stays as without the
+/// rule in a round; on the file path the question is not asked.
 fn runs_on(r: &[char], i: usize, j: usize, beside: (bool, bool)) -> bool {
     let nothing = |x: &char| plain::is_hidden(*x) || plain::is_mark(*x);
     let between = |x: &char| nothing(x) || uni::is_space(*x) || "().-/".contains(*x);

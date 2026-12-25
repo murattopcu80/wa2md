@@ -242,6 +242,7 @@ fn amounts(c: &[char], a: usize, b: usize) -> bool {
 const SPLIT_SHAPES: [&[usize]; 4] = [&[3, 2, 2], &[3, 4], &[3, 1, 3], &[3, 2, 4]];
 
 /// What must not appear in the output: names, e-mails, handles (tokens) and digit runs taken from the RAW rows
+#[derive(Default)]
 pub struct LeakInput {
     tokens: BTreeSet<String>,
     digits: BTreeSet<String>,
@@ -944,6 +945,64 @@ fn clear_leaks(pack: &Pack, labels: &Value, chat: &mut Value, input: &LeakInput,
     Ok((cleared, hidden, stricter))
 }
 
+// ---------------------------------------------------------------- the check of the running round, for the engine (issue #66)
+thread_local! {
+    /// The leak check of the round whose messages the engine is masking: `round` puts it here around its call of
+    /// `mask_chat_with` and takes it back. None outside a round: on the file path nothing reads the text after the engine.
+    static CHECK: std::cell::RefCell<Option<(LeakRx, LeakInput)>> = const { std::cell::RefCell::new(None) };
+}
+
+/// While this lives the engine can ask for the finds of the round's check (`finds_of_round`); dropped, also by an error
+/// or a panic of the engine, no check is left behind for a later call of the file path.
+struct Checked;
+
+impl Checked {
+    fn new(input: &mut LeakInput) -> Result<Checked, String> {
+        let rx = LeakRx::new()?;
+        CHECK.with(|x| *x.borrow_mut() = Some((rx, std::mem::take(input))));
+        Ok(Checked)
+    }
+
+    /// The input of the check, back for the round
+    fn back(self) -> Result<LeakInput, String> {
+        CHECK.with(|x| x.borrow_mut().take()).map(|x| x.1).ok_or_else(|| "the check of the round is gone".to_string())
+    }
+}
+
+impl Drop for Checked {
+    fn drop(&mut self) {
+        CHECK.with(|x| x.borrow_mut().take());
+    }
+}
+
+/// Issue #66 (review round 1; class 12 of the reviews): what the leak check of the RUNNING round finds in one text of a
+/// message, as places (start, end) in `c`; None when no round is running (the file path: no check reads the text).
+/// The engine's rule for a name glued to `_` or digits asks this before it writes a label over a word: a find that is
+/// LONGER than the word (a full name or a chat title that the check knows as one phrase, with a part of one or two
+/// letters or of digits that it never searches alone; a handle of a raw row with the word on both sides of its `@`; an
+/// e-mail address; a digit run) is cleared as a whole by the check, and a label over one word of it would leave the rest
+/// readable. The finds are THE finds of the clearing step (`leak_spans`, each already the whole word around a name, as
+/// `clear_texts` asks for them: in the text as written and in each of its plain forms), with one difference that only
+/// adds finds: the names by their letters alone (`LeakInput::bare`) are searched in every reading. The check reads them
+/// when a word of the MESSAGE holds a mark, and the engine sees one text of the message at a time.
+/// Not in here, because they need the other texts of the message or the labels of the finished round: a digit run over
+/// two texts and the digits beside a label (`LeakRx::beside`, `unnumbered`). The engine's own reading covers those
+/// (`anonymizer::runs_on` with `Anonymizer::set_beside`: any digit that runs on, whatever the length of the run).
+pub(crate) fn finds_of_round(c: &[char]) -> Option<Vec<(usize, usize)>> {
+    CHECK.with(|x| {
+        let x = x.borrow();
+        let (rx, input) = x.as_ref()?;
+        let l = ClearLabels { name: "", group: "", number: "", email: "", message: "", digits: Vec::new() };
+        let mut out: Vec<(usize, usize)> = leak_spans(rx, c, input, Some(Form::Bare), &l).into_iter().map(|s| (s.0, s.1)).collect();
+        for f in plain::FORMS {
+            if let Some(p) = plain::plain(c, f) {
+                out.extend(leak_spans(rx, &p.c, input, Some(Form::Bare), &l).into_iter().map(|(a, b, _)| plain::origin(c, &p, a, b)));
+            }
+        }
+        Some(out)
+    })
+}
+
 // ---------------------------------------------------------------- the round
 /// How many messages above the five the first `last5` entry names (`above`: their row hashes, the oldest first).
 const ABOVE: usize = 10;
@@ -1353,8 +1412,12 @@ fn round(q: &Value, raw: bool, clear: bool) -> R {
         json!({"s": s, "p": parts})
     }).collect();
     let chat_no = if q["chat_no"].is_null() { json!(1) } else { q["chat_no"].clone() };
+    // while the engine masks, its rule for a glued name can ask what the check of this round finds (`finds_of_round`)
+    let check = Checked::new(&mut p.leak)?;
     let masked = api::mask_chat_with(&json!({"chat": p.title, "msgs": msgs, "chat_no": chat_no, "code": null, "extra": q["extra"],
-                                             "group": p.group, "no_media": true}), raw)?;
+                                             "group": p.group, "no_media": true}), raw);
+    p.leak = check.back()?;
+    let masked = masked?;
     let empty = Vec::new();
     let with_media = truthy(&q["opts"]["media"]);
     let mut n_real = 0;
