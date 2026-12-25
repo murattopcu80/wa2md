@@ -77,6 +77,23 @@ fn only_less(a: &[char], b: &[char]) -> bool {
     a.iter().all(|x| rest.any(|y| x == y))
 }
 
+/// The numbers that belong to the links of this test themselves (two paths, one ordinary parameter). On main the rest of
+/// a name glued to one took it along (`/48213ŞULE` gave `/[ad]`, `?a=1ÇELİK` gave `?a=[ad]`); the rest is gone now and
+/// the link's own part stays, as the masking alone shows it.
+const PATHS: [&str; 3] = ["example.com/5", "ilan/48213", "a=1"];
+
+/// The digits of an output that are text of the chat: without `PATHS`, without the labels and without the
+/// number behind a person or chat label (one digit: a chat of this test has at most a few people)
+fn digits(s: &str) -> Vec<char> {
+    let mut t = PATHS.iter().fold(s.to_string(), |t, p| t.replace(p, "[]"));
+    for w in ["Ki\u{15f}i", "Person", "Sohbet", "Chat"] {
+        for n in 0..10 {
+            t = t.replace(&format!("{w} {n}"), "[]").replace(&format!("{w}-{n}"), "[]");
+        }
+    }
+    readable(&t).into_iter().filter(|x| x.is_numeric()).collect()
+}
+
 /// For the web round against main: there the leak check can clear the last word of the link with the rest of a name
 /// (`.../sİZ` is no find, `.../sçelik` is one), which the change gives back as the link was. Lower-case ASCII letters and
 /// the signs of a link are no part of this comparison; capitals, letters outside ASCII and digits all are.
@@ -96,7 +113,9 @@ fn a_glued_word_that_goes_with_a_value_opens_nothing() {
     let glue = ["", "", "", "\u{200b}", "\u{ad}", " ", "-", ",", "\n", "\u{2013}"];
     let tails = ["\u{15f}ifre: Zorlu61ab", "\u{130}Z0532 000 00 00", "\u{11f}0532 000 00 00", "\u{f6}\u{11f}le 12.30", "Ki\u{15f}i 3", "Person 2",
                  "\u{15e}E 020 7946 0123", "g\u{fc}zel", "Fiyat 500 TL", "0532 000 00 00", "\u{130}Znaime@ornek.com", "\u{e7}ok TR33 0006 1005 1978 6457 8413 26",
-                 "\u{130}ZXandor", "\u{15f}Naime Xandor", "\u{130}Zhttps://example.org/x?fbclid=y", "\u{ff11}\u{ff12}\u{ff13}45678"];
+                 "\u{130}ZXandor", "\u{15f}Naime Xandor", "\u{130}Zhttps://example.org/x?fbclid=y", "\u{ff11}\u{ff12}\u{ff13}45678",
+                 // a number that starts in the glued word and goes on behind it
+                 "\u{130}12 34567", "\u{15f}1-234567", "\u{130}Z1\u{200b}2 345 67", "\u{e7}123.4567", "\u{130}12\u{301} 34567", "\u{15f}\u{663}\u{664} 34567"];
     let after = ["", "", " bak", " 41.0082, 28.9784", "\n0532 111 22 33", "'e sor", " \u{130}Z"];
     let plain_texts = ["selam", "Deniz geldi", "0532 000 00 00 ara", "yar\u{131}n 12.30 olur mu", "DEN\u{130}Z \u{c7}EL\u{130}K arad\u{131}", "Ay\u{15f}e'ye sor",
                        "\u{15f}ifre: Zorlu61ab", "34 ABC 123 geldi"];
@@ -108,7 +127,7 @@ fn a_glued_word_that_goes_with_a_value_opens_nothing() {
         ((seed.wrapping_mul(0x2545_F491_4F6C_DD1D) >> 33) % n as u64) as usize
     };
     let chats = 160;
-    let (mut wrong, mut same_reply) = (Vec::new(), 0);
+    let (mut wrong, mut same_reply, mut with_digits) = (Vec::new(), 0, 0);
     // [compared on the file path, compared in the web round, changed by the change, sent before and now, refused only with the
     //  change, sent only with the change, chats without a link, chats without a word outside ASCII behind a value]
     let mut n = [0usize; 8];
@@ -191,11 +210,24 @@ fn a_glued_word_that_goes_with_a_value_opens_nothing() {
                         }
                     }
                     if let Some(main) = &main_web {
+                        // the digits: what main's round clears stays cleared. Not in a chat with a typed label
+                        // (`Kişi 3`), whose number is cleared or kept by what stands beside it (#62)
+                        if !rows.iter().any(|(_, t)| t.contains("Ki\u{15f}i 3") || t.contains("Person 2")) {
+                            with_digits += 1;
+                            // a path that main cleared is shown only where the masking alone shows it
+                            let paths = |s: &str| PATHS.map(|p| s.matches(p).count());
+                            let (p_now, p_main) = (paths(&now_web[i]), paths(&main[i]));
+                            let p_alone = alone_web.as_ref().map_or([0; 3], |a| paths(&a[i]));
+                            let path_opened = (0..3).any(|k| p_now[k] > p_main[k].max(p_alone[k]));
+                            if path_opened || !only_less(&digits(&now_web[i]), &digits(&main[i])) {
+                                wrong.push(format!("{at} web round digits, against main: {t:?}\n    main {:?}\n    now  {:?}", main[i], now_web[i]));
+                            }
+                        }
                         // what main's round hides and this one shows must be what the masking alone shows too: on main the
                         // leak check clears a kept part of the link with the rest of a name glued to it (`?a=1ÇELİK`
                         // gives `?a=[ad]`), and the change gives that part back as the link has it (`?a=1`)
                         // Letters only, as against the masking alone: in the web round the number of a label is cleared or
-                        // kept by what stands beside it (#62), on both sides; the digits are compared on the file path.
+                        // kept by what stands beside it (#62), on both sides; the digits are compared above.
                         let letters = |s: &str| readable(s).into_iter().filter(|x| !x.is_numeric()).collect::<Vec<char>>();
                         let as_alone = alone_web.as_ref().map_or(false, |alone| only_less(&letters(&now_web[i]), &letters(&alone[i])));
                         if !only_less(&marked(&letters(&now_web[i])), &marked(&letters(&main[i]))) && !as_alone {
@@ -208,7 +240,7 @@ fn a_glued_word_that_goes_with_a_value_opens_nothing() {
     }
     println!("glued words: {chats} chats x 3 pack selections x 2 label languages, {} texts compared on the file path, {} in the web round, \
               {} comparisons changed by the change, {} rounds sent before and now, {} refused only with the change, {} sent only with it, \
-              {} chats without a link, {} with links that the change does not concern, {same_reply} byte-identical replies, wrong {}",
+              {} chats without a link, {} with links that the change does not concern, {same_reply} byte-identical replies, {with_digits} texts with their digits compared in the web round, wrong {}",
              n[0], n[1], n[2], n[3], n[4], n[5], n[6], n[7], wrong.len());
     let mut kinds = std::collections::BTreeMap::new();
     for w in &wrong {
@@ -220,5 +252,6 @@ fn a_glued_word_that_goes_with_a_value_opens_nothing() {
     assert_eq!(n[4], 0, "rounds refused only with the change");
     assert!(n[2] * 10 > chats * 6, "the change acts in {} of {} comparisons only", n[2], chats * 6);
     assert!(n[3] * 2 > chats * 6, "{} rounds went out", n[3]);
+    assert!(with_digits * 4 > n[1], "digits compared in {with_digits} of {} texts only", n[1]);
     assert!(n[6] > 0 && n[7] > 0, "no chat that the change does not concern");
 }

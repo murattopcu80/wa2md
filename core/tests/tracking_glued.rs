@@ -79,6 +79,10 @@ fn the_glued_word_goes_with_the_value() {
         ("https://example.com/s?igsh=abc\u{e7}ar\u{15f}\u{131}: bak", "https://example.com/s: bak"),
         ("https://example.com/s?a=1&igsh=abc\u{e7}ar\u{15f}\u{131}, bak", "https://example.com/s?a=1, bak"),
         ("https://example.com/s?igsh=abc\u{130}Zhttps://example.org/x", "https://example.com/shttps://example.org/x"),
+        // the digits at its end stay: a number can go on behind them
+        ("https://example.com/s?igsh=abc\u{130}12 bak", "https://example.com/s12 bak"),
+        ("https://example.com/5?igsh=abc\u{130}12 bak", "https://example.com/5?12 bak"),
+        ("https://example.com/s?igsh=abc\u{130}1\u{15f} bak", "https://example.com/s bak"),
         // no value, or a query that goes on: the parameter stays as before
         ("https://example.com/s?igsh=\u{130}Z bak", "https://example.com/s?igsh=\u{130}Z bak"),
         ("https://example.com/s?igsh=abc\u{130}Z&b=2", "https://example.com/s?igsh=abc\u{130}Z&b=2"),
@@ -105,4 +109,54 @@ fn a_mask_in_the_glued_word_stays() {
         assert!(on.chars().all(|x| rest.any(|y| x == y)), "not the masked text with characters taken out: {off:?} -> {on:?}");
         assert!(!on.contains("\u{130}Z"), "{text:?}: {on:?}");
     }
+}
+
+/// The end of the link that main's round masked with the rest of a name glued to it is the link's own text: it stays, as
+/// the masking alone shows it, and nothing of the name does
+#[test]
+fn the_link_keeps_its_path_and_its_other_parameters() {
+    for (text, main_has, want) in [("https://example.com/ilan/48213?igsh=abc\u{15e}ULE", "/ilan/[ad]", "https://example.com/ilan/48213"),
+                                   ("https://example.com/s?a=1&igsh=ab\u{d6}ZT\u{dc}RK", "?a=[ad]", "https://example.com/s?a=1")] {
+        let rows = [("\u{15e}ule \u{d6}zt\u{fc}rk", "selam"), ("Naime Xandor", text)];
+        wa2md_core::engine::tracking::glued_word_off_for_test(true);
+        let main = texts(&round("tr", &["tr"], &rows)).remove(1);
+        wa2md_core::engine::tracking::glued_word_off_for_test(false);
+        assert!(main.ends_with(main_has), "{text:?}: {main:?}");
+        assert_eq!(texts(&round("tr", &["tr"], &rows)).remove(1), want, "{text:?}");
+    }
+}
+
+/// Digits at the end of the glued word can be the head of a number that goes on behind the word (`İ12 34567`). The leak
+/// check of the web round clears such a number as a whole; it must not lose its head with the word, or the rest is too
+/// short for the check and readable. The two sides are the removal without and with the glued word, so the digits of the
+/// value itself (#67) are the same on both.
+#[test]
+fn a_number_that_starts_in_the_glued_word_keeps_its_head() {
+    let texts_in = ["https://example.com/s?igsh=abc\u{130}12 34567", "https://example.com/s?igsh=abc\u{ff11}\u{ff12} 34567",
+                    "https://example.com/s?igsh=abc\u{130}12-34567", "https://example.com/s?igsh=abc\u{130}12\n34567 bak",
+                    "https://example.com/s?igsh=abc\u{130}1\u{200b}2\u{200b} 34567", "https://example.com/s?igsh=abc\u{130}12\u{301} 34567",
+                    "https://example.com/5?igsh=abc\u{130}12 34567", "https://example.com/s?a=1&igsh=abc\u{130}12 34567"];
+    let digits = |s: &str| s.chars().filter(|x| x.is_numeric()).collect::<String>();
+    let (mut wrong, mut cleared) = (Vec::new(), 0);
+    for packs in [&["tr"][..], &["en"], &["tr", "en"]] {
+        for lang in ["tr", "en"] {
+            for text in texts_in {
+                let rows = [("Deniz Çelik", "selam"), ("Naime Xandor", text)];
+                wa2md_core::engine::tracking::glued_word_off_for_test(true);
+                let main = round(lang, packs, &rows);
+                wa2md_core::engine::tracking::glued_word_off_for_test(false);
+                let now = round(lang, packs, &rows);
+                assert_eq!((&main["state"], &now["state"]), (&json!("new"), &json!("new")), "{text:?}");
+                let (main, now) = (texts(&main).remove(1), texts(&now).remove(1));
+                cleared += !main.contains("34567") as usize;
+                let (a, b) = (digits(&now), digits(&main));
+                let mut rest = b.chars();
+                if !a.chars().all(|x| rest.any(|y| x == y)) {
+                    wrong.push(format!("{packs:?} {lang} {text:?}\n    without the word {main:?}\n    with it          {now:?}"));
+                }
+            }
+        }
+    }
+    assert!(cleared > 0, "the test sees nothing: no number is cleared without the change");
+    assert!(wrong.is_empty(), "{} rounds show digits that the old removal had masked:\n{}", wrong.len(), wrong.join("\n"));
 }

@@ -500,7 +500,11 @@ engine had none there (a name glued to digits or letters is no name for it); the
 `drop_once` the word goes up to the first mask in it (the mask stays, as a mask directly behind a value does), and where
 the longer place cannot go (a typed label goes on behind it, `label_behind`) the value goes alone as on main. A value
 without a character of its own (`igsh=İZ`) and one that a parameter follows stay as before. The change only takes more
-characters out than main did. Test hook: `tracking::glued_word_off_for_test` (exactly main);
+characters out than main did. Two things follow from that in the web round. The digits at the end of the word stay: they
+can be the head of a number that goes on behind it (`…?igsh=abcİ12 34567`: main leaves `İ12 34567` and the check clears
+seven digits; without the head the rest is too short for it and was readable). And a part of the link itself that main's
+check cleared together with the rest of a name glued to it (`…/48213?igsh=abcŞULE` gave `…/[ad]`, `?a=1&igsh=abÖZTÜRK`
+gave `?a=[ad]`) is shown again, as the masking alone shows it. Test hook: `tracking::glued_word_off_for_test` (exactly main);
 tests/tracking_glued.rs has the rows, tests/tracking_glued_only_less.rs the comparison with the masking alone and with
 main on both paths. Open, issue #67: the same for digits (`?igsh=12 34567` gives ` 34567`, which is no run of seven for
 the check); there the rest stands behind a blank or on the next line, which a tab round does not show the removal.

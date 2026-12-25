@@ -82,6 +82,15 @@ impl Query {
             while e + glued < end && plain::word(c[e + glued]) && starts_scheme(&c[e + glued..end]).is_none() {
                 glued += 1;
             }
+            // The digits at the end of the word stay: they can be the head of a number that goes on behind the word
+            // (`İ12 34567`), which the leak check clears as a whole; without its head the rest is too short for it.
+            let mut k = glued;
+            while k > 0 && (uni::is_decimal(c[e + k - 1]) || plain::is_mark(c[e + k - 1]) || plain::is_hidden(c[e + k - 1])) {
+                k -= 1;
+                if uni::is_decimal(c[e + k]) {
+                    glued = k;
+                }
+            }
         }
         self.params.push(Param { start, end, gone: gone.map(|e| e + glued), glued });
     }
