@@ -304,6 +304,42 @@ fn places_that_do_not_fit_take_the_whole_text() {
     assert!(wrong.is_empty(), "with the places off a cut find is readable in {} of {seen} rounds:\n{}", wrong.len(), wrong.join("\n"));
 }
 
+/// A find that goes over two texts of a message: the number starts in the value of a link in the quote and goes on in the
+/// text under it (ten digits, a find whatever the rows hold). The round without the removal clears a piece in each
+/// text; of the piece in the quote the removal leaves nothing, the piece in the text is cleared.
+#[test]
+fn a_number_cut_in_the_quote_is_cleared_in_the_text_under_it() {
+    let (mut wrong, mut seen) = (Vec::new(), 0);
+    for packs in [&["tr"][..], &["en"], &["tr", "en"]] {
+        for lang in ["tr", "en"] {
+            let row = |i: usize, who: &str, quote: Value, text: &str| {
+                json!({"id": format!("3EB0{i:012}"), "system": null, "out": false, "stamp": format!("[10:{i:02}, 20.12.2026] {who}: "),
+                       "meta": format!("10:{i:02}"), "author": who, "text": text, "quote": quote, "deleted": false,
+                       "forwarded": false, "media": [], "divider": null})
+            };
+            let rows = json!([row(0, "Deniz Çelik", Value::Null, "selam"),
+                              row(1, "Naime Xandor", json!("https://example.com/s?igsh=12345"), "67890 geldi")]);
+            let q = json!({"op": "tab_round", "rows": rows, "chat": "Deneme Grubu", "today": "2026-12-21", "lang": lang, "packs": packs,
+                           "opts": {}, "select": {}});
+            wa2md_core::engine::tracking::before_off_for_test(true);
+            let main = call(q.clone());
+            wa2md_core::engine::tracking::before_off_for_test(false);
+            wa2md_core::engine::tracking::off_for_test(true);
+            let off = call(q.clone());
+            wa2md_core::engine::tracking::off_for_test(false);
+            let now = call(q);
+            let (main, off, now) = (whole(&main, 1), whole(&off, 1), whole(&now, 1));
+            // the test sees: main shows the rest of the number, the round without the removal does not
+            assert!(main.contains("67890") && !off.contains("67890") && !off.contains("12345"), "{packs:?} {lang}: main {main:?}, removal off {off:?}");
+            seen += 1;
+            if now.contains("67890") || !now.contains("geldi") {
+                wrong.push(format!("{packs:?} {lang}\n    main {main:?}\n    removal off {off:?}\n    now {now:?}"));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "the rest of a number is readable under a quote in {} of {seen} rounds:\n{}", wrong.len(), wrong.join("\n"));
+}
+
 /// Cost note of review round 2: one word of 32,000 letters behind a removed parameter stopped at the step limit of the
 /// round where main sent it. The steps of a round do not depend on the machine: the heaviest shape measured (a name
 /// glued to the value and to the word, so that the removal cuts a find in it) goes out as on main, with the rest cleared.
