@@ -69,7 +69,12 @@ pub struct Case {
     pub numbers: Vec<String>,
     /// how the chat was built (also the key that spreads the printed cases over different kinds)
     pub what: String,
+    /// the title of the chat on both paths (`CHAT` unless the seeds of the rule have titles of their own: `Seeds::cast`)
+    pub title: String,
 }
+
+/// The title of a generated chat
+pub const CHAT: &str = "Deneme Grubu";
 
 /// What one path gave for a chat
 #[derive(Clone, Debug, PartialEq)]
@@ -316,13 +321,28 @@ pub struct Seeds {
     pub extra_on: Option<Value>,
     /// labels that the rule under test writes and no pack has yet (`label`): see THE DEFINITION of a label
     pub labels: Vec<String>,
+    /// further participants and chat titles that the shapes of the rule name (`cast`)
+    pub cast: Vec<String>,
+    pub titles: Vec<String>,
 }
 
 impl Seeds {
     pub fn new(shapes: &[&str], own: u32) -> Seeds {
         assert!(!shapes.is_empty(), "a rule gives at least one shape");
         Seeds { shapes: shapes.iter().map(|s| s.to_string()).collect(), own, chats: 900, seed: 61, except: Vec::new(), extra_on: None,
-                labels: Vec::new() }
+                labels: Vec::new(), cast: Vec::new(), titles: Vec::new() }
+    }
+
+    /// Participants and chat titles of the rule's own (class 12 of the reviews: the leak check of the web round finds a
+    /// full name and a chat title as ONE phrase and clears it whole, with parts of one or two letters or of digits that it
+    /// never searches alone; a label over one word of the phrase leaves such a part readable). `people`: of three chats,
+    /// one gets one of them as a further participant, one gets all of them, one none; each writes one message, so both
+    /// paths know the name. `titles`: every third chat has one of them as its title. The choice has a dice of its own:
+    /// the chats themselves are those of the seeds without a cast, and a call without a cast builds what it built before.
+    pub fn cast(mut self, people: &[&str], titles: &[&str]) -> Seeds {
+        self.cast = people.iter().map(|x| x.to_string()).collect();
+        self.titles = titles.iter().map(|x| x.to_string()).collect();
+        self
     }
 
     pub fn chats(mut self, n: usize) -> Seeds {
@@ -1187,7 +1207,7 @@ fn file_path(c: &Case, extra: &Value) -> Out {
         parts.push(json!(["text", m.text]));
         json!({"s": c.people[m.who], "p": parts})
     }).collect();
-    let r = call(json!({"op": "mask_chat", "chat": "Deneme Grubu", "msgs": msgs, "chat_no": 1, "code": null, "extra": extra,
+    let r = call(json!({"op": "mask_chat", "chat": c.title, "msgs": msgs, "chat_no": 1, "code": null, "extra": extra,
                         "group": true, "no_media": true}));
     let sent = r["error"].is_null();
     let out = if sent { r["msgs"].as_array().map(|a| a.iter().map(|m| texts_of(&m["parts"])).collect()).unwrap_or_default() } else { Vec::new() };
@@ -1216,7 +1236,7 @@ fn web_round(c: &Case, lang: &str, packs: &[&str], extra: &Value) -> Out {
                "deleted": false, "forwarded": false, "media": media, "divider": null})
     }).collect();
     let opts = if voice.is_some() { json!({"attachments": true}) } else { json!({}) };
-    let mut q = json!({"op": "tab_round", "rows": rows, "chat": "Deneme Grubu", "today": "2026-12-21", "lang": lang,
+    let mut q = json!({"op": "tab_round", "rows": rows, "chat": c.title, "today": "2026-12-21", "lang": lang,
                        "packs": packs, "opts": opts, "select": {}, "extra": extra});
     let mut r = call(q.clone());
     if let Some(i) = voice {
@@ -1465,7 +1485,7 @@ where H: Fn(bool) + Copy + Send + 'static {
 pub fn show_both<H>(name: &str, hook: H, msgs: &[(Option<&str>, &str)]) -> String
 where H: Fn(bool) + Copy + Send + 'static {
     let case = Case { people: vec!["Naime Xandor".to_string()], shape: true, tags: 0, names: Vec::new(), marks: Vec::new(),
-                      numbers: Vec::new(), what: "given".to_string(),
+                      numbers: Vec::new(), what: "given".to_string(), title: CHAT.to_string(),
                       msgs: msgs.iter().map(|(q, t)| Msg { who: 0, quote: q.map(|x| x.to_string()), text: t.to_string() }).collect() };
     let mut lines = vec![format!("show_both {name}: {msgs:?}")];
     for packs in PACKS.iter() {
@@ -1918,7 +1938,7 @@ fn build(dice: &mut Dice, all: &[Piece], n: &Piece, shape: Option<&str>) -> Case
     marks.sort();
     marks.dedup();
     numbers.retain(|d| d.len() >= 7);
-    Case { people, msgs, shape: shape.is_some(), tags, names, marks, numbers, what: what.join(", ") }
+    Case { people, msgs, shape: shape.is_some(), tags, names, marks, numbers, what: what.join(", "), title: CHAT.to_string() }
 }
 
 /// The phones in the order in which they get a turn: grouping `g` with separator `(g + d) % separators`, one diagonal
@@ -2007,6 +2027,27 @@ pub fn cases(seeds: &Seeds) -> Vec<Case> {
         let n = &all[plan[turn]];
         turn += 1;
         out.push(build(&mut dice, &all, n, Some(shape.as_str())));
+    }
+    // the cast of the rule (`Seeds::cast`), by a dice of its own
+    let mut dice = Dice(seeds.seed ^ 0x9e37_79b9_7f4a_7c15);
+    for c in out.iter_mut().filter(|_| !seeds.cast.is_empty() || !seeds.titles.is_empty()) {
+        let more: Vec<&String> = match (seeds.cast.len(), dice.roll(3)) {
+            (0, _) | (_, 0) => Vec::new(),
+            (n, 1) => vec![&seeds.cast[dice.roll(n)]],
+            _ => seeds.cast.iter().collect(),
+        };
+        for p in more {
+            c.msgs.push(Msg { who: c.people.len(), quote: None, text: "peki".to_string() });
+            c.people.push(p.clone());
+            c.names.extend(p.split(' ').filter(|w| w.chars().count() >= 3).map(|w| w.to_string()));
+            c.what.push_str(&format!(", with the participant {p:?}"));
+        }
+        if !seeds.titles.is_empty() && dice.roll(3) == 0 {
+            c.title = seeds.titles[dice.roll(seeds.titles.len())].clone();
+            c.what.push_str(&format!(", in the chat {:?}", c.title));
+        }
+        c.names.sort();
+        c.names.dedup();
     }
     out
 }

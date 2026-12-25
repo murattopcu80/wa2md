@@ -28,9 +28,14 @@ fn chat(people: &[&str], texts: &[&str]) -> Chat {
 
 /// The texts of the chat as the file path masks them
 fn mask(chat: &Chat, packs: &[&str], lang: &str) -> Vec<String> {
+    mask_in(chat, "Deneme Grubu", packs, lang)
+}
+
+/// `mask` in a chat with this title
+fn mask_in(chat: &Chat, title: &str, packs: &[&str], lang: &str) -> Vec<String> {
     assert!(call(json!({"op": "config", "lang": lang, "packs": packs, "pinned": null, "missing": []}))["error"].is_null());
     let msgs: Vec<Value> = chat.iter().map(|(s, t)| json!({"s": s, "p": [["text", t]]})).collect();
-    let r = call(json!({"op": "mask_chat", "chat": "Deneme Grubu", "msgs": msgs, "chat_no": 1, "code": null, "extra": null,
+    let r = call(json!({"op": "mask_chat", "chat": title, "msgs": msgs, "chat_no": 1, "code": null, "extra": null,
                         "group": true, "no_media": true}));
     assert!(r["error"].is_null(), "{r}");
     r["msgs"].as_array().unwrap().iter().map(|m| m["parts"][0][1].as_str().unwrap().to_string()).collect()
@@ -38,13 +43,18 @@ fn mask(chat: &Chat, packs: &[&str], lang: &str) -> Vec<String> {
 
 /// A round of the web page over the same messages, one row each; `quote`: the last message quotes this text.
 fn reply(chat: &Chat, quote: Option<&str>, packs: &[&str], lang: &str) -> Value {
+    reply_in(chat, "Deneme Grubu", quote, packs, lang)
+}
+
+/// `reply` in a chat with this title
+fn reply_in(chat: &Chat, title: &str, quote: Option<&str>, packs: &[&str], lang: &str) -> Value {
     let rows: Vec<Value> = chat.iter().enumerate().map(|(i, (s, t))| {
         let q = if i + 1 == chat.len() { quote } else { None };
         json!({"id": format!("3EB0{i:012}"), "system": null, "out": false, "stamp": format!("[10:{i:02}, 20.12.2026] {s}: "),
                "meta": format!("10:{i:02}"), "author": s, "text": t, "quote": q, "deleted": false, "forwarded": false,
                "media": [], "divider": null})
     }).collect();
-    call(json!({"op": "tab_round", "rows": rows, "chat": "Deneme Grubu", "today": "2026-12-21", "lang": lang, "packs": packs,
+    call(json!({"op": "tab_round", "rows": rows, "chat": title, "today": "2026-12-21", "lang": lang, "packs": packs,
                 "opts": {}, "select": {}}))
 }
 
@@ -239,12 +249,87 @@ fn digits_that_run_on_behind_the_word_are_still_cleared_in_a_round() {
     });
 }
 
-/// The cost of that on the file path, which has no check: such a word stays as it is without the rule (a miss, not new).
+/// The words of a text that are readable (`readable`), in lower case
+fn words(s: &str) -> Vec<String> {
+    readable(s).split(' ').filter(|w| !w.is_empty()).map(|w| w.to_lowercase()).collect()
+}
+
+/// Review round 1, remark: the file path has no check after the engine, so no run of the check can lose its head there.
+/// The word is masked whatever follows its digits (`demiroğlu34 5 kişi` and the rows that give way in a round), and what
+/// is readable with the rule is readable without it.
 #[test]
-fn a_word_whose_digits_run_on_stays_as_without_the_rule_on_the_file_path() {
+fn the_file_path_masks_a_word_whose_digits_run_on() {
+    let rows = ["demiroğlu34 5 kişi", "demiroglu12 34567 geldi", "12345 67demiroğlu geldi", "demiroglu12\n34567", "5 34demiroglu geldi"];
     every(|packs, lang| {
-        let c = chat(&ISSUE, &["demiroglu12 34567 geldi", "12345 67demiroğlu geldi", "demiroglu12\n34567"]);
-        assert_eq!(mask(&c, packs, lang), without(|| mask(&c, packs, lang)), "packs {packs:?} labels {lang}");
+        let c = chat(&ISSUE, &rows);
+        let (with, before) = (mask(&c, packs, lang), without(|| mask(&c, packs, lang)));
+        for ((row, got), was) in rows.iter().zip(&with).zip(&before) {
+            assert!(!got.to_lowercase().contains("demiro") && got.contains(&format!("{} 2", person(lang))),
+                    "packs {packs:?} labels {lang}: {row:?} -> {got:?}");
+            let (now, then) = (words(got), words(was));
+            assert!(now.iter().all(|w| then.contains(w)), "packs {packs:?} labels {lang}: {row:?} -> {got:?}, without the rule {was:?}");
+        }
+        assert_eq!(with[0], format!("{} 2 5 kişi", person(lang)), "packs {packs:?} labels {lang}");
+    });
+}
+
+/// (participants, title of the chat, the text of the first one, what of it must not be readable in a round)
+type Phrase = (&'static [&'static str], &'static str, &'static str, &'static str);
+
+/// Review round 1, findings 1 and 2: what the leak check of a round finds as ONE phrase and clears whole. A full name or
+/// a chat title with a part of one or two letters or of digits (the check never searches such a part alone), and a
+/// handle of a raw row with a head before its `@` (the check clears the word on both sides of `@`).
+const PHRASES: [Phrase; 12] = [
+    (&["Naime Xandor", "Ayşe Er"], "Deneme Grubu", "_Ayşe Er_ geldi", "er"),
+    (&["Naime Xandor", "Şölen Öz"], "Deneme Grubu", "34şölen öz geldi", "öz"),
+    (&["Naime Xandor", "M Demiroğlu"], "Deneme Grubu", "m demiroğlu34 geldi", "m"),
+    (&["Naime Xandor", "Demiroğlu 34"], "Deneme Grubu", "a_demiroğlu 34 geldi", "34"),
+    (&ISSUE, "Demiroğlu Su", "a_demiroğlu su geldi", "su"),
+    (&ISSUE, "Su 7 Demiroğlu", "su 7 demiroğlu_a geldi", "su"),
+    (&ISSUE, "Deneme Grubu", "zelvo@demiroglu_a geldi", "zelvo"),
+    (&ISSUE, "Deneme Grubu", "5551234@demiroglu_a geldi", "5551234"),
+    (&ISSUE, "Deneme Grubu", "zelvo@demiroğlu34 geldi", "zelvo"),
+    (&ISSUE, "Deneme Grubu", "x@şölen_1 geldi", "x"),
+    (&["Naime Xandor", "Zorvan K 7"], "Deneme Grubu", "1_zorvan k 7 geldi", "k"),
+    (&["Naime Xandor", "Zorvan K 7"], "Deneme Grubu", "bak 34zorvan k 7", "k"),
+];
+
+/// In a round the rule gives way for a word of such a phrase: the reply is the reply without the rule, byte for byte,
+/// and the short part is not readable.
+#[test]
+fn a_word_of_a_longer_find_of_the_leak_check_is_left_to_the_check_in_a_round() {
+    let mut bad = Vec::new();
+    every(|packs, lang| {
+        for (people, title, text, short) in PHRASES {
+            let c = chat(people, &[text]);
+            let with = reply_in(&c, title, None, packs, lang);
+            let before = without(|| reply_in(&c, title, None, packs, lang));
+            let at = format!("packs {packs:?} labels {lang}: {people:?} in {title:?}, {text:?}");
+            if with != before {
+                bad.push(format!("{at}: without the rule {:?} {:?}, with it {:?} {:?}", before["state"], texts(&before), with["state"], texts(&with)));
+            } else if let Some(t) = texts(&with) {
+                if words(&t[0]).iter().any(|w| w == short) {
+                    bad.push(format!("{at}: {short:?} is readable in {:?}", t[0]));
+                }
+            }
+        }
+    });
+    assert!(bad.is_empty(), "{} rounds show more than without the rule:\n{}", bad.len(), bad.join("\n"));
+}
+
+/// On the file path, which has no check, the same words are masked: what is readable with the rule is readable without it.
+#[test]
+fn a_word_of_such_a_phrase_is_masked_on_the_file_path() {
+    every(|packs, lang| {
+        for (people, title, text, _) in PHRASES {
+            let c = chat(people, &[text]);
+            let (with, before) = (mask_in(&c, title, packs, lang), without(|| mask_in(&c, title, packs, lang)));
+            let at = format!("packs {packs:?} labels {lang}: {people:?} in {title:?}, {text:?} -> {:?}, without the rule {:?}", with[0], before[0]);
+            let (now, then) = (words(&with[0]), words(&before[0]));
+            assert!(now.iter().all(|w| then.contains(w)), "{at}");
+            let low = with[0].to_lowercase();
+            assert!(!["demiro", "ayşe", "şölen", "quell", "zorvan"].iter().any(|n| low.contains(n)), "{at}");
+        }
     });
 }
 

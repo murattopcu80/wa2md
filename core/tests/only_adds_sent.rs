@@ -13,7 +13,7 @@ fn out(path: &'static str, state: &str, msgs: &[&str]) -> Out {
 #[test]
 fn a_round_sent_only_with_the_rule_shows_nothing_that_the_file_path_masks() {
     let case = Case { people: vec!["Naime Xandor".to_string()], shape: true, tags: 0, names: Vec::new(), marks: Vec::new(), numbers: Vec::new(),
-                      what: "built by hand".to_string(),
+                      what: "built by hand".to_string(), title: common::only_adds::CHAT.to_string(),
                       msgs: vec![Msg { who: 0, quote: None, text: "Zorvan Bey geldi, 07700900123".to_string() }] };
     let refused = out("web round", "leak", &[]);
     let (file_off, file_on) = (out("file path", "new", &["Zorvan Bey geldi, [phone]"]), out("file path", "new", &["[name] Bey geldi, [phone]"]));

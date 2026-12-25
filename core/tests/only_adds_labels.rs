@@ -14,7 +14,7 @@ fn strings(texts: &[&str]) -> Vec<String> {
 
 fn chat(text: &str) -> Case {
     Case { people: vec!["Naime Xandor".to_string()], shape: true, tags: 0, names: Vec::new(), marks: Vec::new(), numbers: Vec::new(),
-           what: "built by hand".to_string(), msgs: vec![Msg { who: 0, quote: None, text: text.to_string() }] }
+           what: "built by hand".to_string(), title: common::only_adds::CHAT.to_string(), msgs: vec![Msg { who: 0, quote: None, text: text.to_string() }] }
 }
 
 fn out(msgs: &[&str]) -> Out {

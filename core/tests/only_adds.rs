@@ -86,7 +86,12 @@ fn typed_surnames_58() {
 }
 
 /// A participant's name glued to `_` or digits, in its own spelling and typed without its marks (issue #66); also with
-/// digits that run on behind or before the word (issue #65: there the rule gives way)
+/// digits that run on behind or before the word (issue #65: there the rule gives way in a web round), and (review round
+/// 1, class 12 of the reviews) where the word is a part of something longer that the leak check of a web round finds as
+/// ONE phrase: a full name or a chat title with a part of one or two letters or of digits, which the check never searches
+/// alone (`_Ayşe Er_`, `m demiroğlu34`, `a_demiroğlu 34`, title `Demiroğlu Su`), and a handle of a raw row with a head
+/// before its `@` (`zelvo@demiroglu_a`, `5551234@demiroglu_a`). The participants and titles with such parts are the cast
+/// of this call (`Seeds::cast`).
 #[test]
 fn glued_names_66() {
     only_adds("glued names (#66)", wa2md_core::engine::patterns::glued_names_off_for_test, Seeds::new(&[
@@ -95,7 +100,13 @@ fn glued_names_66() {
         "demiroglu12 34567", "demiroglu12 34567 {}", "12345 67demiroglu", "quell12\n34567", "zorvan_12 345 67 89",
         "demiroglu_a {}", "{} demiroglu34", "demiroglu34 {}", "{} 34demiroğlu", "{}_a", "{}34", "a_{}", "34{}", "quell_{}",
         "yılmaz34'e {}", "tamsel_1\n{}", "{}\nkaplo34",
-    ], NAME));
+        "_Ayşe Er_ geldi", "_ayşe er_", "34şölen öz geldi", "solen_1 öz", "m demiroğlu34 geldi", "M demiroglu_a", "a_demiroğlu 34 geldi",
+        "demiroglu_a 34", "a_demiroğlu su", "demiroglu34 su geldi", "su quell_1", "quell34 7 geldi", "k 7 zorvan_a", "zorvan34 k 7",
+        "zelvo@demiroglu_a geldi", "5551234@demiroglu_a", "x@quell_a", "x@demiroğlu34 geldi", "ab@zorvan_1", "5551234@quell34 burada",
+        "_Ayşe Er_ {}", "{} m demiroğlu34", "zelvo@demiroglu_a {}", "{} 5551234@quell_a", "a_demiroğlu su {}", "{}@demiroglu_a",
+        "x@{}_a", "5551234@{}34",
+    ], NAME).cast(&["Ayşe Er", "Şölen Öz", "M Demiroğlu", "Demiroğlu 34", "Su Quell", "Zorvan K 7"],
+                  &["Demiroğlu Su", "Quell 7", "Er Zorvan 34 A"]));
 }
 
 // ---------------------------------------------------------------- the comparison can fail (without this it proves nothing)
@@ -156,7 +167,8 @@ fn the_reading_accepts_what_only_adds() {
 fn one(texts: &[&str], names: &[&str], numbers: &[&str], shape: bool) -> Case {
     Case { people: vec!["Naime Xandor".to_string()], msgs: texts.iter().map(|t| Msg { who: 0, quote: None, text: t.to_string() }).collect(),
            shape, tags: 0, names: names.iter().map(|x| x.to_string()).collect(), marks: vec!["solen.demiroglu@example.com".to_string()],
-           numbers: numbers.iter().map(|x| x.to_string()).collect(), what: "built by hand".to_string() }
+           numbers: numbers.iter().map(|x| x.to_string()).collect(), what: "built by hand".to_string(),
+           title: common::only_adds::CHAT.to_string() }
 }
 
 fn out(state: &str, msgs: &[&str]) -> Out {
