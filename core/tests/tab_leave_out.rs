@@ -83,8 +83,9 @@ fn goes_out_without(what: &str, title: &str, rows: &[(&str, &str)], want: &[usiz
             let q = request(title, lang, packs, rows);
             let what = format!("{what}, {packs:?} {lang}");
             assert_eq!(is_the_refused_round_but_for_the_left_out(&q, lang, &what), want, "{what}");
-            let r = call(q);
+            let r = call(q.clone());
             assert_eq!(left_out(&r, lang), want, "{what}: {}", r["chat"]["msgs"]);
+            shows_no_find(&q, &r, lang, &what);
             seen += 1;
         }
     }
@@ -578,6 +579,130 @@ fn the_step_limit_inside_the_step_refuses_the_round_as_before() {
     assert!(errors > 0 && out > 0, "{errors} {out}");
 }
 
+// ---------------------------------------------------------------- the oracle (review round 1)
+/// The oracle of the review; it uses nothing of the step. The rows of a round that went out, with the text and quote of
+/// every message that is left out replaced by an ordinary word, and one more message that holds a mark written as a
+/// character of its own, go through the round as it was before the change (the step off: main's check). With that
+/// message main's count reads every name by its bare letters as well and every word with a mark of its own without
+/// its marks, so main refuses that round exactly when a message that is SHOWN still holds a find in that reading.
+/// -> the reply of that round
+fn oracle(q: &Value, now: &Value, lang: &str) -> Value {
+    let mut rows = q["rows"].as_array().expect("rows").clone();
+    let msgs = now["chat"]["msgs"].as_array().expect("the round went out");
+    assert_eq!(msgs.len(), rows.len(), "one message a row");
+    for (r, m) in rows.iter_mut().zip(msgs) {
+        if m["parts"].as_array().unwrap().last() == Some(&json!(["text", marker(lang)])) {
+            r["text"] = json!(PLAIN);
+            r["quote"] = Value::Null;
+        }
+    }
+    let who = rows.last().unwrap()["author"].as_str().unwrap().to_string();
+    rows.push(row(rows.len(), &who, MARK));
+    let mut q = q.clone();
+    q["rows"] = json!(rows);
+    step_off(true);
+    let r = call(q);
+    step_off(false);
+    r
+}
+
+/// No message that a round shows holds a find in the reading of `oracle`: main sends the round of the oracle.
+fn shows_no_find(q: &Value, now: &Value, lang: &str, what: &str) {
+    let r = oracle(q, now, lang);
+    assert_eq!(r["state"], "new", "{what}: main finds {} in what the round shows: {}", r["leak"], now["chat"]["msgs"]);
+}
+
+/// The rows of review round 1. A mark on a DIGIT (a keycap `1` + U+FE0F + U+20E3 glued to a word, `Özvex1` + U+0301)
+/// does not make the count read a round by its bare letters, but in a round that IS read so (a mark on a letter in
+/// another message) the word it is glued to is read without its marks: the keycap and `Özvex` are `1Ozvex`, the title
+/// word of the chat `Ozvex Grubu`, and the keycap and `Cèlik` the name of a sender `Deniz Celik`. With the message of
+/// the letter mark left out the count stopped reading that word so, and it went out. Now the step reads every round
+/// the way a round with a mark is read, whatever is left out: the message with the word goes (and the one with the
+/// mark), in either order, in a quote, with the mark in the removed value of a link, and for a sender's name.
+#[test]
+fn a_word_with_a_mark_on_a_digit_does_not_go_out_when_the_message_with_the_mark_is_left_out() {
+    const KEY: &str = "1\u{fe0f}\u{20e3}";
+    let (word, behind, name) = (format!("{KEY}Özvex toplantisi"), "Özvex1\u{301} toplantisi".to_string(), format!("{KEY}Cèlik geldi"));
+    let link = "https://example.com/s?igsh=abcx\u{301} geldi";
+    let t = "Ozvex Grubu";
+    // the rows of the review: both messages go, in either order
+    goes_out_without("keycap, mark above", t, &[(A, "selam"), (B, MARK), (A, "olur"), (B, &word), (A, "peki")], &[1, 3], None);
+    goes_out_without("keycap, mark below", t, &[(A, "selam"), (B, &word), (A, "olur"), (B, MARK), (A, "peki")], &[1, 3], None);
+    goes_out_without("digit with a mark, mark above", t, &[(A, "selam"), (B, MARK), (A, "olur"), (B, &behind), (A, "peki")], &[1, 3], None);
+    goes_out_without("digit with a mark, mark below", t, &[(A, "selam"), (B, &behind), (A, "olur"), (B, MARK), (A, "peki")], &[1, 3], None);
+    // (what, title, rows: (sender, text, quote), what must not be readable)
+    let (c, d) = ("Deniz Celik", B);
+    let cases: [(&str, &str, Vec<(&str, &str, Option<&str>)>, &str); 6] = [
+        ("in a quote", t, vec![(A, "selam", None), (B, MARK, None), (A, "olur", Some(&word)), (B, "peki", None)], "zvex"),
+        ("in a quote, mark below", t, vec![(A, "selam", None), (A, "olur", Some(&word)), (B, MARK, None), (B, "peki", None)], "zvex"),
+        ("the mark in the removed value of a link", t, vec![(A, "selam", None), (B, link, None), (A, "olur", None), (B, &word, None)], "zvex"),
+        ("the mark in the removed value of a link, below", t, vec![(A, "selam", None), (B, &word, None), (A, "olur", None), (B, link, None)], "zvex"),
+        ("the name of a sender", "Deneme Grubu", vec![(c, "selam", None), (d, MARK, None), (c, "olur", None), (d, &name, None)], "èlik"),
+        ("the name of a sender, mark below", "Deneme Grubu", vec![(c, "selam", None), (d, &name, None), (c, "olur", None), (d, MARK, None)], "èlik"),
+    ];
+    let mut sent = 0;
+    for (what, title, rows, word) in &cases {
+        for packs in PACKS {
+            for lang in LANGS {
+                let rows: Vec<Value> = rows.iter().enumerate().map(|(i, (who, text, quote))| {
+                    let mut r = row(i, who, text);
+                    r["quote"] = json!(quote);
+                    r
+                }).collect();
+                let q = json!({"op": "tab_round", "rows": rows, "chat": title, "today": "2026-12-21", "lang": lang, "packs": packs,
+                               "opts": {}, "select": {}});
+                let what = format!("{what}, {packs:?} {lang}");
+                let then = refused(&q).unwrap_or_else(|e| panic!("{what}: {e}"));
+                assert_eq!(then["state"], "leak", "{what}: the round was not refused: {}", brief(&then));
+                let now = call(q.clone());
+                if now["state"] == "new" {
+                    assert!(!now.to_string().contains(word), "{what}: {word:?} goes out: {}", now["chat"]["msgs"]);
+                    shows_no_find(&q, &now, lang, &what);
+                    is_the_refused_round_but_for_the_left_out(&q, lang, &what);
+                    sent += 1;
+                } else {
+                    assert_eq!(now["state"], "leak", "{what}: {}", brief(&now));
+                }
+            }
+        }
+    }
+    println!("rows of review round 1: {sent} of {} rounds go out, none with the word", cases.len() * 6);
+    assert!(sent >= cases.len() * 3, "{sent}");
+}
+
+// ---------------------------------------------------------------- the time of a long round (review round 1, remark)
+#[allow(dead_code)]
+#[path = "common/clock.rs"]
+mod clock;
+
+/// The round of the review's remark: 500 messages of about 440 characters, every eleventh with the title word by its
+/// bare letters (46 messages), one with a mark. CPU time of the round with the step and of the same round refused
+/// (the step off). Exactly the 46 messages and the one with the mark are left out: each has a find of its own, so
+/// none of them is looked for. The round with the step takes less than twice the time of its refusal.
+#[test]
+fn a_long_round_of_long_messages_takes_little_longer_than_its_refusal() {
+    const FILLER: &str = "yarin sabah erkenden yola cikariz, malzeme listesi bende, saat 15:30 gibi orada oluruz. ";
+    let texts: Vec<String> = (0..500).map(|i| {
+        if i == 250 { MARK.to_string() } else { format!("{}{}", if i % 11 == 0 { "Ozvex toplantisi " } else { "olur " }, FILLER.repeat(5)) }
+    }).collect();
+    let rows: Vec<(&str, &str)> = texts.iter().enumerate().map(|(i, t)| (if i % 3 == 0 { A } else { B }, t.as_str())).collect();
+    let q = request("Özvex Grubu", "tr", &["tr"], &rows);
+    call(request("Özvex Grubu", "tr", &["tr"], &rows[..3]));       // the engine is loaded
+    let (r, on) = clock::timed(|| call(q.clone()));
+    let steps = counts();
+    step_off(true);
+    let (then, off) = clock::timed(|| call(q.clone()));
+    step_off(false);
+    assert_eq!(then["state"], "leak");
+    let out = left_out(&r, "tr");
+    println!("a round of 500 messages of {} characters, 46 with the word: {} left out, {steps} counting steps, {:.2} s (refused before: {:.2} s)",
+             texts[0].chars().count(), out.len(), on.as_secs_f64(), off.as_secs_f64());
+    let want: Vec<usize> = (0..500).filter(|i| i % 11 == 0 || *i == 250).collect();
+    assert_eq!(out, want);
+    shows_no_find(&q, &r, "tr", "500 long messages");
+    assert!(on.as_secs_f64() < 2.0 * off.as_secs_f64(), "{on:?} with the step, {off:?} refused");
+}
+
 // ---------------------------------------------------------------- generated rounds
 /// Generated rounds (the same seed gives the same rounds): three senders, titles with and without a word that has a
 /// bare form, texts that are ordinary, hold a mark written as a character of its own, a name or title word by its bare
@@ -594,8 +719,11 @@ fn the_step_limit_inside_the_step_refuses_the_round_as_before() {
 /// refused with and without the step once the marker of its label language is in it.
 #[test]
 fn generated_rounds_go_out_only_without_every_message_of_a_find() {
-    let titles = ["Özvex Grubu", "Deneme Grubu", "Gîzlendi Başlık", "Hîdden Title", "Çelik Yapı", "Şölen Ekibi", "Gizlendi Başlık", "Özvex Grubu"];
-    let senders = ["Deniz Çelik", "Naime Xandor", "Şölen Demiroğlu"];
+    let titles = ["Özvex Grubu", "Deneme Grubu", "Gîzlendi Başlık", "Hîdden Title", "Çelik Yapı", "Şölen Ekibi", "Gizlendi Başlık", "Özvex Grubu",
+                  "Ozvex Grubu", "Ozvex Grubu"];
+    let senders = ["Deniz Çelik", "Naime Xandor", "Şölen Demiroğlu", "Deniz Celik"];
+    // a mark on a digit that is glued to a word (review round 1): a keycap, a digit with an accent, U+20E3 alone
+    let digit_marks = ["\u{fe0f}\u{20e3}", "5\u{301}", "1\u{301}", "2\u{20e3}"];
     // (a word of a title or of a sender, the same by its bare letters in lower case)
     let bare = [("Özvex", "ozvex"), ("Çelik", "celik"), ("Şölen", "solen"), ("Demiroğlu", "demiroglu")];
     let texts = [
@@ -605,6 +733,8 @@ fn generated_rounds_go_out_only_without_every_message_of_a_find() {
         "Deniz geldi", "Şölen", "Özvex toplantısı", "0532 111 22 33", "sipariş 12345678", "yeni başlık", "new title",
         "https://example.com/s?igsh=abcx\u{301} geldi", "https://example.com/s?igsh=abcDENİZx\u{301} geldi",
         "https://example.com/a?igsh=12 34567", "Ozvex tama\u{301}m",
+        "1\u{fe0f}\u{20e3}Özvex toplantisi", "Özvex1\u{301} geldi", "2\u{20e3}Cèlik geldi", "Çelik5\u{301} burada", "1\u{fe0f}\u{20e3}Òzvex",
+        "Özvex2\u{fe0f}\u{20e3} toplantisi", "1\u{fe0f}\u{20e3}Çelik geldi", "5\u{301}Şölen aradi", "1\u{fe0f}\u{20e3} Özvex toplantisi",
     ];
     let mut seed = 0x35_2026u64;
     let mut below = |n: usize| {
@@ -616,7 +746,7 @@ fn generated_rounds_go_out_only_without_every_message_of_a_find() {
     let chats = 600;
     // [go out without the step, refused with and without it, go out only with it, messages left out by the step]
     let mut n = [0usize; 4];
-    let (mut most, mut unmarked) = (0, 0);
+    let (mut most, mut unmarked, mut on_digits) = (0, 0, 0);
     for k in 0..chats {
         let (title, packs, lang) = (titles[below(titles.len())], PACKS[k % 3], LANGS[(k / 3) % 2]);
         let rows: Vec<Value> = (0..3 + below(6)).map(|i| {
@@ -652,6 +782,9 @@ fn generated_rounds_go_out_only_without_every_message_of_a_find() {
         n[2] += 1;
         n[3] += out.len();
         most = most.max(out.len());
+        // the oracle, on every round that goes out only with the step: main finds nothing in what it shows
+        shows_no_find(&q, &now, lang, &what);
+        on_digits += digit_marks.iter().any(|d| q["rows"].to_string().contains(d)) as usize;
         // The count reads the names by their bare letters only in a round with a mark written as a character of its own
         // (also on main, in a round that goes out): the question below is asked of those rounds, the others are counted.
         let rows = q["rows"].to_string();
@@ -673,7 +806,8 @@ fn generated_rounds_go_out_only_without_every_message_of_a_find() {
         }
     }
     println!("generated rounds: {chats}, {} go out without the step, {} refused with and without it, {} go out only with it: {} messages \
-              left out by the step, at most {most} in a round; {unmarked} of them have no mark in their rows", n[0], n[1], n[2], n[3]);
-    // the test sees: all three kinds
-    assert!(n[0] >= 50 && n[1] >= 1 && n[2] >= 20, "{n:?}");
+              left out by the step, at most {most} in a round; {unmarked} of them have no mark on a letter in their rows, {on_digits} \
+              have a mark on a digit; main finds nothing in what any of the {} shows (the oracle)", n[0], n[1], n[2], n[3], n[2]);
+    // the test sees: all three kinds, and rounds with a mark on a digit among those that go out only now
+    assert!(n[0] >= 50 && n[1] >= 1 && n[2] >= 20 && on_digits >= 10, "{n:?} {on_digits}");
 }
