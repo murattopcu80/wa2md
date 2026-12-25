@@ -402,9 +402,26 @@ The name pattern ends at `(?!\w)`, and `_`, a digit and a letter are `\w`: `demi
 spelling without the Turkish letters at all. In a web round the leak check clears the word in the name's own spelling; the
 file path has no check. The rule is no second matcher beside the pattern: it is one more find of the LAST step of `text_as`,
 `Anonymizer::typed_surnames` (#58), for the reasons that made #58 a last step (a find of `scan` is learned and merged, and
-a label that takes the head of something else opens its tail; here words are only taken out of the text the engine shows
-without the rule). It uses that step's closure `whole` with all its guards (the whole word of `plain::word_around`, a line
-with a link, a piece of `glued`, a text with a combining mark).
+a label that takes the head of something else opens its tail). It uses that step's closure `whole` with all its guards
+(the whole word of `plain::word_around`, a line with a link, a piece of `glued`, a text with a combining mark).
+- Two paths, one rule, one question (review round 1, class 12 of the reviews). On the file path this is the last thing
+  that happens to the text: the whole word goes, so words are only taken out of what the engine shows without the rule,
+  and the rule gives way nowhere. In a web round the leak check reads the text AFTER the engine, and it clears a find as
+  a whole. A find can be longer than the word: a full name or a chat title is searched as ONE phrase (`tab::leak_input`),
+  with parts of one or two letters or of digits that are never searched alone (`_Ayşe Er_`, `34şölen öz`, `m
+  demiroğlu34`, `a_demiroğlu 34`, title `Demiroğlu Su`); a handle of a raw row is a search term with its `@`, and the
+  word on both sides of the `@` goes (`zelvo@demiroglu_a`, `5551234@demiroglu_a`); an e-mail address; a digit run. A
+  person label over one word of such a find breaks it, and the rest stays readable in the round (the REJECT of round 1:
+  `Kişi 2 Er_`, `m Kişi 2`, `zelvo@Kişi 2`). So the engine does not guess shapes: `tab::round` hands its check to the
+  engine for the time of `mask_chat_with` (`tab::Checked`, a thread-local that is empty outside a round), and the rule
+  asks `tab::finds_of_round` for the finds of that check in the text, which are THE finds of the clearing step
+  (`leak_spans`: no copy of the search). It gives way when a find reaches over an end of the word (`inside`: one pass
+  over the finds, then two look-ups per word). A find inside the word is no reason: the whole word goes either way, so a
+  participant's name typed without its marks (`demiroglu_a`, no find of the check on main) still gets its label in a
+  round. `finds_of_round` differs from the step in one thing that only adds finds: the bare names (`LeakInput::bare`)
+  are searched in every reading, because the check reads them when a word of the MESSAGE holds a mark and the engine
+  sees one text at a time. Cost in a round: where the check has a longer find by the bare spelling but does not read it
+  (no mark in the message), the word stays readable as on main (`m demiroglu34` beside `M Demiroğlu`).
 - What a find is (`Anonymizer::glued_name`): a word (`plain::word`) that holds `_` or a decimal digit, in which a run of
   letters IS a name part and has `_`, a digit or the end of the word on each side. Name parts (`name_parts`, made once in
   `as_is`): the runs of three letters or more (`GLUED_MIN`) of every name known from the start (`labels`: senders, people
@@ -416,19 +433,26 @@ with a link, a piece of `glued`, a text with a combining mark).
   inside another word) and `demiroglunun_a`, `xdemiroglu_a` (a miss: suffix or letters glued). A name alone is never a
   find here, so a short name typed without its marks stays the everyday word it is (`sen`, `cam`, `gul`). The web rule of
   #63 (not on main) reads a short bare name the same way (glued to `_` or a digit, no letter beside it) and a long one
-  anywhere in a word: this rule finds a part of what that one clears, never something it leaves.
+  anywhere in a word. On the file path this rule only takes words out. In a web round that was NOT enough to say that
+  it only adds masks (review round 1): a label changes what the check finds beside the word; see "Two paths" above.
 - Digits (issue #65 must stay closed). The surname rule leaves every word with a digit alone; here the digits are the
   find. A person label over `demiroglu12` in `demiroglu12 34567` takes the head of a run that the leak check of a web
   round clears as a whole, and the rest is too short to be a run. A person label must not be a label of `digit_labels`
   (the over-masking the review of #62 took out), and a new label that is one would be a new word in the texts that can
-  hold a name of the round (`[name]` beside a participant `Nam`: the refusals of the reviews of #63). So the rule gives
-  way exactly there and the check is unchanged: `runs_on` asks whether the last (first) digit of the word is followed
-  (preceded) by another digit across what a run crosses (blanks, line breaks, `().-/`; hidden characters and marks count
-  as nothing), in the text as written and in each plain form, or whether the text ends (begins) there and the text below
-  (above) begins (ends) with a digit (`Anonymizer::beside`, the reading of #59: in a web round a quote and a text are
-  texts of their own). Then the word stays as without the rule: the web round clears it with the run as before, the file
-  path shows it as before (a miss, not new). Everywhere else the label covers the whole word with its digits, so no digit
-  stands directly behind a label number, and no digit outside the word was one run with a digit inside it.
+  hold a name of the round (`[name]` beside a participant `Nam`: the refusals of the reviews of #63). So IN A WEB ROUND
+  the rule gives way there and the check is unchanged: `runs_on` asks whether the last (first) digit of the word is
+  followed (preceded) by another digit across what a run crosses (blanks, line breaks, `().-/`; hidden characters and
+  marks count as nothing), in the text as written and in each plain form, or whether the text ends (begins) there and the
+  text below (above) begins (ends) with a digit (`Anonymizer::beside`, the reading of #59: in a web round a quote and a
+  text are texts of their own). Then the word stays as without the rule and the round clears it with the run as before.
+  `runs_on` is wider than a run of the check (`DIGIT_RUN` needs eight characters, a find seven digits): ANY digit that
+  runs on counts, so `demiroglu34 5 kişi` gives way in a round. It is not tightened to the check's definition, because
+  the run can go on in another text of the message, behind the time line and behind a label of the finished round
+  (`LeakRx::beside`, `unnumbered`), none of which the engine sees; the cost is a word that the check does not know
+  (typed without its marks, or of a person who sent nothing) staying readable in a round as on main. ON THE FILE PATH
+  the question is not asked (review round 1, remark): no check reads a run there, `demiroğlu34 5 kişi` is `Kişi 2 5
+  kişi` and `demiroglu12 34567` is `Kişi 2 34567` (on main both were readable in full). Everywhere the label covers the
+  whole word with its digits, so no digit stands directly behind a label number.
 - `Selin yılmaz34` (the comment of the issue): the surname step still stops at the digit; the word is then a find of
   this rule when `Yılmaz` is a name part of the chat (`Kişi 3 Kişi 3 geldi`). A listed surname of nobody in the chat with
   a glued digit stays as #65 left it.
@@ -441,8 +465,14 @@ with a link, a piece of `glued`, a text with a combining mark).
 Test hook `patterns::glued_names_off_for_test` (off = the engine as it was). The corpus is older than the rule and replays
 with the hook; `tests/parity.rs` replays it with the rule on as well (`the_glued_name_rule_only_masks_words_with_a_name`),
 allows only whole words with `_` or a digit to become a person label and prints them. tests/glued_name.rs holds the rows
-of the issue, the guards, the web round with digits that run on (same line, next line, quote, hidden character) and the
-miss on the file path; tests/only_adds.rs has the call `glued_names_66` (no filter).
+of the issue, the guards, the web round with digits that run on (same line, next line, quote, hidden character), the
+same rows masked on the file path, and the phrases of review round 1 (`PHRASES`: in a round the reply is the reply without
+the rule, byte for byte; on the file path the word is masked); tests/only_adds.rs has the call `glued_names_66` (no
+filter). The generator had no name part under three letters, no title of the rule's own and no head before an `@`, so
+the call could not see class 12: `Seeds::cast` gives a call further participants (`Ayşe Er`, `Şölen Öz`, `M Demiroğlu`,
+`Demiroğlu 34`, `Su Quell`, `Zorvan K 7`) and chat titles (`Demiroğlu Su`, `Quell 7`, `Er Zorvan 34 A`) by a dice of
+its own, so the chats of every other call are what they were (no asserted list of a filter changed); the other calls
+still run without such a cast.
 
 ## `// py set order` spots (Python iterates a set; here: code point order, then stable by length)
 - `patterns.rs` `sorted_len_desc`: `_alt`, sector keys, `_WEB_KEYS` (also the replace order in `_web_distinct`).
