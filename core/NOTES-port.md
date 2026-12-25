@@ -300,8 +300,8 @@ stood before everything). What counts as a label: see "What a label is" above.
 - the `sent` path on generated chats: on main NO generated round goes out only with a rule (`0 rounds sent only with the
   rule` in every call), so `shown_all`, `sent_against_the_file_path` and the filter of #63 are exercised by the
   hand-built tests only (tests/only_adds.rs, tests/only_adds_sent.rs);
-- the filters of #63 and #65 on generated chats: their asserted lists are empty on main (no generated chat hits them);
-  their shapes are tested by hand-built cases, and the first generated hit fails as NEW;
+- the filter of #63 on generated chats: its asserted list is empty on main (no generated chat hits it); its shape is
+  tested by hand-built cases, and the first generated hit fails as NEW;
 - most pairs of a phone grouping and a separator: every grouping and every separator has a turn beside a shape, not
   every pair (see the generator);
 - a tie when a rule also rewrites separators: the reading takes the cheapest way, and where the rule puts in or changes
@@ -325,7 +325,8 @@ is not in the list fails (NEW: a new finding hides behind the filter), an assert
 (MISSING: the issue may be fixed, or the generator changed), so one gained and one lost do not cancel; the failure
 prints every finding the filter left out, marked new / asserted / missing, the full text of each new one and the list
 as it stands. The lists hold the place of a chat, so a change of the generator (a new neighbour, another seed) moves
-them: run once, look at every NEW line, pin the printed list. On main b435afe:
+them: run once, look at every NEW line, pin the printed list. Pinned on main b435afe and unchanged on main 34a4532, where
+#65 is fixed and has no filter (the call for the typed surnames has no filter and no finding):
 - #67, the part of #62 that its fix left open (web round: the tracking removal takes the head of a digit run that the
   leak check cleared as one number, the rest stays; `digits_of_a_run_in_the_web_round`): 21 findings in the tracking
   call (7 chats x 3 pack selections). The part of #62 that is fixed (a LABEL takes a part of the run: `phone_rest`, the
@@ -336,9 +337,7 @@ them: run once, look at every NEW line, pin the printed list. On main b435afe:
 - #64 (web round: the tracking removal takes the ASCII head of a participant's name glued to a parameter value, the
   rest stays; `tail_of_a_name_behind_a_removed_parameter`): 4 findings in the tracking call (one chat x 3, one with en);
 - #63 (a participant's name part in ASCII letters glued by `_` or a digit goes out readable in any chat;
-  `bare_surname_glued_by_underscore`): 0 in the call for the plain forms;
-- #65 (web round: the surname rule takes the digits glued to a surname, the rest of the number stays;
-  `digits_behind_a_surname_with_glued_digits`): 0 in the call for the typed surnames.
+  `bare_surname_glued_by_underscore`): 0 in the call for the plain forms.
 tests/only_adds.rs holds for each filter the shape of its issue and look-alikes that must be reported with every
 filter active (`a_filter_leaves_out_the_shape_of_its_issue_and_nothing_else`, `the_filter_of_..._reports_what_only_looks_like_its_issue`).
 A filter leaves out findings, not chats: every other finding of the same chat still counts.

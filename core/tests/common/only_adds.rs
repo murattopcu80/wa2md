@@ -390,51 +390,12 @@ pub fn digits_of_a_run_beside_an_email_label(_: &Case, f: &Finding) -> bool {
 }
 // ==================== end of issue #68 ====================
 
-// ==================== issue #65: ONE block (its filter and its asserted findings) ====================
-/// The findings that the filter of #65 leaves out, per call (see `EXCLUDED_63`)
-pub const EXCLUDED_65: &[(&str, &[&str])] = &[("typed surnames (#58)", &[])];
-
-/// The surname forms that the rule of #58 masks, by their bare letters
-const SURNAME_FORMS_58: &[&str] = &["ogullari", "oglu", "yilmaz", "ozturk"];
-
-/// The exclusion of issue #65: the surname rule takes the digits glued to a surname into the person label
-/// (`zorvanoğulları12 34567` -> `Kişi 3 34567`); in the web round the rest of the run that the leak check cleared stays
-/// readable. Required, all of it:
-/// - every opened character is an ASCII digit whose own cover with the rule off was the cleared-number label
-///   (`Opened::off_cleared`, see the block of #67);
-/// - the first digit of its raw run of digits is glued (no blank) to a word that holds a surname form of #58;
-/// - with the rule on, ONE person label stands for that word and for the first digit of the run, and no other label
-///   stands anywhere in the word or the run: the engine wrote no phone label (or any other mask) there.
-/// The tail of a phone behind a surname form (`zorvanoğulları0532 111 22 33` -> `Kişi 3[telefon] 22 33`) is no finding
-/// of this issue.
-pub fn digits_behind_a_surname_with_glued_digits(_: &Case, f: &Finding) -> bool {
-    let a = &f.input;
-    opened_in_the_web_round(f, |i| {
-        if !a[i].is_ascii_digit() || !f.off_cleared[i] {
-            return false;
-        }
-        let (lo, hi) = run_of(a, i);
-        let mut s = lo;
-        while s > 0 && (a[s - 1].is_alphabetic() || a[s - 1] == '_') {
-            s -= 1;
-        }
-        let word = bare(&a[s..lo].iter().collect::<String>());
-        if s == lo || !SURNAME_FORMS_58.iter().any(|x| word.contains(x)) {
-            return false;
-        }
-        let own = f.on_label[lo - 1];
-        own.map_or(false, |l| f.is_numbered_label(l)) && f.on_label[lo] == own && (s..hi).all(|k| f.on_label[k].is_none() || f.on_label[k] == own)
-    })
-}
-// ==================== end of issue #65 ====================
-
 /// The asserted findings that the filter of `issue` leaves out in the call `name` (a new issue: its block above and its
 /// line here)
 pub fn asserted(issue: u32, name: &str) -> Option<&'static [&'static str]> {
     let table: &[(&str, &[&str])] = match issue {
         63 => EXCLUDED_63,
         64 => EXCLUDED_64,
-        65 => EXCLUDED_65,
         67 => EXCLUDED_67,
         68 => EXCLUDED_68,
         _ => &[],
@@ -1193,12 +1154,6 @@ impl Finding {
     pub fn mark(&self) -> String {
         let what = if self.class.is_empty() || self.class == "file" { self.opened.clone() } else { format!("{} {}", self.class, self.token) };
         format!("{} / {} / chat {} / message {} / {} {}", self.pack, self.path, self.chat, self.msg + 1, self.kind, what)
-    }
-
-    /// Is the label `l` of the output with the rule on (`out`) a label with a number: a person or chat label?
-    fn is_numbered_label(&self, l: (usize, usize)) -> bool {
-        let text = label_text(&self.out, l);
-        vocab_of(&self.pack).words.iter().any(|w| text.starts_with(w))
     }
 
     /// The labels (their texts) of the stretch of labels that character `i` of the message stands under with the rule
