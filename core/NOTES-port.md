@@ -396,6 +396,54 @@ on as well, allows only such words to be gone and prints them. tests/surname_onl
 through `mask_chat` and through `tab_round`; for web rounds also: the whole reply is equal without a surname form, and a
 round that goes out only with the rule is read by a check of the test's own (`readable`: names, addresses, digits).
 
+## A participant's name glued to `_` or digits (issue #66)
+The name pattern ends at `(?!\w)`, and `_`, a digit and a letter are `\w`: `demiroglu_a`, `demiroğlu34`, `a_demiroglu`,
+`34demiroğlu` beside a participant `Demiroğlu` were no match, and with the English pack alone the engine does not know the
+spelling without the Turkish letters at all. In a web round the leak check clears the word in the name's own spelling; the
+file path has no check. The rule is no second matcher beside the pattern: it is one more find of the LAST step of `text_as`,
+`Anonymizer::typed_surnames` (#58), for the reasons that made #58 a last step (a find of `scan` is learned and merged, and
+a label that takes the head of something else opens its tail; here words are only taken out of the text the engine shows
+without the rule). It uses that step's closure `whole` with all its guards (the whole word of `plain::word_around`, a line
+with a link, a piece of `glued`, a text with a combining mark).
+- What a find is (`Anonymizer::glued_name`): a word (`plain::word`) that holds `_` or a decimal digit, in which a run of
+  letters IS a name part and has `_`, a digit or the end of the word on each side. Name parts (`name_parts`, made once in
+  `as_is`): the runs of three letters or more (`GLUED_MIN`) of every name known from the start (`labels`: senders, people
+  of system lines, extra names, the other side of a chat of two), compared as the leak check compares a name (`tab::norm`,
+  the one definition, now `pub(crate)`), in their own spelling and without their marks (`plain::bare_name`). So the rule
+  needs no pack and runs with every pack selection. The label is the person's; a part that two people share has the label
+  of a shared name (`Kişi ?`), as `by_key` gives it for a name alone. Nothing is learned, no label is made.
+- Equality with the whole run of letters, not a search inside it, keeps `insan_1`, `uygulama_a`, `customer_1` (a short name
+  inside another word) and `demiroglunun_a`, `xdemiroglu_a` (a miss: suffix or letters glued). A name alone is never a
+  find here, so a short name typed without its marks stays the everyday word it is (`sen`, `cam`, `gul`). The web rule of
+  #63 (not on main) reads a short bare name the same way (glued to `_` or a digit, no letter beside it) and a long one
+  anywhere in a word: this rule finds a part of what that one clears, never something it leaves.
+- Digits (issue #65 must stay closed). The surname rule leaves every word with a digit alone; here the digits are the
+  find. A person label over `demiroglu12` in `demiroglu12 34567` takes the head of a run that the leak check of a web
+  round clears as a whole, and the rest is too short to be a run. A person label must not be a label of `digit_labels`
+  (the over-masking the review of #62 took out), and a new label that is one would be a new word in the texts that can
+  hold a name of the round (`[name]` beside a participant `Nam`: the refusals of the reviews of #63). So the rule gives
+  way exactly there and the check is unchanged: `runs_on` asks whether the last (first) digit of the word is followed
+  (preceded) by another digit across what a run crosses (blanks, line breaks, `().-/`; hidden characters and marks count
+  as nothing), in the text as written and in each plain form, or whether the text ends (begins) there and the text below
+  (above) begins (ends) with a digit (`Anonymizer::beside`, the reading of #59: in a web round a quote and a text are
+  texts of their own). Then the word stays as without the rule: the web round clears it with the run as before, the file
+  path shows it as before (a miss, not new). Everywhere else the label covers the whole word with its digits, so no digit
+  stands directly behind a label number, and no digit outside the word was one run with a digit inside it.
+- `Selin yılmaz34` (the comment of the issue): the surname step still stops at the digit; the word is then a find of
+  this rule when `Yılmaz` is a name part of the chat (`Kişi 3 Kişi 3 geldi`). A listed surname of nobody in the chat with
+  a glued digit stays as #65 left it.
+- Cost: an everyday word that is a name part of somebody in the chat is masked when `_` or a digit is glued to it
+  (`deniz_1`, `gul34`); a file name typed in a text loses that word (`demiroglu_34.pdf` -> `Kişi 2.pdf`), and an attachment
+  whose name holds such a word gets the neutral media name (`media_name` asks whether the masking changes the name).
+- Not done: `demiroglu` alone with the English pack only (readable, as the table of the issue says; no glue, so no find
+  of this rule), a name part with a hidden character inside (the readers of #37 find it in the plain form), a word with a
+  combining mark, a link line.
+Test hook `patterns::glued_names_off_for_test` (off = the engine as it was). The corpus is older than the rule and replays
+with the hook; `tests/parity.rs` replays it with the rule on as well (`the_glued_name_rule_only_masks_words_with_a_name`),
+allows only whole words with `_` or a digit to become a person label and prints them. tests/glued_name.rs holds the rows
+of the issue, the guards, the web round with digits that run on (same line, next line, quote, hidden character) and the
+miss on the file path; tests/only_adds.rs has the call `glued_names_66` (no filter).
+
 ## `// py set order` spots (Python iterates a set; here: code point order, then stable by length)
 - `patterns.rs` `sorted_len_desc`: `_alt`, sector keys, `_WEB_KEYS` (also the replace order in `_web_distinct`).
 - `anonymizer.rs`: `sfx_names`, `names` / `cats` / `caps` in `_compile` (order of trie siblings of equal depth and of
