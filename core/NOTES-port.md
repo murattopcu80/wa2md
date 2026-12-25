@@ -433,8 +433,8 @@ with a link, a piece of `glued`, a text with a combining mark).
   this rule when `Yılmaz` is a name part of the chat (`Kişi 3 Kişi 3 geldi`). A listed surname of nobody in the chat with
   a glued digit stays as #65 left it.
 - Cost: an everyday word that is a name part of somebody in the chat is masked when `_` or a digit is glued to it
-  (`deniz_1`, `gul34`); a file name typed in a text loses that word (`demiroglu_34.pdf` -> `Kişi 2.pdf`), and an attachment
-  whose name holds such a word gets the neutral media name (`media_name` asks whether the masking changes the name).
+  (`deniz_1`, `gul34`); a file name typed in a text loses that word (`demiroglu_34.pdf` -> `Kişi 2.pdf`). Not tested: the
+  name of an attachment with such a word (`media_name` asks whether the masking changes the name).
 - Not done: `demiroglu` alone with the English pack only (readable, as the table of the issue says; no glue, so no find
   of this rule), a name part with a hidden character inside (the readers of #37 find it in the plain form), a word with a
   combining mark, a link line.
