@@ -489,6 +489,55 @@ fn a_name_glued_to_the_label_of_another_rule_in_a_round() {
     assert!(bad.is_empty(), "{} rounds:\n{}", bad.len(), bad.join("\n"));
 }
 
+/// Fix round 2, found by the probe against main's module (a name part that two people share, so the label is `Kişi ?`):
+/// a word that reads differently in a plain form (a hidden character inside it) is masked by the readers of the plain
+/// forms too, and there another rule can take it first (`Demiroglu_velmor34567` is a password for the engine). The
+/// label of the person stood over the same place and won (`plain::unite`: of two over one place the first, when neither
+/// names fewer people), and the digit before the word, which the check of the round clears beside the label of a
+/// password, stayed: main `saat [no] [parola]`, the branch `saat 5 Kişi ?`. In a round such a word is the readers',
+/// where the rules run in their order; what the round shows with the rule is in what it shows without it.
+#[test]
+fn a_word_that_reads_differently_in_a_plain_form_is_left_to_the_readers_in_a_round() {
+    let people = ["Naime Xandor", "Şölen Demiroğlu", "Veli Demiroğlu"];
+    let mut bad = Vec::new();
+    every(|packs, lang| {
+        for text in ["saat 5 Demiroglu_velmor\u{200b}34567", "saat 5 Demiroglu_velmor\u{200b}34567 geldi", "5 Demiroglu\u{ad}_velmor34567",
+                     "saat 5 DEMIROGLU_velmor\u{200e}34567x"] {
+            let c = chat(&people, &[text]);
+            let (with, before) = (reply(&c, None, packs, lang), without(|| reply(&c, None, packs, lang)));
+            let at = format!("packs {packs:?} labels {lang}: {text:?}");
+            if with["state"] != before["state"] || with["state"] != "new" {
+                bad.push(format!("{at}: state {:?}, without the rule {:?}", with["state"], before["state"]));
+                continue;
+            }
+            let (got, was) = (texts(&with).unwrap()[0].clone(), texts(&before).unwrap()[0].clone());
+            let (now, then) = (words(&unlabelled(&got)), words(&unlabelled(&was)));
+            if !now.iter().all(|w| then.contains(w)) {
+                bad.push(format!("{at} -> {got:?}, without the rule {was:?}"));
+            }
+        }
+        // the readers still mask such a word in a round
+        let r = reply(&chat(&ISSUE, &["demiroglu_a\u{200b} geldi", "a_\u{200e}demiroğlu geldi"]), None, packs, lang);
+        let got = texts(&r).unwrap_or_default();
+        if r["state"] != "new" || got[..2].iter().any(|t| letters(t).contains("demiro")) {
+            bad.push(format!("packs {packs:?} labels {lang}: the name is readable in {got:?}"));
+        }
+    });
+    assert!(bad.is_empty(), "{} rounds:\n{}", bad.len(), bad.join("\n"));
+}
+
+/// The letters decide beside a mask as they do beside `_` and digits: the letters of a short name inside a longer run of
+/// letters are no find, and the text is what it is without the rule.
+#[test]
+fn letters_beside_a_mask_that_are_no_name_part_stay() {
+    every(|packs, lang| {
+        let c = chat(&SHORT, &["0532 111 22 33sensin", "07700 900 123camlar geldi", "gulmek0532 111 22 33"]);
+        let out = mask(&c, packs, lang);
+        assert_eq!(out, without(|| mask(&c, packs, lang)), "packs {packs:?} labels {lang}");
+        assert!(out[0].ends_with("]sensin") && out[1].ends_with("]camlar geldi") && out[2].starts_with("gulmek"), "packs {packs:?} labels {lang}: {out:?}");
+    });
+}
+
 /// The cost: an everyday word that is a name part of a participant is masked when `_` or a digit is glued to it.
 #[test]
 fn an_everyday_word_that_is_a_name_part_is_masked_when_glued() {

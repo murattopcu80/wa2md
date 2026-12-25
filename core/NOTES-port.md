@@ -429,6 +429,23 @@ a label that takes the head of something else opens its tail). It uses that step
   the one definition, now `pub(crate)`), in their own spelling and without their marks (`plain::bare_name`). So the rule
   needs no pack and runs with every pack selection. The label is the person's; a part that two people share has the label
   of a shared name (`Kişi ?`), as `by_key` gives it for a name alone. Nothing is learned, no label is made.
+- The mask of another rule is glue too (fix round 2). The step reads the MASKED text of the pass, so what it sees
+  depends on the rules before it: `07700 900 123Kowalczyk` is a name glued to digits while the digits stand, and
+  `[telefon]Kowalczyk` once a phone rule took them. The shared comparison found this in the call of issue #6
+  (`phone_rest_6`: masked with that rule off, readable with it on; main shows the name in both). So a mask of the engine
+  directly before or behind the word (`label_shapes().marks`, the one list of label shapes that `plain::tokens`,
+  `drop_tracking` and `count_label` read; no second label parser) counts as glue in `glued_name` (`label`), and the
+  letters decide as before (the whole run between the mask, `_`, digits and the ends of the word IS a name part:
+  `[telefon]sensin` is none). A hidden character inside the word or between mask and word is the readers' case, as for
+  the digits (#37: the plain form has `[telefon]Kowalczyk`). What stands there is a mask that `text_as` wrote (the
+  location label, the suffix fit and the tracking removal come after this step) or one that somebody typed; the rule
+  does not ask which, a name beside either is masked. In a web round nothing else changes:
+  a word that only a mask glues has no digit of its own (`runs_on` is false), and the give-way to a longer find of the
+  check holds
+  (`07700 900 123ayşe er` beside `Ayşe Er` is left to the check). `Kişi 2[telefon]` is no digit run for the check: the
+  number of a person label that the engine wrote is no digit beside a label (`LeakRx::beside`, `engine_number`).
+  `tests/parity.rs` (`glued_gone`) allows a word directly beside a mask to become a person label, like one with `_` or
+  a digit.
 - Equality with the whole run of letters, not a search inside it, keeps `insan_1`, `uygulama_a`, `customer_1` (a short name
   inside another word) and `demiroglunun_a`, `xdemiroglu_a` (a miss: suffix or letters glued). A name alone is never a
   find here, so a short name typed without its marks stays the everyday word it is (`sen`, `cam`, `gul`). The web rule of
@@ -467,8 +484,9 @@ with the hook; `tests/parity.rs` replays it with the rule on as well (`the_glued
 allows only whole words with `_` or a digit to become a person label and prints them. tests/glued_name.rs holds the rows
 of the issue, the guards, the web round with digits that run on (same line, next line, quote, hidden character), the
 same rows masked on the file path, and the phrases of review round 1 (`PHRASES`: in a round the reply is the reply without
-the rule, byte for byte; on the file path the word is masked); tests/only_adds.rs has the call `glued_names_66` (no
-filter). The generator had no name part under three letters, no title of the rule's own and no head before an `@`, so
+the rule, byte for byte; on the file path the word is masked), and the rows of fix round 2 (`BESIDE_A_LABEL`: the name
+beside the mask of a phone, on both paths; the guard `letters_beside_a_mask_that_are_no_name_part_stay`);
+tests/only_adds.rs has the call `glued_names_66` (no filter; its seeds hold the name glued to a phone number). The generator had no name part under three letters, no title of the rule's own and no head before an `@`, so
 the call could not see class 12: `Seeds::cast` gives a call further participants (`Ayşe Er`, `Şölen Öz`, `M Demiroğlu`,
 `Demiroğlu 34`, `Su Quell`, `Zorvan K 7`) and chat titles (`Demiroğlu Su`, `Quell 7`, `Er Zorvan 34 A`) by a dice of
 its own, so the chats of every other call are what they were (no asserted list of a filter changed); the other calls
