@@ -175,3 +175,452 @@ fn a_long_round_loses_only_the_messages_of_the_find() {
     });
     goes_out_without("500 messages", "Özvex Grubu", &rows, &[137, 402], Some("tr"));
 }
+
+// ---------------------------------------------------------------- against the round as it was (the hook)
+use std::collections::BTreeSet;
+use wa2md_core::tab::{leave_out_counts_for_test as counts, leave_out_off_for_test as step_off, round_refused_for_test as refused,
+                      to_leave_out_for_test as search};
+
+/// The reply of a round as a string, with the step on and off
+fn both(q: &Value) -> (String, String) {
+    let on = wa2md_core::api::call(&q.to_string());
+    step_off(true);
+    let off = wa2md_core::api::call(&q.to_string());
+    step_off(false);
+    (on, off)
+}
+
+/// A round that goes out after the step is the refused round in everything but the messages left out: the same reply
+/// but for `state`, `leak`, `cleared`, `hidden` and `chat` (so the same boundary `last5`: a left-out message is seen and
+/// is not read again, like a message that the clearing step leaves out; the same statistics, review count, dates,
+/// pack), and its chat is the chat of the refused round (which never left the page: `round_refused_for_test`) with
+/// the text of the left-out messages replaced by the marker and nothing else changed: code, people, and of every
+/// message its day, sender, direction, media, key and, when it is not left out, every part. -> messages left out
+fn is_the_refused_round_but_for_the_left_out(q: &Value, lang: &str, what: &str) -> Vec<usize> {
+    let now = call(q.clone());
+    let then = refused(q).unwrap_or_else(|e| panic!("{what}: {e}"));
+    assert_eq!(then["state"], "leak", "{what}: the round was not refused: {}", brief(&then));
+    assert_eq!(now["state"], "new", "{what}: the round is refused: {}", brief(&now));
+    assert_eq!(now["leak"], 0, "{what}");
+    let (a, b) = (now.as_object().unwrap(), then.as_object().unwrap());
+    for (k, v) in b.iter().filter(|(k, _)| !["state", "leak", "cleared", "hidden", "refused_chat"].contains(&k.as_str())) {
+        assert_eq!(a.get(k), Some(v), "{what}: {k} of the reply");
+    }
+    for k in a.keys() {
+        assert!(b.contains_key(k) || ["chat", "cleared", "hidden"].contains(&k.as_str()), "{what}: the reply has {k}");
+    }
+    let (chat, was) = (&now["chat"], &then["refused_chat"]);
+    assert_eq!((&chat["code"], &chat["people"]), (&was["code"], &was["people"]), "{what}");
+    let (msgs, were) = (chat["msgs"].as_array().unwrap(), was["msgs"].as_array().unwrap());
+    assert_eq!(msgs.len(), were.len(), "{what}");
+    let (mut out, mut taken) = (Vec::new(), 0);
+    let gone = |m: &Value| m["parts"].as_array().unwrap().last() == Some(&json!(["text", marker(lang)]));
+    for (i, (m, w)) in msgs.iter().zip(were).enumerate() {
+        if m == w {
+            continue;
+        }
+        // left out now: every part with text is gone, the media placeholders stay, the marker is the last part
+        assert!(gone(m) && !gone(w), "{what}, message {i}: {m} was {w}");
+        let mut want = w.clone();
+        let p = want["parts"].as_array_mut().unwrap();
+        p.retain(|x| x[1].is_null());
+        p.push(json!(["text", marker(lang)]));
+        assert_eq!(*m, want, "{what}, message {i}");
+        out.push(i);
+        taken += 1;
+    }
+    assert_eq!(now["hidden"].as_u64(), Some(then["hidden"].as_u64().unwrap_or(0) + taken), "{what}: {} {}", brief(&now), brief(&then));
+    assert!(now["cleared"].as_u64() <= Some(then["cleared"].as_u64().unwrap_or(0)), "{what}");
+    out
+}
+
+/// Invariant 1 and the state after the round, on every round of this file that goes out only now, in every pack
+/// selection and both label languages.
+#[test]
+fn a_round_that_goes_out_now_is_the_refused_round_with_messages_left_out() {
+    let ozvex = "Özvex Grubu";
+    let rounds: [(&str, Vec<(&str, &str)>, Vec<usize>, Option<&str>); 5] = [
+        ("Gîzlendi Başlık", vec![(A, "selam"), (B, "yeni başlık"), (A, "olur"), (B, MARK), (B, "peki")], vec![3], Some("tr")),
+        ("Hîdden Title", vec![(A, "selam"), (B, "new title"), (A, "olur"), (B, MARK), (B, "peki")], vec![3], Some("en")),
+        (ozvex, vec![(A, "selam"), (B, "Ozvex toplantisi yarin"), (B, MARK), (A, "olur"), (B, "peki")], vec![1, 2], None),
+        (ozvex, vec![(B, "Ozvex toplantisi yarin"), (A, "selam"), (A, "olur"), (B, "peki"), (B, MARK)], vec![0, 4], None),
+        // a message with replacements of the clearing step among those left out: its replacements are not counted any more
+        (ozvex, vec![(A, "selam"), (B, "Ozvex ve Deniz 0532 111 22 33 4"), (B, "Deniz geldi"), (B, MARK)], vec![1, 3], None),
+    ];
+    let mut seen = 0;
+    for (title, rows, want, only) in &rounds {
+        for packs in PACKS {
+            for lang in LANGS.into_iter().filter(|l| only.map_or(true, |o| o == *l)) {
+                let what = format!("{title:?} {packs:?} {lang} {rows:?}");
+                assert_eq!(is_the_refused_round_but_for_the_left_out(&request(title, lang, packs, rows), lang, &what), *want, "{what}");
+                seen += 1;
+            }
+        }
+    }
+    println!("{seen} rounds go out only now");
+    assert_eq!(seen, 24);
+}
+
+/// The count that decides is the count of the round in ALL its readings (issue #64): in a round from which the removal
+/// of a tracking parameter took something, main's round and the round without the removal are counted too, each with
+/// the same messages left out. The rows of tests/tracking_glued.rs (`a_round_that_either_round_refuses_is_refused`):
+/// the mark stands in what main's round shows and this round clears (main's round alone refuses), or in the removed
+/// value (only the round without the removal refuses). This round's own payload has no mark and no hit in either:
+/// a search on its count alone would leave out nothing or the wrong message. Both messages of the find go.
+#[test]
+fn a_round_that_one_reading_alone_refuses_goes_out_without_the_messages_of_the_find() {
+    use wa2md_core::engine::tracking::{before_off_for_test as main_alone, off_for_test as removal_off};
+    let texts = ["https://example.com/s?igsh=abcDENİZx\u{301} geldi", "https://example.com/s?igsh=abcx\u{301} geldi",
+                 "https://example.com/s?igsh=abc\u{301}12 geldi"];
+    let (mut only, mut seen) = ([0, 0], 0);
+    for packs in PACKS {
+        for lang in LANGS {
+            for text in texts {
+                let rows = [(A, "selam"), (B, "Ozvex toplantisi yarin"), (A, "olur"), (B, text), (A, "peki")];
+                let q = request("Özvex Grubu", lang, packs, &rows);
+                // which reading refuses the round as it was before the change
+                step_off(true);
+                main_alone(true);
+                let main = call(q.clone());
+                main_alone(false);
+                removal_off(true);
+                let off = call(q.clone());
+                removal_off(false);
+                let then = call(q.clone());
+                step_off(false);
+                let refused = |r: &Value| r["state"] == "leak";
+                assert_eq!(refused(&then), refused(&main) || refused(&off), "{packs:?} {lang} {text:?}");
+                only[0] += (refused(&main) && !refused(&off)) as usize;
+                only[1] += (!refused(&main) && refused(&off)) as usize;
+                if refused(&then) {
+                    let what = format!("{packs:?} {lang} {text:?}");
+                    assert_eq!(is_the_refused_round_but_for_the_left_out(&q, lang, &what), [1, 3], "{what}");
+                    assert!(!call(q).to_string().contains("zvex"), "{what}");
+                    seen += 1;
+                } else {
+                    let (on, off) = both(&q);
+                    assert_eq!(on, off, "{packs:?} {lang} {text:?}");
+                }
+            }
+        }
+    }
+    println!("refused by main's round alone {}, by the round without the removal alone {}: {seen} go out now", only[0], only[1]);
+    assert!(only[0] >= 6 && only[1] >= 6 && seen >= 12, "{only:?} {seen}");
+}
+
+/// With the step off the round is the round before the change: every round of this file that goes out only now is
+/// refused then, with no chat; and a round that goes out anyway (nothing to clear, something cleared, a message left
+/// out by the clearing step, a mark and the word in the SAME message, a removal) is byte for byte the same reply with
+/// the step on and off, and the step takes no count in it.
+#[test]
+fn with_the_step_off_the_round_is_the_round_before_the_change() {
+    for packs in PACKS {
+        for lang in LANGS {
+            let (on, off) = both(&request("Özvex Grubu", lang, packs, &[(A, "selam"), (B, "Ozvex toplantisi yarin"), (B, MARK)]));
+            let (on, off): (Value, Value) = (serde_json::from_str(&on).unwrap(), serde_json::from_str(&off).unwrap());
+            assert_eq!((on["state"].as_str(), off["state"].as_str(), off["chat"].is_null()), (Some("new"), Some("leak"), true), "{packs:?} {lang}");
+            assert!(off["leak"].as_u64() > Some(0) && off.get("refused_chat").is_none(), "{packs:?} {lang}: {}", brief(&off));
+            let same: [(&str, Vec<(&str, &str)>); 9] = [
+                ("Özvex Grubu", vec![(A, "selam"), (B, "olur"), (B, PLAIN)]),
+                ("Özvex Grubu", vec![(A, "selam"), (B, "Ozvex toplantisi yarin"), (B, PLAIN)]),
+                ("Özvex Grubu", vec![(A, "selam"), (B, "Özvex toplantısı, Deniz 0532 111 22 33 4"), (B, MARK)]),
+                ("Özvex Grubu", vec![(A, "selam"), (B, "Ozvex toplantisi tama\u{301}m"), (B, "olur")]),
+                ("Başlık Atölyesi", vec![(A, "yeni başlık"), (B, "atölye açık"), (B, MARK)]),
+                ("Title Fight", vec![(A, "new title"), (B, "fight club"), (B, MARK)]),
+                ("Deneme Grubu", vec![(A, "selam"), (B, "https://example.com/s?igsh=abc125DENİZ ÇELİK"), (B, "https://example.com/a?igsh=12 34567")]),
+                ("Deneme Grubu", vec![(A, "0532 111 22 33 150"), (B, "Kişi 3 12345678"), (B, "Person 5550147 geldi")]),
+                // refused, and leaving messages out cannot help: the reply is the one before the change
+                (if lang == "en" { "Person Listesi" } else { "Kişi Listesi" }, vec![(A, "selam"), (B, "Ozvex toplantisi yarin"), (B, MARK)]),
+            ];
+            let mut sent = 0;
+            for (n, (title, rows)) in same.iter().enumerate() {
+                let (on, off) = both(&request(title, lang, packs, rows));
+                assert_eq!(on, off, "{packs:?} {lang} {title:?} {rows:?}");
+                assert!(!on.contains("\"error\""), "{on}");
+                sent += on.contains("\"state\":\"new\"") as usize;
+                assert!(n < 8 || on.contains("\"state\":\"leak\""), "{packs:?} {lang} {title:?}: {on}");
+            }
+            // the test sees: these rounds go out
+            assert!(sent >= 7, "{packs:?} {lang}: {sent} of 8 rounds go out");
+            // refused, with messages that could be left out: the marker itself is a title word, so every message left
+            // out adds a find. One count (all of them left out), then the reply of before.
+            let (title, word) = if lang == "en" { ("Hidden Title", "new title") } else { ("Gizlendi Başlık", "yeni başlık") };
+            let q = request(title, lang, packs, &[(A, "selam"), (B, word), (A, "olur")]);
+            let (on, off) = both(&q);
+            assert_eq!(on, off, "{packs:?} {lang} {title:?}");
+            assert!(on.contains("\"state\":\"leak\"") && !on.contains("\"chat\""), "{packs:?} {lang} {title:?}: {on}");
+            call(q);
+            assert_eq!(counts(), 1, "{packs:?} {lang}: all messages left out and the count is not 0: nothing more is tried");
+        }
+    }
+    // the step takes no count in a round that goes out anyway
+    call(request("Özvex Grubu", "tr", &["tr"], &[(A, "selam"), (B, "Özvex toplantısı, Deniz 0532 111 22 33 4"), (B, MARK)]));
+    assert_eq!(counts(), 0);
+    // every message is left out by the clearing step already (the label of its own sender is the find): nothing to try
+    call(request("Kişi Listesi", "tr", &["tr"], &[(A, "selam"), (B, "Ozvex toplantisi yarin"), (B, MARK)]));
+    assert_eq!(counts(), 0);
+}
+
+/// A left-out message keeps what a message that the clearing step leaves out keeps (its place, sender, media and join
+/// key), and nothing of its text is anywhere: not its caption, not its quote of another message, not its transcript.
+/// A message that QUOTES a left-out one is a message like any other: the quote is its own text, masked and counted
+/// with it, so it goes too when the quote holds the word, and stays when it does not.
+#[test]
+fn captions_quotes_and_transcripts_of_a_left_out_message_are_gone() {
+    for packs in PACKS {
+        for lang in LANGS {
+            let mut rows: Vec<Value> = [(A, "selam"), (B, "Ozvex toplantisi yarin"), (A, "saat kacta"), (B, MARK), (A, "olur"), (B, "peki"), (A, "tamam o zaman")]
+                .iter().enumerate().map(|(i, (who, t))| row(i, who, t)).collect();
+            // the word under a photo (a caption), the mark above a quote of an ordinary message
+            rows[1]["media"] = json!([{"kind": "image", "key": "media-1"}]);
+            rows[3]["quote"] = json!("saat kacta");
+            // message 4 quotes the message with the word, message 5 the one with the mark, message 6 an ordinary one
+            rows[4]["quote"] = json!("Ozvex toplantisi yarin");
+            rows[5]["quote"] = json!(MARK);
+            rows[6]["quote"] = json!("saat kacta");
+            let q = json!({"op": "tab_round", "rows": rows, "chat": "Özvex Grubu", "today": "2026-12-21", "lang": lang, "packs": packs,
+                           "opts": {"media": true, "attachments": true}, "select": {}});
+            let what = format!("{packs:?} {lang}");
+            assert_eq!(is_the_refused_round_but_for_the_left_out(&q, lang, &what), [1, 3, 4, 5], "{what}");
+            let r = call(q);
+            let reply = r.to_string();
+            for x in ["Ozvex", "toplantisi", "\u{301}"] {
+                assert!(!reply.contains(x), "{what}: {x:?} is in the reply {reply}");
+            }
+            let m = &r["chat"]["msgs"];
+            // the photo keeps its place and its key, the caption is the marker
+            assert_eq!((&m[1]["parts"], &m[1]["mf"], &m[1]["mk"]), (&json!([["omitted", null], ["text", marker(lang)]]), &json!(["media-1"]), &json!(["image"])), "{what}");
+            assert_eq!((m[6]["parts"][0][0].as_str(), m[6]["parts"].as_array().map(|p| p.len())), (Some("quote"), Some(2)), "{what}: {}", m[6]);
+
+            // a transcript: the first round gives the key of the voice message, the second one brings its text
+            let mut rows: Vec<Value> = [(A, "selam"), (B, "Ozvex toplantisi yarin"), (A, ""), (B, "olur")].iter().enumerate().map(|(i, (who, t))| row(i, who, t)).collect();
+            rows[2]["media"] = json!([{"kind": "audio", "key": "media-1"}]);
+            let mut q = json!({"op": "tab_round", "rows": rows, "chat": "Özvex Grubu", "today": "2026-12-21", "lang": lang, "packs": packs,
+                               "opts": {"media": true, "attachments": true}, "select": {}});
+            let first = call(q.clone());
+            assert_eq!(first["state"], "new", "{what}: {}", brief(&first));
+            let k = first["chat"]["msgs"][2]["k"].as_str().unwrap().to_string();
+            q["transcripts"] = json!({k: {"0": format!("evet {MARK} gelirim")}});
+            assert_eq!(is_the_refused_round_but_for_the_left_out(&q, lang, &what), [1, 2], "{what}");
+            let r = call(q);
+            let reply = r.to_string();
+            for x in ["Ozvex", "toplantisi", "\u{301}", "gelirim", "transcript"] {
+                assert!(!reply.contains(x), "{what}: {x:?} is in the reply {reply}");
+            }
+            assert_eq!(r["chat"]["msgs"][2]["parts"], json!([["omitted", null], ["text", marker(lang)]]), "{what}");
+        }
+    }
+}
+
+// ---------------------------------------------------------------- the search: how many messages, how many counts
+/// The search on a count that the test makes up: `offends` are messages each of which keeps the count above 0 as long
+/// as it is shown, whatever else is left out. -> (left out, counting steps)
+fn search_alone(n: usize, offends: &[usize]) -> (Option<BTreeSet<usize>>, u64) {
+    search(n, &mut |out: &BTreeSet<usize>| offends.iter().all(|i| out.contains(i)))
+}
+
+/// The most counting steps for a round of 500 messages (`tab::count_limit` + the first and the last count)
+const LIMIT_500: u64 = 16 * (2 * 9 + 2) + 2;
+
+/// As few as possible, in bounded steps: with messages that offend each on its own exactly those are left out, and the
+/// search for one of them takes at most two counts per halving of the round (nine halvings for 500 messages), two more
+/// to ask what stands in for it; one count at the start and one at the end.
+#[test]
+fn the_search_leaves_out_exactly_the_offenders_in_bounded_steps() {
+    let ten = [3, 77, 78, 131, 250, 251, 252, 399, 498, 499];
+    for offends in [&[137][..], &[0], &[499], &[20, 402], &[255, 256], &ten] {
+        let (out, steps) = search_alone(500, offends);
+        let d = offends.len() as u64;
+        println!("500 messages, {d} offending: {} left out, {steps} counting steps (at most {})", out.as_ref().map_or(0, |o| o.len()), d * 20 + 2);
+        assert_eq!(out, Some(offends.iter().copied().collect()), "{offends:?}");
+        assert!(steps <= d * 20 + 2 && steps <= LIMIT_500, "{offends:?}: {steps} counting steps");
+    }
+    // every message offends: all of them go, within the limit of the round
+    let all: Vec<usize> = (0..500).collect();
+    let (out, steps) = search_alone(500, &all);
+    println!("500 messages, all offending: {} left out, {steps} counting steps (limit {LIMIT_500})", out.as_ref().map_or(0, |o| o.len()));
+    assert_eq!(out.map(|o| o.len()), Some(500));
+    assert!(steps <= LIMIT_500, "{steps}");
+    // more offenders than the limit can find one by one: the ranges not searched yet go as a whole, the count decides
+    let many: Vec<usize> = (0..500).step_by(11).collect();
+    let (out, steps) = search_alone(500, &many);
+    let out = out.expect("all left out is enough");
+    println!("500 messages, {} offending: {} left out, {steps} counting steps (limit {LIMIT_500})", many.len(), out.len());
+    assert!(many.iter().all(|i| out.contains(i)) && steps <= LIMIT_500, "{steps}");
+    // leaving out cannot help: one count, nothing left out
+    assert_eq!(search(500, &mut |_: &BTreeSet<usize>| false), (None, 1));
+    // one message of two
+    assert_eq!(search_alone(2, &[1]).0, Some([1].into_iter().collect()));
+    assert_eq!(search_alone(1, &[0]), (Some([0].into_iter().collect()), 1));
+}
+
+/// A find that two messages make (either of them alone takes it away) leaves out both, wherever they stand; one mark
+/// with several words leaves out all of them; and what the count cannot decide is left to it: when leaving out more
+/// RAISES the count (it never does: a test count that does), the set that the last count refuses is not handed over,
+/// every message is left out instead, which the first count allowed.
+#[test]
+fn the_search_leaves_out_what_stands_in_for_a_message() {
+    for (a, b) in [(137, 138), (137, 402), (0, 499), (255, 256)] {
+        let (out, steps) = search(500, &mut |out: &BTreeSet<usize>| out.contains(&a) || out.contains(&b));
+        println!("500 messages, a find of two ({a}, {b}): {steps} counting steps");
+        assert_eq!(out, Some([a, b].into_iter().collect()));
+        assert!(steps <= 2 * 20 + 2, "{steps}");
+    }
+    let words = [5, 99, 100, 310, 311, 312, 450, 451, 470, 499];
+    let (out, steps) = search(500, &mut |out: &BTreeSet<usize>| out.contains(&200) || words.iter().all(|i| out.contains(i)));
+    println!("500 messages, one mark and ten words: {steps} counting steps");
+    assert_eq!(out, Some(words.iter().copied().chain([200]).collect()));
+    assert!(steps <= 11 * 20 + 2 && steps <= LIMIT_500, "{steps}");
+    // exactly one of the two must go, and both together bring the find back
+    let (out, _) = search(8, &mut |out: &BTreeSet<usize>| out.len() == 8 || (out.contains(&2) != out.contains(&5)));
+    assert_eq!(out.map(|o| o.len()), Some(8));
+}
+
+/// A long round through `tab_round`: 500 messages in the chat `Gîzlendi Başlık`. The clearing step leaves message 0 out,
+/// and its marker is a title word for the count as soon as a message has a mark: each message with a mark offends on
+/// its own. With 1, 2 and 10 of them exactly those go; with a mark in every message all go.
+#[test]
+fn a_long_round_takes_a_bounded_number_of_counting_steps() {
+    for marks in [vec![137], vec![20, 402], vec![3, 77, 78, 131, 250, 251, 252, 399, 498, 499], (1..500).collect::<Vec<_>>()] {
+        let rows: Vec<(&str, &str)> = long_rows(500, &|_| None).into_iter().enumerate()
+            .map(|(i, (who, t))| (who, if i == 0 { "yeni başlık" } else if marks.contains(&i) { MARK } else { t })).collect();
+        let start = std::time::Instant::now();
+        let r = round("Gîzlendi Başlık", "tr", &["tr"], &rows);
+        let (steps, took) = (counts(), start.elapsed().as_secs_f64());
+        step_off(true);
+        let start = std::time::Instant::now();
+        let off = round("Gîzlendi Başlık", "tr", &["tr"], &rows);
+        step_off(false);
+        let d = marks.len() as u64;
+        println!("a round of 500 messages, {d} with a mark: {} left out, {steps} counting steps, {took:.2} s (refused before: {:.2} s)",
+                 left_out(&r, "tr").len(), start.elapsed().as_secs_f64());
+        assert_eq!(off["state"], "leak");
+        assert_eq!(left_out(&r, "tr"), [vec![0], marks].concat());
+        assert_eq!(r["hidden"].as_u64(), Some(d + 1));
+        assert!(steps <= (d * 20 + 2).min(LIMIT_500), "{steps} counting steps");
+    }
+}
+
+/// A pattern that runs out of steps inside the new step ends the step, not the round: whatever the step limit of a
+/// request, a round that was refused is refused with the same reply or goes out, and never ends with an error that it
+/// did not end with before.
+#[test]
+fn the_step_limit_inside_the_step_refuses_the_round_as_before() {
+    let rows = [(A, "selam"), (B, "Ozvex toplantisi yarin"), (B, MARK), (A, "olur 0532 111 22 33"), (B, "peki")];
+    let (mut out, mut refused, mut errors) = (0, 0, 0);
+    let mut steps = 200u64;
+    while steps < 40_000_000 {
+        let mut q = request("Özvex Grubu", "tr", &["tr"], &rows);
+        q["opts"]["regex_steps"] = json!(steps);
+        let (on, off) = both(&q);
+        if off.contains("\"error\"") {
+            errors += 1;
+            assert_eq!(on, off, "regex_steps {steps}");
+        } else if on.contains("\"state\":\"new\"") {
+            out += 1;
+        } else {
+            refused += 1;
+            assert_eq!(on, off, "regex_steps {steps}: the round is refused, but not with the reply it had");
+        }
+        steps += steps / 16 + 1;
+    }
+    println!("step limits: {errors} end with the error they ended with, {refused} are refused as before, {out} go out");
+    assert!(errors > 0 && out > 0, "{errors} {out}");
+}
+
+// ---------------------------------------------------------------- generated rounds
+/// Generated rounds (the same seed gives the same rounds): three senders, titles with and without a word that has a
+/// bare form, texts that are ordinary, hold a mark written as a character of its own, a name or title word by its bare
+/// letters, a name as written, a number, a word that the clearing step cannot clear, a link with a tracking parameter
+/// (with the mark in the removed value or behind it), alone, two in one message, or as a quote. For every round, in a
+/// pack selection and label language that change with the round:
+/// - it goes out without the step: the reply with the step is the same reply;
+/// - it is refused without the step and still refused with it: the same reply;
+/// - it is refused without the step and goes out with it: it is the refused round but for the messages left out
+///   (`is_the_refused_round_but_for_the_left_out`), and no message that is shown holds a word of the chat title or of a
+///   sender's name by its bare letters (the count of the refused round read the round that way: what it counted there
+///   does not go out because the message with the mark went instead).
+#[test]
+fn generated_rounds_go_out_only_without_every_message_of_a_find() {
+    let titles = ["Özvex Grubu", "Deneme Grubu", "Gîzlendi Başlık", "Hîdden Title", "Çelik Yapı", "Şölen Ekibi", "Gizlendi Başlık", "Özvex Grubu"];
+    let senders = ["Deniz Çelik", "Naime Xandor", "Şölen Demiroğlu"];
+    // (a word of a title or of a sender, the same by its bare letters in lower case)
+    let bare = [("Özvex", "ozvex"), ("Çelik", "celik"), ("Şölen", "solen"), ("Demiroğlu", "demiroglu")];
+    let texts = [
+        "selam", "olur", "peki", "yarin gelirim", "tamam", "saat kacta", "olur", "peki",
+        MARK, "oldu\u{301}", "gu\u{308}zel", MARK,
+        "Ozvex toplantisi", "ozvex kim", "Celik geldi", "Solen aradi", "Demiroglu_a burada", "DENIZ CELIK", "Ozvex toplantisi",
+        "Deniz geldi", "Şölen", "Özvex toplantısı", "0532 111 22 33", "sipariş 12345678", "yeni başlık", "new title",
+        "https://example.com/s?igsh=abcx\u{301} geldi", "https://example.com/s?igsh=abcDENİZx\u{301} geldi",
+        "https://example.com/a?igsh=12 34567", "Ozvex tama\u{301}m",
+    ];
+    let mut seed = 0x35_2026u64;
+    let mut below = |n: usize| {
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        ((seed.wrapping_mul(0x2545_F491_4F6C_DD1D) >> 33) % n as u64) as usize
+    };
+    let chats = 600;
+    // [go out without the step, refused with and without it, go out only with it, messages left out by the step]
+    let mut n = [0usize; 4];
+    let mut most = 0;
+    for k in 0..chats {
+        let (title, packs, lang) = (titles[below(titles.len())], PACKS[k % 3], LANGS[(k / 3) % 2]);
+        let rows: Vec<Value> = (0..3 + below(6)).map(|i| {
+            let mut text = texts[below(texts.len())].to_string();
+            if below(4) == 0 {
+                text = text + [" ", "\n"][below(2)] + texts[below(texts.len())];
+            }
+            let mut r = row(i, senders[below(senders.len())], &text);
+            if below(5) == 0 {
+                r["quote"] = json!(texts[below(texts.len())]);
+            }
+            r
+        }).collect();
+        let q = json!({"op": "tab_round", "rows": rows, "chat": title, "today": "2026-12-21", "lang": lang, "packs": packs,
+                       "opts": {}, "select": {}});
+        let what = format!("round {k} {title:?} {packs:?} {lang} {}", q["rows"].as_array().unwrap().iter()
+            .map(|r| format!("{:?}/{:?}", r["text"].as_str().unwrap_or(""), r["quote"].as_str().unwrap_or(""))).collect::<Vec<_>>().join(" | "));
+        let mut then = refused(&q).unwrap_or_else(|e| panic!("{what}: {e}"));
+        let now = call(q.clone());
+        assert!(now["error"].is_null(), "{what}: {now}");
+        if then["state"] != "leak" {
+            assert_eq!(now, then, "{what}: a round that goes out without the step differs with it");
+            n[0] += 1;
+            continue;
+        }
+        if now["state"] == "leak" {
+            then.as_object_mut().unwrap().remove("refused_chat");
+            assert_eq!(now, then, "{what}: a round that is refused with the step has another reply");
+            n[1] += 1;
+            continue;
+        }
+        let out = is_the_refused_round_but_for_the_left_out(&q, lang, &what);
+        n[2] += 1;
+        n[3] += out.len();
+        most = most.max(out.len());
+        // the words that the count knows in this round: of the title and of the senders who wrote
+        let authors: Vec<&str> = q["rows"].as_array().unwrap().iter().filter_map(|r| r["author"].as_str()).collect();
+        let known: Vec<&str> = bare.iter().filter(|(w, _)| title.contains(*w) || authors.iter().any(|a| a.contains(*w))).map(|(_, b)| *b).collect();
+        // Not asked where the marker itself is a title word by its bare letters (`Gîzlendi`, `Hîdden`): there every message
+        // left out adds a find as long as a mark is shown, so the count cannot say that a second message holds a word, and
+        // only the messages with a mark go (NOTES-port.md names this limit).
+        if title.starts_with("Gîzlendi") || title.starts_with("Hîdden") {
+            continue;
+        }
+        for (i, m) in now["chat"]["msgs"].as_array().unwrap().iter().enumerate().filter(|(i, _)| !out.contains(i)) {
+            if m["parts"].as_array().unwrap().last() == Some(&json!(["text", marker(lang)])) {
+                continue;       // left out by the clearing step
+            }
+            let shown = m["parts"].as_array().unwrap().iter().filter_map(|p| p[1].as_str()).collect::<Vec<_>>().join("\n").to_lowercase();
+            for b in &known {
+                assert!(!shown.contains(*b), "{what}: message {i} goes out with {b:?}: {shown:?} (left out: {out:?})");
+            }
+        }
+    }
+    println!("generated rounds: {chats}, {} go out without the step, {} refused with and without it, {} go out only with it: {} messages \
+              left out by the step, at most {most} in a round", n[0], n[1], n[2], n[3]);
+    // the test sees: all three kinds
+    assert!(n[0] >= 50 && n[1] >= 1 && n[2] >= 20, "{n:?}");
+}

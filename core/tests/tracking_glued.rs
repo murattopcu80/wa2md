@@ -186,8 +186,12 @@ fn a_message_that_main_leaves_out_is_left_out() {
 /// is refused. The count reads a payload by its letters alone (`Ozvex` for the title word `Özvex`) only when the payload
 /// holds a mark written as a character of its own, wherever it stands; the clearing of a rest, or the removal itself, can
 /// take the only one out. Chat title `Özvex Grubu`, the row above the link says `Ozvex toplantisi yarin`.
+/// Since the follow-up of issue #35 a refused round goes out with messages left out where that brings the count to 0
+/// (tests/tab_leave_out.rs); the state compared here is the one before that step (`tab::leave_out_off_for_test`), and
+/// with the step such a round goes out without the two messages that make the find.
 #[test]
 fn a_round_that_either_round_refuses_is_refused() {
+    use wa2md_core::tab::leave_out_off_for_test as leave_out_off;
     let texts = [
         // the mark stands in the rest of a name: main shows the rest and refuses, the round without the removal clears the name
         "https://example.com/s?igsh=abcDENİZx\u{301} geldi",
@@ -200,6 +204,7 @@ fn a_round_that_either_round_refuses_is_refused() {
         for lang in ["tr", "en"] {
             for text in texts {
                 let rows = [("Deniz Çelik", "selam"), ("Naime Xandor", "Ozvex toplantisi yarin"), ("Naime Xandor", text)];
+                leave_out_off(true);
                 wa2md_core::engine::tracking::before_off_for_test(true);
                 let main = round_of("Özvex Grubu", lang, packs, &rows);
                 wa2md_core::engine::tracking::before_off_for_test(false);
@@ -207,12 +212,20 @@ fn a_round_that_either_round_refuses_is_refused() {
                 let off = round_of("Özvex Grubu", lang, packs, &rows);
                 wa2md_core::engine::tracking::off_for_test(false);
                 let now = round_of("Özvex Grubu", lang, packs, &rows);
+                leave_out_off(false);
+                let left = round_of("Özvex Grubu", lang, packs, &rows);
                 let (main, off) = (main["state"].as_str().unwrap_or("?"), off["state"].as_str().unwrap_or("?"));
                 only[0] += (main == "leak" && off == "new") as usize;
                 only[1] += (main == "new" && off == "leak") as usize;
                 let want = if main == "leak" || off == "leak" { "leak" } else { "new" };
                 if now["state"] != want || (want == "leak" && !now["chat"].is_null()) {
                     wrong.push(format!("{packs:?} {lang} {text:?}: main {main}, removal off {off}, now {}", now["state"]));
+                }
+                // with the step of issue #35: the round goes out, and when it was refused the word and the link are left out
+                let marker = ["[gizlendi]", "[hidden]"][(lang == "en") as usize];
+                if left["state"] != "new" || (want == "leak" && (whole(&left, 1) != marker || whole(&left, 2) != marker || whole(&left, 0) != "selam"))
+                    || (want == "new" && left != now) {
+                    wrong.push(format!("{packs:?} {lang} {text:?}: with messages left out {} {}", left["state"], left["chat"]["msgs"]));
                 }
             }
         }

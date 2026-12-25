@@ -80,6 +80,7 @@ fn tab_parity() {
     let recs = records("tab.jsonl.gz");
     let (mut n, mut states) = (0usize, std::collections::BTreeMap::new());
     let mut beside = 0usize;      // full rounds that differ from the check alone only by digits cleared beside a label
+    let mut left_out: Vec<String> = Vec::new();   // recorded rounds that go out only with the step of issue #35 (the follow-up)
     let mut rendered: Vec<(usize, String, Value)> = Vec::new();   // record, expected Markdown, {lang, chat}
     for (idx, r) in recs.iter().enumerate() {
         if r["t"] != "tab" {
@@ -105,6 +106,17 @@ fn tab_parity() {
                     || full["state"] == "new" && full["leak"] == 0 && only_fixed;
                 run.diff(idx, "cleared or still refused", &json!(true), &json!(fine));
                 *states.entry(format!("leak->{}", full["state"].as_str().unwrap_or("?"))).or_insert(0usize) += 1;
+                // the follow-up of issue #35: a recorded round that the full round refused and that goes out now, with
+                // more messages left out (tests/tab_leave_out.rs). Each one is named with what it loses.
+                wa2md_core::tab::leave_out_off_for_test(true);
+                let before = call(r["q"].clone());
+                wa2md_core::tab::leave_out_off_for_test(false);
+                if before != full {
+                    let hidden = |x: &Value| x["hidden"].as_u64().unwrap_or(0);
+                    run.diff(idx, "refused before the step of #35, sent with it", &json!(["leak", "new", 0]), &json!([before["state"], full["state"], full["leak"]]));
+                    left_out.push(format!("{}: {} of {} messages left out by the step", r["name"].as_str().unwrap_or(""),
+                                          hidden(&full).saturating_sub(hidden(&before)), full["n_real"]));
+                }
             } else if check != full && only_digits_beside_a_label(&check, &full) {
                 // issue #62: the one allowed difference of a round without a hit
                 beside += 1;
@@ -152,6 +164,8 @@ fn tab_parity() {
     println!("tab parity: records={n} mismatches={} ({})", run.mismatches,
              states.iter().map(|(k, v)| format!("{k}={v}")).collect::<Vec<_>>().join(", "));
     println!("tab parity: {beside} full rounds without a hit differ from the check alone only by digits cleared beside a label (#62)");
+    println!("tab parity: {} recorded rounds go out only with messages left out by the follow-up of #35{}", left_out.len(),
+             left_out.iter().map(|l| format!("\n  {l}")).collect::<String>());
     println!("pyre max steps: {} (limit {}), max steps of a request: {}", wa2md_core::pyre::max_steps_seen(),
              wa2md_core::pyre::step_limit(), wa2md_core::pyre::max_request_steps_seen());
     // the replay cannot pass empty: the recorded file has 115 rounds, of every state
