@@ -526,6 +526,30 @@ fn a_word_that_reads_differently_in_a_plain_form_is_left_to_the_readers_in_a_rou
     assert!(bad.is_empty(), "{} rounds:\n{}", bad.len(), bad.join("\n"));
 }
 
+/// The leave-out step of a round (issue #35) beside this rule. A mark in one message makes the count read the names by
+/// their bare letters in the others. A word that the rule masks no longer costs a message; where the rule gives way
+/// (digits that run on, a line with a link) both messages are left out as without the rule, and no name goes out.
+#[test]
+fn the_leave_out_step_beside_the_rule() {
+    every(|packs, lang| {
+        let hidden = if lang == "tr" { "[gizlendi]" } else { "[hidden]" };
+        let round = |text: &str| reply(&chat(&ISSUE, &["tama\u{301}m", text]), None, packs, lang);
+        for (text, left_out) in [("Demiroglu_a burada", false), ("demiroglu34 5 kişi", true), ("demiroglu12 34567 geldi", true),
+                                 ("https://example.com/a demiroglu_a", true)] {
+            let (with, before) = (round(text), without(|| round(text)));
+            let at = format!("packs {packs:?} labels {lang}: {text:?}");
+            assert!(with["state"] == "new" && before["state"] == "new", "{at}: {:?} {:?}", with["state"], before["state"]);
+            let (got, was) = (texts(&with).unwrap(), texts(&before).unwrap());
+            assert_eq!(was[..2], [hidden, hidden], "{at}, without the rule");
+            if left_out {
+                assert_eq!(got, was, "{at}");
+            } else {
+                assert!(got[0] == "tama\u{301}m" && got[1].starts_with(person(lang)) && got[1].ends_with(" burada"), "{at}: {got:?}");
+            }
+        }
+    });
+}
+
 /// The letters decide beside a mask as they do beside `_` and digits: the letters of a short name inside a longer run of
 /// letters are no find, and the text is what it is without the rule.
 #[test]

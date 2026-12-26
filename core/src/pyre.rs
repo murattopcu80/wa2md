@@ -96,6 +96,12 @@ fn exhausted() -> bool {
     EXHAUSTED.with(|e| e.get())
 }
 
+/// Put the flag back that `take_exhausted` cleared: for a step that keeps its own account of the flag between two
+/// calls of `take_exhausted` (crate::tab, `round`: the messages left out after the last count).
+pub(crate) fn set_exhausted() {
+    EXHAUSTED.with(|e| e.set(true));
+}
+
 /// The largest number of steps one attempt of this thread took so far (a measurement for choosing the default).
 pub fn max_steps_seen() -> u64 {
     MAX_STEPS.with(|m| m.get())
