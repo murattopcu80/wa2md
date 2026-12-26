@@ -1773,8 +1773,10 @@ impl Anonymizer {
     ///   reaches over an end of the word, or (b) the digits of the word run on outside it (`runs_on`: a digit behind or
     ///   before it across blanks, line breaks and `().-/`, in this text, in one of its plain forms, or in the text above
     ///   or below it, `beside`; any digit, whatever the length of the run, because the engine sees neither the other
-    ///   texts of the message nor the labels of the finished round). A find that lies inside the word is no reason to
-    ///   give way: the whole word goes either way.
+    ///   texts of the message nor the labels of the finished round), or (c) the word reads differently in a plain form of
+    ///   the text (a hidden character or a look-alike inside it): the reader of that form has this rule too and masks the
+    ///   word there, after the other rules. A find that lies inside the word is no reason to give way: the whole word goes
+    ///   either way.
     fn typed_surnames(&mut self, text: &str, src: &str, glued: bool) -> String {
         let a = self.a.clone();
         let (surnames, beside) = (a.typed_surnames(), self.beside);
@@ -1829,6 +1831,12 @@ impl Anonymizer {
                     return None;
                 }
                 let place = |p: &Plain| (p.at.partition_point(|k| *k < st), p.at.partition_point(|k| *k < y));
+                // a word that reads differently in a plain form (a hidden character or a look-alike inside it): its reader
+                // masks it, with the rules in their order; a label here would win over the mask of the rule that takes
+                // the word there (`plain::unite`), and the check clears a digit beside that mask, not beside this label
+                if forms.iter().any(|p| { let (i, j) = place(p); p.c[i..j] != c[st..y] }) {
+                    return None;
+                }
                 let on = runs_on(&c, st, y, beside) || forms.iter().any(|p| { let (i, j) = place(p); runs_on(&p.c, i, j, beside) });
                 return if on { None } else { Some(y) };
             }

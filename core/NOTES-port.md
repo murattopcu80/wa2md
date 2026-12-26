@@ -422,6 +422,11 @@ a label that takes the head of something else opens its tail). It uses that step
   are searched in every reading, because the check reads them when a word of the MESSAGE holds a mark and the engine
   sees one text at a time. Cost in a round: where the check has a longer find by the bare spelling but does not read it
   (no mark in the message), the word stays readable as on main (`m demiroglu34` beside `M Demiroğlu`).
+- A word that reads differently in a plain form (`Demiroglu_velmor<U+200B>34567`, a look-alike letter) is left alone too
+  in a round (fix round 2). The reader of that form has the rule as well and masks the word after its other rules, as on
+  main. With a label here both masks stood over one place, `plain::unite` kept `Kişi ?` (it names no fewer people), and a
+  digit beside the word, which the check clears beside the mask of the other rule (`[no] [parola]`), was readable. On the
+  file path nothing clears that digit with or without the rule, so the label stays there.
 - What a find is (`Anonymizer::glued_name`): a word (`plain::word`) that holds `_` or a decimal digit, in which a run of
   letters IS a name part and has `_`, a digit or the end of the word on each side. Name parts (`name_parts`, made once in
   `as_is`): the runs of three letters or more (`GLUED_MIN`) of every name known from the start (`labels`: senders, people
