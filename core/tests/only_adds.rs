@@ -110,6 +110,9 @@ fn glued_names_66() {
         "07700 900 123demiroglu", "0532 111 22 33demiroğlu burada", "quell0532 111 22 33", "zorvan07700 900123 geldi",
         "07700 900 123{}", "0532 111 22 33{} geldi", "{}0532 111 22 33", "{}07700 900123 burada", "07700 900 123ayşe er",
         "0532 111 22 33demiroğlu su", "m demiroğlu0532 111 22 33", "x@quell0532 111 22 33",
+        // review round 2: a mark in the round, whose count then reads the names by their bare letters and leaves whole
+        // messages out (issue #35); the later messages of a chat hold glued names of their own
+        "tama\u{301}m {}", "solen_1 ve öz oldu\u{301}", "tama\u{301}m demiroglu34",
     ], NAME).cast(&["Ayşe Er", "Şölen Öz", "M Demiroğlu", "Demiroğlu 34", "Su Quell", "Zorvan K 7"],
                   &["Demiroğlu Su", "Quell 7", "Er Zorvan 34 A"]));
 }
@@ -121,16 +124,9 @@ fn glued_names_66() {
 /// round by its letters alone, and a later message with the bare surname of a participant (`Demiroglu_a burada`) is
 /// then a find that the clearing step, which reads one message, does not see. More chats than usual: few of them
 /// meet both. Every other round, and the file path, must be the same reply with the step off and on.
-/// Since issue #66 the engine masks `Demiroglu_a burada` itself, and no generated chat reaches the step (`0 changed by the
-/// rule`, 0 findings). So both sides of this call run without the rule of #66: the step is compared on the rounds it was
-/// written for. The two rules together: `the_leave_out_step_beside_the_rule` in tests/glued_name.rs.
 #[test]
 fn leave_out_35() {
-    let hook = |off: bool| {
-        wa2md_core::engine::patterns::glued_names_off_for_test(true);
-        wa2md_core::tab::leave_out_off_for_test(off);
-    };
-    only_adds("leave out (#35)", hook, Seeds::new(&[
+    only_adds("leave out (#35)", wa2md_core::tab::leave_out_off_for_test, Seeds::new(&[
         "tama\u{301}m", "oldu\u{301} mu", "gu\u{308}zel olur", "ne\u{301} zaman", "tama\u{301}m {}", "{} oldu\u{301}",
     ], HIDDEN).chats(2700));
 }

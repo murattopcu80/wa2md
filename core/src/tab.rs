@@ -1238,7 +1238,8 @@ fn leave_out_more(labels: &Value, chat: &mut Value, input: &LeakInput, mut s: St
 thread_local! {
     /// The leak check of the round whose messages the engine is masking: `round` puts it here around its call of
     /// `mask_chat_with` and takes it back. None outside a round: on the file path nothing reads the text after the engine.
-    static CHECK: std::cell::RefCell<Option<(LeakRx, LeakInput)>> = const { std::cell::RefCell::new(None) };
+    /// The bool: a text of the round makes the count read the whole round by bare letters (`round_reads_bare`).
+    static CHECK: std::cell::RefCell<Option<(LeakRx, LeakInput, bool)>> = const { std::cell::RefCell::new(None) };
 }
 
 /// While this lives the engine can ask for the finds of the round's check (`finds_of_round`); dropped, also by an error
@@ -1246,9 +1247,9 @@ thread_local! {
 struct Checked;
 
 impl Checked {
-    fn new(input: &mut LeakInput) -> Result<Checked, String> {
+    fn new(input: &mut LeakInput, bare: bool) -> Result<Checked, String> {
         let rx = LeakRx::new()?;
-        CHECK.with(|x| *x.borrow_mut() = Some((rx, std::mem::take(input))));
+        CHECK.with(|x| *x.borrow_mut() = Some((rx, std::mem::take(input), bare)));
         Ok(Checked)
     }
 
@@ -1280,7 +1281,7 @@ impl Drop for Checked {
 pub(crate) fn finds_of_round(c: &[char]) -> Option<Vec<(usize, usize)>> {
     CHECK.with(|x| {
         let x = x.borrow();
-        let (rx, input) = x.as_ref()?;
+        let (rx, input, _) = x.as_ref()?;
         let l = ClearLabels { name: "", group: "", number: "", email: "", message: "", digits: Vec::new() };
         let mut out: Vec<(usize, usize)> = leak_spans(rx, c, input, Some(Form::Bare), &l).into_iter().map(|s| (s.0, s.1)).collect();
         for f in plain::FORMS {
@@ -1290,6 +1291,15 @@ pub(crate) fn finds_of_round(c: &[char]) -> Option<Vec<(usize, usize)>> {
         }
         Some(out)
     })
+}
+
+/// Issue #66 (review round 2): is a round running in which a text holds a mark written as a character of its own on a
+/// letter (`Form::Bare`, the question the count asks of the payload)? The count reads EVERY message of such a round by
+/// bare letters, and a message with a participant's name typed without its marks is left out whole (issue #35). A label
+/// over the glued name alone would take that find away and show the rest of the message and the message with the mark
+/// (`solen_1 ve öz geldi` beside `Şölen Öz`). The rule for glued names is off in such a round. False on the file path.
+pub(crate) fn round_reads_bare() -> bool {
+    CHECK.with(|x| x.borrow().as_ref().map_or(false, |x| x.2))
 }
 
 // ---------------------------------------------------------------- the round
@@ -1703,7 +1713,9 @@ fn round(q: &Value, raw: bool, clear: bool) -> R {
     }).collect();
     let chat_no = if q["chat_no"].is_null() { json!(1) } else { q["chat_no"].clone() };
     // while the engine masks, its rule for a glued name can ask what the check of this round finds (`finds_of_round`)
-    let check = Checked::new(&mut p.leak)?;
+    let bare = msgs.iter().flat_map(|m| m["p"].as_array().into_iter().flatten()).filter_map(|x| x[1].as_str())
+        .any(|t| plain::plain_str(t, Form::Bare).is_some());
+    let check = Checked::new(&mut p.leak, bare)?;
     let masked = api::mask_chat_with(&json!({"chat": p.title, "msgs": msgs, "chat_no": chat_no, "code": null, "extra": q["extra"],
                                              "group": p.group, "no_media": true}), raw);
     p.leak = check.back()?;

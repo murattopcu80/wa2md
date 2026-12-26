@@ -1720,7 +1720,8 @@ impl Anonymizer {
             let c = cv(&res);
             res = st(&self.url_rx.sub(&c, |mm| self.url_rest(mm, &c)));
         }
-        let glued = glued_names() && !self.name_parts.is_empty();
+        // issue #66; off in a round that the leak check reads by bare letters: it leaves whole messages out there
+        let glued = glued_names() && !self.name_parts.is_empty() && !crate::tab::round_reads_bare();
         if (a.typed_surnames() || glued) && !self.piece && !s.chars().any(plain::is_mark) {
             res = self.typed_surnames(&res, s, glued);
         }
@@ -1763,7 +1764,8 @@ impl Anonymizer {
     /// - On the file path (no round is running: `tab::finds_of_round` is None) every find gets its label. This is the
     ///   last step and the whole word goes, so words are only taken out of the text that the engine gives without the
     ///   rule, and nothing reads that text afterwards.
-    /// - In a round of the web page that is not enough: the leak check reads the text after the engine, and a label
+    /// - In a round of the web page in which a text holds a mark on a letter the rule is off (`tab::round_reads_bare`).
+    /// - In any other round of the web page that is not enough: the leak check reads the text after the engine, and a label
     ///   changes what it finds. The check clears a find as a whole, and a find can be longer than the word: a full name
     ///   or a chat title as one phrase, with a part that the check never searches alone (`_Ayşe Er_`, `m demiroğlu34`,
     ///   `a_demiroğlu 34`, title `Demiroğlu Su`), a handle of a raw row with a head before its `@`

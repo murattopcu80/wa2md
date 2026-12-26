@@ -526,28 +526,36 @@ fn a_word_that_reads_differently_in_a_plain_form_is_left_to_the_readers_in_a_rou
     assert!(bad.is_empty(), "{} rounds:\n{}", bad.len(), bad.join("\n"));
 }
 
-/// The leave-out step of a round (issue #35) beside this rule. A mark in one message makes the count read the names by
-/// their bare letters in the others. A word that the rule masks no longer costs a message; where the rule gives way
-/// (digits that run on, a line with a link) both messages are left out as without the rule, and no name goes out.
+/// Review round 2: a round in which a message holds a mark on a letter. The check reads the names by their bare letters in
+/// the whole round, and the leave-out step (issue #35) hides the message with the mark and the message with the name. A
+/// label over the glued name alone took that find away, and both messages were shown with the rest of their text. The
+/// rule is off in such a round: the reply is the reply without it, byte for byte.
+/// Red on ed2d30f: `["tamám", "Kişi 2 ve öz geldi", ..]`, without the rule `["[gizlendi]", "[gizlendi]", ..]`.
 #[test]
-fn the_leave_out_step_beside_the_rule() {
+fn a_round_with_a_mark_on_a_letter_is_the_round_without_the_rule() {
+    let mut bad = Vec::new();
     every(|packs, lang| {
         let hidden = if lang == "tr" { "[gizlendi]" } else { "[hidden]" };
-        let round = |text: &str| reply(&chat(&ISSUE, &["tama\u{301}m", text]), None, packs, lang);
-        for (text, left_out) in [("Demiroglu_a burada", false), ("demiroglu34 5 kişi", true), ("demiroglu12 34567 geldi", true),
-                                 ("https://example.com/a demiroglu_a", true)] {
-            let (with, before) = (round(text), without(|| round(text)));
-            let at = format!("packs {packs:?} labels {lang}: {text:?}");
-            assert!(with["state"] == "new" && before["state"] == "new", "{at}: {:?} {:?}", with["state"], before["state"]);
-            let (got, was) = (texts(&with).unwrap(), texts(&before).unwrap());
-            assert_eq!(was[..2], [hidden, hidden], "{at}, without the rule");
-            if left_out {
-                assert_eq!(got, was, "{at}");
-            } else {
-                assert!(got[0] == "tama\u{301}m" && got[1].starts_with(person(lang)) && got[1].ends_with(" burada"), "{at}: {got:?}");
+        for (people, text) in [(["Naime Xandor", "Şölen Öz"], "solen_1 ve öz geldi"), (["Naime Xandor", "Şölen Öz"], "solen_1 kapı 4821, dosya 77120"),
+                               (ISSUE, "Demiroglu_a burada"), (ISSUE, "demiroglu34 5 kişi"), (ISSUE, "demiroglu12 34567 geldi"),
+                               (ISSUE, "demiroğlu_a burada"), (ISSUE, "07700 900 123demiroglu geldi"),
+                               (ISSUE, "https://example.com/a demiroglu_a")] {
+            let c = chat(&people, &["tama\u{301}m", text]);
+            let (with, before) = (reply(&c, None, packs, lang), without(|| reply(&c, None, packs, lang)));
+            if with != before || with["state"] != "new" {
+                bad.push(format!("packs {packs:?} labels {lang}: {text:?} -> {:?}, without the rule {:?}", texts(&with), texts(&before)));
+            }
+            if text.starts_with("solen") && texts(&before).unwrap()[..2] != [hidden, hidden] {
+                bad.push(format!("packs {packs:?} labels {lang}: {text:?} does not reach the leave-out step"));
             }
         }
+        // the same words on the file path, and in the next call after such a round, are masked
+        let out = mask(&chat(&ISSUE, &["tama\u{301}m", "Demiroglu_a burada"]), packs, lang);
+        if !out[1].starts_with(person(lang)) {
+            bad.push(format!("packs {packs:?} labels {lang}: file path {out:?}"));
+        }
     });
+    assert!(bad.is_empty(), "{} rounds:\n{}", bad.len(), bad.join("\n"));
 }
 
 /// The letters decide beside a mask as they do beside `_` and digits: the letters of a short name inside a longer run of

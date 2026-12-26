@@ -496,11 +496,13 @@ the call could not see class 12: `Seeds::cast` gives a call further participants
 `Demiroğlu 34`, `Su Quell`, `Zorvan K 7`) and chat titles (`Demiroğlu Su`, `Quell 7`, `Er Zorvan 34 A`) by a dice of
 its own, so the chats of every other call are what they were (no asserted list of a filter changed); the other calls
 still run without such a cast.
-- The leave-out step of a round (issue #35) and this rule: the word that used to make a round need that step
-  (`Demiroglu_a burada` beside a message with a mark) is masked by this rule now, and no message is left out for it. The
-  step is still needed where the rule gives way (`demiroglu34 5 kişi`, a line with a link). With this rule
-  no generated chat of `leave_out_35` (tests/only_adds.rs) reaches the step, so that call runs without this rule on both
-  sides; tests/glued_name.rs `the_leave_out_step_beside_the_rule` holds the two together.
+- A round with a mark on a letter (review round 2; `tamám` with the accent as a character of its own). The count reads the
+  WHOLE round by bare letters there, and the leave-out step (issue #35) hides every message with a participant's name
+  typed without its marks, and the message with the mark. A label over the glued name alone took that find away: beside
+  `Şölen Öz`, `solen_1 ve öz geldi` was shown as `Kişi 2 ve öz geldi` where main shows `[gizlendi]`. So the rule is off in
+  a round of which a raw text has a `Form::Bare` reading (`tab::round_reads_bare`), and its reply is the reply without
+  the rule. Cost: a glued name that the check does not know stays readable there as on main.
+  tests/glued_name.rs `a_round_with_a_mark_on_a_letter_is_the_round_without_the_rule`; mark shapes in `glued_names_66`.
 
 ## `// py set order` spots (Python iterates a set; here: code point order, then stable by length)
 - `patterns.rs` `sorted_len_desc`: `_alt`, sector keys, `_WEB_KEYS` (also the replace order in `_web_distinct`).
