@@ -533,7 +533,7 @@ class MaskedRound(unittest.TestCase):
     VIDEOS = {"0": 12, "1": 7, "2": 65}
 
     def test_an_album_of_videos_only_is_saved(self):
-        # the video streams from an https address; a blob address is there when the viewer comes back to it
+        # the video plays from an https address; a blob address is there when the viewer comes back to it
         (p, got, _), = self.album_rounds(({"msgs": ["a", 3, "b"], "vid": self.VIDEOS}, self.ASKED))
         m = p["chat"]["msgs"][1]
         self.assertEqual((m["mk"], m["mr"], m["mx"]), (["video"] * 3, [None] * 3, ["mp4"] * 3))
@@ -581,16 +581,38 @@ class MaskedRound(unittest.TestCase):
         a, b = first["chat"]["msgs"][1], seen["chat"]["msgs"][1]
         self.assertEqual((a["k"], a["mk"][4], b["mk"][4], b["mx"][4]), (b["k"], "image", "video", "mp4"))
 
+    def test_videos_that_never_get_a_blob_address_are_read_from_the_one_they_play(self):
+        # as on the real page: the first video is a blob when the viewer comes back, the others stay on their https address
+        (p, got, _), = self.album_rounds(({"msgs": ["a", 3], "vid": self.VIDEOS, "never": {"1": 1, "2": 1}}, self.ASKED))
+        m = p["chat"]["msgs"][1]
+        self.assertEqual((m["mr"], p["collect"]["missing"], p["collect"]["failed"]), ([None] * 3, 0, {}))
+        self.assertEqual(got, {1: (None, [0, 1, 2])})
+
+    def test_a_video_is_read_range_by_range(self):
+        (p, got, _), = self.album_rounds(({"msgs": [2], "vid": {"0": 5, "1": 6}, "never": {"0": 1, "1": 1}, "chunk": 120}, self.ASKED))
+        self.assertEqual((got[0][1], p["collect"]["missing"]), ([0, 1], 0))
+
+    def test_no_part_of_a_video_is_saved_as_the_video(self):
+        for how in ("whole", "range"):
+            (p, got, _), = self.album_rounds(({"msgs": [2], "vid": {"0": 5, "1": 6}, "never": {"0": 1, "1": 1}, "cut": {"1": how}}, self.ASKED))
+            self.assertEqual((got[0][1], p["collect"]["missing"]), ([0], 1), how)
+            self.assertEqual(p["collect"]["failed"], {"wrong_kind" if how == "whole" else "not_read": 1}, how)
+            shutil.rmtree(os.path.join(self.tmp, "album-0"))
+
+    def test_a_video_whose_address_is_refused_is_read_when_it_is_a_blob(self):
+        (p, got, _), = self.album_rounds(({"msgs": [3], "vid": self.VIDEOS, "nostream": {"0": 1, "1": 1, "2": 1}}, self.ASKED))
+        self.assertEqual((got[0][1], p["collect"]["missing"]), ([0, 1, 2], 0))
+
     def test_a_video_that_does_not_come_is_named_as_such(self):
-        (p, got, _), = self.album_rounds(({"msgs": ["a", 3], "vid": self.VIDEOS, "never": {"1": 1}}, self.ASKED))
+        (p, got, _), = self.album_rounds(({"msgs": ["a", 3], "vid": self.VIDEOS, "never": {"1": 1}, "nostream": {"1": 1}}, self.ASKED))
         self.assertEqual(got, {1: (None, [0, 2])})
         self.assertEqual((p["chat"]["msgs"][1]["mr"], p["collect"]["missing"], p["collect"]["failed"]),
-                         ([None, "failed", None], 1, {"never_came": 1}))
+                         ([None, "failed", None], 1, {"not_read": 1}))
 
     def test_a_video_of_another_length_is_not_taken(self):
         # the viewer's video at place 2 does not have the length of its tile: not this album or not its order
         (p, got, _), = self.album_rounds(({"msgs": ["a", 3], "vid": self.VIDEOS, "vlen": {"1": 99}}, self.ASKED))
-        self.assertEqual((got[1][1], p["collect"]["missing"]), ([], 3))
+        self.assertEqual((got[1][1], p["collect"]["missing"]), ([0], 2))      # video 1, where the viewer opened, is its own
 
     def test_videos_behind_the_tiles_bring_their_own_time(self):
         # 4 pictures and 5 videos behind them, an album time of 6 s: every video adds its own

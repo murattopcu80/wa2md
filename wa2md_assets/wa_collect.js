@@ -1364,10 +1364,11 @@
     return {};
   }
 
-  /** The video the viewer shows at place `at`. It streams from an https address first; a blob: address, the file that can be
-   * read, was seen when the viewer came back to it [V, one album]. -> {src: that address | null (not in waitMs), sec: its length
-   * | NaN} | null: stop here. used: addresses already read. file false: the length alone is waited for. */
-  async function viewerVideo(at, total, used, end, waitMs, file) {
+  const VIDEO_MS = 20000;      // what one video adds to the time of its album
+  /** The video the viewer shows at place `at`. It plays from an https address; a blob: one was seen only when the viewer came back to
+   * it, never while it stayed open [V, one album]. -> {src: its address | null (none in waitMs), sec: its length | NaN, el} once
+   * both are there, or after waitMs | null: stop here. used: address -> the place it was seen at. */
+  async function viewerVideo(at, total, used, end, waitMs) {
     let sec = NaN;
     for (const until = Math.min(end, Date.now() + waitMs); ; await sleep(200)) {
       beat();
@@ -1375,12 +1376,52 @@
       if (stopRequested || !v || (c && (c.at !== at || c.total !== total))) return null;
       const x = qf(v, "viewer_video");
       if (x && x.duration > 0) sec = x.duration;
-      if (!file && sec > 0) return { src: null, sec };
-      if (x && c && sec > 0 && x.src.startsWith("blob:") && !used.has(x.src)) return { src: x.src, sec };
-      if (Date.now() >= until) return { src: null, sec };
+      const src = c && x && /^(blob|https):/.test(x.src) && (used.get(x.src) || at) === at ? x.src : null;
+      if ((src && sec > 0) || Date.now() >= until) return { src: sec > 0 ? src : null, sec, el: x };
     }
   }
-  const VIDEO_MS = 20000;      // what one video adds to the time of its album
+  /** A whole MP4: its boxes fill the file to the last byte, and the index and the data are among them. */
+  async function wholeMovie(file) {
+    const seen = new Set();
+    let at = 0;
+    for (let n = 0; at + 8 <= file.size && n < 10000; n++) {
+      const h = new DataView(await file.slice(at, at + 16).arrayBuffer());
+      let size = h.getUint32(0);
+      if (size === 1 && h.byteLength === 16) size = h.getUint32(8) * 4294967296 + h.getUint32(12);
+      if (size < 8) return false;          // also 0, 'to the end': a part of such a file cannot be told from the whole
+      seen.add(String.fromCharCode(h.getUint8(4), h.getUint8(5), h.getUint8(6), h.getUint8(7)));
+      at += size;
+    }
+    return at === file.size && ["ftyp", "moov", "mdat"].every((t) => seen.has(t));
+  }
+  /** The file behind the address a video of the viewer plays from -> as fetchBlob. An https address is read as the video element
+   * reads it, by ranges (web.whatsapp.com/stream
+   * answers with pieces of 1.5 MiB, also without a range [V]), within waitMs; only every byte of a whole MP4 is taken. */
+  async function readVideo(url, waitMs) {
+    const fits = (mime, head) => fitsKind("video", "", mime, head);
+    if (url.startsWith("blob:")) return fetchBlob(url, false, fits);
+    const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), Math.max(0, waitMs));
+    try {
+      const parts = [];
+      let have = 0, total = Infinity;
+      while (have < total) {
+        const resp = await fetch(url, { headers: { Range: "bytes=" + have + "-" }, signal: ctl.signal });
+        const range = resp.status === 206 && /^bytes (\d+)-(\d+)\/(\d+)$/.exec(resp.headers.get("content-range") || "");
+        if (range ? +range[1] !== have || (total !== Infinity && +range[3] !== total) : resp.status !== 200 || have) return null;
+        if (range && +range[3] > (state.att ? state.att.maxBytes : BLOB_MAX)) return state.att ? { skip: "too_large" } : null;
+        const b = await resp.blob();
+        if (range && (!b.size || b.size !== +range[2] - have + 1)) return null;
+        parts.push(b);
+        have += b.size;
+        total = range ? +range[3] : have;
+        beat();
+      }
+      const file = new Blob(parts, { type: "video/mp4" });
+      if (!await wholeMovie(file)) return { misfit: true };
+      const own = URL.createObjectURL(file);
+      try { return await fetchBlob(own, false, fits); } finally { URL.revokeObjectURL(own); }
+    } catch (e) { return null; } finally { clearTimeout(timer); }
+  }
   /** The length the tile of a video shows ('1:05'), in seconds | null. */
   function tileSeconds(tile) {
     for (const n of (tile.closest('[data-testid="media-album-grid-cell"]') || tile).querySelectorAll("*")) {
@@ -1436,7 +1477,7 @@
     // A loaded tile after the first does, when its place shows its address, and a video tile when its place shows a video of its
     // length. Until then what is read is held; without one only picture 1, where the viewer opened, is taken.
     const last = place.slice(1).some((i) => srcs[i] || secs[i] > 0) ? total : 1;
-    const used = new Set(), late = new Set();       // late: places of videos that had no blob: address yet
+    const used = new Map(), late = new Set();       // late: places of videos that were not read yet
     const keep = async (at, i, res) => { if (at === 1 || proven) await save(i, res); else held.push([i, res]); };
     /** The video at place `at`, item i -> false: stop here. */
     const video = async (at, i, waitMs, back) => {
@@ -1447,8 +1488,9 @@
         if (state.att && !state.att.kinds.has("video")) m.skip = "off"; else { delete m.skip; end = Math.min(limit, end + VIDEO_MS); }
       }
       if (m.kind !== "video" || (!wanted(m) && secs[i] == null)) return true;      // nothing to read and nothing to prove
-      const got = await viewerVideo(at, total, used, end, wanted(m) ? waitMs : Math.min(5000, waitMs), wanted(m));
+      const got = await viewerVideo(at, total, used, end, Math.min(wanted(m) ? 30000 : 5000, waitMs));
       if (!got) return false;
+      if (got.src) used.set(got.src, at);
       if (secs[i] != null && got.sec > 0) {
         if (Math.abs(got.sec - secs[i]) >= 1.5) return false;      // not the video of the tile: not this album, or not its order
         if (at > 1) proven = true;
@@ -1456,12 +1498,12 @@
       while (proven && held.length) await save(...held.shift());
       if (!wanted(m)) return true;
       if (!got.src) { late.add(at); if (back && Date.now() < end) why(i, "never_came"); return true; }      // else: not_loaded
-      late.delete(at);
-      used.add(got.src);
-      const res = await fetchBlob(got.src, false, (mime, head) => fitsKind("video", "", mime, head));
+      const res = await readVideo(got.src, Math.min(waitMs, end - Date.now()));
       const now = viewerCount(total), x = qf(document, "viewer") && qf(qf(document, "viewer"), "viewer_video");
-      if (!now || now.at !== at || now.total !== total || !x || x.src !== got.src) return false;
-      if (!res || res.misfit) why(i, res ? "wrong_kind" : "not_read"); else await keep(at, i, res);
+      if (!now || now.at !== at || now.total !== total || !x || (x !== got.el && x.src !== got.src)) return false;
+      if (!res || res.misfit) { late.add(at); why(i, res ? "wrong_kind" : "not_read"); return true; }      // once more, on the way back
+      late.delete(at);
+      await keep(at, i, res);
       return true;
     };
     const waitMs = state.att ? state.att.waitMs : 30000;
@@ -1484,7 +1526,7 @@
       if (!now || now.at !== at || now.total !== total || !img || img.src !== p.src) return;
       await keep(at, i, res);
     }
-    // The videos that had no blob: address yet: the viewer comes back to each, from the far end.
+    // The videos that were not read: the viewer comes back to each, from the far end (then the address can be a blob: one).
     let cur = at - 1;
     const move = async (to) => {
       for (let d; cur !== to; cur += d) {

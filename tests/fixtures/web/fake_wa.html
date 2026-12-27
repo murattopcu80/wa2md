@@ -361,6 +361,7 @@ window.fetch = (...a) => {
   // test hook (issue #52): window.fakeScans = [low bits still missing after each scan]: every picture reads as a progressive JPEG of these scans
   if (window.fakeScans && String(a[0]).startsWith('blob:')) return Promise.resolve(new Response(new Blob([new Uint8Array([0xff, 0xd8, 0xff, 0xc2, 0, 11, 8, 0, 80, 0, 80, 1, 1, 0x11, 0,
     ...window.fakeScans.flatMap(low => [0xff, 0xda, 0, 8, 1, 1, 0, 0, 0, low, 0x12, 0xff, 0, 0x34, 0xff, 0xd0, 0x56]), 0xff, 0xd9])], {type: 'image/jpeg'})));
+  if (F && String(a[0]).startsWith('https://stream.invalid/')) return Promise.resolve(stream(+String(a[0]).split('/').pop(), a[1] && a[1].headers));
   return pageFetch.apply(window, a);
 };
 window.shown = []; window.badPress = 0;      // shown: the pictures the viewer showed, by number
@@ -393,7 +394,21 @@ async function showShot(v, n) {
 // moment later; a blob: address is there only when the viewer comes back to it (vnow: 1: also without that, after 300 ms);
 // never: {n: 1}: not at all. vlen: {n: s}: the viewer's length differs from the tile's. The file says its number by its size.
 const clipUrl = {};
-const clip = n => clipUrl[n] || (clipUrl[n] = URL.createObjectURL(new Blob([new Uint8Array([0, 0, 0, 24]), 'ftypmp42', new Uint8Array(500 + n - 12)], {type: 'video/mp4'})));
+// a whole MP4 of 500 + n bytes, as far as its boxes go: ftyp, beam, moov, mdat (the boxes seen on the real page)
+const box = (type, size) => { const b = new Uint8Array(size); new DataView(b.buffer).setUint32(0, size); [...type].forEach((c, i) => b[4 + i] = c.charCodeAt(0)); return b; };
+const movie = n => new Blob([box('ftyp', 24), box('beam', 24), box('moov', 40), box('mdat', 500 + n - 88)], {type: 'video/mp4'});
+const clip = n => clipUrl[n] || (clipUrl[n] = URL.createObjectURL(movie(n)));
+// what the https address of a video answers to a page, as seen on the real page: always a piece (206, application/octet-stream),
+// also to a request without a range. nostream: {n: 1}: refused; chunk: n: at most n bytes an answer (200); cut: {n: 'whole' | 'range'}: the file ends early, without a range or with one that says so falsely
+function stream(n, headers) {
+  const F = window.fakeAlbum;
+  if ((F.nostream || {})[n]) return new Response('', {status: 403});
+  const file = movie(n), from = +/^bytes=(\d+)-$/.exec((headers || {}).Range || 'bytes=0-')[1], cut = (F.cut || {})[n];
+  if (cut === 'whole') return new Response(file.slice(0, 300), {status: 200, headers: {'content-type': 'application/octet-stream'}});
+  const to = Math.min(file.size, from + (F.chunk || 200));
+  const part = cut === 'range' ? file.slice(from, to - 100) : file.slice(from, to);
+  return new Response(part, {status: 206, headers: {'content-type': 'application/octet-stream', 'content-range': 'bytes ' + from + '-' + (to - 1) + '/' + file.size}});
+}
 function showVideo(v, box, n) {
   const F = window.fakeAlbum;
   box.innerHTML = '<div data-testid="media-video"><video></video></div>';
