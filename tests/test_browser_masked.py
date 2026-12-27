@@ -119,7 +119,7 @@ class MaskedRound(unittest.TestCase):
         kw.setdefault("lang", "en")
         kw.setdefault("max_messages", 40)       # the whole fixture chat; stops the scrolling without the wait at the top of a chat
         # topSec: the wait at the top of a chat, 180 s unless a test sets it (issue #46)
-        run_js = wa_web._RUN_JS.replace("o.emit =", "o.topSec = %d; o.emit =" % kw.pop("top_sec", 20))
+        run_js = wa_web._RUN_JS.replace("o.emit =", "o.topSec = %d; o.albumSec = %d; o.emit =" % (kw.pop("top_sec", 20), kw.pop("album_sec", 90)))
         with mock.patch.object(wa_web, "_RUN_JS", run_js):
             return wa_web.tab_round(page, kw.pop("chat", CHAT), poll_ms=200, timeout=300, **kw)
 
@@ -559,6 +559,13 @@ class MaskedRound(unittest.TestCase):
         self.assertEqual(p["chat"]["msgs"][1]["mk"], ["image", "image", "video", "video", "video", "image"])
         self.assertEqual((p["collect"]["missing"], p["collect"]["failed"]), (0, {}))
 
+    def test_the_join_key_is_the_same_before_and_after_the_viewer(self):
+        # a video behind the tiles is known only from the viewer; `k` must not change with that, or a transcript cannot come back
+        spec = {"msgs": ["a", 6], "vid": {"4": 30}}
+        (first, _, _), (seen, _, _) = self.album_rounds((spec, {"media_dir": None, "attachments": {}}), (spec, self.ASKED))
+        a, b = first["chat"]["msgs"][1], seen["chat"]["msgs"][1]
+        self.assertEqual((a["k"], a["mk"][4], b["mk"][4], b["mx"][4]), (b["k"], "image", "video", "mp4"))
+
     def test_a_video_that_does_not_come_is_named_as_such(self):
         (p, got, _), = self.album_rounds(({"msgs": ["a", 3], "vid": self.VIDEOS, "never": {"1": 1}}, self.ASKED))
         self.assertEqual(got, {1: (None, [0, 2])})
@@ -569,6 +576,19 @@ class MaskedRound(unittest.TestCase):
         # the viewer's video at place 2 does not have the length of its tile: not this album or not its order
         (p, got, _), = self.album_rounds(({"msgs": ["a", 3], "vid": self.VIDEOS, "vlen": {"1": 99}}, self.ASKED))
         self.assertEqual((got[1][1], p["collect"]["missing"]), ([], 3))
+
+    def test_videos_behind_the_tiles_bring_their_own_time(self):
+        # 4 pictures and 5 videos behind them, an album time of 6 s: every video adds its own
+        vid = {str(n): 10 + n for n in range(4, 9)}
+        (p, got, _), = self.album_rounds(({"msgs": [9], "vid": vid}, dict(self.ASKED, album_sec=6)))
+        self.assertEqual((got[0][1], p["collect"]["missing"], p["collect"]["failed"]), (list(range(9)), 0, {}))
+
+    def test_a_video_that_is_not_asked_for_is_not_waited_for(self):
+        # five videos that never come, then a picture: with the time of the album it is reached only when none of them is waited for
+        vid = {str(n): 10 + n for n in range(4, 9)}
+        (p, got, _), = self.album_rounds(({"msgs": [10], "vid": vid, "never": {str(n): 1 for n in vid}},
+                                          {"attachments": {"kinds": ["image"]}, "album_sec": 8}))
+        self.assertEqual((got[0][1], p["collect"]["missing"]), ([0, 1, 2, 3, 9], 0))
 
     def test_videos_of_an_album_that_are_not_asked_for_stay_away(self):
         (p, got, end), = self.album_rounds(({"msgs": ["a", 6], "vid": {"1": 4, "4": 30}}, {"attachments": {"kinds": ["image"]}}))

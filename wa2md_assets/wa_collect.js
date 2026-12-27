@@ -1287,7 +1287,9 @@
       const i = spot(r);
       const key = r.media[i].key || "media-" + (n += 1);
       at.set(key, r);
-      return Object.assign({}, r, { media: r.media.map((m, j) => (j === i ? Object.assign({}, m, { key }) : m)) });
+      // behind: a video without a tile. The core gets 'image' as before the viewer, so the join key `k`, which holds the kinds, is
+      // the same in every round; the reply names it (below)
+      return Object.assign({}, r, { media: r.media.map((m, j) => Object.assign({}, m, j === i ? { key } : null, m.behind ? { kind: "image" } : null)) });
     }));
     for (const m of at.size && reply && reply.chat ? reply.chat.msgs : []) {
       const r = at.get((m.mf || []).find((k) => at.has(k)));
@@ -1295,6 +1297,7 @@
         const i = spot(r);
         if (r.album) m.album = { expected: r.album.expected, fetched: r.album.fetched, sure: r.album.sure };
         if (!r.media[i].key) { m.mf[i] = null; if (m.mx) m.mx[i] = null; }
+        if (m.mk) r.media.forEach((x, j) => { if (x.behind) m.mk[j] = "video"; });
         if (m.mr) r.media.forEach((x, j) => { if (hidden(x)) m.mr[j] = r.album && r.album.stuck ? "viewer_stuck" : x.skip; else if (j === i && !x.key) m.mr[j] = x.skip || "failed"; });
         if (isNew) isNew(r.id);
       }
@@ -1351,8 +1354,8 @@
 
   /** The video the viewer shows at place `at`. It streams from an https address first; a blob: address, the file that can be
    * read, was seen when the viewer came back to it [V, one album]. -> {src: that address | null (not in waitMs), sec: its length
-   * | NaN} | null: stop here. used: addresses already read. */
-  async function viewerVideo(at, total, used, end, waitMs) {
+   * | NaN} | null: stop here. used: addresses already read. file false: the length alone is waited for. */
+  async function viewerVideo(at, total, used, end, waitMs, file) {
     let sec = NaN;
     for (const until = Math.min(end, Date.now() + waitMs); ; await sleep(200)) {
       beat();
@@ -1360,10 +1363,12 @@
       if (stopRequested || !v || (c && (c.at !== at || c.total !== total))) return null;
       const x = qf(v, "viewer_video");
       if (x && x.duration > 0) sec = x.duration;
+      if (!file && sec > 0) return { src: null, sec };
       if (x && c && sec > 0 && x.src.startsWith("blob:") && !used.has(x.src)) return { src: x.src, sec };
       if (Date.now() >= until) return { src: null, sec };
     }
   }
+  const VIDEO_MS = 20000;      // what one video adds to the time of its album
   /** The length the tile of a video shows ('1:05'), in seconds | null. */
   function tileSeconds(tile) {
     for (const n of (tile.closest('[data-testid="media-album-grid-cell"]') || tile).querySelectorAll("*")) {
@@ -1377,8 +1382,9 @@
    * saved only while the counter shows its place and the total, and only when no other place has the same address (then the
    * step did not work): a wrong picture in a place would be worse than a missing one. order: the items of the tiles in page
    * order, srcs: the addresses per tile (null: not loaded), secs: the length per video tile (null: none), all taken before the
-   * viewer opened: the page can draw a tile anew at any time. why(item, reason): where a video ended that was not saved. */
-  async function readAlbum(row, order, srcs, secs, end, save, why) {
+   * viewer opened: the page can draw a tile anew at any time. why(item, reason): where a video ended that was not saved.
+   * end: the album's time; a video without a tile adds to it, never beyond limit. */
+  async function readAlbum(row, order, srcs, secs, end, limit, save, why) {
     const a = row.album, expected = a ? albumOf(row).expected : row.media.length;
     let c = null;
     for (const from = Date.now(); !c && Date.now() < from + 3000;) {
@@ -1421,14 +1427,15 @@
     const used = new Set(), late = new Set();       // late: places of videos that had no blob: address yet
     const keep = async (at, i, res) => { if (at === 1 || proven) await save(i, res); else held.push([i, res]); };
     /** The video at place `at`, item i -> false: stop here. */
-    const video = async (at, i, waitMs) => {
+    const video = async (at, i, waitMs, back) => {
       const m = row.media[i];
       if (i >= order.length && hidden(m)) {         // without a tile: only the viewer says that it is a video
         m.kind = "video";
-        if (state.att && !state.att.kinds.has("video")) m.skip = "off"; else delete m.skip;
+        m.behind = true;
+        if (state.att && !state.att.kinds.has("video")) m.skip = "off"; else { delete m.skip; end = Math.min(limit, end + VIDEO_MS); }
       }
-      if (m.kind !== "video") return true;
-      const got = await viewerVideo(at, total, used, end, waitMs);
+      if (m.kind !== "video" || (!wanted(m) && secs[i] == null)) return true;      // nothing to read and nothing to prove
+      const got = await viewerVideo(at, total, used, end, wanted(m) ? waitMs : Math.min(5000, waitMs), wanted(m));
       if (!got) return false;
       if (secs[i] != null && got.sec > 0) {
         if (Math.abs(got.sec - secs[i]) >= 1.5) return false;      // not the video of the tile: not this album, or not its order
@@ -1436,7 +1443,7 @@
       }
       while (proven && held.length) await save(...held.shift());
       if (!wanted(m)) return true;
-      if (!got.src) { late.add(at); why(i, "never_came"); return true; }
+      if (!got.src) { late.add(at); if (back && Date.now() < end) why(i, "never_came"); return true; }      // else: not_loaded
       late.delete(at);
       used.add(got.src);
       const res = await fetchBlob(got.src, false, (mime, head) => fitsKind("video", "", mime, head));
@@ -1479,7 +1486,7 @@
         if (cur > 1) { if (!await move(cur - 1)) return; }
         else { if (!await step(2)) return; cur = 2; }      // step: from picture 1 the way on is not known yet
       }
-      if (!await move(to) || !await video(to, place[to - 1], Math.min(30000, waitMs))) return;
+      if (!await move(to) || !await video(to, place[to - 1], Math.min(30000, waitMs), true)) return;
     }
   }
 
@@ -1516,10 +1523,10 @@
       const order = tiles.map((_, i) => i).sort((x, y) => at[x] - at[y]), srcs = tiles.map((t) => (blobOf(t) ? qa(t, "image_blob").map((b) => b.src) : null));
       const secs = tiles.map((t, j) => (row.media[j].kind === "video" ? tileSeconds(t) : null)), videos = row.media.filter((m) => m.kind === "video").length;
       const y = rowEl.getBoundingClientRect().top, top = sc.scrollTop;
-      const end = Math.min(roundEnd, Date.now() + ((+opts.albumSec || 90) + 20 * videos) * 1000);      // a video is waited for
+      const end = Math.min(roundEnd, Date.now() + (+opts.albumSec || 90) * 1000 + videos * VIDEO_MS);      // a video is waited for
       try {
         // the '+N' tile opens picture 1 [V: both kinds of album]; without one the first tile
-        await inViewer(tiles[order[row.album ? order.length - 1 : 0]], Math.max(1500, Math.min(9000, end - Date.now())), () => readAlbum(row, order, srcs, secs, end,
+        await inViewer(tiles[order[row.album ? order.length - 1 : 0]], Math.max(1500, Math.min(9000, end - Date.now())), () => readAlbum(row, order, srcs, secs, end, roundEnd,
           (i, res) => keepMedia(st, opts, bundler, row.media[i], shortId(id) + "-" + (i + 1), res),
           (i, reason) => state.att && state.att.why.set(shortId(id) + "-" + (i + 1), reason)));
       } finally {
