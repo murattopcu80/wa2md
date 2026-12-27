@@ -320,21 +320,27 @@ class MaskedRound(unittest.TestCase):
                     page.wait_for_timeout(spec.get("openMs", 0))
                     end = page.evaluate("""() => ({viewers: document.querySelectorAll('[data-testid=media-viewer-modal]').length,
                         opens: window.viewerOpens, bad: window.badPress, shown: window.shown, back: window.topAtOpen === undefined ||
-                        Math.abs(document.getElementById('msgs').scrollTop - window.topAtOpen) < 2})""")
+                        Math.abs(document.getElementById('msgs').scrollTop - window.topAtOpen) < 2, chat: !!document.getElementById('msgs')})""")
                 finally:
                     page.evaluate("() => { window.fakeAlbum = null; document.querySelectorAll('#before').forEach(n => n.remove()); }")
                 got = {}
                 for i, m in enumerate((p.get("chat") or {}).get("msgs", [])):
                     files = [p["media_files"].get(k) for k in m.get("mf") or [] if k]
                     if m["mk"]:
-                        got[i] = (m.get("album"), [png_size(os.path.join(media, f)) - 210 for f in files])
+                        got[i] = (m.get("album"), [self.number_of(os.path.join(media, f)) for f in files])
                 print("album round", spec, {i: "%d/%s" % (len(v[1]), (v[0] or {}).get("expected", len(v[1]))) for i, v in got.items()}, end)
-                self.assertEqual((end["viewers"], end["bad"], end["back"]), (int(bool(spec.get("stuck"))), 0, True), "viewer closed, nothing else pressed, list in place")
+                self.assertEqual((end["viewers"], end["bad"], end["back"], end["chat"]), (int(bool(spec.get("stuck"))), 0, True, True),
+                                 "viewer closed, nothing else pressed, list in place, chat open")
                 out.append((p, got, end))
             return out
         out = self.flow(go, burst=burst)
         self.assert_nothing_raw_crossed()
         return out
+
+    @staticmethod
+    def number_of(path):
+        """The number of a saved picture (by its size) or video (an .mp4 of the made-up page, by its length)."""
+        return os.path.getsize(path) - 500 if path.endswith(".mp4") else png_size(path) - 210
 
     @staticmethod
     def full(first, n):
@@ -519,6 +525,55 @@ class MaskedRound(unittest.TestCase):
         self.assertEqual(got[1], ({"expected": 16, "fetched": 6, "sure": True}, [6, 7, 8, 9, 10, 11]))
         self.assertEqual(got[0], ({"expected": 6, "fetched": 4, "sure": False}, [0, 1, 2, 3]))      # newest first
         self.assertTrue(p["collect"]["run_stopped"])
+
+    # ---- videos in an album (issue #44): their tile holds no picture element and the message menu offers "Download all" only
+    ASKED = {"attachments": {"wait_seconds": 2}}
+    VIDEOS = {"0": 12, "1": 7, "2": 65}
+
+    def test_an_album_of_videos_only_is_saved(self):
+        # the video streams from an https address; a blob address is there when the viewer comes back to it
+        (p, got, _), = self.album_rounds(({"msgs": ["a", 3, "b"], "vid": self.VIDEOS}, self.ASKED))
+        m = p["chat"]["msgs"][1]
+        self.assertEqual((m["mk"], m["mr"], m["mx"]), (["video"] * 3, [None] * 3, ["mp4"] * 3))
+        self.assertEqual(got, {1: (None, [0, 1, 2])})
+        self.assertEqual((p["collect"]["media"], p["collect"]["missing"], p["collect"]["failed"]), (3, 0, {}))
+
+    def test_an_album_of_videos_that_counts_the_other_way_is_saved(self):
+        (p, got, _), = self.album_rounds(({"msgs": [3, 1], "vid": self.VIDEOS, "rev": [0]}, self.ASKED))
+        self.assertEqual(got, {0: (None, [0, 1, 2]), 1: (None, [3])})
+
+    def test_pictures_and_videos_of_one_album_are_saved(self):
+        # the videos stand after the pictures in the message's items, whose names stay; also a video that is a blob without
+        # coming back, and a round without `attachments`
+        for n, (spec, kw) in enumerate((({"msgs": ["a", 3], "vid": {"1": 9}}, self.ASKED), ({"msgs": ["a", 3], "vid": {"1": 9}, "vnow": 1}, {}),
+                                        ({"msgs": ["a", 3], "vid": {"2": 9}}, self.ASKED))):
+            (p, got, _), = self.album_rounds((spec, kw))
+            self.assertEqual(got[1][1], [0, 2, 1] if "1" in spec["vid"] else [0, 1, 2], spec)
+            self.assertEqual((p["chat"]["msgs"][1]["mk"], p["collect"]["missing"]), (["image", "image", "video"], 0), spec)
+            shutil.rmtree(os.path.join(self.tmp, "album-0"))
+
+    def test_videos_on_the_plus_tile_and_behind_it_are_saved(self):
+        # 3 is the '+3' tile, 4 has no tile at all
+        (p, got, _), = self.album_rounds(({"msgs": ["a", 6, "b"], "vid": {"1": 4, "3": 8, "4": 30}}, self.ASKED))
+        self.assertEqual(got, {1: ({"expected": 6, "fetched": 6, "sure": True}, [0, 2, 1, 3, 4, 5])})
+        self.assertEqual(p["chat"]["msgs"][1]["mk"], ["image", "image", "video", "video", "video", "image"])
+        self.assertEqual((p["collect"]["missing"], p["collect"]["failed"]), (0, {}))
+
+    def test_a_video_that_does_not_come_is_named_as_such(self):
+        (p, got, _), = self.album_rounds(({"msgs": ["a", 3], "vid": self.VIDEOS, "never": {"1": 1}}, self.ASKED))
+        self.assertEqual(got, {1: (None, [0, 2])})
+        self.assertEqual((p["chat"]["msgs"][1]["mr"], p["collect"]["missing"], p["collect"]["failed"]),
+                         ([None, "failed", None], 1, {"never_came": 1}))
+
+    def test_a_video_of_another_length_is_not_taken(self):
+        # the viewer's video at place 2 does not have the length of its tile: not this album or not its order
+        (p, got, _), = self.album_rounds(({"msgs": ["a", 3], "vid": self.VIDEOS, "vlen": {"1": 99}}, self.ASKED))
+        self.assertEqual((got[1][1], p["collect"]["missing"]), ([], 3))
+
+    def test_videos_of_an_album_that_are_not_asked_for_stay_away(self):
+        (p, got, end), = self.album_rounds(({"msgs": ["a", 6], "vid": {"1": 4, "4": 30}}, {"attachments": {"kinds": ["image"]}}))
+        self.assertEqual(got[1][1], [0, 2, 3, 5])
+        self.assertEqual((p["chat"]["msgs"][1]["mr"], p["collect"]["missing"]), ([None, None, None, "off", "off", None], 0))
 
     def test_an_album_is_opened_only_when_it_is_asked_for_and_can_be_read_again(self):
         spec = {"msgs": ["a", 7, "b"]}
