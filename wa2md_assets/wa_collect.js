@@ -1367,16 +1367,17 @@
   const VIDEO_MS = 20000;      // what one video adds to the time of its album
   /** The video the viewer shows at place `at`. It plays from an https address; a blob: one was seen only when the viewer came back to
    * it, never while it stayed open [V, one album]. -> {src: its address | null (none in waitMs), sec: its length | NaN, el} once
-   * both are there, or after waitMs | null: stop here. used: address -> the place it was seen at. */
+   * both are there, or after waitMs | null: stop here. used: address -> the place it was first seen at. */
   async function viewerVideo(at, total, used, end, waitMs) {
-    let sec = NaN;
     for (const until = Math.min(end, Date.now() + waitMs); ; await sleep(200)) {
       beat();
       const v = qf(document, "viewer"), c = viewerCount(total);
       if (stopRequested || !v || (c && (c.at !== at || c.total !== total))) return null;
       const x = qf(v, "viewer_video");
-      if (x && x.duration > 0) sec = x.duration;
+      // length and address from the same look; an address seen before at another place is the old video's
+      const sec = x && x.duration > 0 ? x.duration : NaN;
       const src = c && x && /^(blob|https):/.test(x.src) && (used.get(x.src) || at) === at ? x.src : null;
+      if (src) used.set(src, at);
       if ((src && sec > 0) || Date.now() >= until) return { src: sec > 0 ? src : null, sec, el: x };
     }
   }
@@ -1405,10 +1406,11 @@
       const parts = [];
       let have = 0, total = Infinity;
       while (have < total) {
+        if (stopRequested) return null;
         const resp = await fetch(url, { headers: { Range: "bytes=" + have + "-" }, signal: ctl.signal });
         const range = resp.status === 206 && /^bytes (\d+)-(\d+)\/(\d+)$/.exec(resp.headers.get("content-range") || "");
         if (range ? +range[1] !== have || (total !== Infinity && +range[3] !== total) : resp.status !== 200 || have) return null;
-        if (range && +range[3] > (state.att ? state.att.maxBytes : BLOB_MAX)) return state.att ? { skip: "too_large" } : null;
+        if (range && +range[3] > (state.att ? Math.min(state.att.maxBytes, HELD_MAX - state.att.held) : BLOB_MAX)) return state.att ? { skip: "too_large" } : null;
         const b = await resp.blob();
         if (range && (!b.size || b.size !== +range[2] - have + 1)) return null;
         parts.push(b);
@@ -1480,17 +1482,20 @@
     const used = new Map(), late = new Set();       // late: places of videos that were not read yet
     const keep = async (at, i, res) => { if (at === 1 || proven) await save(i, res); else held.push([i, res]); };
     /** The video at place `at`, item i -> false: stop here. */
-    const video = async (at, i, waitMs, back) => {
+    const video = async (at, i, lookMs, back) => {
       const m = row.media[i];
       if (i >= order.length && hidden(m)) {         // without a tile: only the viewer says that it is a video
         m.kind = "video";
         m.behind = true;
         if (state.att && !state.att.kinds.has("video")) m.skip = "off"; else { delete m.skip; end = Math.min(limit, end + VIDEO_MS); }
       }
-      if (m.kind !== "video" || (!wanted(m) && secs[i] == null)) return true;      // nothing to read and nothing to prove
-      const got = await viewerVideo(at, total, used, end, Math.min(wanted(m) ? 30000 : 5000, waitMs));
+      if (m.kind !== "video" || (!wanted(m) && secs[i] == null)) {      // nothing to read and nothing to prove
+        const x = qf(document, "viewer") && qf(qf(document, "viewer"), "viewer_video");
+        if (x && x.src && !used.has(x.src)) used.set(x.src, at);
+        return true;
+      }
+      const got = await viewerVideo(at, total, used, end, Math.min(wanted(m) ? 30000 : 5000, lookMs));
       if (!got) return false;
-      if (got.src) used.set(got.src, at);
       if (secs[i] != null && got.sec > 0) {
         if (Math.abs(got.sec - secs[i]) >= 1.5) return false;      // not the video of the tile: not this album, or not its order
         if (at > 1) proven = true;
@@ -1500,7 +1505,10 @@
       if (!got.src) { late.add(at); if (back && Date.now() < end) why(i, "never_came"); return true; }      // else: not_loaded
       const res = await readVideo(got.src, Math.min(waitMs, end - Date.now()));
       const now = viewerCount(total), x = qf(document, "viewer") && qf(qf(document, "viewer"), "viewer_video");
-      if (!now || now.at !== at || now.total !== total || !x || (x !== got.el && x.src !== got.src)) return false;
+      // the address is still the one read, or the same element turned from https to blob: meanwhile
+      const same = x && (x.src === got.src || (x === got.el && got.src.startsWith("https:") && x.src.startsWith("blob:")));
+      if (!now || now.at !== at || now.total !== total || !same) return false;
+      if (stopRequested) return false;
       if (!res || res.misfit) { late.add(at); why(i, res ? "wrong_kind" : "not_read"); return true; }      // once more, on the way back
       late.delete(at);
       await keep(at, i, res);

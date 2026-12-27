@@ -310,7 +310,7 @@ class MaskedRound(unittest.TestCase):
         def go(page):
             out = []
             for n, (spec, kw) in enumerate(rounds):
-                page.evaluate("""(a) => { window.fakeAlbum = a; window.shown = []; window.viewerOpens = window.badPress = window.loud = 0; window.topAtOpen = undefined;
+                page.evaluate("""(a) => { window.fakeAlbum = a; window.shown = []; window.viewerOpens = window.badPress = window.loud = window.ranges = 0; window.topAtOpen = undefined;
                     document.querySelector('[data-testid=conversation-info-header-chat-title]').textContent = ''; }""", spec)
                 media = os.path.join(self.tmp, "album-%d" % n)
                 if spec.get("before"):
@@ -320,7 +320,7 @@ class MaskedRound(unittest.TestCase):
                     page.wait_for_timeout(spec.get("openMs", 0))
                     end = page.evaluate("""() => ({viewers: document.querySelectorAll('[data-testid=media-viewer-modal]').length,
                         opens: window.viewerOpens, bad: window.badPress, shown: window.shown, back: window.topAtOpen === undefined ||
-                        Math.abs(document.getElementById('msgs').scrollTop - window.topAtOpen) < 2, chat: !!document.getElementById('msgs'), loud: window.loud || 0})""")
+                        Math.abs(document.getElementById('msgs').scrollTop - window.topAtOpen) < 2, chat: !!document.getElementById('msgs'), loud: window.loud || 0, ranges: window.ranges || 0})""")
                 finally:
                     page.evaluate("() => { window.fakeAlbum = null; document.querySelectorAll('#before').forEach(n => n.remove()); }")
                 got = {}
@@ -598,6 +598,28 @@ class MaskedRound(unittest.TestCase):
             self.assertEqual((got[0][1], p["collect"]["missing"]), ([0], 1), how)
             self.assertEqual(p["collect"]["failed"], {"wrong_kind" if how == "whole" else "not_read": 1}, how)
             shutil.rmtree(os.path.join(self.tmp, "album-0"))
+
+    TWO = {"msgs": [2], "vid": {"0": 5, "1": 6}, "never": {"0": 1, "1": 1}}
+
+    def test_a_video_whose_address_changes_while_it_is_read_is_not_saved(self):
+        (p, got, _), = self.album_rounds((dict(self.TWO, swap={"1": 1}), self.ASKED))
+        self.assertEqual((got[0][1], p["collect"]["missing"]), ([0], 1))
+
+    def test_a_video_that_does_not_answer_is_given_up_after_the_wait(self):
+        (p, got, _), = self.album_rounds((dict(self.TWO, stall={"1": 1}), self.ASKED))
+        self.assertEqual((got[0][1], p["collect"]["failed"]), ([0], {"not_read": 1}))
+
+    def test_a_video_over_the_limit_is_not_read(self):
+        (p, got, end), = self.album_rounds((dict(self.TWO, big={"0": 3000000, "1": 3000000}), {"attachments": {"max_mb": 1}}))
+        self.assertEqual((got[0][1], p["chat"]["msgs"][0]["mr"], end["ranges"]), ([], ["too_large"] * 2, 2))
+
+    def test_a_video_whose_size_changes_is_not_saved(self):
+        (p, got, _), = self.album_rounds((dict(self.TWO, grow={"1": 1}), self.ASKED))
+        self.assertEqual((got[0][1], p["collect"]["failed"]), ([0], {"not_read": 1}))
+
+    def test_stop_while_a_video_is_read_asks_for_no_further_piece(self):
+        (p, got, end), = self.album_rounds((dict(self.TWO, stopOnRange=0), self.ASKED))
+        self.assertEqual((got[0][1], end["ranges"], p["collect"]["failed"]), ([], 1, {"not_loaded": 2}))
 
     def test_a_video_whose_address_is_refused_is_read_when_it_is_a_blob(self):
         (p, got, _), = self.album_rounds(({"msgs": [3], "vid": self.VIDEOS, "nostream": {"0": 1, "1": 1, "2": 1}}, self.ASKED))
