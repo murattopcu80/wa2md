@@ -326,7 +326,7 @@ new MutationObserver(ms => ms.forEach(m => m.addedNodes.forEach(n => { if (n.get
 // closes itself; other: {number: 1}: a video; rev: [message numbers]: albums whose counter runs down with next and up with previous (seen on the real page), while the messages follow each other as always; jump: {number: 1}: this one is stepped over; opensAt: place
 // at which it opens; total: another total in the counter; labels: 'tr' | 'xx' (a language the collector does not know);
 // stop: number of the picture at which Stop is pressed; blank: [numbers]: tiles that are not loaded and have no download button;
-// bare: [message numbers]: own albums without msg-container (issue #41); gif: [numbers]: tiles that are gifs (not loaded; give them in `other` too); redraw: the tiles that are not loaded are drawn anew (other elements) when the viewer opens; noCount: no counter at all; the counter is the text of media-caption (seen on the real page); typed: {number: text}: there stands what a person wrote instead; countOut: 1: the counter has an element of its own and the caption says '2 of 5'; same: {a: b}: picture a shows the address of b; openMs: the viewer opens that long after the click;
+// bare: [message numbers]: own albums without msg-container (issue #41); gif: [numbers]: tiles that are gifs (not loaded; give them in `other` too); redraw: the tiles that are not loaded are drawn anew (other elements) when the viewer opens; noCount: no counter at all; the counter is the text of media-caption (seen on the real page); typed: {number: text}: there stands what a person wrote instead; countOut: 1: the counter has an element of its own and the caption says '2 of 5'; same: {a: b}: picture a shows the address of b; openMs: the viewer opens that long after the click; vid: {number: seconds}: a video of an album (see showVideo);
 // stopOnClick: Stop is pressed right after that click; stopOnFetch: number of the picture at whose reading (fetch) Stop is pressed; stuck: the viewer does not close. window.badPress counts every other button of the viewer.
 let shots = [];
 const shotUrl = {};
@@ -344,6 +344,12 @@ async function albumBody(m) {
   const n = m.shots.length; let out = '';
   for (let k = 0; k < Math.min(n, 4); k++) {
     const more = k === 3 && n > 4 ? '<div data-testid="media-album-overflow-count-container"><span>' + (window.fakeAlbum.more === '' ? '' : '+' + (window.fakeAlbum.more || n - 3)) + '</span></div>' : '';
+    const sec = (window.fakeAlbum.vid || {})[m.shots[k]];
+    if (sec !== undefined) {      // no picture element at all: the cell holds the button with the icon's title and the length
+      out += '<div data-testid="media-album-grid-cell"><div role="button" data-testid="video-content" data-shot="' + m.shots[k] + '"><svg><title>ic-videocam-filled</title></svg><span>' +
+        Math.floor(sec / 60) + ':' + String(sec % 60).padStart(2, '0') + '</span>' + more + '</div></div>';
+      continue;
+    }
     out += '<div><div role="button" data-testid="image-thumb' + ((window.fakeAlbum.gif || []).includes(m.shots[k]) ? '-gif' : '') + '" data-shot="' + m.shots[k] + '"><div data-testid="media-url-provider"><div><img src="data:image/jpeg;base64,/9j/4AAQ"></div>' + ((window.fakeAlbum.blank || []).concat(window.fakeAlbum.gif || []).includes(m.shots[k]) ? '' : '<div><img draggable="true" src="' + await shot(m.shots[k]) + '"></div>') + '</div>' + more + '</div></div>';
   }
   return n > 1 ? '<div data-testid="media-album">' + out + '</div>' : out;
@@ -369,6 +375,7 @@ async function showShot(v, n) {
   const count = of < 2 || F.noCount ? '' : (n - m.shots[0] + 1) + (F.labels === 'tr' ? ' / ' : ' of ') + (F.total || of);
   v.querySelector('[data-count]').textContent = F.countOut ? count : '';
   v.querySelector('[data-testid=media-caption]').textContent = F.countOut ? '2 of 5' : F.typed && n in F.typed ? F.typed[n] : count;
+  if (F.vid && F.vid[n] !== undefined) return showVideo(v, box, n);
   box.innerHTML = small + (F.other && F.other[n] ? '<video></video>' : '');
   if (ms === 0 || (F.other && F.other[n])) return;
   await new Promise(r => setTimeout(r, ms || 30));
@@ -381,6 +388,26 @@ async function showShot(v, n) {
     box.querySelector('[data-testid=media-state-pending]').remove(); return;
   }
   if (v.shot === n && v.isConnected) box.innerHTML = small + '<div data-testid="media-image"><img src="' + url + '"></div>';
+}
+// A video of the viewer: it streams from an https address (no request is made: the properties are made up), its length is known a
+// moment later; a blob: address is there only when the viewer comes back to it (vnow: 1: also without that, after 300 ms);
+// never: {n: 1}: not at all. vlen: {n: s}: the viewer's length differs from the tile's. The file says its number by its size.
+const clipUrl = {};
+const clip = n => clipUrl[n] || (clipUrl[n] = URL.createObjectURL(new Blob([new Uint8Array([0, 0, 0, 24]), 'ftypmp42', new Uint8Array(500 + n - 12)], {type: 'video/mp4'})));
+function showVideo(v, box, n) {
+  const F = window.fakeAlbum;
+  box.innerHTML = '<div data-testid="media-video"><video></video></div>';
+  const el = box.querySelector('video'), seen = v.visits || (v.visits = {});
+  seen[n] = (seen[n] || 0) + 1;
+  let src = 'https://stream.invalid/' + n, sec = NaN;
+  Object.defineProperty(el, 'src', {get: () => src});
+  Object.defineProperty(el, 'duration', {get: () => sec});
+  setTimeout(() => { sec = (F.vlen || {})[n] || F.vid[n] + 0.4; }, 50);
+  // as on the real page it plays by itself, with sound; here the page also unmutes it once more. window.loud: it could be heard
+  const hear = () => { if (el.isConnected && !el.muted) window.loud = (window.loud || 0) + 1; };
+  setTimeout(() => { hear(); el.muted = false; setTimeout(() => { el.dispatchEvent(new Event('play')); setTimeout(hear, 0); }, 20); }, 0);
+  if ((F.never || {})[n]) return;
+  if (seen[n] > 1) src = clip(n); else if (F.vnow) setTimeout(() => { src = clip(n); }, 300);
 }
 document.addEventListener('click', async e => {
   const th = e.target.closest && e.target.closest('[data-shot]');
@@ -412,8 +439,8 @@ document.addEventListener('click', async e => {
 }, true);
 // menu oku: yalniz fare ustundeyken
 document.addEventListener('mouseover', e => {
-  const mc = cur === attach && e.target.closest && e.target.closest('[data-testid=msg-container]');
-  if (!mc || mc.querySelector('[data-testid=icon-down-context]')) return;
+  const mc = e.target.closest && e.target.closest('[data-testid=msg-container]');
+  if (!mc || (cur !== attach && !mc.querySelector('[data-testid=video-content]')) || mc.querySelector('[data-testid=icon-down-context]')) return;
   document.querySelectorAll('[data-testid=icon-down-context]').forEach(n => n.remove());
   const b = document.createElement('span'); b.setAttribute('data-testid', 'icon-down-context'); b.setAttribute('role', 'button'); mc.appendChild(b);
 });
@@ -426,13 +453,15 @@ document.addEventListener('click', e => {
       c.dataset.again = 1; setTimeout(() => c.click(), window.fakeMenuMs); return;
     }
     const m = attach.find(x => c.closest('[data-id]').getAttribute('data-id').endsWith(String(x.i).padStart(30, '0')));
+    const album = cur !== attach;
     const ul = document.createElement('div'); ul.id = 'ctxmenu'; ul.setAttribute('role', 'menu'); ul._m = m;     // as on the real page: an icon with its own name before the word
-    ul.innerHTML = ['Cevapla', m.gone || (m.load && !m.loaded) ? null : 'İndir', 'İlet', 'Sil'].filter(Boolean).map(t => '<button role="menuitem"><div><span><svg><title>ic-' + t.toLowerCase() + '</title></svg></span><span>' + t + '</span></div></button>').join('');
+    ul.innerHTML = (album ? ['Cevapla', 'İlet', 'Download all', 'Sil'] : ['Cevapla', m.gone || (m.load && !m.loaded) ? null : 'İndir', 'İlet', 'Sil']).filter(Boolean).map(t => '<button role="menuitem"><div><span><svg><title>ic-' + t.toLowerCase() + '</title></svg></span><span>' + t + '</span></div></button>').join('');
     document.body.appendChild(ul); return;
   }
   const li = e.target.closest && e.target.closest('#ctxmenu button'); if (!li) return;
   const t = li.lastChild.lastChild.textContent, ul = li.closest('#ctxmenu'); ul.remove();
   if (t === 'Sil') window.menuDeletes++;
+  if (t === 'Download all') window.badPress++;
   if (t !== 'İndir') return;
   // test hook (issue #39): window.fakeStray = {message index: 'first' | 'only'}: while the file of that message is waited for, the
   // user downloads a PDF by hand in the same tab; 'only': the awaited file never comes

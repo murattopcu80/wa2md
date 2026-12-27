@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Fixed
+
+- WhatsApp Web collector: a video in an album was not saved and was reported as `not_on_server` although it was never asked for (an album of videos only also counted as one item). Each video is now an item of its own and is read through the media viewer; one whose file does not come is `failed` (`collect.failed.never_came`) ([#44](../../issues/44)).
+
 ### Changed
 
 - `tools/build_common_lists.py`: the books are list files (`tools/books_en.tsv`, the corpus of the current list; `tools/books_en_more.tsv`, a candidate larger corpus), `--fetch` downloads the inputs and reports changed or new ones (`--record` writes their sha256), redirects off https or the listed hosts and pages that are no e-text are refused, and the same inputs give the same bytes. `--books` replaces `--ids`. The word lists are unchanged ([#13](../../issues/13)).
