@@ -403,6 +403,9 @@ function showVideo(v, box, n) {
   Object.defineProperty(el, 'src', {get: () => src});
   Object.defineProperty(el, 'duration', {get: () => sec});
   setTimeout(() => { sec = (F.vlen || {})[n] || F.vid[n] + 0.4; }, 50);
+  // as on the real page it plays by itself, with sound; here the page also unmutes it once more. window.loud: it could be heard
+  const hear = () => { if (el.isConnected && !el.muted) window.loud = (window.loud || 0) + 1; };
+  setTimeout(() => { hear(); el.muted = false; setTimeout(() => { el.dispatchEvent(new Event('play')); setTimeout(hear, 0); }, 20); }, 0);
   if ((F.never || {})[n]) return;
   if (seen[n] > 1) src = clip(n); else if (F.vnow) setTimeout(() => { src = clip(n); }, 300);
 }

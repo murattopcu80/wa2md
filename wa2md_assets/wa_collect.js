@@ -506,6 +506,16 @@
   /** The picture the viewer shows, by the same rule | null. */
   const viewerPic = (v) => (qf(v, "media_pending") ? null : lastPic(qa(v, "viewer_img"), 200));
 
+  /** A video in the viewer starts by itself, with sound [V]. Until the returned function is called, every video element of the
+   * page is muted as soon as it is there, and again when it starts or is unmuted. */
+  function muteVideos() {
+    const mute = (el) => { if (el instanceof HTMLVideoElement && !el.muted) el.muted = true; };
+    const on = (e) => mute(e.target), events = ["loadstart", "play", "playing", "volumechange"];      // they do not bubble: capture
+    const added = new MutationObserver(() => document.querySelectorAll("video").forEach(mute));
+    events.forEach((t) => document.addEventListener(t, on, true));
+    added.observe(document.body, { childList: true, subtree: true });
+    return () => { added.disconnect(); events.forEach((t) => document.removeEventListener(t, on, true)); };
+  }
   /** The one way into the viewer: click the tile, run fn while the viewer is open, close it on every way out. A viewer that was
    * open before is not ours: it is closed first; when it does not close, nothing is taken (null). */
   async function inViewer(el, waitMs, fn) {
@@ -513,13 +523,15 @@
     if (stopRequested || qf(document, "viewer")) return null;
     const from = Date.now();
     let open = false;
-    click(el);
+    const unmute = muteVideos();
     try {
+      click(el);
       while (!(open = !!qf(document, "viewer")) && !stopRequested && Date.now() < from + waitMs) { await sleep(100); beat(); }
       return open && !stopRequested ? await fn() : null;
     } finally {
       while (!open && stopRequested && !qf(document, "viewer") && Date.now() < from + 1500) await sleep(50);   // Stop right after the click: it may still come
       await closeViewer();
+      unmute();
     }
   }
   /** The one picture (gif, video) of a message that is not loaded: the viewer loads it. Only for a message with a single one: of

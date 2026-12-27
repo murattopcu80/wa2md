@@ -310,7 +310,7 @@ class MaskedRound(unittest.TestCase):
         def go(page):
             out = []
             for n, (spec, kw) in enumerate(rounds):
-                page.evaluate("""(a) => { window.fakeAlbum = a; window.shown = []; window.viewerOpens = window.badPress = 0; window.topAtOpen = undefined;
+                page.evaluate("""(a) => { window.fakeAlbum = a; window.shown = []; window.viewerOpens = window.badPress = window.loud = 0; window.topAtOpen = undefined;
                     document.querySelector('[data-testid=conversation-info-header-chat-title]').textContent = ''; }""", spec)
                 media = os.path.join(self.tmp, "album-%d" % n)
                 if spec.get("before"):
@@ -320,7 +320,7 @@ class MaskedRound(unittest.TestCase):
                     page.wait_for_timeout(spec.get("openMs", 0))
                     end = page.evaluate("""() => ({viewers: document.querySelectorAll('[data-testid=media-viewer-modal]').length,
                         opens: window.viewerOpens, bad: window.badPress, shown: window.shown, back: window.topAtOpen === undefined ||
-                        Math.abs(document.getElementById('msgs').scrollTop - window.topAtOpen) < 2, chat: !!document.getElementById('msgs')})""")
+                        Math.abs(document.getElementById('msgs').scrollTop - window.topAtOpen) < 2, chat: !!document.getElementById('msgs'), loud: window.loud || 0})""")
                 finally:
                     page.evaluate("() => { window.fakeAlbum = null; document.querySelectorAll('#before').forEach(n => n.remove()); }")
                 got = {}
@@ -331,6 +331,7 @@ class MaskedRound(unittest.TestCase):
                 print("album round", spec, {i: "%d/%s" % (len(v[1]), (v[0] or {}).get("expected", len(v[1]))) for i, v in got.items()}, end)
                 self.assertEqual((end["viewers"], end["bad"], end["back"], end["chat"]), (int(bool(spec.get("stuck"))), 0, True, True),
                                  "viewer closed, nothing else pressed, list in place, chat open")
+                self.assertEqual(end["loud"], 0, "no video of the viewer was heard")
                 out.append((p, got, end))
             return out
         out = self.flow(go, burst=burst)
@@ -443,9 +444,10 @@ class MaskedRound(unittest.TestCase):
                                           {"attachments": {"kinds": ["image"]}}))
         self.assertEqual(got, {1: ({"expected": 8, "fetched": 6, "sure": True}, [0, 1, 2, 3, 4, 7])})
         m = p["chat"]["msgs"][1]
-        self.assertEqual(m["mr"], [None] * 5 + ["album_rest"] * 2 + [None])
+        # place 7 is a video ('other') that was not asked for: 'off', not a missing picture
+        self.assertEqual((m["mr"], m["mk"][6]), ([None] * 5 + ["album_rest", "off", None], "video"))
         self.assertEqual([k is None for k in m["mf"]], [False] * 5 + [True] * 2 + [False])
-        self.assertEqual(p["collect"]["missing"], 2)
+        self.assertEqual(p["collect"]["missing"], 1)
 
     def test_an_album_whose_counter_runs_the_other_way_is_complete(self):
         # seen on the real page: in some albums "Previous" leads from 1 to 2, and "Next" at picture 1 leaves the album
@@ -558,6 +560,19 @@ class MaskedRound(unittest.TestCase):
         self.assertEqual(got, {1: ({"expected": 6, "fetched": 6, "sure": True}, [0, 2, 1, 3, 4, 5])})
         self.assertEqual(p["chat"]["msgs"][1]["mk"], ["image", "image", "video", "video", "video", "image"])
         self.assertEqual((p["collect"]["missing"], p["collect"]["failed"]), (0, {}))
+
+    def test_a_video_is_muted_only_while_the_viewer_is_the_collectors(self):
+        # the viewer plays a video by itself, with sound; album_rounds counts what could be heard. Afterwards the page is as before
+        after = """async () => { const v = document.createElement('video'); document.body.appendChild(v); await new Promise(r => setTimeout(r, 50));
+            v.dispatchEvent(new Event('play')); const muted = v.muted; v.remove(); return muted; }"""
+        def go(page):
+            page.evaluate("a => { window.fakeAlbum = a; window.loud = 0; }", {"msgs": [2], "vid": {"0": 5, "1": 6}})
+            page.evaluate("() => { document.querySelector('[data-testid=conversation-info-header-chat-title]').textContent = ''; }")
+            self.round(page, boundary=ALL_NEW, media_dir=os.path.join(self.tmp, "m-mute"), max_messages=1, **self.ASKED)
+            out = page.evaluate("() => window.loud"), page.evaluate(after)
+            page.evaluate("() => { window.fakeAlbum = null; }")
+            return out
+        self.assertEqual(self.flow(go), (0, False))
 
     def test_the_join_key_is_the_same_before_and_after_the_viewer(self):
         # a video behind the tiles is known only from the viewer; `k` must not change with that, or a transcript cannot come back
