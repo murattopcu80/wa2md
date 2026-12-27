@@ -71,7 +71,8 @@
     viewer_close: ['[aria-label="Close"]', '[aria-label="Kapat"]'], // [V] both (without it: Escape, once)
     viewer_caption: ['[data-testid="media-caption"]'], // [V]
     album_more: ['[data-testid="media-album-overflow-count-container"]'], // [V] '+3' on the last tile = 6 pictures: that tile's own is counted too
-    viewer_video: ['[data-testid="media-gif"] video', "video"], // [U] gif/video (ornek sohbette gorulmedi)
+    album_video: ['[data-testid="media-album-grid-cell"] [data-testid="video-content"]'], // [V] a video in an album: a button, no thumbnail, img or video element
+    viewer_video: ['[data-testid="media-gif"] video', "video"], // [U] gif; [V] a video of an album: media-video > video
     video: ["video", '[data-icon="media-play"]', '[data-testid="video-content"]'], // [U]
     audio: ["audio", '[data-icon="audio-play"]', '[data-testid="audio-play"]', '[data-icon="ptt-status"]',
       '[data-testid="ptt_audio_body"]', '[data-testid="ptt-message-waveform"]'], // [U] the last two: a voice message as recorded on the real page [V] (issue #50): no audio element, no audio-play icon
@@ -368,6 +369,8 @@
     const looksVideo = (n) => !!state.att && SEL.video.some((s) => n.matches(s) || n.querySelector(s));
     for (const t of qa(mc, "image_thumb").filter((n) => !inQuote(n))) add(looksVideo(t) ? "video" : "image", t);
     for (const g of qa(mc, "gif_thumb").filter((n) => !inQuote(n) && !items.some((i) => i.el.contains(n) || n.contains(i.el)))) add("gif", g);
+    // a video of an album has no thumbnail (issue #44); after the pictures and gifs, whose places and file names stay
+    for (const v of qa(mc, "album_video").filter((n) => !inQuote(n) && !items.some((i) => i.el.contains(n) || n.contains(i.el)))) add("video", v);
     for (const d of qa(mc, "document").filter((n) => !inQuote(n))) add("document", d, (d.getAttribute("title") || "").trim());
     if (!items.length) {
       const v = qa(mc, "video").find((n) => !inQuote(n));
@@ -581,6 +584,8 @@
       // (a picture inside a document or video is its preview, not the file)
       const el = [item.el, ...item.el.querySelectorAll("*")].find((n) => String(n.src || "").startsWith("blob:") && (n.tagName !== "IMG" || item.kind === "sticker"));
       if (el) return fetchBlob(el.src);
+      // one of several: the menu belongs to the message; a video of an album is read in the viewer (readAlbums)
+      if (!alone && item.kind === "video") return null;
       if (key && dead.has(key)) return null;
       // a video that is not on this computer yet: its download button first (as for a photo), then the file as above
       const asked = item, button = item.kind !== "document" && qf(item.el, "download_btn");
@@ -1260,9 +1265,10 @@
     fitAlbum(r, r.media.length + (more ? more - 1 : 1));
   }
   const hidden = (m) => !m.key && m.skip === "album_rest";
-  /** A picture still to be fetched, with or without a tile. */
-  const wanted = (m) => hidden(m) || (m.kind === "image" && !m.key && !m.skip);
-  /** The messages that are read in the viewer by its counter: '+N', or several pictures of which one did not load in its tile. */
+  /** A picture or video still to be fetched, with or without a tile. */
+  const wanted = (m) => hidden(m) || ((m.kind === "image" || m.kind === "video") && !m.key && !m.skip);
+  /** The messages that are read in the viewer by its counter: '+N', or several items of which a video or a picture that did not
+   * load in its tile is missing. */
   const isAlbum = (r, noMedia) => !!r.album || (!noMedia && r.media.length > 1 && r.media.some(wanted));
   function fitAlbum(r, total) {
     while (r.media.length < total) r.media.push({ kind: "image", key: null, mime: null, label: "", skip: "album_rest" });
@@ -1321,7 +1327,7 @@
     return true;
   }
   /** Wait until the counter has gone from `was` to `at` -> {src} of the loaded picture (another one than `old`), {} when it did
-   * not load in time or is none (a video), null: stop here (Stop, time, viewer closed, counter gone, another total, a jump).
+   * not load in time, {video: true} for a video, null: stop here (Stop, time, viewer closed, counter gone, another total, a jump).
    * Network waits: not shortened by pace. */
   async function viewerStep(was, at, total, old, end, wantPicture) {
     let last = null, odd = 0;
@@ -1335,18 +1341,44 @@
       if (!c || c.total !== total || c.at !== at) { if ((odd += 1) > 3) return null; continue; }   // it may be drawn anew: a moment
       odd = 0;
       const img = viewerPic(v);
-      if (!wantPicture || (!qf(v, "viewer_img") && qf(v, "viewer_video"))) return {};
+      if (!wantPicture) return {};
+      if (!qf(v, "viewer_img") && qf(v, "viewer_video")) return { video: true };
       if (img && img.src !== old && img.src === last) return { src: img.src };
       last = img && img.src;
     }
     return {};
   }
 
-  /** The pictures of one message through the viewer: from picture 1 on with its own buttons, never beyond the last. A picture is
+  /** The video the viewer shows at place `at`. It streams from an https address first; a blob: address, the file that can be
+   * read, was seen when the viewer came back to it [V, one album]. -> {src: that address | null (not in waitMs), sec: its length
+   * | NaN} | null: stop here. used: addresses already read. */
+  async function viewerVideo(at, total, used, end, waitMs) {
+    let sec = NaN;
+    for (const until = Math.min(end, Date.now() + waitMs); ; await sleep(200)) {
+      beat();
+      const v = qf(document, "viewer"), c = viewerCount(total);
+      if (stopRequested || !v || (c && (c.at !== at || c.total !== total))) return null;
+      const x = qf(v, "viewer_video");
+      if (x && x.duration > 0) sec = x.duration;
+      if (x && c && sec > 0 && x.src.startsWith("blob:") && !used.has(x.src)) return { src: x.src, sec };
+      if (Date.now() >= until) return { src: null, sec };
+    }
+  }
+  /** The length the tile of a video shows ('1:05'), in seconds | null. */
+  function tileSeconds(tile) {
+    for (const n of (tile.closest('[data-testid="media-album-grid-cell"]') || tile).querySelectorAll("*")) {
+      const m = !n.childElementCount && !n.closest(SEL.meta[0]) && /^(?:(\d{1,2}):)?(\d{1,2}):(\d\d)$/.exec((n.textContent || "").trim());
+      if (m) return (+m[1] || 0) * 3600 + +m[2] * 60 + +m[3];
+    }
+    return null;
+  }
+
+  /** The pictures and videos of one message through the viewer: from picture 1 on with its own buttons, never beyond the last. A picture is
    * saved only while the counter shows its place and the total, and only when no other place has the same address (then the
    * step did not work): a wrong picture in a place would be worse than a missing one. order: the items of the tiles in page
-   * order, srcs: the addresses per tile (null: not loaded), both taken before the viewer opened: the page can draw a tile anew at any time. */
-  async function readAlbum(row, order, srcs, end, save) {
+   * order, srcs: the addresses per tile (null: not loaded), secs: the length per video tile (null: none), all taken before the
+   * viewer opened: the page can draw a tile anew at any time. why(item, reason): where a video ended that was not saved. */
+  async function readAlbum(row, order, srcs, secs, end, save, why) {
     const a = row.album, expected = a ? albumOf(row).expected : row.media.length;
     let c = null;
     for (const from = Date.now(); !c && Date.now() < from + 3000;) {
@@ -1383,14 +1415,46 @@
       return q;
     };
     // The counter alone does not prove the way: the neighbour message can say the same ("2 of 2", or a caption a person typed).
-    // A loaded tile after the first does, when its place shows its address. Until then the pictures are held; without one only
-    // picture 1, where the viewer opened, is taken.
-    const last = place.slice(1).some((i) => srcs[i]) ? total : 1;
-    for (let at = 1; at <= last && (held.length || place.slice(at - 1).some((i) => wanted(row.media[i]))); at++) {
+    // A loaded tile after the first does, when its place shows its address, and a video tile when its place shows a video of its
+    // length. Until then what is read is held; without one only picture 1, where the viewer opened, is taken.
+    const last = place.slice(1).some((i) => srcs[i] || secs[i] > 0) ? total : 1;
+    const used = new Set(), late = new Set();       // late: places of videos that had no blob: address yet
+    const keep = async (at, i, res) => { if (at === 1 || proven) await save(i, res); else held.push([i, res]); };
+    /** The video at place `at`, item i -> false: stop here. */
+    const video = async (at, i, waitMs) => {
+      const m = row.media[i];
+      if (i >= order.length && hidden(m)) {         // without a tile: only the viewer says that it is a video
+        m.kind = "video";
+        if (state.att && !state.att.kinds.has("video")) m.skip = "off"; else delete m.skip;
+      }
+      if (m.kind !== "video") return true;
+      const got = await viewerVideo(at, total, used, end, waitMs);
+      if (!got) return false;
+      if (secs[i] != null && got.sec > 0) {
+        if (Math.abs(got.sec - secs[i]) >= 1.5) return false;      // not the video of the tile: not this album, or not its order
+        if (at > 1) proven = true;
+      }
+      while (proven && held.length) await save(...held.shift());
+      if (!wanted(m)) return true;
+      if (!got.src) { late.add(at); why(i, "never_came"); return true; }
+      late.delete(at);
+      used.add(got.src);
+      const res = await fetchBlob(got.src, false, (mime, head) => fitsKind("video", "", mime, head));
+      const now = viewerCount(total), x = qf(document, "viewer") && qf(qf(document, "viewer"), "viewer_video");
+      if (!now || now.at !== at || now.total !== total || !x || x.src !== got.src) return false;
+      if (!res || res.misfit) why(i, res ? "wrong_kind" : "not_read"); else await keep(at, i, res);
+      return true;
+    };
+    const waitMs = state.att ? state.att.waitMs : 30000;
+    let at = 1;
+    for (; at <= last && (held.length || place.slice(at - 1).some((i) => wanted(row.media[i]))); at++) {
       const i = place[at - 1], m = row.media[i];
       const p = at > 1 ? await step(at) : await viewerStep(0, 1, total, null, end, true);
       if (!p) return;
+      if (p.video) { if (!await video(at, i, Math.min(10000, waitMs))) return; continue; }
       if (!p.src) continue;
+      if (i < order.length && m.kind === "video") return;      // a picture where the tile is a video
+      if (i >= order.length && hidden(m) && state.att && !state.att.kinds.has("image")) m.skip = "off";
       if (srcs[i] && !srcs[i].includes(p.src)) return;      // not the picture of the tile: not this album, or not its order
       if (at > 1 && srcs[i]) proven = true;
       while (proven && held.length) await save(...held.shift());
@@ -1399,7 +1463,23 @@
       if (twice || !wanted(m)) continue;
       const res = await fetchBlob(p.src, true), now = viewerCount(total), img = qf(document, "viewer") && viewerPic(qf(document, "viewer"));
       if (!now || now.at !== at || now.total !== total || !img || img.src !== p.src) return;
-      if (at === 1 || proven) await save(i, res); else held.push([i, res]);
+      await keep(at, i, res);
+    }
+    // The videos that had no blob: address yet: the viewer comes back to each, from the far end.
+    let cur = at - 1;
+    const move = async (to) => {
+      for (let d; cur !== to; cur += d) {
+        d = to > cur ? 1 : -1;
+        if (stopRequested || Date.now() >= end || !viewerPress(way[d > 0 ? 0 : 1]) || !await viewerStep(cur, cur + d, total, null, end, false)) return false;
+      }
+      return true;
+    };
+    for (const to of [...late].sort((a, b) => b - a)) {
+      if (to === cur) {                             // it has to be left first
+        if (cur > 1) { if (!await move(cur - 1)) return; }
+        else { if (!await step(2)) return; cur = 2; }      // step: from picture 1 the way on is not known yet
+      }
+      if (!await move(to) || !await video(to, place[to - 1], Math.min(30000, waitMs))) return;
     }
   }
 
@@ -1434,12 +1514,14 @@
       const drawn = [...rowEl.querySelectorAll("*")], at = tiles.map((t) => drawn.indexOf(t));
       if (!rowEl.isConnected || at.includes(-1)) continue;
       const order = tiles.map((_, i) => i).sort((x, y) => at[x] - at[y]), srcs = tiles.map((t) => (blobOf(t) ? qa(t, "image_blob").map((b) => b.src) : null));
+      const secs = tiles.map((t, j) => (row.media[j].kind === "video" ? tileSeconds(t) : null)), videos = row.media.filter((m) => m.kind === "video").length;
       const y = rowEl.getBoundingClientRect().top, top = sc.scrollTop;
-      const end = Math.min(roundEnd, Date.now() + (+opts.albumSec || 90) * 1000);
+      const end = Math.min(roundEnd, Date.now() + ((+opts.albumSec || 90) + 20 * videos) * 1000);      // a video is waited for
       try {
         // the '+N' tile opens picture 1 [V: both kinds of album]; without one the first tile
-        await inViewer(tiles[order[row.album ? order.length - 1 : 0]], Math.max(1500, Math.min(9000, end - Date.now())), () => readAlbum(row, order, srcs, end,
-          (i, res) => keepMedia(st, opts, bundler, row.media[i], shortId(id) + "-" + (i + 1), res)));
+        await inViewer(tiles[order[row.album ? order.length - 1 : 0]], Math.max(1500, Math.min(9000, end - Date.now())), () => readAlbum(row, order, srcs, secs, end,
+          (i, res) => keepMedia(st, opts, bundler, row.media[i], shortId(id) + "-" + (i + 1), res),
+          (i, reason) => state.att && state.att.why.set(shortId(id) + "-" + (i + 1), reason)));
       } finally {
         const el = st.rowAt(id);
         if (el) sc.scrollTop += el.getBoundingClientRect().top - y; else sc.scrollTop = top;      // the list stands where it was
@@ -1503,7 +1585,7 @@
         row.album = got.row.album;
         for (const m of row.media.slice(0, row.album.tiles)) if (m.skip === "album_rest") delete m.skip;
       }
-      if (state.att) for (const m of row.media) if (opts.noMedia || !state.att.kinds.has(m.kind)) m.skip = "off";
+      if (state.att) for (const m of row.media) if (opts.noMedia || !(state.att.kinds.has(m.kind) || (hidden(m) && state.att.kinds.has("video")))) m.skip = "off";
       if (opts.noMedia) return;
       for (let i = 0; i < row.media.length; i++) {
         const m = row.media[i], it = got.items[i];
