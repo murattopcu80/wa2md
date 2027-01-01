@@ -204,6 +204,16 @@ class LastRowsWithoutStamp(unittest.TestCase):
         self.assertEqual(self.under("15 17:31", "16 00:23", "23:50"),
                          ([15, 16, 16], [None, None, (15, 16)]), "nothing below it: the day stays open and is said")
 
+    def test_two_videos_without_a_stamp_do_not_confirm_the_day_of_each_other(self):
+        both = (15, 16)
+        for spec, days, unsure in (
+                (("15 17:31", "16 00:23", "23:50", "23:55", "16 03:38"), [15, 16, 15, 15, 16], [None, None, both, both, None]),
+                # nothing dated below: the day stays open and is said, as for one video
+                (("15 17:31", "16 00:23", "23:50", "23:55"), [15, 16, 16, 16], [None, None, both, both]),
+                (("15 17:31", "17:30", "17:32", "16 09:00"), [15, 15, 15, 16], [None, both, both, None])):
+            with self.subTest(spec=spec):
+                self.assertEqual(self.under(*spec), (days, unsure))
+
     def test_a_video_is_not_moved_to_a_day_the_chat_has_passed(self):
         self.assertEqual(self.under("15 17:31", "16 10:30", "12:05", "16 11:00", "16 12:10"),
                          ([15, 16, 16, 16, 16], [None] * 5), "the text below it is the late one")

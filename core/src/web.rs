@@ -477,6 +477,7 @@ impl Web {
         let step = |above: Option<(Date, Option<(i64, i64)>)>, d: Date, hm: Option<(i64, i64)>| {
             Some((d, hm.max(above.filter(|a| a.0 == d).and_then(|a| a.1))))
         };
+        let mut proved = None;      // `above` of the dated rows only
         let mut doubted = None;     // the day of a heading that the clock contradicted: it dates the rows below too
         let is_message = |j: usize| rows[j].get("system").map_or(true, |x| x.is_null()) && !truthy(rows[j].get("unread").unwrap_or(&Value::Null));
         let minute = |d: Date, (h, m): (i64, i64)| d.ordinal() * 1440 + h * 60 + m;
@@ -495,6 +496,7 @@ impl Web {
                     }
                 }
                 above = step(above, d, out[i].1);
+                proved = step(proved, d, out[i].1);
                 continue;
             }
             // Under a heading the chat has passed: not before the heading's day or a day above, not after the day of the
@@ -505,15 +507,19 @@ impl Web {
                 let went_back = if q.is_some() { back > 0 } else { back >= MAX_STEP_BACK };
                 let mut d = if went_back && above.map_or(false, |a| a.0 == lo) { hi } else { lo };
                 // A message of before midnight that came late stands below newer ones: it is clearly later than the row
-                // right below it, and reads closer to the row above as one of the day before.
+                // below it, and reads closer to the dated rows above as one of the day before. Rows without a day of their
+                // own do not confirm each other: each may be such a late one.
                 let (mut moved, mut open, mut stepped) = (false, false, false);
                 if let Some(t) = out[i].1 {
                     let before = above.and_then(|(ad, a)| a.map(|a| minute(ad, a)));
-                    // a row below without a day of its own is of `d` when no later day is possible
-                    let next = (i + 1..n).find(|j| is_message(*j) && out[*j].1.is_some())
-                        .and_then(|j| out[j].0.or(Some(d).filter(|d| *d == hi)).zip(out[j].1))
-                        .map(|(nd, b)| minute(nd, b));
-                    let prior = d.minus(1).filter(|x| *x >= h).zip(before);
+                    // so one below only counts when it is clearly earlier and no later day is possible for it
+                    let next = (i + 1..n).filter(|j| is_message(*j)).find_map(|j| match out[j] {
+                        (Some(nd), Some(b)) => Some(minute(nd, b)),
+                        (None, Some(b)) => Some(minute(d, b)).filter(|b| d == hi && minute(d, t) - b >= MAX_STEP_BACK),
+                        _ => None,
+                    });
+                    let shown = proved.or(above).and_then(|(ad, a)| a.map(|a| minute(ad, a)));
+                    let prior = d.minus(1).filter(|x| *x >= h).zip(shown);
                     match (next, prior) {
                         (Some(next), Some((x, a))) if minute(d, t) - next >= MAX_STEP_BACK && a - minute(x, t) < minute(d, t) - next => {
                             d = x;
