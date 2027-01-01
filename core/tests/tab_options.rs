@@ -561,7 +561,8 @@ fn a_number_split_over_lines_is_still_masked() {
         let r = call(group_round("Lale Craft", &[text]));
         assert_eq!(r["state"], "new", "{text:?}: {r}");
         let digits = lines_of(&r, 0).concat().chars().filter(|c| c.is_ascii_digit()).count();
-        assert!(digits == 0 && r["cleared"].as_u64() >= Some(1), "{text:?}: {r}");
+        // by the clearing step, or before it where the digits make a card number (issue #57)
+        assert!(digits == 0 && r["cleared"].as_u64().max(r["stats"]["card"].as_u64()) >= Some(1), "{text:?}: {r}");
     }
 }
 

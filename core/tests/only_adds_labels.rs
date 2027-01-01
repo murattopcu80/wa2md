@@ -22,20 +22,20 @@ fn out(msgs: &[&str]) -> Out {
 }
 
 /// A label that no pack has is a label when the caller declares it (`Seeds::label`), and only then: the case of review
-/// round 1 with the review's own label `[kart]` (moved here from tests/only_adds.rs, where the harness guessed it)
+/// round 1 with the review's own label `[kutu]` (moved here from tests/only_adds.rs, where the harness guessed it)
 #[test]
 fn a_declared_label_is_a_label() {
-    let kart = strings(&["[kart]"]);
+    let kart = strings(&["[kutu]"]);
     let (with, without) = (Labels { pack: "tr", declared: &kart }, Labels { pack: "tr", declared: &[] });
     let input = "22 33 0532 111 22 33 0212 345 67 89";
-    assert_eq!(opened_with(&with, input, "22 33 [telefon] [telefon]", "[kart] 22 33 [telefon]").text, "2233");
-    assert!(unknown_brackets(&with, input, "[kart] 22 33 [telefon]").is_empty());
+    assert_eq!(opened_with(&with, input, "22 33 [telefon] [telefon]", "[kutu] 22 33 [telefon]").text, "2233");
+    assert!(unknown_brackets(&with, input, "[kutu] 22 33 [telefon]").is_empty());
     // not declared: the output is not judged, the finding is `unknown label` with the text in the brackets
-    assert_eq!(unknown_brackets(&without, input, "[kart] 22 33 [telefon]"), ["[kart]"]);
-    let found = judge_with(&chat(input), &without, &out(&["22 33 [telefon] [telefon]"]), &out(&["[kart] 22 33 [telefon]"]));
+    assert_eq!(unknown_brackets(&without, input, "[kutu] 22 33 [telefon]"), ["[kutu]"]);
+    let found = judge_with(&chat(input), &without, &out(&["22 33 [telefon] [telefon]"]), &out(&["[kutu] 22 33 [telefon]"]));
     assert!(found.len() == 1 && found[0].kind == "unknown label" && found[0].text.contains("Seeds::label"), "{:?}", found.iter().map(|f| &f.text).collect::<Vec<_>>());
     // declared: the tail of the phone is found, and its mark names pack, path, chat, message and what opened
-    let found = judge_with(&chat(input), &with, &out(&["22 33 [telefon] [telefon]"]), &out(&["[kart] 22 33 [telefon]"]));
+    let found = judge_with(&chat(input), &with, &out(&["22 33 [telefon] [telefon]"]), &out(&["[kutu] 22 33 [telefon]"]));
     assert!(found.len() == 1 && found[0].mark() == "tr / web round / chat 0 / message 1 / opened 2233", "{:?}", found.iter().map(|f| f.mark()).collect::<Vec<_>>());
 }
 
@@ -71,7 +71,7 @@ fn a_label_of_a_pack_that_is_not_active_is_no_label() {
 /// A test-only "rule" that writes a label no pack has
 fn writes_a_new_label(_: &Case, on: &mut Out) {
     for m in on.msgs.iter_mut() {
-        *m = m.replace("[telefon]", "[kart]").replace("[phone]", "[kart]");
+        *m = m.replace("[telefon]", "[kutu]").replace("[phone]", "[kutu]");
     }
 }
 
@@ -83,7 +83,7 @@ fn a_rule_that_writes_a_new_label_declares_it() {
     let silent = check("writes a new label, not declared", |_| {}, &seeds(), Some(writes_a_new_label));
     println!("{}", silent.summary());
     assert!(silent.kinds() == ["unknown label"] && silent.verdict().is_err(), "{}", silent.text());
-    let declared = check("writes a new label, declared", |_| {}, &seeds().label("[kart]"), Some(writes_a_new_label));
+    let declared = check("writes a new label, declared", |_| {}, &seeds().label("[kutu]"), Some(writes_a_new_label));
     println!("{}", declared.summary());
     assert!(declared.findings.is_empty() && declared.changed > 0, "{}", declared.text());
 }

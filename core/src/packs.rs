@@ -65,7 +65,7 @@ impl Pack {
         }
         let labels = Labels { person_word: ls("person_word"), person_sep: ls("person_sep"), unknown_mark: ls("unknown_mark"),
                               chat: ls("chat"), media: ls("media"), masks };
-        let need = ["phone", "company", "path", "email", "user", "password", "code", "iban", "national_id", "plate", "location"];
+        let need = ["phone", "company", "path", "email", "user", "password", "code", "iban", "national_id", "plate", "location", "card"];
         let missing: Vec<&str> = need.iter().copied().filter(|k| !labels.masks.contains_key(*k)).collect();
         if !missing.is_empty() {
             return Err(format!("pack {code}: label masks incomplete, missing: {}", missing.join(", ")));

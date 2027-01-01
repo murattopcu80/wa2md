@@ -6,6 +6,7 @@
 //! Python reference: tools/reader_ref.py; parity: tests/tab_parity.rs (tests/data/tab.jsonl.gz).
 
 use crate::api;
+use crate::engine::cards;
 use crate::engine::rx::Rx;
 use crate::engine::system::Msg;
 use crate::engine::tracking::{self, Before};
@@ -732,11 +733,12 @@ pub(crate) fn digit_run_labels(pack: &Pack) -> Vec<&str> {
 /// - `iban`: its digits, in groups like any run, with more digits behind or under them;
 /// - `plate`: it begins and ends in digits (`34 ABC 123`), each end can be the end of a run;
 /// - `code`: the digits after a code word;
+/// - `card`: a card number, its expiry date and security code (issue #57);
 /// - `password`: a token between blanks, which can be digits alone and then the first piece of a run
 ///   (`şifre: 4821 123456` gave `[parola] 123456`, review round 1).
 /// Not in the list: `email`, `user`, `company`, `path`. Their labels stand for an address, a handle, a name or a path;
 /// no case is known in which one takes a piece of a digit run (not proven for digits at the edge of an address).
-const DIGIT_RUN_MASKS: [&str; 6] = ["phone", "national_id", "iban", "plate", "code", "password"];
+const DIGIT_RUN_MASKS: [&str; 7] = ["phone", "national_id", "iban", "plate", "code", "password", "card"];
 
 /// Does a text of this message hold one of these labels? Then digits can run on into it (`LeakRx::beside`).
 fn has_digit_label(m: &Value, labels: &[&str]) -> bool {
@@ -1269,6 +1271,8 @@ struct Prep {
     exts: Vec<Vec<Value>>,
     reasons: Vec<Vec<Value>>,
     leak: LeakInput,
+    /// the messages above `msgs`, as far as a card number in them reaches (crate::engine::cards)
+    before: Vec<WMsg>,
 }
 
 /// A media key the collector made up in mask mode: `media-<n>` (the order of saving). Anything else (a key built
@@ -1549,7 +1553,7 @@ fn prepare(q: &Value) -> Result<Prep, String> {
                            senders: Vec::new(), own: Vec::new(), kinds: Vec::new(), keys: Vec::new(),
                            transcripts: seen, bound: truthy(&q["opts"]["attachments"]), exts: Vec::new(), reasons: Vec::new(),
                            leak: LeakInput { tokens: BTreeSet::new(), digits: BTreeSet::new(), title: BTreeSet::new(), bare: BTreeSet::new(),
-                                             person: Vec::new(), label_count: 0, raw: Vec::new(), typed: BTreeSet::new() } };
+                                             person: Vec::new(), label_count: 0, raw: Vec::new(), typed: BTreeSet::new() }, before: Vec::new() };
         if new.is_empty() {
             return Ok(p);
         }
@@ -1568,6 +1572,7 @@ fn prepare(q: &Value) -> Result<Prep, String> {
         if let Some(n) = keep {
             all.truncate(n);
         }
+        let above: Vec<WMsg> = all.clone();
         p.msgs = if select.is_some() { filter_messages(all, sel_from, sel_to, sel_max) } else { filter_messages(all, Some(from), None, Some(n_new)) };
         if select.is_some() {
             let sel: Vec<&WMsg> = p.msgs.iter().filter(|m| m.who().is_some()).collect();
@@ -1579,6 +1584,8 @@ fn prepare(q: &Value) -> Result<Prep, String> {
             p.first_iso = sel[0].dt.iso();
             p.new_last_iso = sel[sel.len() - 1].dt.iso();
         }
+        let start = p.msgs.first().and_then(|first| above.iter().position(|m| m.id == first.id)).unwrap_or(0);
+        p.before = above[start.saturating_sub(cards::HISTORY)..start].to_vec();
         // a number or address that only a transcript names is raw text too
         let spoken = p.transcripts.as_object().into_iter().flat_map(|o| o.values()).filter_map(|v| v.as_object())
             .flat_map(|o| o.values()).filter(|t| t.is_string()).map(|t| json!({"text": t}));
@@ -1642,7 +1649,8 @@ fn round(q: &Value, raw: bool, clear: bool) -> R {
         json!({"s": s, "p": parts})
     }).collect();
     let chat_no = if q["chat_no"].is_null() { json!(1) } else { q["chat_no"].clone() };
-    let masked = api::mask_chat_with(&json!({"chat": p.title, "msgs": msgs, "chat_no": chat_no, "code": null, "extra": q["extra"],
+    let before: Vec<Value> = p.before.iter().map(|m| json!({"s": m.sender, "p": m.parts})).collect();
+    let masked = api::mask_chat_with(&json!({"before": before, "chat": p.title, "msgs": msgs, "chat_no": chat_no, "code": null, "extra": q["extra"],
                                              "group": p.group, "no_media": true}), raw)?;
     let empty = Vec::new();
     let with_media = truthy(&q["opts"]["media"]);

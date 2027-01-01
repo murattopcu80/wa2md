@@ -388,7 +388,7 @@ fn neighbours() -> Vec<(String, bool)> {
 const MASKS: &[&str] = &[
     "[telefon]", "[firma]", "[yol]", "[e-posta]", "[kullanıcı]", "[parola]", "[kod]", "[iban]", "[tckn]", "[plaka]",
     "[konum]", "[phone]", "[company]", "[path]", "[email]", "[user]", "[password]", "[code]", "[national-id]", "[plate]",
-    "[location]", "[ad]", "[başlık]", "[no]", "[gizlendi]", "[name]", "[title]", "[number]", "[hidden]",
+    "[location]", "[ad]", "[başlık]", "[no]", "[gizlendi]", "[name]", "[title]", "[number]", "[hidden]", "[kart]", "[card]",
 ];
 fn compare(what: &str, inputs: &[(String, bool)], off: &[String], on: &[String]) {
     assert_eq!((off.len(), on.len()), (inputs.len(), inputs.len()), "{what}");

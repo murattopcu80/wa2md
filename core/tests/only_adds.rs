@@ -6,7 +6,7 @@
 mod common;
 
 use common::only_adds::{bare_surname_glued_by_underscore, cases, check, digits_of_a_run_beside_an_email_label,
-                        judge, only_adds, opened, read, shown, transcript_at, Case, Finding, Msg, Out, Seeds, HIDDEN, MAP, NAME, PHONE07, SUFFIX, TITLE, TRACK};
+                        judge, only_adds, opened, read, shown, transcript_at, Case, Finding, Msg, Out, Seeds, HIDDEN, MAP, NAME, PHONE07, SUFFIX, TITLE, TRACK, NUMBER};
 
 // ---------------------------------------------------------------- one line per rule
 /// Map links and pairs of coordinates (issue #56)
@@ -18,6 +18,16 @@ fn location_56() {
         "geo:41.0123,28.9765", "41.01° N, 28.97° E", "https://www.google.com/maps/place/{}/@41.0123,28.9765,17z",
         "https://maps.google.com/?q={}", "konum: {} 41.0123, 28.9765",
     ], MAP));
+}
+
+/// Payment cards (issue #57): the number, and beside it an expiry date and a code
+#[test]
+fn cards_57() {
+    only_adds("cards (#57)", wa2md_core::engine::cards::off_for_test, Seeds::new(&[
+        "4111 1111 1111 1111", "4111111111111111", "3782 822463 10005", "4111-1111-1111-1111 12/28 123", "SKT 12/28 CVV 123",
+        "4111 1111", "1111 1111", "12/28", "123", "kart {} 4111 1111 1111 1111", "4111 1111 1111 1111 {}", "{} 123",
+        "{} 12/28", "güvenlik kodu 123 {}",
+    ], NUMBER));
 }
 
 /// The phone shapes that read only what the other rules left: the UK mobile, 07 and nine digits (issue #6)
@@ -343,7 +353,7 @@ fn a_name_in_square_brackets_is_text_and_no_unknown_label() {
 #[test]
 fn a_text_in_square_brackets_that_no_pack_names_is_no_label() {
     let case = one(&["ara 0532 111 22 33"], &[], &[], true);
-    assert_eq!(kinds(&case, &out("new", &["ara [telefon]"]), &out("new", &["ara [kart] 22 33"])), ["unknown label"]);
+    assert_eq!(kinds(&case, &out("new", &["ara [telefon]"]), &out("new", &["ara [kutu] 22 33"])), ["unknown label"]);
     // the label of the English pack in a round with the Turkish pack alone (`kinds` judges with the pack tr)
     assert_eq!(kinds(&case, &out("new", &["ara [telefon]"]), &out("new", &["ara [phone]"])), ["unknown label"]);
     // the labels of the pack, and a typed text in square brackets that stays, are judged as before

@@ -1,6 +1,7 @@
 //! `class Anonymizer` of wa2md.py: construction (people, first scan, patterns), learning, masking (`text`, `sender`,
 //! `media_name`). Message identity (`id(m)`) is the message index; texts without a message use the key `S(text)`.
 
+use super::cards;
 use super::location;
 use super::names::{Dec, Lm, TITLE_BARE};
 use super::patterns::*;
@@ -73,6 +74,8 @@ pub struct Anonymizer {
     cand: HashMap<usize, u32>,
     own: HashMap<usize, HashSet<String>>,
     cand_code: HashSet<usize>,
+    /// what of the chat is near a payment card number (crate::engine::cards, issue #57)
+    cards: cards::Context,
     pub route_keys: HashSet<String>,
     pub mstart: HashSet<String>,
     pub compiled: bool,
@@ -243,13 +246,36 @@ impl Anonymizer {
     pub fn new(a: Rc<Active>, dom: Option<String>, args: AnonArgs, readers: Vec<ReaderPacks>) -> Result<Anonymizer, String> {
         // kept because a text that comes later without its message (a file name, a quote) can have a plain form too
         let seed = Seed { msgs: args.msgs.to_vec(), extra: args.extra.clone(), group: args.group, packs: readers };
+        let msgs = args.msgs;
         let mut z = Anonymizer::as_is(a, dom, args)?;
+        z.cards = z.card_context(&[], msgs);
         let forms: Vec<Form> = seed.packs.iter().map(|x| x.0).collect();
         z.seed = Some(seed);
         for f in forms {
             z.add_reader(f)?;
         }
         Ok(z)
+    }
+
+    /// The card rule reads the chat as it is seen (crate::plain); `before`: the messages that went out in an earlier round
+    fn card_context(&self, before: &[Msg], msgs: &[Msg]) -> cards::Context {
+        let read = |t: &str| {
+            let c = cv(t);
+            plain::reading(&c, Form::Composed).map_or(c, |p| p.c)
+        };
+        let all: Vec<(Option<&str>, Vec<(String, Vec<char>)>)> = before.iter().chain(msgs).map(|m| {
+            let parts = if m.has_body() { self.a.message_parts(m) } else { Vec::new() };
+            let texts = parts.iter().filter(|p| matches!(p.0.as_str(), "text" | "quote" | "note")).filter_map(pv)
+                .map(|t| (t.to_string(), read(t))).collect();
+            (m.sender.as_deref(), texts)
+        }).collect();
+        cards::Context::new(&all, before.len())
+    }
+
+    /// The messages `before` stand above `msgs` (those of the construction) in the chat and are not masked here: a card
+    /// number in them makes the first messages of `msgs` near one (the web round, crate::tab)
+    pub fn cards_before(&mut self, before: &[Msg], msgs: &[Msg]) {
+        self.cards = self.card_context(before, msgs);
     }
 
     fn add_reader(&mut self, form: Form) -> Result<(), String> {
@@ -303,7 +329,7 @@ impl Anonymizer {
             label_counts: HashMap::new(), origin: HashMap::new(), by_key: HashMap::new(), people: HashSet::new(),
             single: HashSet::new(), media: IndexMap::new(), stats: IndexMap::new(), review: IndexMap::new(),
             counting: false, cur: None, pend: 0, piece: false, beside: (false, false), secrets: BTreeSet::new(), cand: HashMap::new(), own: HashMap::new(),
-            cand_code: HashSet::new(), route_keys: HashSet::new(), mstart: HashSet::new(), compiled: false,
+            cand_code: HashSet::new(), cards: cards::Context::default(), route_keys: HashSet::new(), mstart: HashSet::new(), compiled: false,
             lazy: HashSet::new(), quiet: HashSet::new(), pkeys: HashSet::new(), capk: HashSet::new(), title_only: HashSet::new(),
             capparts: HashMap::new(), contact_keys: HashSet::new(), adctx: HashMap::new(), sigs: HashMap::new(),
             actx: (CtxKey::None, Src::Text(String::new())), ad_used: false, sigok: false, pre: HashMap::new(),
@@ -1324,47 +1350,82 @@ impl Anonymizer {
         out
     }
 
-    /// `persons_masked`, then the shared locations of the text (crate::engine::location, issue #56) as one label each. The
-    /// rule reads the text as written and adds its places to what is masked without it. No other rule sees its label, so
-    /// nothing that they mask can become readable. A mask that overlaps a place is one with it under the label of the
-    /// place (`location::joined`), and counts no more.
+    /// `persons_masked`, then the shared locations of the text (crate::engine::location, issue #56) and the payment card
+    /// data (crate::engine::cards, issue #57) as one label each. Both rules read the text as written and add their places
+    /// to what is masked without them. No other rule sees their labels, so nothing that they mask can become readable. A
+    /// mask that overlaps a place is one with it under the label of the place (`location::joined`), and counts no more.
     fn masked(&mut self, s: &str, m: Option<usize>, title: bool, cred: bool, count: bool) -> String {
         let c = cv(s);
         let places = self.location_places(&c);
-        if places.is_empty() {
+        let (cards, bare) = self.card_places(&c, s, m);
+        if places.is_empty() && cards.is_empty() && bare.is_empty() {
             return self.persons_masked(s, m, title, cred, count);
         }
         // the review words of this text alone: `review_again` puts them back to the others
         let review = std::mem::take(&mut self.review);
         let masked = self.persons_masked(s, m, title, cred, count);
         let shapes = self.label_shapes();
-        let all = plain::subs(&c, &cv(&masked), &shapes);
-        let places = location::widened(&c, places, &all);
-        let (places, mut all, inside) = location::joined(places, all);
-        let label = cv(self.a.p.labels.mask("location"));
-        if count {
-            for x in &inside {
-                self.count_label(&x.to, &shapes, -1);
-            }
-            self.bump("location", places.len() as i64);
+        let mut all = plain::subs(&c, &cv(&masked), &shapes);
+        if !places.is_empty() {
+            let places = location::widened(&c, places, &all);
+            all = self.add_places("location", places, all, &shapes, count);
         }
-        all.extend(places.into_iter().map(|(a, b)| Sub { st: a, en: b, to: label.clone() }));
+        // a bare group of digits is card data only where no other mask covers the whole of it
+        let mut cards = cards;
+        cards.extend(bare.into_iter().filter(|&(a, b)| !all.iter().any(|x| x.st <= a && b <= x.en)));
+        if !cards.is_empty() {
+            all = self.add_places("card", location::merged(cards), all, &shapes, count);
+        }
         let out = st(&plain::unite(&c, all));
         self.review_again(review, &out);
         out
     }
 
-    /// The shared locations of a text, also those that only its plain forms show (crate::plain, issue #37)
+    /// The masks `all` with the places of one rule added, each under the label `key` of the pack
+    fn add_places(&mut self, key: &str, places: Vec<(usize, usize)>, all: Vec<Sub>, shapes: &LabelShapes, count: bool) -> Vec<Sub> {
+        let (places, mut all, inside) = location::joined(places, all);
+        let label = cv(self.a.p.labels.mask(key));
+        if count {
+            for x in &inside {
+                self.count_label(&x.to, shapes, -1);
+            }
+            self.bump(key, places.len() as i64);
+        }
+        all.extend(places.into_iter().map(|(a, b)| Sub { st: a, en: b, to: label.clone() }));
+        all
+    }
+
+    /// What the plain forms of a text show in place of it (crate::plain, issue #37); none where they are off
+    fn readings(&self, c: &[char]) -> Vec<Plain> {
+        if self.seed.is_none() || PLAIN_OFF.with(|x| x.get()) || c.iter().all(|x| x.is_ascii()) {
+            return Vec::new();
+        }
+        plain::FORMS.iter().filter_map(|f| plain::reading(c, *f)).collect()
+    }
+
+    /// The shared locations of a text, also those that only its plain forms show
     fn location_places(&self, c: &[char]) -> Vec<(usize, usize)> {
         let mut all = location::spans(c);
-        if self.seed.is_some() && !PLAIN_OFF.with(|x| x.get()) && !c.iter().all(|x| x.is_ascii()) {
-            for f in plain::FORMS {
-                if let Some(p) = plain::reading(c, f) {
-                    all.extend(location::spans(&p.c).into_iter().map(|(a, b)| plain::origin(c, &p, a, b)));
-                }
-            }
+        for p in self.readings(c) {
+            all.extend(location::spans(&p.c).into_iter().map(|(a, b)| plain::origin(c, &p, a, b)));
         }
         location::merged(all)
+    }
+
+    /// The card data of a text, also what only its plain forms show: (sure places, bare groups; `cards::Context::spans`)
+    fn card_places(&self, c: &[char], s: &str, m: Option<usize>) -> (Vec<(usize, usize)>, Vec<(usize, usize)>) {
+        let readings = self.readings(c);
+        // a number that only a plain form shows makes every reading of the text near one
+        let pieces = self.cards.pieces(s, m);
+        let near = self.cards.near(s, m) || readings.iter().any(|p| !self.cards.spans(&p.c, false, pieces).0.is_empty());
+        let (mut sure, mut bare) = self.cards.spans(c, near, pieces);
+        let near = near || !sure.is_empty();
+        for p in &readings {
+            let (x, y) = self.cards.spans(&p.c, near, pieces);
+            sure.extend(x.into_iter().map(|(a, b)| plain::origin(c, p, a, b)));
+            bare.extend(y.into_iter().map(|(a, b)| plain::origin(c, p, a, b)));
+        }
+        (location::merged(sure), location::merged(bare))
     }
 
     /// The review words of a text that has locations: one that only a location held is no suspect, and no sample shows
@@ -1862,7 +1923,11 @@ fn push_suffix(out: &mut Vec<char>, w: &[char]) {
 
 /// `_iban_valid`
 pub fn iban_valid(a: &Active, s: &str) -> bool {
-    let s: Vec<char> = cv(&a.k.ws.sub_lit(s, ""));
+    iban_checks(&cv(&a.k.ws.sub_lit(s, "")))
+}
+
+/// Length and check sum of an IBAN written without blanks
+pub fn iban_checks(s: &[char]) -> bool {
     if !(15..=34).contains(&s.len()) {
         return false;
     }

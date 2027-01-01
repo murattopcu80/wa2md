@@ -339,6 +339,11 @@ pub(crate) fn mask_chat_with(q: &Value, raw: bool) -> R {
             Some(id) => { e.anon(id)?; id }
             None => e.anon_new(anon_args(q, &msgs))?,
         };
+        // messages above `msgs` that went out earlier: they only say whether a card number is near (crate::engine::cards)
+        let earlier = msgs_of(&q["before"]);
+        if !earlier.is_empty() {
+            e.anon(id)?.cards_before(&earlier, &msgs);
+        }
         let act = e.active.clone();
         let no_media = truthy(&q["no_media"]);
         let empty = Vec::new();
