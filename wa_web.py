@@ -27,6 +27,7 @@ messages as "read" (the other side sees blue ticks). Message texts are untrusted
 """
 import argparse
 import base64
+import contextlib
 import datetime as dt
 import hashlib
 import hmac
@@ -872,6 +873,8 @@ def tab_round(page, chat, boundary=None, lang="tr", packs=None, media_dir=None, 
         raise ValueError("attachments: kinds is a list of " + ", ".join(ATTACHMENT_KINDS))
     att = None if attachments is None else {"maxMb": attachments.get("max_mb"), "waitSec": attachments.get("wait_seconds"),
                                             "kinds": list(kinds) if kinds else None}
+    if att and (attachments.get("max_mb") or 0) > 80:
+        att["pieces"] = True        # this caller reads big files in pieces; without it the page keeps to 80 MB (an older wa_web.py)
     if att and attachments.get("total_mb"):
         att["totalMb"] = attachments["total_mb"]
     opts = {"chats": [chat], "attachments": att, "from": _iso_day(date_from), "to": _iso_day(date_to), "max": int(max_messages or 0),
@@ -897,26 +900,34 @@ def tab_round(page, chat, boundary=None, lang="tr", packs=None, media_dir=None, 
             return
         ext = exts.get(key)
         name = key + ("." + ext if ext and EXT_RE.match(ext) else ext_for(item.get("mime")))
-        fd = os.open(os.path.join(media_dir, name), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-        with os.fdopen(fd, "wb") as f:
-            whole = item.get("size") is None
-            if whole:
+        path = os.path.join(media_dir, name)
+        size = item.get("size")
+        part_path = path if size is None else path + ".part"        # a big file gets its name only when it is whole
+        fd = os.open(part_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        if size is None:
+            with os.fdopen(fd, "wb") as f:
                 f.write(base64.b64decode(item.get("b64", "")))
-            else:
-                at = 0
-                while at < item["size"]:
+            files[key] = name
+            return
+        at, began = 0, time.monotonic()
+        try:
+            with os.fdopen(fd, "wb") as f:
+                while at < size:
                     data = base64.b64decode(page.evaluate(_PIECE_JS, {"key": key, "from": at, "bytes": _PIECE, "end": False}) or "")
                     if not data:
                         break
                     f.write(data)
                     at += len(data)
-                whole = at == item["size"]
+            if at == size:
+                os.replace(part_path, path)
+                files[key] = name
+        finally:
+            if os.path.exists(part_path):
+                os.remove(part_path)
+            with contextlib.suppress(Exception):      # the tab may be gone; the next round lets the file go too
                 page.evaluate(_PIECE_JS, {"key": key, "from": 0, "bytes": 0, "end": True})
-        if whole:
-            files[key] = name
-        else:                   # cut off: a part of a file is not kept as the file
-            os.remove(os.path.join(media_dir, name))
-    deadline = time.monotonic() + timeout
+            clock["deadline"] += time.monotonic() - began       # the reply is here: reading its files is no reason to give up
+    clock = {"deadline": time.monotonic() + timeout}
 
     def partial():
         return _masked_payload(snap, files, media_dir, lang, packs, False) if snap else None
@@ -947,7 +958,7 @@ def tab_round(page, chat, boundary=None, lang="tr", packs=None, media_dir=None, 
                     snap = part
         if got["done"] and not got["parts"]:
             break
-        if time.monotonic() > deadline:
+        if time.monotonic() > clock["deadline"]:
             try:
                 page.evaluate("() => { window.__waCollect && window.__waCollect.stop(); }")
             except Exception:  # noqa: BLE001 - the tab may be gone

@@ -92,7 +92,7 @@
   const HELD_MAX = 400 * 1024 * 1024; // all attachments: bytes one run keeps in the page until the final reply is "new"
   // A caller that asks for files over BLOB_MAX: a file over this size is held as a Blob (the browser keeps its bytes, on disk when it is
   // big), never as text in the page, and the caller reads it in pieces after the final reply (bigPiece).
-  const BIG_MIN = 8 * 1024 * 1024;
+  const BIG_MIN = 1024 * 1024;
 
   // ------------------------------------------------------------------ yardimcilar
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -471,7 +471,9 @@
     }
     return out.join("");
   }
-  const bigFiles = new Map();      // key -> Blob: big files of the messages a "new" reply returned, until the caller has read them
+  // key -> Blob: big files of the messages a "new" reply returned, until the caller has read them. On the window: every round injects
+  // this script anew, and the files of a round that was cut off must go with the next one.
+  const bigFiles = window.__waBigFiles || (window.__waBigFiles = new Map());
   /** One piece of a big file as base64; null when there is no such file. end: the caller has it all, the page lets it go. */
   async function bigPiece(key, from, bytes, end) {
     const b = bigFiles.get(key);
@@ -2106,7 +2108,7 @@
     // all attachments {maxMb, kinds: [...] | null, waitSec} (issue #34): only in mask mode, where no file name leaves the page
     const a = opts.mask && opts.attachments;
     bigFiles.clear();
-    state.att = a ? { maxBytes: +a.maxMb > 0 ? a.maxMb * 1024 * 1024 : BLOB_MAX, big: a.maxMb * 1024 * 1024 > BLOB_MAX,
+    state.att = a ? { maxBytes: Math.min(+a.maxMb > 0 ? a.maxMb * 1024 * 1024 : BLOB_MAX, a.pieces ? Infinity : BLOB_MAX), big: !!a.pieces,
       total: +a.totalMb > 0 ? a.totalMb * 1024 * 1024 : HELD_MAX, held: 0, late: {}, why: new Map(),
       waitMs: (+a.waitSec > 0 ? +a.waitSec : 60) * 1000, kinds: new Set(a.kinds || ["image", "gif", "video", "audio", "document", "sticker"]) } : null;
     let unhook = null;

@@ -958,6 +958,20 @@ class MaskedRound(unittest.TestCase):
         self.assertLess(max(map(len, self.crossed)), 9 * 1024 * 1024)        # never the whole file at once
         self.assert_nothing_raw_crossed()
 
+    def test_big_files_need_a_caller_that_reads_pieces_and_go_with_the_next_round(self):
+        # an older wa_web.py does not send `pieces`: nothing may come without its bytes
+        old = wa_web._RUN_JS.replace("o.emit =", "o.attachments && delete o.attachments.pieces; o.emit =")
+        self.assertNotEqual(old, wa_web._RUN_JS)
+        with mock.patch.object(wa_web, "_RUN_JS", old):
+            _, m, path = self.big_round(95, max_mb=120)
+        self.assertEqual((m["mr"], os.path.exists(path)), (["too_large"], False))
+
+        def go(page):       # what a round that was cut off left behind
+            page.evaluate("() => { (window.__waBigFiles || (window.__waBigFiles = new Map())).set('media-1', new Blob(['x'])); }")
+            self.round(page, chat="Ekler Grubu", boundary=ALL_NEW, media_dir=os.path.join(self.tmp, "next"), attachments={"kinds": ["document"], "wait_seconds": 20})
+            return page.evaluate("() => window.__waBigFiles.size")
+        self.assertEqual(self.flow(go), 0)
+
     def test_a_big_file_needs_a_limit_over_80_mb_and_keeps_to_the_total(self):
         for att in ({}, {"max_mb": 90}, {"max_mb": 120, "total_mb": 90}):
             _, m, path = self.big_round(95, **att)
