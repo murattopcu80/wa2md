@@ -1416,11 +1416,12 @@ impl Anonymizer {
     fn card_places(&self, c: &[char], s: &str, m: Option<usize>) -> (Vec<(usize, usize)>, Vec<(usize, usize)>) {
         let readings = self.readings(c);
         // a number that only a plain form shows makes every reading of the text near one
-        let near = self.cards.near(s, m) || readings.iter().any(|p| !self.cards.spans(&p.c, false).0.is_empty());
-        let (mut sure, mut bare) = self.cards.spans(c, near);
+        let pieces = self.cards.pieces(s, m);
+        let near = self.cards.near(s, m) || readings.iter().any(|p| !self.cards.spans(&p.c, false, pieces).0.is_empty());
+        let (mut sure, mut bare) = self.cards.spans(c, near, pieces);
         let near = near || !sure.is_empty();
         for p in &readings {
-            let (x, y) = self.cards.spans(&p.c, near);
+            let (x, y) = self.cards.spans(&p.c, near, pieces);
             sure.extend(x.into_iter().map(|(a, b)| plain::origin(c, p, a, b)));
             bare.extend(y.into_iter().map(|(a, b)| plain::origin(c, p, a, b)));
         }

@@ -1,8 +1,8 @@
 //! Payment cards (issue #57): card data never stays readable.
-//! - A card number: 13 to 19 digits with a right check digit (Luhn) that start like a payment card (2 to 6, or 9792),
+//! - A card number: 13 to 19 digits with a right check digit (Luhn) that start like a payment card (`payment`),
 //!   written as one block or in the groups cards are printed in; separators are blanks, dashes, dots, commas, slashes.
 //!   Grouped any other way, or split over lines or messages of one sender, it also has to have the length of the network
-//!   it starts like (`network`).
+//!   it starts like (`network`). Groups that all end in 00 or 50 are a list of prices.
 //! - NEAR such a number (its message, the `BEFORE` messages above and the `AFTER` below): an expiry date, a bare group
 //!   of three or four digits, and the value after a word such as SKT or CVV.
 //! - Away from a card number the rule changes nothing.
@@ -17,7 +17,7 @@
 use super::anonymizer::iban_checks;
 use super::patterns::DASH_CH;
 use super::rx::Rx;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 /// How many messages below and above the message of a card number are near it
 pub const AFTER: usize = 6;
@@ -40,6 +40,13 @@ const MONTHS: &str = concat!("ocak|şubat|mart|nisan|mayıs|haziran|temmuz|ağus
 /// month 1 to 12
 const MONTH: &str = r"(?:0?[1-9]|1[0-2])";
 
+/// what makes a number an amount or a measure
+const UNIT: &str = concat!(r"(?i:(?:tl|try|kg|gr|km|cm|mm|lt|ml|mg|m2|m²|dk)(?![^\W\d_])|₺|\$|€|£|%",
+                           r"|lira|usd|dolar|eur|euro|avro|gbp|sterlin|adet|tane|kişi|gram|metre|litre|saat|dakika|gün|yaş)");
+
+/// a Turkish ending that is written to a number
+const ENDING: &str = r"(?i:t[uü]r|d[ıi]r|d[uü]r|t[ıi]r|den|dan|de|da|te|ta|ye|ya)(?![^\W\d_])";
+
 thread_local! {
     static OFF: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     static RULES: Rules = Rules::new();
@@ -54,7 +61,9 @@ struct Rules {
     /// an IBAN and a link: their digits are no card
     iban: Rx,
     link: Rx,
-    /// `MM/YY`, `MM/YYYY` anywhere
+    /// a link that says it holds a card
+    card_link: Rx,
+    /// `MM/YY`, `MM/YYYY`, `MM|YY` anywhere
     expiry: Rx,
     /// `MM.YY`, `MM-YY`, `MM YY`: only when the line holds nothing else, or a code behind it
     expiry_line: Rx,
@@ -62,32 +71,40 @@ struct Rules {
     word: Rx,
     /// three or four digits on their own
     bare: Rx,
-    /// what makes a number before it an amount or a measure
+    /// what makes a number before it an amount, over the thousands written with blanks or only right behind it
     unit: Rx,
+    unit_here: Rx,
 }
 
 impl Rules {
     fn new() -> Rules {
-        let rx = |s: &str| Rx::new(&s.replace("%M%", MONTH).replace("%N%", MONTHS)).expect("card pattern");
+        let rx = |s: &str| {
+            Rx::new(&s.replace("%M%", MONTH).replace("%N%", MONTHS).replace("%U%", UNIT).replace("%E%", ENDING)).expect("card pattern")
+        };
+        // every run of blanks is bounded: a long one must cost no more than its length
         Rules {
             iban: rx(concat!(r"(?<![^\W_])(?:[A-Z]{2}\d{2}|(?i:tr)[ ]?\d{2})(?:[ \u00a0\-]?\d{4}){2,7}",
                              r"(?:[ \u00a0\-]?\d{1,3}(?!\d))?")),
             link: rx(r"(?i:https?://|www\.)\S*"),
+            card_link: rx(r"[?&#](?i:card|kart|cc|pan)[^=&?#]{0,12}="),
             // behind it, a code may be joined by a sign
-            expiry: rx(concat!(r"(?<![\d./\-,])%M%[ \t]?/[ \t]?(?:20)?\d{2}",
-                               r"(?!\w|/(?!\d{3}(?![\d/]))|[.,\-](?!\d{3,4}(?!\d))\d)")),
+            expiry: rx(concat!(r"(?<![\d./\-])%M%(?:[ \t]?/[ \t]?|\|)(?:20)?\d{2}",
+                               r"(?!\d|(?!%E%)[^\W\d]|/(?!(?!20[2-4]\d(?!\d))\d{3,4}(?![\d/]))|[.,\-](?!\d{3,4}(?!\d))\d)")),
             expiry_line: rx(concat!(r"^[ \t]*(?P<v>%M%(?:[ \t]?[.\-][ \t]?|[ \t]{1,2})(?:20)?[2-4]\d)",
-                                    r"(?:[ \t]*[,;/\-]?[ \t]*\d{3,4})?[ \t]*[.!]?[ \t\r]*$")),
+                                    r"(?:[ \t]{0,3}[,;/\-]?[ \t]{0,3}\d{3,4})?[ \t]{0,3}[.!]?$")),
             word: rx(concat!(
-                r"(?<![^\W\d_])(?i:s\.?k\.?t\.?|son[ \t]+kul(?:lan(?:ma|ım))?\.?|g[üu]venlik[ \t]+(?:kodu|numaras[ıi]|no)",
-                r"|cvv2?|cvc2?|cv2|security[ \t]+code|expir(?:y|es|ation)|exp\.?|valid[ \t]+thru)",
-                r"(?:['’]?[^\W\d_]{1,6})?(?:[ \t]+(?i:tarihi?|tar\.?|date|kodu|numaras[ıi]|is|da|de|si|ise|no))*",
-                r"[ \t]*(?:[:=\-\u2013][ \t]*)?",
-                r"(?P<v>\d{1,2}[/.\-]\d{1,2}[/.\-](?:20)?\d{2}(?!\d)|(?i:%N%)[ \t]*['’]?(?:20)?\d{2}(?!\d)",
-                r"|%M%[ \t]?[/.\- ][ \t]?(?:20)?\d{2}(?!\d)|\d{3,4}(?!\d))")),
-            bare: rx(r"(?<![\w+$€£₺])(?<!\d[.,:/\-])(?<![$€£₺] )(?<!(?i:tl) )\d{3,4}(?!\w)(?![.,:/\-]\d)"),
-            unit: rx(concat!(r"(?:[ \t.,]{1,2}\d+){0,6}[ \t]?(?i:(?:tl|try|kg|gr|km|cm|mm|lt|ml|mg|m2|m²|dk)(?![^\W\d_])|₺|\$|€|£|%",
-                             r"|lira|usd|dolar|eur|euro|avro|gbp|sterlin|adet|tane|kişi|gram|metre|litre|saat|dakika|gün|yaş)")),
+                r"(?<![^\W\d_])(?i:s\.?k\.?t\.?|son[ \t]{1,8}kul(?:lan(?:ma|ım))?\.?|g[üu]venlik[ \t]{1,8}(?:kodu|numaras[ıi]|no)",
+                r"|cvv2?|cvc2?|cv2|security[ \t]{1,8}code|expir(?:y|es|ation)|exp\.?|valid[ \t]{1,8}thru)",
+                r"(?:['’]?[^\W\d_]{1,6})?",
+                r"(?:[ \t]{1,8}(?i:tarih[^\W\d_]{0,4}|tar\.?|date|kodu|numaras[ıi]|is|da|de|si|ise|no)){0,4}",
+                r"[ \t]{0,8}(?:[:=\-\u2013][ \t]{0,8})?",
+                r"(?P<v>\d{1,2}[/.\-]\d{1,2}[/.\-](?:20)?\d{2}(?!\d)|(?i:%N%)[ \t]{0,4}['’]?(?:20)?\d{2}(?!\d)",
+                r"|%M%[ \t]?[/.\- ][ \t]?(?:20)?\d{2}(?!\d)|(?:0[1-9]|1[0-2])20[2-4]\d(?!\d)",
+                r"|\d(?:[ \t]\d){2,3}(?!\d)|\d{3,4}(?!\d))")),
+            bare: rx(concat!(r"(?<![\w+$€£₺])(?<!\d[.,:/\-])(?<![$€£₺] )(?<!^(?i:tl) )(?<![^\d] (?i:tl) )",
+                             r"\d{3,4}(?!\d|(?!%E%)[^\W\d])(?![.,:/\-]\d)")),
+            unit: rx(r"(?:[ \t\u00a0]{1,2}\d+(?:[.,]\d+){0,3}){0,6}[ \t]?%U%"),
+            unit_here: rx(r"[ \t\u00a0]{0,2}%U%"),
         }
     }
 }
@@ -159,42 +176,51 @@ fn luhn(d: &str) -> bool {
     all.enumerate().map(|(i, d)| if i % 2 == 0 { d } else if d > 4 { 2 * d - 9 } else { 2 * d }).sum::<u32>() % 10 == 0
 }
 
-/// Do the digits start like a payment card? 1, 7, 8 and 9 are other kinds of cards, but for Troy (9792).
+/// Do the digits start like a payment card? 3 to 6, the ranges of Mir and Mastercard in the 2000s, RuPay (81, 82),
+/// Uzcard (8600), Humo (9860), Napas (9704) and Troy (9792). Not 1 (airlines), 7 (fuel), the rest of 8 and 9.
 fn payment(d: &str) -> bool {
-    matches!(d.as_bytes()[0], b'2'..=b'6') || d.starts_with("9792")
+    let first = |n: usize| d.get(..n).and_then(|x| x.parse::<u32>().ok()).unwrap_or(0);
+    match first(2) {
+        30..=69 | 23..=26 | 81 | 82 => true,
+        22 => matches!(first(4), 2200..=2204 | 2221..=2299),
+        27 => first(4) <= 2720,
+        86 | 97 | 98 => matches!(first(4), 8600 | 9704 | 9792 | 9860),
+        _ => false,
+    }
 }
 
 /// Do they also have the length of the network they start like?
 fn network(d: &str) -> bool {
     let n = d.len();
-    match d.get(..2).and_then(|x| x.parse::<u32>().ok()).unwrap_or(0) {
+    payment(d) && match d[..2].parse::<u32>().unwrap_or(0) {
         40..=49 => matches!(n, 13 | 16 | 19),
-        22..=27 => n >= 16,
         51..=55 => n == 16,
         34 | 37 => n == 15,
-        35 => n >= 16,
         30 | 36 | 38 | 39 => n >= 14,
-        50 | 56..=69 => true,
-        97 => payment(d) && n == 16,
-        _ => false,
+        _ => n >= 16,
     }
 }
 
-/// Are these groups one card number? `whole`: they are a chain from end to end
-fn card(c: &[char], g: &[Group], whole: bool) -> bool {
+/// Every group ends in 00 or 50: years are no such list (no card starts 20), round prices are
+fn prices<'a>(c: &'a [char], mut groups: impl Iterator<Item = &'a Group>) -> bool {
+    groups.all(|g| g.len() >= 3 && matches!(c[g.b - 2..g.b], ['0', '0'] | ['5', '0']))
+}
+
+/// Are these groups one card number? `starts`: they stand at the start of their chain
+fn card(c: &[char], g: &[Group], starts: bool) -> bool {
     let n: usize = g.iter().map(|x| x.len()).sum();
     if !(13..=19).contains(&n) {
         return false;
     }
-    // dates and amounts mix dots with blanks; a card is written one way
+    let sizes: Vec<usize> = g.iter().map(|x| x.len()).collect();
+    // dates and amounts mix dots with blanks; a card is written one way, but for fours that nothing else is
     let gaps: Vec<Option<char>> = g.windows(2).map(|w| c[w[0].b..w[1].a].iter().find_map(|x| sign(*x))).collect();
     let signed = gaps.iter().any(|x| x.is_some());
-    if signed && gaps.iter().any(|x| *x != gaps[0]) {
+    if signed && sizes.iter().any(|x| *x != 4) && gaps.iter().any(|x| *x != gaps[0]) {
         return false;
     }
-    let sizes: Vec<usize> = g.iter().map(|x| x.len()).collect();
     let d = digits(c, g);
-    if !luhn(&d) {
+    if !luhn(&d) || g.len() > 1 && prices(c, g.iter()) {
         return false;
     }
     let printed = matches!(sizes[..], [_] | [4, 4, 4, 4] | [4, 4, 4, 1..=3] | [4, 4, 4, 4, 1..=3] | [4, 6, 4] | [4, 6, 5] | [6, 13]);
@@ -202,8 +228,11 @@ fn card(c: &[char], g: &[Group], whole: bool) -> bool {
     if printed {
         return payment(&d) && (sizes.len() != 5 || network(&d));
     }
-    let fours = sizes[..sizes.len() - 1].iter().all(|x| *x >= 4);
-    !signed && network(&d) && (fours || whole && sizes.len() <= 4 && sizes.iter().all(|x| *x >= 2))
+    let front = &sizes[..sizes.len() - 1];
+    // any other way: groups of four or more, or, from the start of a run, a few groups or groups of one size
+    let fours = front.iter().all(|x| *x >= 4) && (!signed || sizes[sizes.len() - 1] >= 4);
+    let even = starts && !signed && sizes.iter().all(|x| *x >= 2) && (sizes.len() <= 4 || front.iter().all(|x| *x == front[0]));
+    (fours || even) && network(&d)
 }
 
 /// The places of the IBANs and links of a text. Letters and digits that only look like an IBAN (the check sum says no)
@@ -213,7 +242,11 @@ fn foreign(r: &Rules, c: &[char]) -> Vec<(usize, usize)> {
         iban_checks(&c[a..b].iter().filter(|x| x.is_alphanumeric()).copied().collect::<Vec<char>>())
     };
     let mut out: Vec<(usize, usize)> = r.iban.find_iter(c).iter().map(|m| (m.start(), m.end())).filter(|&(a, b)| checks(a, b)).collect();
-    out.extend(r.link.find_iter(c).iter().map(|m| (m.start(), m.end())));
+    for m in r.link.find_iter(c).iter() {
+        if r.card_link.find_iter(&c[m.start()..m.end()]).is_empty() {
+            out.push((m.start(), m.end()));
+        }
+    }
     out
 }
 
@@ -238,7 +271,7 @@ fn numbers(r: &Rules, c: &[char]) -> Vec<(usize, usize)> {
                 if plus && s == 0 && chain[s..e].iter().map(|g| g.len()).sum::<usize>() <= 15 {
                     continue;
                 }
-                if !inside(&not, a, b) && card(c, &chain[s..e], s == 0 && e == chain.len()) {
+                if !inside(&not, a, b) && card(c, &chain[s..e], s == 0) {
                     out.push((a, b));
                 }
             }
@@ -263,7 +296,7 @@ struct Line {
 impl Line {
     fn new(r: &Rules, msg: usize, sender: Option<&str>, text: &[char]) -> Line {
         let c = text.to_vec();
-        let edge = |x: &char| x.is_whitespace() || ".,;:!?*_~()".contains(*x);
+        let edge = |x: &char| x.is_whitespace() || DASH_CH.contains(*x) || ".,;:!?*_~()/|\u{2026}".contains(*x);
         let (a, b) = (c.iter().position(|x| !edge(x)).unwrap_or(c.len()), c.iter().rposition(|x| !edge(x)).map_or(0, |i| i + 1));
         let not = foreign(r, &c);
         // amounts and dates have dots, commas and slashes: a piece goes over one only between two groups of four
@@ -274,8 +307,14 @@ impl Line {
             !g.is_empty() && !inside(&not, g[0].a, g[g.len() - 1].b) && !(g[0].a > 0 && c[g[0].a - 1] == '+')
         };
         let all = chains(&c);
+        // a word or two may stand before a piece that goes on ("devam\u{131} 1111 1111")
+        let opens = |at: usize| {
+            let before = &c[a.min(at)..at];
+            before.len() <= 20 && !before.iter().any(|x| x.is_ascii_digit())
+                && before.split(|x| x.is_whitespace()).filter(|w| !w.is_empty()).count() <= 2
+        };
         let mut lead: Vec<Group> = Vec::new();
-        if let Some(chain) = all.first().filter(|g| g[0].a == a) {
+        if let Some(chain) = all.first().filter(|g| opens(g[0].a)) {
             for g in chain.iter().take(MOST) {
                 if lead.last().map_or(false, |p| !across(p, g)) {
                     break;
@@ -300,7 +339,8 @@ impl Line {
             trail.clear();
         }
         let whole = lead.last().map_or(false, |g| g.b == b);
-        let digits = c.iter().any(|x| x.is_ascii_digit());
+        // a line with no run of three digits says nothing about a number ("2 dk")
+        let digits = all.iter().flatten().any(|g| g.len() >= 3);
         Line { msg, sender: sender.map(str::to_string), c, lead, trail, whole, digits }
     }
 
@@ -314,8 +354,8 @@ fn complete(d: &str) -> bool {
     (13..=MOST).contains(&d.len()) && network(d) && luhn(d)
 }
 
-/// The numbers split over lines: per piece (message, its characters). The first piece ends its line, the last starts
-/// one, those between are whole lines. A number that is whole already takes no further piece (the amount under it).
+/// The numbers split over lines: per piece (message, its characters). The first piece ends its line, the last starts or
+/// ends one, those between are whole lines. A number that is whole already takes no further piece (the amount under it).
 fn split(r: &Rules, lines: &[Line]) -> Vec<(usize, Vec<char>)> {
     let mut out = Vec::new();
     for (k, first) in lines.iter().enumerate() {
@@ -328,6 +368,7 @@ fn split(r: &Rules, lines: &[Line]) -> Vec<(usize, Vec<char>)> {
                 continue;
             }
             let mut pieces = vec![first.piece(&first.trail[s..])];
+            let mut round = prices(&first.c, first.trail[s..].iter());
             let (mut i, mut skipped) = (k + 1, 0);
             while pieces.len() < MAX_PIECES && i < lines.len() {
                 let next = &lines[i];
@@ -339,25 +380,27 @@ fn split(r: &Rules, lines: &[Line]) -> Vec<(usize, Vec<char>)> {
                     }
                     continue;
                 }
-                if next.sender != first.sender || next.lead.is_empty() {
+                if next.sender != first.sender {
                     break;
                 }
-                let mut part = String::new();
-                for e in 1..=next.lead.len() {
-                    part.push_str(&digits(&next.c, &next.lead[e - 1..e]));
+                // the last piece: the first groups of the line, or the run at its end ("son 4 hane 1111")
+                let ends = (1..=next.lead.len()).map(|e| &next.lead[..e]).chain(Some(&next.trail[..]).filter(|g| !g.is_empty()));
+                for groups in ends {
+                    let part = digits(&next.c, groups);
                     let all = format!("{number}{part}");
-                    if all.len() > MOST {
-                        break;
-                    }
-                    if part.len() >= 3 && complete(&all) && r.unit.match_at(&next.c, next.lead[e - 1].b).is_none() {
+                    if part.len() >= 3 && complete(&all) && !(round && prices(&next.c, groups.iter()))
+                        && r.unit_here.match_at(&next.c, groups[groups.len() - 1].b).is_none()
+                    {
                         out.extend(pieces.iter().cloned());
-                        out.push(next.piece(&next.lead[..e]));
+                        out.push(next.piece(groups));
                     }
                 }
+                let part = digits(&next.c, &next.lead);
                 if !next.whole || part.len() < 4 {
                     break;
                 }
                 number.push_str(&part);
+                round = round && prices(&next.c, next.lead.iter());
                 if complete(&number) {
                     break;
                 }
@@ -370,7 +413,7 @@ fn split(r: &Rules, lines: &[Line]) -> Vec<(usize, Vec<char>)> {
 
 /// Blank the places and the signs that join something to them, so that what stands behind a sign is seen on its own
 fn hide(c: &mut [char], places: &[(usize, usize)]) {
-    let joiner = |x: char| x != '\n' && (blank(x) || DASH_CH.contains(x) || sign(x).is_some() || matches!(x, ';' | ':' | '|'));
+    let joiner = |x: char| x != '\n' && (blank(x) || DASH_CH.contains(x) || sign(x).is_some() || matches!(x, ';' | ':' | '|' | '+'));
     for &(a, b) in places {
         c[a..b].fill(' ');
         let mut i = b;
@@ -393,7 +436,9 @@ pub struct Context {
     near: HashSet<usize>,
     /// their texts, for a text that comes without its message (a quote)
     texts: HashSet<String>,
-    pieces: HashSet<Vec<char>>,
+    /// the pieces of split numbers, per message and per text: a piece is one only where its number stands
+    pieces: HashMap<usize, HashSet<Vec<char>>>,
+    quoted: HashMap<String, HashSet<Vec<char>>>,
 }
 
 impl Context {
@@ -411,7 +456,12 @@ impl Context {
             }).filter(|x| x.2.iter().any(|c| !c.is_whitespace())).map(|(i, s, l)| Line::new(r, i, s, l)).collect();
             for (i, piece) in split(r, &lines) {
                 holds[i] = true;
-                out.pieces.insert(piece);
+                for t in &msgs[i].1 {
+                    out.quoted.entry(t.0.clone()).or_default().insert(piece.clone());
+                }
+                if i >= before {
+                    out.pieces.entry(i - before).or_default().insert(piece);
+                }
             }
             for i in (0..msgs.len()).filter(|i| holds[*i]) {
                 for j in i.saturating_sub(BEFORE)..(i + AFTER + 1).min(msgs.len()) {
@@ -433,9 +483,18 @@ impl Context {
         }
     }
 
+    /// The pieces of split numbers that the text `s` of message `m` holds
+    pub fn pieces(&self, s: &str, m: Option<usize>) -> Option<&HashSet<Vec<char>>> {
+        match m {
+            Some(m) => self.pieces.get(&m),
+            None => self.quoted.get(s),
+        }
+    }
+
     /// The places of one reading of a text: (those that are card data whatever else masks them, the bare groups of
-    /// digits, which are card data only where nothing else is masked). `near`: the chat says so (`Context::near`).
-    pub fn spans(&self, c: &[char], near: bool) -> (Vec<(usize, usize)>, Vec<(usize, usize)>) {
+    /// digits, which are card data only where nothing else is masked). `near`: the chat says so (`Context::near`);
+    /// `pieces`: `Context::pieces`.
+    pub fn spans(&self, c: &[char], near: bool, pieces: Option<&HashSet<Vec<char>>>) -> (Vec<(usize, usize)>, Vec<(usize, usize)>) {
         let (mut sure, mut bare) = (Vec::new(), Vec::new());
         if OFF.with(|x| x.get()) || !c.iter().any(|x| x.is_ascii_digit()) {
             return (sure, bare);
@@ -443,11 +502,11 @@ impl Context {
         RULES.with(|r| {
             sure = numbers(r, c);
             // a piece of a split number starts and ends with a run of digits
-            if !self.pieces.is_empty() {
+            if let Some(pieces) = pieces {
                 for chain in chains(c) {
                     for s in 0..chain.len() {
                         for e in s..chain.len().min(s + MOST) {
-                            if self.pieces.contains(&c[chain[s].a..chain[e].b]) {
+                            if pieces.contains(&c[chain[s].a..chain[e].b]) {
                                 sure.push((chain[s].a, chain[e].b));
                             }
                         }
@@ -462,10 +521,17 @@ impl Context {
             hide(&mut rest, &sure);
             let found = sure.len();
             sure.extend(r.expiry.find_iter(&rest).iter().map(|m| (m.start(), m.end())));
-            sure.extend(r.word.find_iter(c).iter().filter_map(|m| r.word.named(m, "v")));
+            // the word stays readable, and what stands beside the whole of it is seen on its own
+            let words = r.word.find_iter(c);
+            sure.extend(words.iter().filter_map(|m| r.word.named(m, "v")));
+            let mut bared = rest.clone();
+            for m in &words {
+                bared[m.start()..m.end()].fill(' ');
+            }
             let mut from = 0;
-            for line in rest.split(|x| *x == '\n') {
-                if let Some((a, b)) = r.expiry_line.match_at(line, 0).and_then(|m| r.expiry_line.named(&m, "v")) {
+            for line in bared.split(|x| *x == '\n') {
+                let end = line.iter().rposition(|x| !x.is_whitespace()).map_or(0, |i| i + 1);
+                if let Some((a, b)) = r.expiry_line.match_at(&line[..end], 0).and_then(|m| r.expiry_line.named(&m, "v")) {
                     sure.push((from + a, from + b));
                 }
                 from += line.len() + 1;

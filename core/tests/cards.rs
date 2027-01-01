@@ -291,3 +291,113 @@ fn numbers_that_do_not_start_like_a_card_stay() {
         }
     }
 }
+
+// ---------------------------------------------------------------- security review, round 2
+
+#[test]
+fn an_amount_behind_a_split_number_or_a_code_hides_neither() {
+    // the web path also clears a number that stands beside a label (its leak check), so amounts are read on the file path
+    let cases: &[(&[&str], &[&str])] = &[
+        (&["4111 1111", "1111 1111 500 TL çek"], &["{}", "{} 500 TL çek"]),
+        (&["5555 5555", "5555 4444 250 lira çekin"], &["{}", "{} 250 lira çekin"]),
+        (&[NUMBER, "12/28, 123, 500 TL"], &["{}", "{}, {}, 500 TL"]),
+        (&[NUMBER, "500 TL 123"], &["{}", "500 TL {}"]),
+    ];
+    for lang in ["tr", "en"] {
+        for (texts, want) in cases {
+            let want: Vec<String> = want.iter().map(|x| x.replace("{}", label(lang))).collect();
+            assert_eq!(file(lang, texts).0, want, "{lang}: {texts:?}");
+            let sent = web(lang, texts, 0).concat();
+            assert!(!["1111", "4444", "5555", "12/28", "123"].iter().any(|x| sent.contains(x)), "{lang}: {texts:?}: {sent}");
+        }
+    }
+}
+
+#[test]
+fn an_expiry_and_a_code_in_any_order_and_with_any_sign() {
+    check(&[
+        (&["4111111111111111,ok,12/28,123"], &["{},ok,{},{}"]),
+        (&[NUMBER, "123,12/28"], &["{}", "{},{}"]),
+        (&[NUMBER, "cvv123,12/28"], &["{}", "cvv{},{}"]),
+        (&[NUMBER, "12.28 cvv 123"], &["{}", "{} cvv {}"]),
+        (&["4111111111111111|12|28|123"], &["{}|{}|{}"]),
+        (&["3782 822463 10005", "12/28/1234"], &["{}", "{}/{}"]),
+        (&[NUMBER, "12/28de bitiyor"], &["{}", "{}de bitiyor"]),
+        (&[NUMBER, "son kullanma tarihim 12.28"], &["{}", "son kullanma tarihim {}"]),
+        (&[NUMBER, "skt 122028"], &["{}", "skt {}"]),
+        (&[NUMBER, "cvv 1 2 3"], &["{}", "cvv {}"]),
+        (&[NUMBER, "123tür"], &["{}", "{}tür"]),
+        (&[NUMBER, "12/28+123"], &["{}", "{}+{}"]),
+    ]);
+}
+
+#[test]
+fn a_number_grouped_or_split_in_an_unusual_way() {
+    check(&[
+        (&["41111111.11111111"], &["{}"]),
+        (&["4111.1111 1111.1111"], &["{}"]),
+        (&["4111 1111, 1111 1111"], &["{}"]),
+        (&["41 11 11 11 11 11 11 11"], &["{}"]),
+        (&["411 111 111 111 1111"], &["{}"]),
+        (&["37 8282 2463 10005 12/28 1234"], &["{} {} {}"]),
+        (&["https://pay.example.com/?card=4111111111111111&cvv=123"], &["https://pay.example.com/?card={}&cvv={}"]),
+        (&["4111-1111-", "1111-1111"], &["{}-", "{}"]),
+        (&["4111 1111…", "…1111 1111"], &["{}…", "…{}"]),
+        (&["4111 1111", "devamı 1111 1111"], &["{}", "devamı {}"]),
+        (&["4111 1111", "2 dk", "1111 1111"], &["{}", "2 dk", "{}"]),
+        (&["4111 1111 1111", "son 4 hane 1111"], &["{}", "son 4 hane {}"]),
+        (&["8600 1234 5678 9012"], &["{}"]),
+        (&["8171 9999 2576 6098"], &["{}"]),
+    ]);
+}
+
+/// Year lists, round prices and a phone with an amount under it, whatever their check digit says
+#[test]
+fn lists_of_round_numbers_are_no_card() {
+    let mut chats: Vec<Vec<String>> = [&["2023 2024 2025 2026", "fiyat 150", "oda 123"][..], &["2200", "2300", "2400", "2500", "oda 123"],
+                                       &["5050000001", "1500", "oda 123"]]
+        .iter().map(|c| c.iter().map(|x| x.to_string()).collect()).collect();
+    let mut n = 7u64;
+    for _ in 0..200 {
+        let mut four = || {
+            n = n.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            (2000 + 50 * ((n >> 33) % 80)).to_string()
+        };
+        let prices = [four(), four(), four(), four()];
+        chats.push(prices.to_vec());
+        chats.push(vec![prices.join(" ")]);
+    }
+    // rule off against rule on: a phone rule may mask a number of these lists, the card rule adds nothing
+    for lang in ["tr", "en"] {
+        for chat in &chats {
+            let texts: Vec<&str> = chat.iter().map(String::as_str).collect();
+            wa2md_core::engine::cards::off_for_test(true);
+            let off = file(lang, &texts);
+            wa2md_core::engine::cards::off_for_test(false);
+            assert_eq!(file(lang, &texts), off, "{lang}: {chat:?}");
+        }
+    }
+}
+
+/// A piece of a split number is masked in its own message, not wherever the same digits stand
+#[test]
+fn a_piece_is_masked_where_the_number_stands() {
+    let mut texts = vec!["4111 2500 1111", "2900"];
+    texts.extend(["ok"; 8]);
+    texts.push("2900 TL");
+    for lang in ["tr", "en"] {
+        let (out, _) = file(lang, &texts);
+        assert_eq!(out.last().map(String::as_str), Some("2900 TL"), "{lang}: {out:?}");
+        assert_eq!(web(lang, &texts, 0).last().map(String::as_str), Some("2900 TL"), "{lang}");
+    }
+}
+
+#[test]
+fn long_runs_of_blanks_do_not_stop_the_engine() {
+    let blanks = " ".repeat(60_000);
+    for line in [format!("12.28{blanks}x"), format!("cvv{blanks}x"), format!("son{blanks}x"), format!("1234{blanks}x")] {
+        for lang in ["tr", "en"] {
+            file(lang, &[NUMBER, &line]);
+        }
+    }
+}
