@@ -164,7 +164,8 @@ ROWS = [
     # not phones: order/tracking/reference numbers, card- and ID-like numbers, versions, plain numbers
     ("X", None, ["ref 0123456789 for the pallet"], ["ref 0123456789 for the pallet"]),
     ("X", None, ["tracking 1Z999AA10123456784"], ["tracking 1Z999AA10123456784"]),
-    ("X", None, ["card 4111 1111 1111 1111 expired"], ["card 4111 1111 1111 1111 expired"]),
+    # a payment card has a label of its own (issue #57)
+    ("X", None, ["card 4111 1111 1111 1111 expired"], ["card [card] expired"]),
     ("X", None, ["SSN format 123-45-6789"], ["SSN format 123-45-6789"]),
     ("X", None, ["version 10.4.1234 is out, build 2.14.1033"], ["version 10.4.1234 is out, build 2.14.1033"]),
     ("X", None, ["coordinates 51.5074, -0.1278"], ["coordinates [location]"]),

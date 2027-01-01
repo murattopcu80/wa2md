@@ -353,7 +353,7 @@ fn a_name_in_square_brackets_is_text_and_no_unknown_label() {
 #[test]
 fn a_text_in_square_brackets_that_no_pack_names_is_no_label() {
     let case = one(&["ara 0532 111 22 33"], &[], &[], true);
-    assert_eq!(kinds(&case, &out("new", &["ara [telefon]"]), &out("new", &["ara [kart] 22 33"])), ["unknown label"]);
+    assert_eq!(kinds(&case, &out("new", &["ara [telefon]"]), &out("new", &["ara [kutu] 22 33"])), ["unknown label"]);
     // the label of the English pack in a round with the Turkish pack alone (`kinds` judges with the pack tr)
     assert_eq!(kinds(&case, &out("new", &["ara [telefon]"]), &out("new", &["ara [phone]"])), ["unknown label"]);
     // the labels of the pack, and a typed text in square brackets that stays, are judged as before
