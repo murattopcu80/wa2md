@@ -90,6 +90,9 @@
   const FIRST_LINE_RE = /end-to-end encrypted|u\u00e7tan uca \u015fifreli/i;
   const BLOB_MAX = 80 * 1024 * 1024;
   const HELD_MAX = 400 * 1024 * 1024; // all attachments: bytes one run keeps in the page until the final reply is "new"
+  // A caller that asks for files over BLOB_MAX: a file over this size is held as a Blob (the browser keeps its bytes, on disk when it is
+  // big), never as text in the page, and the caller reads it in pieces after the final reply (bigPiece).
+  const BIG_MIN = 1024 * 1024;
 
   // ------------------------------------------------------------------ yardimcilar
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -468,6 +471,15 @@
     }
     return out.join("");
   }
+  // key -> Blob: big files of the messages a "new" reply returned, until the caller has read them. On the window: every round injects
+  // this script anew, and the files of a round that was cut off must go with the next one.
+  const bigFiles = window.__waBigFiles || (window.__waBigFiles = new Map());
+  /** One piece of a big file as base64; null when there is no such file. end: the caller has it all, the page lets it go. */
+  async function bigPiece(key, from, bytes, end) {
+    const b = bigFiles.get(key);
+    if (end) bigFiles.delete(key);
+    return b && !end ? blobToB64(b.slice(from, from + bytes)) : null;
+  }
   /** A progressive JPEG that ends before its last scans: the rough preview of a fresh picture (issue #52) is only the first one [V].
    * Its last scan leaves low bits open (Al, the last half byte of the scan header); in a whole picture that is 0. */
   function unfinished(u) {
@@ -492,9 +504,11 @@
       const b = await resp.blob();
       if (fits && !fits(b.type || "", new Uint8Array(await b.slice(0, 16).arrayBuffer()))) return { misfit: true };
       if (picture && unfinished(new Uint8Array(await b.arrayBuffer()))) return null;
-      if (state.att && (b.size > state.att.maxBytes || state.att.held + b.size > HELD_MAX)) return { skip: "too_large" };
-      if (b.size > BLOB_MAX) return null;
+      if (state.att && (b.size > state.att.maxBytes || state.att.held + b.size > state.att.total)) return { skip: "too_large" };
+      const big = !!state.att && state.att.big;
+      if (b.size > BLOB_MAX && !big) return null;
       if (state.att) state.att.held += b.size;
+      if (big && b.size > BIG_MIN) return { mime: b.type || "", blob: b, size: b.size };
       return { mime: b.type || "", b64: await blobToB64(b), size: b.size };
     } catch (e) { return null; }
   }
@@ -937,6 +951,7 @@
       let items = [], sz = 0;
       for (const it of held) {
         if (!used.has(it.key)) continue;
+        if (it.blob) { bigFiles.set(it.key, it.blob); items.push({ key: it.key, mime: it.mime, size: it.blob.size }); continue; }
         items.push(it); sz += it.b64.length;
         if (sz >= limit) { await emitPart({ final: false, media: items }); items = []; sz = 0; }
       }
@@ -945,9 +960,9 @@
     return {
       count: () => n,
       reply: () => this_reply,   // mask mode: the reply of the newest row part
-      async addMedia(key, mime, b64) {
-        buf.push({ key, mime, b64 });
-        size += b64.length;
+      async addMedia(key, mime, b64, blob) {
+        buf.push(blob ? { key, mime, blob } : { key, mime, b64 });
+        size += blob ? 0 : b64.length;
         if (size >= limit) await this.flush();
       },
       async flush() {
@@ -1263,7 +1278,7 @@
     const outKey = opts.mask ? "media-" + (st.seq += 1) : k;
     m.key = outKey; m.mime = res.mime;
     delete m.skip;
-    await bundler.addMedia(outKey, res.mime, res.b64);
+    await bundler.addMedia(outKey, res.mime, res.b64, res.blob);
   }
 
   // ------------------------------------------------------------------ albums with more pictures than tiles (issue #44)
@@ -1410,7 +1425,7 @@
         const resp = await fetch(url, { headers: { Range: "bytes=" + have + "-" }, signal: ctl.signal });
         const range = resp.status === 206 && /^bytes (\d+)-(\d+)\/(\d+)$/.exec(resp.headers.get("content-range") || "");
         if (range ? +range[1] !== have || (total !== Infinity && +range[3] !== total) : resp.status !== 200 || have) return null;
-        if (range && +range[3] > (state.att ? Math.min(state.att.maxBytes, HELD_MAX - state.att.held) : BLOB_MAX)) return state.att ? { skip: "too_large" } : null;
+        if (range && +range[3] > (state.att ? Math.min(state.att.maxBytes, state.att.total - state.att.held) : BLOB_MAX)) return state.att ? { skip: "too_large" } : null;
         const b = await resp.blob();
         if (range && (!b.size || b.size !== +range[2] - have + 1)) return null;
         parts.push(b);
@@ -2092,7 +2107,9 @@
     maskMode = !!opts.mask;
     // all attachments {maxMb, kinds: [...] | null, waitSec} (issue #34): only in mask mode, where no file name leaves the page
     const a = opts.mask && opts.attachments;
-    state.att = a ? { maxBytes: Math.min(+a.maxMb > 0 ? a.maxMb * 1024 * 1024 : BLOB_MAX, BLOB_MAX), held: 0, late: {}, why: new Map(),
+    bigFiles.clear();
+    state.att = a ? { maxBytes: Math.min(+a.maxMb > 0 ? a.maxMb * 1024 * 1024 : BLOB_MAX, a.pieces ? Infinity : BLOB_MAX), big: !!a.pieces,
+      total: +a.totalMb > 0 ? a.totalMb * 1024 * 1024 : HELD_MAX, held: 0, late: {}, why: new Map(),
       waitMs: (+a.waitSec > 0 ? +a.waitSec : 60) * 1000, kinds: new Set(a.kinds || ["image", "gif", "video", "audio", "document", "sticker"]) } : null;
     let unhook = null;
     const rawEmit = opts.emit || downloadEmit;
@@ -2147,7 +2164,7 @@
     return status;
   }
 
-  window.__waCollect = { SEL, run, stop, loadCore, hookDownloads, stopped: () => stopRequested, seal, headerAad, listChats, openChat, parseRow, pickChat, normName, squash, partBlob, fitsKind, blobToB64, textOf, quoteText, shortId, mergeOrder, mergeSegments, makeBundler, stampDay, countMarked, kindCounts, startFacts };
+  window.__waCollect = { SEL, run, stop, loadCore, hookDownloads, stopped: () => stopRequested, seal, headerAad, listChats, openChat, parseRow, pickChat, normName, squash, partBlob, fitsKind, blobToB64, bigPiece, textOf, quoteText, shortId, mergeOrder, mergeSegments, makeBundler, stampDay, countMarked, kindCounts, startFacts };
   if (window.__WA_OPTS) {
     const o = window.__WA_OPTS;
     delete window.__WA_OPTS;

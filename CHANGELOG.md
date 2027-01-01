@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- `wa_web.tab_round`: with `attachments={"max_mb": ...}` over 80, files bigger than 80 MB are read too; they stay with the browser as a Blob and are written to `media_dir` in pieces, so neither the page nor Python holds a whole file. `total_mb` sets the total of one round (400 MB unless given) (#34).
+
 ### Fixed
 
 - Payment card data stayed readable: a card number in a converted export file, and in every output an expiry date (`12/28`) or a security code sent next to it. A number of 13 to 19 digits with a right check digit that starts like a payment card is now `[kart]` / `[card]` (also with spaces, dashes, dots, commas or slashes, and split over lines or messages of one sender), and near it (its message, 2 messages above, 6 below; in the web round also behind a number that went out in the round before) so are an expiry date, a bare group of three or four digits and the value after a word such as SKT or CVV. **The price:** near a card number an ordinary number of three or four digits is masked too, and one long number in ten that starts like a card (an order number, a barcode) has a right check digit by chance and counts as one. Away from a card number nothing changes ([#57](../../issues/57)).
