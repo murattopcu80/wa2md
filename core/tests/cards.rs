@@ -42,7 +42,9 @@ fn web(lang: &str, texts: &[&str], known: usize) -> Vec<String> {
     q.as_object_mut().unwrap().extend(select.as_object().unwrap().clone());
     let r = call(q);
     assert_eq!(r["state"], "new", "{r}");
-    r["chat"]["msgs"].as_array().unwrap().iter().map(|m| m["parts"][0][1].as_str().unwrap().to_string()).collect()
+    r["chat"]["msgs"].as_array().unwrap().iter().map(|m| {
+        m["parts"].as_array().unwrap().iter().map(|p| p[1].as_str().unwrap()).collect::<Vec<_>>().join("\n")
+    }).collect()
 }
 
 /// Every case on both paths and both packs; `{}` in a wanted text is the card label
@@ -81,6 +83,8 @@ fn a_card_number_is_masked_in_every_usual_form() {
         (&["6304000000000000018"], &["{}"]),
         (&["kart 5555 5555 5555 4444 tamam"], &["kart {} tamam"]),
         (&["4111\u{200b}1111 1111 1111"], &["{}"]),
+        // a number in front whose digits and the first half of the card make a number of their own
+        (&["1008 2222 4111 1111 1111 1111"], &["{}"]),
     ]);
 }
 
@@ -108,7 +112,7 @@ fn expiry_and_code_near_a_card_number_are_masked() {
         (&[NUMBER, "12 28"], &["{}", "{}"]),
         (&["kart 4111111111111111 12/28 123"], &["kart {} {} {}"]),
         (&["4111 1111 1111 1111 123"], &["{} {}"]),
-        (&[NUMBER, "SKT 12/28 CVV 123"], &["{}", "SKT {} CVV {}"]),
+        (&[NUMBER, "SKT 12/28, CVV: 123"], &["{}", "SKT {}, CVV: {}"]),
         (&[NUMBER, "skt: 12/28"], &["{}", "skt: {}"]),
         (&[NUMBER, "son kullanma tarihi 12/28"], &["{}", "son kullanma tarihi {}"]),
         (&[NUMBER, "Son Kul. Tar: 12.28"], &["{}", "Son Kul. Tar: {}"]),
@@ -125,7 +129,7 @@ fn expiry_and_code_near_a_card_number_are_masked() {
     ]);
 }
 
-/// No line of these is changed: there is no card number in the chat
+/// There is no card number in the chat: the rule changes nothing on either path, and the file path keeps every line
 #[test]
 fn away_from_a_card_number_nothing_changes() {
     let lines: &[&str] = &[
@@ -134,8 +138,18 @@ fn away_from_a_card_number_nothing_changes() {
         // a long number that is no card number (the check digit is wrong)
         "4111 1111 1111 1112", "1.234.567.890.123", "12.01.2027 13.01.2027", "1500", "2000",
     ];
-    check(&lines.iter().map(|l| (std::slice::from_ref(l), std::slice::from_ref(l))).collect::<Vec<_>>());
-    check(&[(lines, lines)]);
+    for lang in ["tr", "en"] {
+        let mut chats: Vec<&[&str]> = lines.iter().map(std::slice::from_ref).collect();
+        chats.push(lines);
+        for texts in chats {
+            wa2md_core::engine::cards::off_for_test(true);
+            let off = (file(lang, texts), web(lang, texts, 0));
+            wa2md_core::engine::cards::off_for_test(false);
+            assert_eq!((file(lang, texts), web(lang, texts, 0)), off, "{lang}: {texts:?}");
+        }
+        let (kept, _) = file(lang, lines);
+        assert_eq!(kept, lines, "{lang}");
+    }
 }
 
 #[test]

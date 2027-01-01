@@ -405,6 +405,7 @@
 "|---|---|---|"
 ],
 "masks": {
+"card": "[card]",
 "code": "[code]",
 "company": "[company]",
 "email": "[email]",
@@ -3736,6 +3737,7 @@
 "|---|---|---|"
 ],
 "masks": {
+"card": "[kart]",
 "code": "[kod]",
 "company": "[firma]",
 "email": "[e-posta]",
@@ -5987,6 +5989,7 @@
 "|---|---|---|"
 ],
 "masks": {
+"card": "[card]",
 "code": "[code]",
 "company": "[company]",
 "email": "[email]",
@@ -7019,6 +7022,7 @@
 "|---|---|---|"
 ],
 "masks": {
+"card": "[kart]",
 "code": "[kod]",
 "company": "[firma]",
 "email": "[e-posta]",
@@ -10631,6 +10635,7 @@
 "|---|---|---|"
 ],
 "masks": {
+"card": "[card]",
 "code": "[code]",
 "company": "[company]",
 "email": "[email]",
@@ -15820,6 +15825,7 @@
 "|---|---|---|"
 ],
 "masks": {
+"card": "[kart]",
 "code": "[kod]",
 "company": "[firma]",
 "email": "[e-posta]",
@@ -20756,6 +20762,7 @@
 "|---|---|---|"
 ],
 "masks": {
+"card": "[card]",
 "code": "[code]",
 "company": "[company]",
 "email": "[email]",
@@ -25332,6 +25339,7 @@
 "|---|---|---|"
 ],
 "masks": {
+"card": "[kart]",
 "code": "[kod]",
 "company": "[firma]",
 "email": "[e-posta]",

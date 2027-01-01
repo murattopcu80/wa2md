@@ -129,6 +129,7 @@ STAT_LABEL = {
     "username": {"en": "username", "tr": "kullanıcı adı"}, "iban": {"en": "iban", "tr": "iban"},
     "national_id": {"en": "national id", "tr": "tckn"}, "plate": {"en": "plate", "tr": "plaka"},
     "location": {"en": "location", "tr": "konum"},
+    "card": {"en": "card data", "tr": "kart bilgisi"},
     "password": {"en": "password", "tr": "parola"}, "code": {"en": "code", "tr": "kod"},
     "place_unclear": {"en": "place/institution unclear", "tr": "yer/kurum belirsiz"}}
 
@@ -492,7 +493,8 @@ MSG = {
     "help_anonymize": {"en": "anonymization (removal of direct identifiers); ON by default, turn off with --no-anonymize. "
                              "Person names become 'Person N', chat/folder/file name 'Chat-N' (N: position in this run), "
                              "phone -> [phone], e-mail -> [email], IBAN -> [iban], national ID -> [national-id], plate -> "
-                             "[plate], map link or pair of coordinates -> [location], trade name (a distinctive name before a sector word such as haulage/freight/logistics "
+                             "[plate], map link or pair of coordinates -> [location], "
+                             "payment card number and, near it, its expiry date and security code -> [card], trade name (a distinctive name before a sector word such as haulage/freight/logistics "
                              "or before a legal form such as Ltd/Limited/Inc/LLC; see docs/anonymization.md) and sector domain name -> "
                              "[company], the path of a link with a masked domain -> [path]; participant "
                              "names (senders and the people in system lines; full name, a first name alone when unambiguous, "
@@ -1975,7 +1977,7 @@ def process(export, out_dir, args, chat_no=1, ref=None, taken=None):
 
 REVIEW_DIR = "_inceleme"      # eski konum (<out>/_inceleme); artik varsayilan kullanici durum klasoru, bkz. default_review_dir
 _STAT_ORDER = ["sender", "system_line", "extra_name", "dictionary", "honorific", "mention", "chat_name", "phone",
-               "email", "username", "iban", "national_id", "plate", "location", "password", "code", "place_unclear",
+               "email", "username", "iban", "national_id", "plate", "location", "card", "password", "code", "place_unclear",
                "company", "contact", "signature"]      # the last three: former alphabetical tail, order kept
 _RUN_STAMP = []
 
