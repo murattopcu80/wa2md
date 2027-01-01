@@ -728,6 +728,17 @@ class MaskedRound(unittest.TestCase):
         self.assertEqual([m["dt"][:10] for m in p["chat"]["msgs"][18:23]], ["2026-11-13"] * 2 + ["2026-11-14"] * 3)
         self.assertEqual(p["collect"]["unsureDays"], 0)
 
+    def test_a_new_day_whose_heading_never_shows_does_not_take_the_day_before(self):
+        """Issue #55: 20 is the first message of 14.11. and the text of its heading never comes, so the heading of 13.11.
+        stands over it and the rows below. 24 and 25 are pictures without a stamp; texts with one stand above them."""
+        def go(page):
+            page.evaluate("() => { window.fakeLateDay = {at: 20, until: 99}; }")
+            return self.round(page, boundary=ALL_NEW)
+        p = self.flow(go, rows={24: {"kind": "photo"}, 25: {"kind": "photo"}})
+        self.assertEqual((p["state"], p["n_new"]), ("new", 40))
+        self.assertEqual([m["dt"][:10] for m in p["chat"]["msgs"][18:28]], ["2026-11-13"] * 2 + ["2026-11-14"] * 8)
+        self.assertEqual(p["collect"]["unsureDays"], 0)
+
     def test_messages_without_stamp_and_heading_at_the_end_are_counted(self):
         """Issue #55: 38 and 39 (14.11., the newest) have no stamp and the heading of their day never shows its text."""
         def go(page):

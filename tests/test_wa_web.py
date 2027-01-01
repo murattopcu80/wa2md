@@ -145,6 +145,33 @@ class LastRowsWithoutStamp(unittest.TestCase):
             self.assertEqual(got[1], dt.datetime(2026, 11, day, 9, 23))
 
 
+    def test_a_heading_the_chat_has_passed_does_not_date_the_rows_of_a_new_day(self):
+        """The page showed no heading for the new day: 'Dün' stands over every row. The stamp of a row under it shows that the
+        chat is a day further; a picture or video without a stamp below that row is not of the heading's day."""
+        text = lambda i, stamp: synth(i, stamp=f"[{stamp}] Naime: ", text="a", divider="Dün")
+        video = lambda i, meta: synth(i, meta=meta, divider="Dün", media=self.VIDEO)
+        rows = [text(1, "17:31, 15.11.2026"), text(2, "00:23, 16.11.2026"), video(3, "03:38"), text(4, "03:38, 16.11.2026"),
+                video(5, "04:19")]
+        self.assertEqual([d.day for d in self.days(*rows)], [15, 16, 16, 16, 16])
+        self.assertEqual(wa_web.core_web("unsure_days", rows, TODAY.isoformat()), [None] * 5)
+
+    def test_a_heading_the_chat_passes_further_below_is_no_proof_for_the_rows_above_that(self):
+        """Only a stamped row further down shows that a heading is missing: where it is missing is not known."""
+        text = lambda i, stamp: synth(i, stamp=f"[{stamp}] Naime: ", text="a", divider="Dün")
+        video = lambda meta: synth(2, meta=meta, divider="Dün", media=self.VIDEO)
+        for meta, day in (("03:38", 16), ("18:00", 15)):       # the clock went back: a new day
+            rows = [text(1, "17:31, 15.11.2026"), video(meta), text(3, "19:00, 16.11.2026")]
+            self.assertEqual(self.days(*rows)[1].day, day)
+            self.assertEqual(wa_web.core_web("unsure_days", rows, TODAY.isoformat()),
+                             [None, ["2026-11-15", "2026-11-16"], None])
+        above_all = [video("09:23"), text(3, "10:00, 16.11.2026")]     # no dated row above: the heading is all there is
+        self.assertEqual(self.days(*above_all)[0].day, 15)
+
+    def test_a_late_message_under_a_heading_of_its_own_keeps_it(self):
+        rows = [synth(1, stamp="[10:00, 16.11.2026] Naime: ", text="a", divider="BUGÜN"),
+                synth(2, meta="23:50", divider="Dün", media=self.VIDEO)]
+        self.assertEqual(self.days(*rows)[1], dt.datetime(2026, 11, 15, 23, 50))
+
     def test_a_day_the_page_did_not_prove_is_said(self):
         """unsure_days: the oldest and the newest day such a message can stand on; None for the others."""
         text = lambda i, stamp: synth(i, stamp=f"[{stamp}] Naime: ", text="a")
