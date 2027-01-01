@@ -393,7 +393,8 @@ impl Web {
     /// (issue #55; None: proved, or a row above all dated ones, which can only be older): without a stamp and a day heading,
     /// between rows of different days or below the last dated one; or below the last stamped one under a heading of an
     /// earlier day than today where the clock went back (the heading may be the one of the day before).
-    /// A heading that a stamped row under it has passed dates a row without a stamp only where nothing above says a day.
+    /// A heading that a stamped row under it has passed is only the oldest day of the rows without a stamp under it: they are
+    /// dated by their neighbours and the clock.
     #[allow(clippy::type_complexity)]
     pub fn resolve_days(&self, rows: &[Value], today: Date) -> Result<(Vec<(Option<Date>, Option<(i64, i64)>)>, Vec<Option<(Date, Date)>>), String> {
         let pres: Vec<Option<(Raw7, String)>> = rows.iter().map(|r| tstr(r, "stamp").and_then(|s| self.parse_pre_plain(s))).collect();
@@ -428,23 +429,26 @@ impl Web {
         let passed: Vec<Date> = divs.iter().zip(&stamps)
             .filter_map(|(dv, s)| heading_day(dv).filter(|h| s.map_or(false, |s| s.0 > *h)))
             .collect();
-        let mut dated_above = false;
+        let mut stale = Vec::with_capacity(rows.len());     // the day of such a heading, for a row without a stamp
         let mut out: Vec<(Option<Date>, Option<(i64, i64)>)> = Vec::with_capacity(rows.len());
         for (((r, p), dv), stamp) in rows.iter().zip(&pres).zip(&divs).zip(&stamps) {
             let (mut d, mut hm) = (None, None);
+            let mut old = None;
             if p.is_some() {
                 if let Some((fd, fhm)) = *stamp {
                     d = Some(fd);
                     hm = Some(fhm);
                 }
             } else {
-                // such a heading counts only where nothing above says a day
-                d = heading_day(dv).filter(|h| !(dated_above && passed.contains(h)));
+                d = heading_day(dv);
+                if d.map_or(false, |h| passed.contains(&h)) {
+                    old = d.take();     // dated below, with its neighbours
+                }
                 if let Some((h, mi, s, ap)) = r.get("meta").and_then(|x| x.as_str()).and_then(|m| self.meta_time(m)) {
                     hm = self.to_datetime(&(1, 1, 2000, h, mi, s, ap), false).map(|f| f.1);
                 }
             }
-            dated_above |= d.is_some();
+            stale.push(old);
             out.push((d, hm));
         }
         // rows without a date: from the neighbours (the previous known one first, then the next)
@@ -489,6 +493,30 @@ impl Web {
                     }
                 }
                 above = step(above, d, out[i].1);
+                continue;
+            }
+            // Under a heading the chat has passed: not before the heading's day or a day above, not after the day of the
+            // next dated row (today without one); between the two the clock decides.
+            if let Some(h) = stale[i] {
+                let lo = above.map_or(h, |a| a.0.max(h));
+                let hi = q.map_or(today, |x| x.0).max(lo);
+                let went_back = if q.is_some() { back > 0 } else { back >= MAX_STEP_BACK };
+                let mut d = if went_back && above.map_or(false, |a| a.0 == lo) { hi } else { lo };
+                // clearly later than the row that follows it on that day: not of that day, but a message that came late
+                let late = match (q, out[i].1) {
+                    (Some((qd, Some((qh, qm)))), Some((h, m))) => qd == d && (h * 60 + m) - (qh * 60 + qm) >= MAX_STEP_BACK,
+                    _ => false,
+                };
+                if late {
+                    d = h;
+                }
+                if message && h < hi && (late || p.map_or(true, |x| x.0 < hi)) {
+                    unsure[i] = Some((h, hi));
+                }
+                out[i].0 = Some(d);
+                if !late {
+                    above = step(above, d, out[i].1);
+                }
                 continue;
             }
             if let (Some((ad, _)), None) = (above, q) {

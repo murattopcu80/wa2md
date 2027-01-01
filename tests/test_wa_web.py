@@ -167,6 +167,30 @@ class LastRowsWithoutStamp(unittest.TestCase):
         above_all = [video("09:23"), text(3, "10:00, 16.11.2026")]     # no dated row above: the heading is all there is
         self.assertEqual(self.days(*above_all)[0].day, 15)
 
+    def test_a_passed_heading_is_still_the_oldest_day_of_its_rows(self):
+        """A stamped row of an earlier day stands above the heading: a picture under it is never of that earlier day."""
+        text = lambda i, stamp: synth(i, stamp=f"[{stamp}] Naime: ", text="a", divider="Dün")
+        rows = [synth(1, stamp="[08:00, 14.11.2026] Naime: ", text="a", divider="14.11.2026"),
+                synth(2, meta="09:00", divider="Dün", media=self.VIDEO), text(3, "10:00, 15.11.2026"),
+                text(4, "00:23, 16.11.2026")]
+        self.assertEqual(self.days(*rows)[1], dt.datetime(2026, 11, 15, 9, 0))
+        self.assertEqual(wa_web.core_web("unsure_days", rows, TODAY.isoformat()), [None] * 4)
+
+    def test_a_clock_later_than_the_stamped_row_below_is_not_of_that_day(self):
+        text = lambda i, stamp: synth(i, stamp=f"[{stamp}] Naime: ", text="a", divider="Dün")
+        rows = [text(1, "17:31, 15.11.2026"), text(2, "00:23, 16.11.2026"),
+                synth(3, meta="23:50", divider="Dün", media=self.VIDEO), text(4, "03:38, 16.11.2026")]
+        self.assertEqual(self.days(*rows)[2], dt.datetime(2026, 11, 15, 23, 50))
+        self.assertEqual(wa_web.core_web("unsure_days", rows, TODAY.isoformat()),
+                         [None, None, ["2026-11-15", "2026-11-16"], None])
+
+    def test_the_first_row_under_a_passed_heading_is_counted(self):
+        rows = [synth(1, meta="03:38", divider="Dün", media=self.VIDEO),
+                synth(2, stamp="[10:00, 16.11.2026] Naime: ", text="a", divider="Dün")]
+        self.assertEqual(self.days(*rows)[0], dt.datetime(2026, 11, 15, 3, 38))
+        self.assertEqual(wa_web.core_web("unsure_days", rows, TODAY.isoformat()),
+                         [["2026-11-15", "2026-11-16"], None])
+
     def test_a_late_message_under_a_heading_of_its_own_keeps_it(self):
         rows = [synth(1, stamp="[10:00, 16.11.2026] Naime: ", text="a", divider="BUGÜN"),
                 synth(2, meta="23:50", divider="Dün", media=self.VIDEO)]

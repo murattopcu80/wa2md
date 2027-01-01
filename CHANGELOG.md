@@ -8,7 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
-- WhatsApp Web: pictures and videos without text could get the day before when the page showed no heading for the new day, so that the heading of the day before stood over them too. A heading that a message with a stamp under it is already past now dates such a message only where nothing above it says a day; otherwise the neighbours and the clock decide, and a day that stays open is counted in `collect.unsureDays` ([#55](../../issues/55)).
+- WhatsApp Web: pictures and videos without text could get the day before when the page showed no heading for the new day, so that the heading of the day before stood over them too. A heading that a message with a stamp under it is already past is now only the oldest possible day of such a message: its neighbours and the clock decide, and a day that stays open is counted in `collect.unsureDays` ([#55](../../issues/55)).
 - WhatsApp Web collector: a video in an album was not saved and was reported as `not_on_server` although it was never asked for (an album of videos only also counted as one item). Each video is now an item of its own and is read through the media viewer, from the address it plays from, whole files only; one that cannot be read is `failed` (`collect.failed.not_read`, `wrong_kind` or `never_came`) ([#44](../../issues/44)).
 
 ### Changed
