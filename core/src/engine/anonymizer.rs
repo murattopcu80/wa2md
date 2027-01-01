@@ -1922,7 +1922,11 @@ fn push_suffix(out: &mut Vec<char>, w: &[char]) {
 
 /// `_iban_valid`
 pub fn iban_valid(a: &Active, s: &str) -> bool {
-    let s: Vec<char> = cv(&a.k.ws.sub_lit(s, ""));
+    iban_checks(&cv(&a.k.ws.sub_lit(s, "")))
+}
+
+/// Length and check sum of an IBAN written without blanks
+pub fn iban_checks(s: &[char]) -> bool {
     if !(15..=34).contains(&s.len()) {
         return false;
     }

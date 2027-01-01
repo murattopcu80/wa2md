@@ -1585,7 +1585,7 @@ fn prepare(q: &Value) -> Result<Prep, String> {
             p.new_last_iso = sel[sel.len() - 1].dt.iso();
         }
         let start = p.msgs.first().and_then(|first| above.iter().position(|m| m.id == first.id)).unwrap_or(0);
-        p.before = above[start.saturating_sub(cards::AFTER)..start].to_vec();
+        p.before = above[start.saturating_sub(cards::HISTORY)..start].to_vec();
         // a number or address that only a transcript names is raw text too
         let spoken = p.transcripts.as_object().into_iter().flat_map(|o| o.values()).filter_map(|v| v.as_object())
             .flat_map(|o| o.values()).filter(|t| t.is_string()).map(|t| json!({"text": t}));

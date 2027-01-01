@@ -1,7 +1,8 @@
 //! Payment cards (issue #57): card data never stays readable.
-//! - A card number: 13 to 19 digits with a right check digit (Luhn), not starting with 0, written as one block, in the
-//!   groups cards are printed in, or in groups of four or more; separators are blanks, dashes and dots. Also one that is
-//!   split over lines or messages of one sender, each piece of four digits or more.
+//! - A card number: 13 to 19 digits with a right check digit (Luhn) that start like a payment card (2 to 6, or 9792),
+//!   written as one block or in the groups cards are printed in; separators are blanks, dashes, dots, commas, slashes.
+//!   Grouped any other way, or split over lines or messages of one sender, it also has to have the length of the network
+//!   it starts like (`network`).
 //! - NEAR such a number (its message, the `BEFORE` messages above and the `AFTER` below): an expiry date, a bare group
 //!   of three or four digits, and the value after a word such as SKT or CVV.
 //! - Away from a card number the rule changes nothing.
@@ -10,9 +11,10 @@
 //! room for the talk in between. `BEFORE` is for a date or code that was sent just ahead of the number.
 //!
 //! The rule only finds places. `Anonymizer::masked` adds them to what the other rules mask in the text as written, so it
-//! can add a mask and never take one away. Known cost: one long number in ten has a right check digit (an order number,
-//! a barcode) and then counts as a card.
+//! can add a mask and never take one away. Known cost: one long number in ten that starts like a card has a right check
+//! digit (an order number, a barcode) and then counts as a card.
 
+use super::anonymizer::iban_checks;
 use super::patterns::DASH_CH;
 use super::rx::Rx;
 use std::collections::HashSet;
@@ -21,8 +23,19 @@ use std::collections::HashSet;
 pub const AFTER: usize = 6;
 pub const BEFORE: usize = 2;
 
-/// The most pieces of a number that is split over lines
+/// The most pieces of a number that is split over lines, and the most lines without a digit between them
 const MAX_PIECES: usize = 5;
+const SKIP: usize = 2;
+
+/// How many messages before a text can decide about it: the window, and the pieces of a number above it
+pub const HISTORY: usize = AFTER + MAX_PIECES + SKIP;
+
+/// 19 digits are at most 19 groups
+const MOST: usize = 19;
+
+const MONTHS: &str = concat!("ocak|şubat|mart|nisan|mayıs|haziran|temmuz|ağustos|eylül|ekim|kasım|aralık|january|february|",
+                             "march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|",
+                             "aug|sept|sep|oct|nov|dec");
 
 /// month 1 to 12
 const MONTH: &str = r"(?:0?[1-9]|1[0-2])";
@@ -43,7 +56,7 @@ struct Rules {
     link: Rx,
     /// `MM/YY`, `MM/YYYY` anywhere
     expiry: Rx,
-    /// `MM.YY`, `MM-YY`, `MM YY`: only when the line holds nothing else
+    /// `MM.YY`, `MM-YY`, `MM YY`: only when the line holds nothing else, or a code behind it
     expiry_line: Rx,
     /// a word of a card with its value `v`
     word: Rx,
@@ -55,21 +68,25 @@ struct Rules {
 
 impl Rules {
     fn new() -> Rules {
-        let rx = |s: &str| Rx::new(&s.replace("%M%", MONTH)).expect("card pattern");
+        let rx = |s: &str| Rx::new(&s.replace("%M%", MONTH).replace("%N%", MONTHS)).expect("card pattern");
         Rules {
             iban: rx(concat!(r"(?<![^\W_])(?:[A-Z]{2}\d{2}|(?i:tr)[ ]?\d{2})(?:[ \u00a0\-]?\d{4}){2,7}",
                              r"(?:[ \u00a0\-]?\d{1,3}(?!\d))?")),
             link: rx(r"(?i:https?://|www\.)\S*"),
-            expiry: rx(r"(?<![\d./\-,])%M%[ \t]?/[ \t]?(?:20)?\d{2}(?![\w/]|[.,\-]\d)"),
-            expiry_line: rx(r"^[ \t]*(?P<v>%M%(?:[ \t]?[.\-][ \t]?|[ \t]{1,2})(?:20)?[2-4]\d)[ \t]*[.!]?[ \t\r]*$"),
+            // behind it, a code may be joined by a sign
+            expiry: rx(concat!(r"(?<![\d./\-,])%M%[ \t]?/[ \t]?(?:20)?\d{2}",
+                               r"(?!\w|/(?!\d{3}(?![\d/]))|[.,\-](?!\d{3,4}(?!\d))\d)")),
+            expiry_line: rx(concat!(r"^[ \t]*(?P<v>%M%(?:[ \t]?[.\-][ \t]?|[ \t]{1,2})(?:20)?[2-4]\d)",
+                                    r"(?:[ \t]*[,;/\-]?[ \t]*\d{3,4})?[ \t]*[.!]?[ \t\r]*$")),
             word: rx(concat!(
                 r"(?<![^\W\d_])(?i:s\.?k\.?t\.?|son[ \t]+kul(?:lan(?:ma|ım))?\.?|g[üu]venlik[ \t]+(?:kodu|numaras[ıi]|no)",
                 r"|cvv2?|cvc2?|cv2|security[ \t]+code|expir(?:y|es|ation)|exp\.?|valid[ \t]+thru)",
                 r"(?:['’]?[^\W\d_]{1,6})?(?:[ \t]+(?i:tarihi?|tar\.?|date|kodu|numaras[ıi]|is|da|de|si|ise|no))*",
                 r"[ \t]*(?:[:=\-\u2013][ \t]*)?",
-                r"(?P<v>%M%[ \t]?[/.\- ][ \t]?(?:20)?\d{2}(?!\d)|\d{3,4}(?!\d))")),
-            bare: rx(r"(?<![\w+$€£₺#])(?<!\d[.,:/\-])(?<![$€£₺] )(?<!(?i:tl) )\d{3,4}(?!\w)(?![.,:/\-]\d)"),
-            unit: rx(concat!(r"(?:[ \t.,]{0,2}\d+)*[ \t]?(?i:(?:tl|try|kg|gr|km|cm|mm|lt|ml|mg|m2|m²|dk)(?![^\W\d_])|₺|\$|€|£|%",
+                r"(?P<v>\d{1,2}[/.\-]\d{1,2}[/.\-](?:20)?\d{2}(?!\d)|(?i:%N%)[ \t]*['’]?(?:20)?\d{2}(?!\d)",
+                r"|%M%[ \t]?[/.\- ][ \t]?(?:20)?\d{2}(?!\d)|\d{3,4}(?!\d))")),
+            bare: rx(r"(?<![\w+$€£₺])(?<!\d[.,:/\-])(?<![$€£₺] )(?<!(?i:tl) )\d{3,4}(?!\w)(?![.,:/\-]\d)"),
+            unit: rx(concat!(r"(?:[ \t.,]{1,2}\d+){0,6}[ \t]?(?i:(?:tl|try|kg|gr|km|cm|mm|lt|ml|mg|m2|m²|dk)(?![^\W\d_])|₺|\$|€|£|%",
                              r"|lira|usd|dolar|eur|euro|avro|gbp|sterlin|adet|tane|kişi|gram|metre|litre|saat|dakika|gün|yaş)")),
         }
     }
@@ -92,11 +109,26 @@ fn dot(c: char) -> bool {
     matches!(c, '.' | '\u{b7}' | '_')
 }
 
-fn separator(c: char) -> bool {
-    matches!(c, ' ' | '\t' | '\u{a0}' | '\u{2007}' | '\u{2009}' | '\u{202f}') || DASH_CH.contains(c) || dot(c)
+/// The signs that may stand between the groups of a number when every gap of it has the same one
+fn sign(c: char) -> Option<char> {
+    match c {
+        c if dot(c) => Some('.'),
+        ',' | '/' => Some(c),
+        _ => None,
+    }
 }
 
-/// The runs of digits of a text, chained where only one to three separators stand between them
+fn blank(c: char) -> bool {
+    matches!(c, ' ' | '\t' | '\u{a0}' | '\u{2007}' | '\u{2009}' | '\u{202f}')
+}
+
+/// Do two runs of digits belong to one chain: up to eight blanks, dashes and signs, at most three of them not blank
+fn joins(gap: &[char]) -> bool {
+    gap.len() <= 8 && gap.iter().all(|c| blank(*c) || DASH_CH.contains(*c) || sign(*c).is_some())
+        && gap.iter().filter(|c| !blank(**c)).count() <= 3
+}
+
+/// The runs of digits of a text, chained where only separators stand between them
 fn chains(c: &[char]) -> Vec<Vec<Group>> {
     let mut out: Vec<Vec<Group>> = Vec::new();
     let mut i = 0;
@@ -111,38 +143,76 @@ fn chains(c: &[char]) -> Vec<Vec<Group>> {
         }
         let g = Group { a, b: i };
         match out.last_mut() {
-            Some(x) if x.last().map_or(false, |p| a - p.b <= 3 && c[p.b..a].iter().all(|s| separator(*s))) => x.push(g),
+            Some(x) if x.last().map_or(false, |p| joins(&c[p.b..a])) => x.push(g),
             _ => out.push(vec![g]),
         }
     }
     out
 }
 
-fn luhn(c: &[char], groups: &[Group]) -> bool {
-    let digits = groups.iter().rev().flat_map(|g| c[g.a..g.b].iter().rev()).filter_map(|d| d.to_digit(10));
-    digits.enumerate().map(|(i, d)| if i % 2 == 0 { d } else if d > 4 { 2 * d - 9 } else { 2 * d }).sum::<u32>() % 10 == 0
+fn digits(c: &[char], groups: &[Group]) -> String {
+    groups.iter().flat_map(|g| c[g.a..g.b].iter()).collect()
+}
+
+fn luhn(d: &str) -> bool {
+    let all = d.chars().rev().filter_map(|d| d.to_digit(10));
+    all.enumerate().map(|(i, d)| if i % 2 == 0 { d } else if d > 4 { 2 * d - 9 } else { 2 * d }).sum::<u32>() % 10 == 0
+}
+
+/// Do the digits start like a payment card? 1, 7, 8 and 9 are other kinds of cards, but for Troy (9792).
+fn payment(d: &str) -> bool {
+    matches!(d.as_bytes()[0], b'2'..=b'6') || d.starts_with("9792")
+}
+
+/// Do they also have the length of the network they start like?
+fn network(d: &str) -> bool {
+    let n = d.len();
+    match d.get(..2).and_then(|x| x.parse::<u32>().ok()).unwrap_or(0) {
+        40..=49 => matches!(n, 13 | 16 | 19),
+        22..=27 => n >= 16,
+        51..=55 => n == 16,
+        34 | 37 => n == 15,
+        35 => n >= 16,
+        30 | 36 | 38 | 39 => n >= 14,
+        50 | 56..=69 => true,
+        97 => payment(d) && n == 16,
+        _ => false,
+    }
 }
 
 /// Are these groups one card number? `whole`: they are a chain from end to end
 fn card(c: &[char], g: &[Group], whole: bool) -> bool {
     let n: usize = g.iter().map(|x| x.len()).sum();
-    if !(13..=19).contains(&n) || c[g[0].a] == '0' {
+    if !(13..=19).contains(&n) {
         return false;
     }
     // dates and amounts mix dots with blanks; a card is written one way
-    let dotted = |w: &[Group]| c[w[0].b..w[1].a].iter().any(|x| dot(*x));
-    let dots = g.windows(2).filter(|w| dotted(w)).count();
-    if dots != 0 && dots + 1 != g.len() {
+    let gaps: Vec<Option<char>> = g.windows(2).map(|w| c[w[0].b..w[1].a].iter().find_map(|x| sign(*x))).collect();
+    let signed = gaps.iter().any(|x| x.is_some());
+    if signed && gaps.iter().any(|x| *x != gaps[0]) {
         return false;
     }
     let sizes: Vec<usize> = g.iter().map(|x| x.len()).collect();
+    let d = digits(c, g);
+    if !luhn(&d) {
+        return false;
+    }
     let printed = matches!(sizes[..], [_] | [4, 4, 4, 4] | [4, 4, 4, 1..=3] | [4, 4, 4, 4, 1..=3] | [4, 6, 4] | [4, 6, 5] | [6, 13]);
-    (printed || whole && dots == 0 && sizes[..sizes.len() - 1].iter().all(|x| *x >= 4)) && luhn(c, g)
+    // five groups are a long card only where the network has long ones (a mistyped IBAN is grouped like this too)
+    if printed {
+        return payment(&d) && (sizes.len() != 5 || network(&d));
+    }
+    let fours = sizes[..sizes.len() - 1].iter().all(|x| *x >= 4);
+    !signed && network(&d) && (fours || whole && sizes.len() <= 4 && sizes.iter().all(|x| *x >= 2))
 }
 
-/// The places of the IBANs and links of a text
+/// The places of the IBANs and links of a text. Letters and digits that only look like an IBAN (the check sum says no)
+/// are none: nothing else would mask the card number in them.
 fn foreign(r: &Rules, c: &[char]) -> Vec<(usize, usize)> {
-    let mut out: Vec<(usize, usize)> = r.iban.find_iter(c).iter().map(|m| (m.start(), m.end())).collect();
+    let checks = |a: usize, b: usize| {
+        iban_checks(&c[a..b].iter().filter(|x| x.is_alphanumeric()).copied().collect::<Vec<char>>())
+    };
+    let mut out: Vec<(usize, usize)> = r.iban.find_iter(c).iter().map(|m| (m.start(), m.end())).filter(|&(a, b)| checks(a, b)).collect();
     out.extend(r.link.find_iter(c).iter().map(|m| (m.start(), m.end())));
     out
 }
@@ -159,18 +229,19 @@ fn numbers(r: &Rules, c: &[char]) -> Vec<(usize, usize)> {
     }
     let not = foreign(r, c);
     for chain in chains(c) {
-        let mut s = 0;
-        while s < chain.len() {
-            // a phone starts with a plus sign
-            let plus = s == 0 && chain[0].a > 0 && c[chain[0].a - 1] == '+';
-            // 19 digits are at most 19 groups
-            let end = (s + 1..=chain.len().min(s + 19)).rev().find(|&e| {
-                !plus && !inside(&not, chain[s].a, chain[e - 1].b) && card(c, &chain[s..e], s == 0 && e == chain.len())
-            });
-            if let Some(e) = end {
-                out.push((chain[s].a, chain[e - 1].b));
+        // a phone starts with a plus sign and has at most 15 digits
+        let plus = chain[0].a > 0 && c[chain[0].a - 1] == '+';
+        for s in 0..chain.len() {
+            // every window that is a card counts: a chance match that starts early must not leave the tail of a real one
+            for e in s + 1..=chain.len().min(s + MOST) {
+                let (a, b) = (chain[s].a, chain[e - 1].b);
+                if plus && s == 0 && chain[s..e].iter().map(|g| g.len()).sum::<usize>() <= 15 {
+                    continue;
+                }
+                if !inside(&not, a, b) && card(c, &chain[s..e], s == 0 && e == chain.len()) {
+                    out.push((a, b));
+                }
             }
-            s += 1;
         }
     }
     // windows that overlap are one place
@@ -182,10 +253,11 @@ struct Line {
     msg: usize,
     sender: Option<String>,
     c: Vec<char>,
-    /// the chain at the start of the line, the chain at its end, and whether they are the whole line
+    /// the groups a piece can be made of at the start of the line and at its end, and whether the first are all of it
     lead: Vec<Group>,
     trail: Vec<Group>,
     whole: bool,
+    digits: bool,
 }
 
 impl Line {
@@ -194,65 +266,124 @@ impl Line {
         let edge = |x: &char| x.is_whitespace() || ".,;:!?*_~()".contains(*x);
         let (a, b) = (c.iter().position(|x| !edge(x)).unwrap_or(c.len()), c.iter().rposition(|x| !edge(x)).map_or(0, |i| i + 1));
         let not = foreign(r, &c);
-        // a piece holds no dot: amounts and dates have them
-        let piece = |g: &&Vec<Group>| {
-            !inside(&not, g[0].a, g[g.len() - 1].b) && !c[g[0].a..g[g.len() - 1].b].iter().any(|x| dot(*x))
-                && !(g[0].a > 0 && c[g[0].a - 1] == '+')
+        // amounts and dates have dots, commas and slashes: a piece goes over one only between two groups of four
+        let across = |x: &Group, y: &Group| {
+            x.len() == 4 && y.len() == 4 || !c[x.b..y.a].iter().any(|s| sign(*s).is_some())
+        };
+        let piece = |g: &[Group]| {
+            !g.is_empty() && !inside(&not, g[0].a, g[g.len() - 1].b) && !(g[0].a > 0 && c[g[0].a - 1] == '+')
         };
         let all = chains(&c);
-        let lead: Vec<Group> = all.first().filter(|g| g[0].a == a).filter(piece).cloned().unwrap_or_default();
-        let trail: Vec<Group> = all.last().filter(|g| g[g.len() - 1].b == b).filter(piece).cloned().unwrap_or_default();
-        let whole = !lead.is_empty() && lead[lead.len() - 1].b == b;
-        Line { msg, sender: sender.map(str::to_string), c, lead, trail, whole }
+        let mut lead: Vec<Group> = Vec::new();
+        if let Some(chain) = all.first().filter(|g| g[0].a == a) {
+            for g in chain.iter().take(MOST) {
+                if lead.last().map_or(false, |p| !across(p, g)) {
+                    break;
+                }
+                lead.push(*g);
+            }
+        }
+        let mut trail: Vec<Group> = Vec::new();
+        if let Some(chain) = all.last().filter(|g| g[g.len() - 1].b == b) {
+            for g in chain.iter().rev().take(MOST) {
+                if trail.last().map_or(false, |n| !across(g, n)) {
+                    break;
+                }
+                trail.push(*g);
+            }
+            trail.reverse();
+        }
+        if !piece(&lead) {
+            lead.clear();
+        }
+        if !piece(&trail) {
+            trail.clear();
+        }
+        let whole = lead.last().map_or(false, |g| g.b == b);
+        let digits = c.iter().any(|x| x.is_ascii_digit());
+        Line { msg, sender: sender.map(str::to_string), c, lead, trail, whole, digits }
+    }
+
+    fn piece(&self, groups: &[Group]) -> (usize, Vec<char>) {
+        (self.msg, self.c[groups[0].a..groups[groups.len() - 1].b].to_vec())
     }
 }
 
-/// The digits of a piece as the next line gets them, and where its groups stand
-fn add(all: &mut Vec<char>, groups: &mut Vec<Group>, line: &Line, piece: &[Group]) {
-    if !groups.is_empty() {
-        all.push(' ');
-    }
-    let (from, to) = (piece[0].a, piece[piece.len() - 1].b);
-    let at = all.len();
-    all.extend_from_slice(&line.c[from..to]);
-    groups.extend(piece.iter().map(|g| Group { a: at + g.a - from, b: at + g.b - from }));
+/// Digits that are a whole card number by themselves
+fn complete(d: &str) -> bool {
+    (13..=MOST).contains(&d.len()) && network(d) && luhn(d)
 }
 
-/// The numbers split over lines: per piece (message, its characters)
-fn split(lines: &[Line]) -> Vec<(usize, Vec<char>)> {
+/// The numbers split over lines: per piece (message, its characters). The first piece ends its line, the last starts
+/// one, those between are whole lines. A number that is whole already takes no further piece (the amount under it).
+fn split(r: &Rules, lines: &[Line]) -> Vec<(usize, Vec<char>)> {
     let mut out = Vec::new();
-    let mut k = 0;
-    while k < lines.len() {
-        let first = &lines[k];
-        k += 1;
-        if first.trail.is_empty() || first.trail.iter().map(|g| g.len()).sum::<usize>() < 4 {
+    for (k, first) in lines.iter().enumerate() {
+        if (0..first.trail.len()).any(|s| complete(&digits(&first.c, &first.trail[s..]))) {
             continue;
         }
-        let (mut all, mut groups) = (Vec::new(), Vec::new());
-        add(&mut all, &mut groups, first, &first.trail);
-        let mut found = None;
-        for (n, next) in lines[k..].iter().take(MAX_PIECES - 1).enumerate() {
-            if next.sender != first.sender || next.lead.is_empty() || next.lead.iter().map(|g| g.len()).sum::<usize>() < 4 {
-                break;
+        for s in 0..first.trail.len() {
+            let mut number = digits(&first.c, &first.trail[s..]);
+            if number.len() < 4 || number.len() >= MOST {
+                continue;
             }
-            add(&mut all, &mut groups, next, &next.lead);
-            // pieces that are not printed groups of a card are fours (`card` takes `whole` for those)
-            if card(&all, &groups, true) {
-                found = Some(n + 1);
+            let mut pieces = vec![first.piece(&first.trail[s..])];
+            let (mut i, mut skipped) = (k + 1, 0);
+            while pieces.len() < MAX_PIECES && i < lines.len() {
+                let next = &lines[i];
+                i += 1;
+                if !next.digits {
+                    skipped += 1;
+                    if skipped > SKIP {
+                        break;
+                    }
+                    continue;
+                }
+                if next.sender != first.sender || next.lead.is_empty() {
+                    break;
+                }
+                let mut part = String::new();
+                for e in 1..=next.lead.len() {
+                    part.push_str(&digits(&next.c, &next.lead[e - 1..e]));
+                    let all = format!("{number}{part}");
+                    if all.len() > MOST {
+                        break;
+                    }
+                    if part.len() >= 3 && complete(&all) && r.unit.match_at(&next.c, next.lead[e - 1].b).is_none() {
+                        out.extend(pieces.iter().cloned());
+                        out.push(next.piece(&next.lead[..e]));
+                    }
+                }
+                if !next.whole || part.len() < 4 {
+                    break;
+                }
+                number.push_str(&part);
+                if complete(&number) {
+                    break;
+                }
+                pieces.push(next.piece(&next.lead));
             }
-            if !next.whole {
-                break;
-            }
-        }
-        if let Some(n) = found {
-            for (i, line) in lines[k - 1..k + n].iter().enumerate() {
-                let g = if i == 0 { &line.trail } else { &line.lead };
-                out.push((line.msg, line.c[g[0].a..g[g.len() - 1].b].to_vec()));
-            }
-            k += n;
         }
     }
     out
+}
+
+/// Blank the places and the signs that join something to them, so that what stands behind a sign is seen on its own
+fn hide(c: &mut [char], places: &[(usize, usize)]) {
+    let joiner = |x: char| x != '\n' && (blank(x) || DASH_CH.contains(x) || sign(x).is_some() || matches!(x, ';' | ':' | '|'));
+    for &(a, b) in places {
+        c[a..b].fill(' ');
+        let mut i = b;
+        while i < c.len() && joiner(c[i]) {
+            c[i] = ' ';
+            i += 1;
+        }
+        let mut i = a;
+        while i > 0 && joiner(c[i - 1]) {
+            c[i - 1] = ' ';
+            i -= 1;
+        }
+    }
 }
 
 /// What a chat says about its texts: which are near a card number, and which hold a piece of one
@@ -278,7 +409,7 @@ impl Context {
             let lines: Vec<Line> = msgs.iter().enumerate().flat_map(|(i, m)| {
                 m.1.iter().flat_map(move |t| t.1.split(|x| *x == '\n').map(move |l| (i, m.0, l)))
             }).filter(|x| x.2.iter().any(|c| !c.is_whitespace())).map(|(i, s, l)| Line::new(r, i, s, l)).collect();
-            for (i, piece) in split(&lines) {
+            for (i, piece) in split(r, &lines) {
                 holds[i] = true;
                 out.pieces.insert(piece);
             }
@@ -311,25 +442,37 @@ impl Context {
         }
         RULES.with(|r| {
             sure = numbers(r, c);
-            for p in &self.pieces {
-                let alone = |i: usize| !c.get(i).map_or(false, |x| x.is_ascii_digit());
-                sure.extend(c.windows(p.len()).enumerate().filter(|(i, w)| *w == &p[..] && alone(i.wrapping_sub(1)) && alone(i + p.len()))
-                    .map(|(i, _)| (i, i + p.len())));
+            // a piece of a split number starts and ends with a run of digits
+            if !self.pieces.is_empty() {
+                for chain in chains(c) {
+                    for s in 0..chain.len() {
+                        for e in s..chain.len().min(s + MOST) {
+                            if self.pieces.contains(&c[chain[s].a..chain[e].b]) {
+                                sure.push((chain[s].a, chain[e].b));
+                            }
+                        }
+                    }
+                }
             }
             if !(near || !sure.is_empty()) {
                 return;
             }
-            sure.extend(r.expiry.find_iter(c).iter().map(|m| (m.start(), m.end())));
+            // what is found must not hide what is joined to it
+            let mut rest: Vec<char> = c.iter().map(|x| if matches!(x, '*' | '~' | '_' | '#') { ' ' } else { *x }).collect();
+            hide(&mut rest, &sure);
+            let found = sure.len();
+            sure.extend(r.expiry.find_iter(&rest).iter().map(|m| (m.start(), m.end())));
             sure.extend(r.word.find_iter(c).iter().filter_map(|m| r.word.named(m, "v")));
             let mut from = 0;
-            for line in c.split(|x| *x == '\n') {
+            for line in rest.split(|x| *x == '\n') {
                 if let Some((a, b)) = r.expiry_line.match_at(line, 0).and_then(|m| r.expiry_line.named(&m, "v")) {
                     sure.push((from + a, from + b));
                 }
                 from += line.len() + 1;
             }
+            hide(&mut rest, &sure[found..]);
             let not = foreign(r, c);
-            bare = r.bare.find_iter(c).iter().map(|m| (m.start(), m.end()))
+            bare = r.bare.find_iter(&rest).iter().map(|m| (m.start(), m.end()))
                 .filter(|&(a, b)| !inside(&not, a, b) && r.unit.match_at(c, b).is_none()).collect();
         });
         (sure, bare)

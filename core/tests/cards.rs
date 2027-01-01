@@ -84,7 +84,7 @@ fn a_card_number_is_masked_in_every_usual_form() {
         (&["kart 5555 5555 5555 4444 tamam"], &["kart {} tamam"]),
         (&["4111\u{200b}1111 1111 1111"], &["{}"]),
         // a number in front whose digits and the first half of the card make a number of their own
-        (&["1008 2222 4111 1111 1111 1111"], &["{}"]),
+        (&["1008 2222 4111 1111 1111 1111"], &["{} {} {}"]),
     ]);
 }
 
@@ -203,5 +203,91 @@ fn cards_count_in_the_statistics() {
     for lang in ["tr", "en"] {
         let (_, stats) = file(lang, &[NUMBER, "12/28", "123"]);
         assert_eq!(stats["card"], 3, "{stats}");
+    }
+}
+
+// ---------------------------------------------------------------- security review, round 1
+
+#[test]
+fn several_cards_and_many_numbers_do_not_stop_the_engine() {
+    check(&[(&["4111 1111 1111 1111, 5555 5555 5555 4444, 4000 0566 5566 5556"], &["{}, {}, {}"])]);
+    let stock = format!("stoklar{}", " 1234".repeat(10));
+    let run = format!("123{}", " 1".repeat(30));
+    for lang in ["tr", "en"] {
+        for line in [&stock, &run] {
+            file(lang, &[NUMBER, line]);
+            web(lang, &[NUMBER, line], 0);
+        }
+    }
+}
+
+#[test]
+fn irregular_groups_with_digits_behind_them() {
+    check(&[
+        (&["41111111 11111111 12/28 123"], &["{} {} {}"]),
+        (&["411111 1111111111 123"], &["{} {}"]),
+        (&["4111 11111111 1111 12/28"], &["{} {}"]),
+        (&["37 8282 2463 10005"], &["{}"]),
+        (&["4111    1111    1111    1111"], &["{}"]),
+        (&["4111/1111/1111/1111"], &["{}"]),
+        (&["4111,1111,1111,1111"], &["{}"]),
+    ]);
+}
+
+#[test]
+fn a_split_number_with_more_behind_or_between_it() {
+    check(&[
+        (&["4111 1111", "1111 1111 12/28"], &["{}", "{} {}"]),
+        (&["4111 1111 1111", "1111 123"], &["{}", "{} {}"]),
+        (&["4111 1111", "pardon", "1111 1111"], &["{}", "pardon", "{}"]),
+        (&["4111 1111 1111 1", "111"], &["{}", "{}"]),
+        (&["4111.1111", "1111.1111"], &["{}", "{}"]),
+    ]);
+    let texts = ["4111", "1111", "1111", "1111", "bir", "iki", "üç", "123", "12/28"];
+    for lang in ["tr", "en"] {
+        let l = label(lang).to_string();
+        assert_eq!(web(lang, &texts, 7), [l.clone(), l.clone()], "{lang}");
+    }
+}
+
+#[test]
+fn a_code_joined_to_the_number_by_a_sign() {
+    check(&[
+        (&["4111111111111111,12/28,123"], &["{},{},{}"]),
+        (&["4111111111111111/12/28/123"], &["{}/{}/{}"]),
+        (&[NUMBER, "12/28-123"], &["{}", "{}-{}"]),
+        (&[NUMBER, "12.28 123"], &["{}", "{} {}"]),
+        (&[NUMBER, "_123_"], &["{}", "_{}_"]),
+        (&[NUMBER, "#123"], &["{}", "#{}"]),
+        (&[NUMBER, "skt aralık 28"], &["{}", "skt {}"]),
+        (&[NUMBER, "skt: 31/12/28"], &["{}", "skt: {}"]),
+        (&["+4111 1111 1111 1111"], &["{}"]),
+    ]);
+}
+
+#[test]
+fn letters_before_the_number_make_no_iban() {
+    check(&[
+        (&["KK4111111111111111", "12/28", "123"], &["KK{}", "{}", "{}"]),
+        (&["NO4111111111111111"], &["NO{}"]),
+        (&["TR 4111111111111111"], &["TR {}"]),
+    ]);
+}
+
+/// Round prices and a phone with an amount under it are no card, also where their check digit is right by chance
+#[test]
+fn numbers_that_do_not_start_like_a_card_stay() {
+    let chats: &[&[&str]] = &[
+        &["1000", "1200", "1250", "2500", "fiyat 150"],
+        &["1000 1200 1250 2500", "fiyat 150"],
+        &["5321112239", "1500", "oda 123"],
+    ];
+    for lang in ["tr", "en"] {
+        for texts in chats {
+            wa2md_core::engine::cards::off_for_test(true);
+            let off = (file(lang, texts), web(lang, texts, 0));
+            wa2md_core::engine::cards::off_for_test(false);
+            assert_eq!((file(lang, texts), web(lang, texts, 0)), off, "{lang}: {texts:?}");
+        }
     }
 }
