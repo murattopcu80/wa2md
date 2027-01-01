@@ -393,6 +393,7 @@ impl Web {
     /// (issue #55; None: proved, or a row above all dated ones, which can only be older): without a stamp and a day heading,
     /// between rows of different days or below the last dated one; or below the last stamped one under a heading of an
     /// earlier day than today where the clock went back (the heading may be the one of the day before).
+    /// A heading that a stamped row under it has passed dates a row without a stamp only where nothing above says a day.
     #[allow(clippy::type_complexity)]
     pub fn resolve_days(&self, rows: &[Value], today: Date) -> Result<(Vec<(Option<Date>, Option<(i64, i64)>)>, Vec<Option<(Date, Date)>>), String> {
         let pres: Vec<Option<(Raw7, String)>> = rows.iter().map(|r| tstr(r, "stamp").and_then(|s| self.parse_pre_plain(s))).collect();
@@ -416,24 +417,34 @@ impl Web {
             }
         }
         let mdy = detect_mdy(&raws);
+        let heading_day = |dv: &Option<Div>| match dv {
+            Some(Div::Day(x)) => Some(*x),
+            Some(Div::Raw(a, b, y)) => self.to_datetime(&(*a, *b, *y, 0, 0, 0, None), mdy).map(|f| f.0),
+            None => None,
+        };
+        let stamps: Vec<_> = pres.iter().map(|p| p.as_ref().and_then(|p| self.to_datetime(&p.0, mdy))).collect();
+        // The page does not always show the heading of a new day: then the one further up stands over its rows too. A row
+        // with a stamp of a later day under a heading shows that (a message that came late is older, never later).
+        let passed: Vec<Date> = divs.iter().zip(&stamps)
+            .filter_map(|(dv, s)| heading_day(dv).filter(|h| s.map_or(false, |s| s.0 > *h)))
+            .collect();
+        let mut dated_above = false;
         let mut out: Vec<(Option<Date>, Option<(i64, i64)>)> = Vec::with_capacity(rows.len());
-        for ((r, p), dv) in rows.iter().zip(&pres).zip(&divs) {
+        for (((r, p), dv), stamp) in rows.iter().zip(&pres).zip(&divs).zip(&stamps) {
             let (mut d, mut hm) = (None, None);
-            if let Some(p) = p {
-                if let Some((fd, fhm)) = self.to_datetime(&p.0, mdy) {
+            if p.is_some() {
+                if let Some((fd, fhm)) = *stamp {
                     d = Some(fd);
                     hm = Some(fhm);
                 }
             } else {
-                match dv {
-                    Some(Div::Day(x)) => d = Some(*x),
-                    Some(Div::Raw(a, b, y)) => d = self.to_datetime(&(*a, *b, *y, 0, 0, 0, None), mdy).map(|f| f.0),
-                    None => {}
-                }
+                // such a heading counts only where nothing above says a day
+                d = heading_day(dv).filter(|h| !(dated_above && passed.contains(h)));
                 if let Some((h, mi, s, ap)) = r.get("meta").and_then(|x| x.as_str()).and_then(|m| self.meta_time(m)) {
                     hm = self.to_datetime(&(1, 1, 2000, h, mi, s, ap), false).map(|f| f.1);
                 }
             }
+            dated_above |= d.is_some();
             out.push((d, hm));
         }
         // rows without a date: from the neighbours (the previous known one first, then the next)
