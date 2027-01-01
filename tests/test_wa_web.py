@@ -191,6 +191,29 @@ class LastRowsWithoutStamp(unittest.TestCase):
         self.assertEqual(wa_web.core_web("unsure_days", rows, TODAY.isoformat()),
                          [["2026-11-15", "2026-11-16"], None])
 
+    def under(self, *spec, heading="Dün"):
+        """(days, unsure) of rows under one heading: "dd HH:MM" a stamped text of November, "HH:MM" a video without a stamp."""
+        rows = [synth(i, stamp=f"[{s[3:]}, {s[:2]}.11.2026] Naime: ", text="a", divider=heading) if " " in s
+                else synth(i, meta=s, divider=heading, media=self.VIDEO) for i, s in enumerate(spec, 1)]
+        return ([d.day for d in self.days(*rows)],
+                [u and (int(u[0][-2:]), int(u[1][-2:])) for u in wa_web.core_web("unsure_days", rows, TODAY.isoformat())])
+
+    def test_a_video_of_before_midnight_that_came_late_at_the_end_of_the_chat(self):
+        self.assertEqual(self.under("15 17:31", "16 00:23", "23:50", "03:38"),
+                         ([15, 16, 15, 16], [None, None, (15, 16), None]))
+        self.assertEqual(self.under("15 17:31", "16 00:23", "23:50"),
+                         ([15, 16, 16], [None, None, (15, 16)]), "nothing below it: the day stays open and is said")
+
+    def test_a_video_is_not_moved_to_a_day_the_chat_has_passed(self):
+        self.assertEqual(self.under("15 17:31", "16 10:30", "12:05", "16 11:00", "16 12:10"),
+                         ([15, 16, 16, 16, 16], [None] * 5), "the text below it is the late one")
+        days, _ = self.under("14 12:00", "15 17:31", "16 00:23", "23:50", "16 03:38", heading="14.11.2026")
+        self.assertEqual(days, [14, 15, 16, 15, 16], "the day before the next row, not the day of the heading")
+
+    def test_a_clear_step_back_in_time_is_counted(self):
+        _, unsure = self.under("15 17:31", "03:38", "15 23:55", "16 04:00")
+        self.assertEqual(unsure, [None, (15, 16), None, None])
+
     def test_a_late_message_under_a_heading_of_its_own_keeps_it(self):
         rows = [synth(1, stamp="[10:00, 16.11.2026] Naime: ", text="a", divider="BUGÜN"),
                 synth(2, meta="23:50", divider="Dün", media=self.VIDEO)]

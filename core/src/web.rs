@@ -478,9 +478,11 @@ impl Web {
             Some((d, hm.max(above.filter(|a| a.0 == d).and_then(|a| a.1))))
         };
         let mut doubted = None;     // the day of a heading that the clock contradicted: it dates the rows below too
+        let is_message = |j: usize| rows[j].get("system").map_or(true, |x| x.is_null()) && !truthy(rows[j].get("unread").unwrap_or(&Value::Null));
+        let minute = |d: Date, (h, m): (i64, i64)| d.ordinal() * 1440 + h * 60 + m;
         for i in 0..n {
             let (p, q) = (prev[i], nxt[i]);
-            let message = rows[i].get("system").map_or(true, |x| x.is_null()) && !truthy(rows[i].get("unread").unwrap_or(&Value::Null));
+            let message = is_message(i);
             let back = match (above, out[i].1) {
                 (Some((_, Some((ah, am)))), Some((h, m))) => (ah * 60 + am) - (h * 60 + m),
                 _ => 0,
@@ -502,19 +504,33 @@ impl Web {
                 let hi = q.map_or(today, |x| x.0).max(lo);
                 let went_back = if q.is_some() { back > 0 } else { back >= MAX_STEP_BACK };
                 let mut d = if went_back && above.map_or(false, |a| a.0 == lo) { hi } else { lo };
-                // clearly later than the row that follows it on that day: not of that day, but a message that came late
-                let late = match (q, out[i].1) {
-                    (Some((qd, Some((qh, qm)))), Some((h, m))) => qd == d && (h * 60 + m) - (qh * 60 + qm) >= MAX_STEP_BACK,
-                    _ => false,
-                };
-                if late {
-                    d = h;
+                // A message of before midnight that came late stands below newer ones: it is clearly later than the row
+                // right below it, and reads closer to the row above as one of the day before.
+                let (mut moved, mut open, mut stepped) = (false, false, false);
+                if let Some(t) = out[i].1 {
+                    let before = above.and_then(|(ad, a)| a.map(|a| minute(ad, a)));
+                    // a row below without a day of its own is of `d` when no later day is possible
+                    let next = (i + 1..n).find(|j| is_message(*j) && out[*j].1.is_some())
+                        .and_then(|j| out[j].0.or(Some(d).filter(|d| *d == hi)).zip(out[j].1))
+                        .map(|(nd, b)| minute(nd, b));
+                    let prior = d.minus(1).filter(|x| *x >= h).zip(before);
+                    match (next, prior) {
+                        (Some(next), Some((x, a))) if minute(d, t) - next >= MAX_STEP_BACK && a - minute(x, t) < minute(d, t) - next => {
+                            d = x;
+                            moved = true;
+                        }
+                        // nothing below says it: it may be such a late one
+                        (None, Some((x, a))) => open = a - minute(x, t) < minute(d, t) - a,
+                        _ => {}
+                    }
+                    stepped = before.map_or(false, |a| a - minute(d, t) >= MAX_STEP_BACK);
                 }
-                if message && h < hi && (late || p.map_or(true, |x| x.0 < hi)) {
-                    unsure[i] = Some((h, hi));
+                let upper = if stepped { hi.max(today) } else { hi };
+                if message && h < upper && (moved || open || stepped || p.map_or(true, |x| x.0 < upper)) {
+                    unsure[i] = Some((h, upper));
                 }
                 out[i].0 = Some(d);
-                if !late {
+                if !moved {
                     above = step(above, d, out[i].1);
                 }
                 continue;
