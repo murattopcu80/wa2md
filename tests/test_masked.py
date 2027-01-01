@@ -313,6 +313,8 @@ class ScriptedPage:
             return {"done": not self.parts, "parts": out}
         if js is wa_web._STATUS_JS:
             return self.status
+        if js is wa_web._PIECE_JS and not arg["end"]:
+            return base64.b64encode(self.big[arg["from"]:arg["from"] + arg["bytes"]]).decode("ascii")
         return None
 
     def wait_for_timeout(self, ms):
@@ -422,6 +424,18 @@ class TabRoundWithScriptedPage(unittest.TestCase):
         self.assertEqual(opts["mask"]["transcripts"], {"3-202611150900-document": {"0": "text"}})
         with self.assertRaises(ValueError):
             wa_web.tab_round(ScriptedPage([], DONE), "Some Chat", core=b"x", transcripts={"1-202611150900-document": {"0": "text"}})
+        # a big file is announced with its size and read in pieces; one that is cut off is not kept
+        for have, files in ((7, {"media-5": "media-5.mp4"}), (6, {})):
+            page = ScriptedPage([part(1, final=True, masked=True, rowCount=3, round=reply),
+                                 part(2, media=[{"key": "media-5", "mime": "video/mp4", "size": 7}])], DONE)
+            page.big = b"1234567"[:have]
+            big = os.path.join(self.tmp, "big-%d" % have)
+            with mock.patch.object(wa_web, "_PIECE", 3):
+                p = wa_web.tab_round(page, "Some Chat", lang="en", media_dir=big, poll_ms=1, core=b"x", attachments={"max_mb": 400, "total_mb": 900})
+            self.assertEqual((p["media_files"], os.listdir(big)), (files, list(files.values())))
+            self.assertEqual([c[1]["end"] for c in page.calls if c[0] is wa_web._PIECE_JS][-1], True)        # the page lets it go
+            (_, opts), = [c for c in page.calls if c[0] is wa_web._RUN_JS]
+            self.assertEqual(opts["attachments"], {"maxMb": 400, "totalMb": 900, "kinds": None, "waitSec": None})
         for kinds in ([], "audio", ["documents"]):
             with self.assertRaises(ValueError):
                 wa_web.tab_round(ScriptedPage([], DONE), "Some Chat", core=b"x", attachments={"kinds": kinds})

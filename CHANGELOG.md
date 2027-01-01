@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- `wa_web.tab_round`: with `attachments={"max_mb": ...}` over 80, files bigger than 80 MB are read too; they stay with the browser as a Blob and are written to `media_dir` in pieces, so neither the page nor Python holds a whole file. `total_mb` sets the total of one round (400 MB unless given) (#34).
+
 ### Fixed
 
 - WhatsApp Web: pictures and videos without text could get the day before when the page showed no heading for the new day, so that the heading of the day before stood over them too. A heading that a message with a stamp under it is already past is now only the oldest possible day of such a message: its neighbours and the clock decide, and a day that stays open is counted in `collect.unsureDays` ([#55](../../issues/55)).

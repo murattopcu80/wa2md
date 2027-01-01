@@ -785,6 +785,9 @@ _RUN_JS = """(o) => { const out = window.__waOut = []; window.__waRunDone = fals
   window.__waCollect.run(o).then(() => { window.__waRunDone = true; }, () => { window.__waRunDone = true; });
   return true; }"""
 _POLL_JS = "() => ({done: !!window.__waRunDone, parts: (window.__waOut || []).splice(0, 4)})"
+# A big file (attachments max_mb over 80) stays in the page as a Blob; Python reads it in pieces, so neither side holds it whole.
+_PIECE_JS = "(a) => window.__waCollect.bigPiece(a.key, a.from, a.bytes, a.end)"
+_PIECE = 6 * 1024 * 1024
 _STATUS_JS = """() => { const s = window.__waStatus || {}; return {state: s.state || null, error: s.error || null,
   stopped: !!s.stopped, results: (s.results || []).map(x => ({error: x.error || null, rows: x.rows || 0,
   media: x.media || 0, missing: x.missing || 0, emptyRows: x.emptyRows || 0, round: x.round || null,
@@ -842,9 +845,9 @@ def tab_round(page, chat, boundary=None, lang="tr", packs=None, media_dir=None, 
     media_dir: a folder to receive the media of the returned messages as media-<n>.<ext> (None: no media is read).
     Media arrives after the final reply and only when its state is `new`, and no file is written to media_dir before
     that reply; a payload salvaged from a checkpoint (TabRoundError.partial) therefore has no media files.
-    attachments (issue #34; None: photos and the media the viewer shows, as before): {} or {max_mb, kinds, wait_seconds}:
+    attachments (issue #34; None: photos and the media the viewer shows, as before): {} or {max_mb, total_mb, kinds, wait_seconds}:
     documents, voice messages, audio and video are read too, through WhatsApp's own Download item (nothing is played or
-    opened). Every message with media then has `mx` (extension per item, from a fixed list) and `mr` (why an item was not
+    opened). Files over 80 MB only when max_mb asks for them; those are written to media_dir in pieces. Every message with media then has `mx` (extension per item, from a fixed list) and `mr` (why an item was not
     saved: too_large | not_on_server | failed | off | album_rest | viewer_stuck, else None). The file name never leaves the page.
     An album with more pictures than tiles ("+N", issue #44): its message has `album` {expected, fetched, sure}, `collect` has
     the sums as `albums`; the pictures without a tile are fetched through the viewer when media is read.
@@ -860,8 +863,8 @@ def tab_round(page, chat, boundary=None, lang="tr", packs=None, media_dir=None, 
     else the same round again brings the same messages. Messages from `until_iso` on do not count for max_messages.
     Raises TabRoundError when the collection failed or timed out."""
     packs = list(packs) if packs else None
-    if attachments is not None and set(attachments) - {"max_mb", "kinds", "wait_seconds"}:
-        raise ValueError("attachments: only max_mb, kinds, wait_seconds")
+    if attachments is not None and set(attachments) - {"max_mb", "total_mb", "kinds", "wait_seconds"}:
+        raise ValueError("attachments: only max_mb, total_mb, kinds, wait_seconds")
     if transcripts and attachments is None:
         raise ValueError("transcripts: give attachments too, as in the round the keys come from")
     kinds = None if attachments is None else attachments.get("kinds")
@@ -869,6 +872,8 @@ def tab_round(page, chat, boundary=None, lang="tr", packs=None, media_dir=None, 
         raise ValueError("attachments: kinds is a list of " + ", ".join(ATTACHMENT_KINDS))
     att = None if attachments is None else {"maxMb": attachments.get("max_mb"), "waitSec": attachments.get("wait_seconds"),
                                             "kinds": list(kinds) if kinds else None}
+    if att and attachments.get("total_mb"):
+        att["totalMb"] = attachments["total_mb"]
     opts = {"chats": [chat], "attachments": att, "from": _iso_day(date_from), "to": _iso_day(date_to), "max": int(max_messages or 0),
             "noMedia": media_dir is None, "olderFromPhone": bool(older_from_phone),
             "pace": float(os.environ.get("WA_PACE", "1")) if pace is None else float(pace), "lang": lang,
@@ -894,8 +899,23 @@ def tab_round(page, chat, boundary=None, lang="tr", packs=None, media_dir=None, 
         name = key + ("." + ext if ext and EXT_RE.match(ext) else ext_for(item.get("mime")))
         fd = os.open(os.path.join(media_dir, name), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
         with os.fdopen(fd, "wb") as f:
-            f.write(base64.b64decode(item.get("b64", "")))
-        files[key] = name
+            whole = item.get("size") is None
+            if whole:
+                f.write(base64.b64decode(item.get("b64", "")))
+            else:
+                at = 0
+                while at < item["size"]:
+                    data = base64.b64decode(page.evaluate(_PIECE_JS, {"key": key, "from": at, "bytes": _PIECE, "end": False}) or "")
+                    if not data:
+                        break
+                    f.write(data)
+                    at += len(data)
+                whole = at == item["size"]
+                page.evaluate(_PIECE_JS, {"key": key, "from": 0, "bytes": 0, "end": True})
+        if whole:
+            files[key] = name
+        else:                   # cut off: a part of a file is not kept as the file
+            os.remove(os.path.join(media_dir, name))
     deadline = time.monotonic() + timeout
 
     def partial():

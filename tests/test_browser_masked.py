@@ -930,6 +930,39 @@ class MaskedRound(unittest.TestCase):
         path, md, _ = self.write(p, "att", media)
         self.assertIn("[document: pdf] [%s]" % p["media_files"][msgs[1]["mf"][0]], md.decode("utf-8"))
 
+    BIG = """(mb) => { const one = new Blob([new Uint8Array(1024 * 1024 - 8)]);
+        window.fakeParts = (m) => !m.size ? null : Array.from({length: mb}, (_, i) => [String(i).padStart(8, "0"), one]).flat(); }"""
+
+    def big_round(self, mb, **att):
+        media = os.path.join(self.tmp, "media-big-%d-%d" % (mb, len(att)))
+
+        def go(page):
+            page.evaluate(self.BIG, mb)
+            try:
+                return self.round(page, chat="Ekler Grubu", boundary=ALL_NEW, media_dir=media, attachments=dict({"kinds": ["document"], "wait_seconds": 20}, **att))
+            finally:
+                page.evaluate("() => { window.fakeParts = null; }")
+        p = self.flow(go)
+        m = p["chat"]["msgs"][5]
+        return p, m, os.path.join(media, p["media_files"].get((m["mf"] or [None])[0]) or "none")
+
+    def test_a_big_file_comes_in_pieces(self):
+        p, m, path = self.big_round(95, max_mb=120)
+        self.assertEqual((m["mr"], os.path.getsize(path)), ([None], 95 * 1024 * 1024))
+        with open(path, "rb") as f:
+            marks = []
+            for i in range(95):
+                f.seek(i * 1024 * 1024)
+                marks.append(f.read(8))
+        self.assertEqual(marks, [b"%08d" % i for i in range(95)])            # every piece, in its place
+        self.assertLess(max(map(len, self.crossed)), 9 * 1024 * 1024)        # never the whole file at once
+        self.assert_nothing_raw_crossed()
+
+    def test_a_big_file_needs_a_limit_over_80_mb_and_keeps_to_the_total(self):
+        for att in ({}, {"max_mb": 90}, {"max_mb": 120, "total_mb": 90}):
+            _, m, path = self.big_round(95, **att)
+            self.assertEqual((m["mr"], os.path.exists(path)), (["too_large"], False), att)
+
     def test_a_file_that_comes_too_late_is_neither_saved_nor_downloaded(self):
         media = os.path.join(self.tmp, "media-in")
 
