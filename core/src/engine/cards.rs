@@ -2,7 +2,8 @@
 //! - A card number: 13 to 19 digits with a right check digit (Luhn) that start like a payment card (`payment`),
 //!   written as one block or in the groups cards are printed in; separators are blanks, dashes, dots, commas, slashes.
 //!   Grouped any other way, or split over lines or messages of one sender, it also has to have the length of the network
-//!   it starts like (`network`). Groups that all end in 00 or 50 are a list of prices.
+//!   it starts like (`network`). Groups that all end in 00 or 50 are a list of prices, and
+//!   short ones that only rise or only fall a list of sizes (`list`).
 //! - NEAR such a number (its message, the `BEFORE` messages above and the `AFTER` below): an expiry date, a bare group
 //!   of three or four digits, and the value after a word such as SKT or CVV.
 //! - Away from a card number the rule changes nothing.
@@ -40,9 +41,22 @@ const MONTHS: &str = concat!("ocak|şubat|mart|nisan|mayıs|haziran|temmuz|ağus
 /// month 1 to 12
 const MONTH: &str = r"(?:0?[1-9]|1[0-2])";
 
-/// what makes a number an amount or a measure
-const UNIT: &str = concat!(r"(?i:(?:tl|try|kg|gr|km|cm|mm|lt|ml|mg|m2|m²|dk)(?![^\W\d_])|₺|\$|€|£|%",
-                           r"|lira|usd|dolar|eur|euro|avro|gbp|sterlin|adet|tane|kişi|gram|metre|litre|saat|dakika|gün|yaş)");
+/// What makes a number an amount or a measure. A word ends behind the unit or behind one of its endings (`%S%`): a name or
+/// a word that only starts like a unit is none ("Yaşar", "Günsu", "kişisel"). A sign belongs to the number it is written
+/// to, and "saat" before a digit or a question says a time ("saat 5te").
+const UNIT: &str = concat!(r"(?:(?:TRY|(?i:tl|kg|gr|km|cm|mm|lt|ml|mg|m2|m²|dk|euros|grams|metres|litres|lira[mn]",
+                           r"|(?:lira|usd|dolar|eur|euro|avro|gbp|sterlin|tane|kişi|gram|metre|litre|dakika|gün)(?:['’]?%S%)?",
+                           r"|saat(?:['’]?%S%)?(?![ \t]{0,3}(?:\d|kaç))|adet(?:lik|ten|te|tir|ti)?|yaş(?:lık|ta|ında)?))(?![^\W\d_])",
+                           r"|(?<=\d)[₺$€£%](?!\d)|(?<!\d)[₺$€£%](?![ \t]?\d))");
+
+/// the Turkish endings of a unit: -lık, -ı, -sı, -sını, -a, -da, -dan, -nın, -dır, -dı, -mış, -la
+const UNIT_ENDING: &str = concat!(r"(?i:l[ıiuü]k|y?[ıiuü]|s[ıi]|s[ıi]n[ıiae]|y?[ae]|[dt][ae]n?|n[ıi]n|[dt][ıiuü]r|y?[dt][ıiuü]",
+                                  r"|y?m[ıiuü]ş|y?l[ae])");
+
+/// Words that say a number goes on behind them; whole words, so that no name is one ("Soner", "Songül")
+const GOES_ON: &str = concat!(r"(?<![^\W\d_])(?i:devam(?:[ıi](?:nda|d[ıi]r)?)?|geri(?:si)?|kalan(?:[ıi]|lar[ıi]?)?",
+                              r"|son(?:u|unda|ra|ras[ıi]|raki|dan)?|hane(?:si|ler[ıi]?)?|rakam(?:[ıi]|lar[ıi]?)?|diğer(?:i|leri)?|ikinci(?:si)?",
+                              r"|rest|last|remaining|ending|ends|next|then|digits?)(?![^\W\d_])");
 
 /// a Turkish ending that is written to a number
 const ENDING: &str = r"(?i:t[uü]r|d[ıi]r|d[uü]r|t[ıi]r|den|dan|de|da|te|ta|ye|ya)(?![^\W\d_])";
@@ -67,31 +81,40 @@ struct Rules {
     expiry: Rx,
     /// `MM.YY`, `MM-YY`, `MM YY`: only when the line holds nothing else, or a code behind it
     expiry_line: Rx,
+    /// `MM.YY`, `MM-YY` anywhere: only beside a card number or a code
+    expiry_beside: Rx,
     /// a word of a card with its value `v`
     word: Rx,
     /// three or four digits on their own
     bare: Rx,
-    /// what makes a number before it an amount, over the thousands written with blanks or only right behind it
+    /// what makes a number before it an amount, over round thousands written with blanks ("150 000 TL"; "123 500 TL" may
+    /// be a code and an amount)
     unit: Rx,
+    /// the same right behind the last piece of a split number, where "saat" is no measure
     unit_here: Rx,
+    /// `GOES_ON`
+    goes_on: Rx,
 }
 
 impl Rules {
     fn new() -> Rules {
         let rx = |s: &str| {
-            Rx::new(&s.replace("%M%", MONTH).replace("%N%", MONTHS).replace("%U%", UNIT).replace("%E%", ENDING)).expect("card pattern")
+            Rx::new(&s.replace("%M%", MONTH).replace("%N%", MONTHS).replace("%U%", UNIT).replace("%S%", UNIT_ENDING)
+                .replace("%E%", ENDING)).expect("card pattern")
         };
         // every run of blanks is bounded: a long one must cost no more than its length
         Rules {
             iban: rx(concat!(r"(?<![^\W_])(?:[A-Z]{2}\d{2}|(?i:tr)[ ]?\d{2})(?:[ \u00a0\-]?\d{4}){2,7}",
                              r"(?:[ \u00a0\-]?\d{1,3}(?!\d))?")),
             link: rx(r"(?i:https?://|www\.)\S*"),
-            card_link: rx(r"[?&#](?i:card|kart|cc|pan)[^=&?#]{0,12}="),
+            card_link: rx(r"[?&#](?:[^=&?#]{0,12}(?i:card|kart)|(?i:cc|pan|number))[^=&?#]{0,12}="),
             // behind it, a code may be joined by a sign
             expiry: rx(concat!(r"(?<![\d./\-])%M%(?:[ \t]?/[ \t]?|\|)(?:20)?\d{2}",
-                               r"(?!\d|(?!%E%)[^\W\d]|/(?!(?!20[2-4]\d(?!\d))\d{3,4}(?![\d/]))|[.,\-](?!\d{3,4}(?!\d))\d)")),
+                               r"(?!\d|(?!%E%|(?i:[aeıiuü])(?![^\W\d_]))[^\W\d]|/(?!(?!20[2-4]\d(?!\d))\d{3,4}(?![\d/]))|[.,\-](?!\d{3,4}(?!\d))\d)")),
             expiry_line: rx(concat!(r"^[ \t]*(?P<v>%M%(?:[ \t]?[.\-][ \t]?|[ \t]{1,2})(?:20)?[2-4]\d)",
                                     r"(?:[ \t]{0,3}[,;/\-]?[ \t]{0,3}\d{3,4})?[ \t]{0,3}[.!]?$")),
+            expiry_beside: rx(concat!(r"(?<!\d)(?<!\d[.\-])(?<!(?<!\d\d)\d[,:/])%M%[ \t]?[.\-][ \t]?(?:20)?[2-4]\d",
+                                      r"(?!\d|[.,:/\-]\d|(?!%E%)[^\W\d])")),
             word: rx(concat!(
                 r"(?<![^\W\d_])(?i:s\.?k\.?t\.?|son[ \t]{1,8}kul(?:lan(?:ma|ım))?\.?|g[üu]venlik[ \t]{1,8}(?:kodu|numaras[ıi]|no)",
                 r"|cvv2?|cvc2?|cv2|security[ \t]{1,8}code|expir(?:y|es|ation)|exp\.?|valid[ \t]{1,8}thru)",
@@ -103,8 +126,9 @@ impl Rules {
                 r"|\d(?:[ \t]\d){2,3}(?!\d)|\d{3,4}(?!\d))")),
             bare: rx(concat!(r"(?<![\w+$€£₺])(?<!\d[.,:/\-])(?<![$€£₺] )(?<!^(?i:tl) )(?<![^\d] (?i:tl) )",
                              r"\d{3,4}(?!\d|(?!%E%)[^\W\d])(?![.,:/\-]\d)")),
-            unit: rx(r"(?:[ \t\u00a0]{1,2}\d+(?:[.,]\d+){0,3}){0,6}[ \t]?%U%"),
-            unit_here: rx(r"[ \t\u00a0]{0,2}%U%"),
+            unit: rx(r"(?:[ \t\u00a0]{1,2}000){0,3}(?:[.,]\d{1,2})?[ \t]?%U%"),
+            unit_here: rx(r"[ \t\u00a0]{0,2}(?!(?i:saat))%U%"),
+            goes_on: rx(GOES_ON),
         }
     }
 }
@@ -201,9 +225,23 @@ fn network(d: &str) -> bool {
     }
 }
 
-/// Every group ends in 00 or 50: years are no such list (no card starts 20), round prices are
-fn prices<'a>(c: &'a [char], mut groups: impl Iterator<Item = &'a Group>) -> bool {
-    groups.all(|g| g.len() >= 3 && matches!(c[g.b - 2..g.b], ['0', '0'] | ['5', '0']))
+/// The groups are a list. Prices: every group ends in 00 or 50 (years are no such list, no card starts 20). Sizes: groups of
+/// one size below four that only rise or only fall, seven or more of them or five or more in even steps; the last group
+/// may be something else (a price behind the sizes).
+fn list(groups: &[&[char]]) -> bool {
+    let value = |g: &[char]| g.iter().fold(0i64, |n, x| 10 * n + x.to_digit(10).unwrap_or(0) as i64);
+    let sizes = |g: &[&[char]]| {
+        let steps: Vec<i64> = g.windows(2).map(|w| value(w[1]) - value(w[0])).collect();
+        g.len() >= 5 && g.iter().all(|x| x.len() < 4 && x.len() == g[0].len())
+            && (steps.iter().all(|x| *x == steps[0] && *x != 0)
+                || g.len() >= 7 && (steps.iter().all(|x| *x > 0) || steps.iter().all(|x| *x < 0)))
+    };
+    groups.len() > 1 && groups.iter().all(|g| g.len() >= 3 && matches!(g[g.len() - 2..], ['0', '0'] | ['5', '0']))
+        || sizes(groups) || groups.split_last().map_or(false, |(_, front)| sizes(front))
+}
+
+fn texts<'a>(c: &'a [char], groups: &[Group]) -> Vec<&'a [char]> {
+    groups.iter().map(|g| &c[g.a..g.b]).collect()
 }
 
 /// Are these groups one card number? `starts`: they stand at the start of their chain
@@ -220,7 +258,7 @@ fn card(c: &[char], g: &[Group], starts: bool) -> bool {
         return false;
     }
     let d = digits(c, g);
-    if !luhn(&d) || g.len() > 1 && prices(c, g.iter()) {
+    if !luhn(&d) || list(&texts(c, g)) {
         return false;
     }
     let printed = matches!(sizes[..], [_] | [4, 4, 4, 4] | [4, 4, 4, 1..=3] | [4, 4, 4, 4, 1..=3] | [4, 6, 4] | [4, 6, 5] | [6, 13]);
@@ -281,6 +319,17 @@ fn numbers(r: &Rules, c: &[char]) -> Vec<(usize, usize)> {
     super::location::merged(out)
 }
 
+/// What stands in its line before a piece of a split number
+#[derive(Clone, Copy, PartialEq)]
+enum Before {
+    /// no letter
+    Nothing,
+    /// a word that says the number goes on (`GOES_ON`)
+    GoesOn,
+    /// any other word: a name and its number look the same
+    Word,
+}
+
 /// One line of a chat as a piece of a number sees it
 struct Line {
     msg: usize,
@@ -289,8 +338,14 @@ struct Line {
     /// the groups a piece can be made of at the start of the line and at its end, and whether the first are all of it
     lead: Vec<Group>,
     trail: Vec<Group>,
+    before_lead: Before,
+    before_trail: Before,
     whole: bool,
+    /// the runs behind a word that says the number goes on, in the middle of the line ("son 4 hane 1111 olacak")
+    middle: Vec<Vec<Group>>,
     digits: bool,
+    /// one of three or more lines in a row with a word and a number of the same length: a list of names and numbers
+    listed: bool,
 }
 
 impl Line {
@@ -307,21 +362,34 @@ impl Line {
             !g.is_empty() && !inside(&not, g[0].a, g[g.len() - 1].b) && !(g[0].a > 0 && c[g[0].a - 1] == '+')
         };
         let all = chains(&c);
+        let letter = c.iter().position(|x| x.is_alphabetic()).unwrap_or(c.len());
+        let before = |at: usize| {
+            if at <= letter {
+                Before::Nothing
+            } else if !r.goes_on.find_iter(&c[at.saturating_sub(30)..at]).is_empty() {
+                Before::GoesOn
+            } else {
+                Before::Word
+            }
+        };
         // a word or two may stand before a piece that goes on ("devam\u{131} 1111 1111")
         let opens = |at: usize| {
             let before = &c[a.min(at)..at];
             before.len() <= 20 && !before.iter().any(|x| x.is_ascii_digit())
                 && before.split(|x| x.is_whitespace()).filter(|w| !w.is_empty()).count() <= 2
         };
-        let mut lead: Vec<Group> = Vec::new();
-        if let Some(chain) = all.first().filter(|g| opens(g[0].a)) {
+        let start = |chain: &[Group]| {
+            let mut out: Vec<Group> = Vec::new();
             for g in chain.iter().take(MOST) {
-                if lead.last().map_or(false, |p| !across(p, g)) {
+                if out.last().map_or(false, |p| !across(p, g)) {
                     break;
                 }
-                lead.push(*g);
+                out.push(*g);
             }
-        }
+            out
+        };
+        let mut lead = all.first().filter(|g| opens(g[0].a)).map_or(Vec::new(), |g| start(g));
+        let middle = all.iter().skip(1).filter(|g| before(g[0].a) == Before::GoesOn).map(|g| start(g)).filter(|g| piece(g)).collect();
         let mut trail: Vec<Group> = Vec::new();
         if let Some(chain) = all.last().filter(|g| g[g.len() - 1].b == b) {
             for g in chain.iter().rev().take(MOST) {
@@ -339,13 +407,38 @@ impl Line {
             trail.clear();
         }
         let whole = lead.last().map_or(false, |g| g.b == b);
-        // a line with no run of three digits says nothing about a number ("2 dk")
-        let digits = all.iter().flatten().any(|g| g.len() >= 3);
-        Line { msg, sender: sender.map(str::to_string), c, lead, trail, whole, digits }
+        // a line with no run of three digits says nothing about a number ("2 dk"), but for a run of pairs ("11 11 11 11")
+        let pairs = |g: &Vec<Group>| {
+            g.iter().map(|x| x.len()).sum::<usize>() >= 6 && !c[g[0].a..g[g.len() - 1].b].iter().any(|x| sign(*x).is_some())
+        };
+        let digits = all.iter().any(|g| g.iter().any(|x| x.len() >= 3) || pairs(g));
+        let at = |groups: &[Group]| groups.first().map_or(Before::Nothing, |g| before(g.a));
+        let (before_lead, before_trail) = (at(&lead), at(&trail));
+        Line { msg, sender: sender.map(str::to_string), c, lead, trail, before_lead, before_trail, whole, middle, digits, listed: false }
+    }
+
+    /// How many digits stand behind a word at the end of the line, for `mark_lists`
+    fn named(&self) -> Option<usize> {
+        (self.before_trail == Before::Word).then(|| self.trail.iter().map(|g| g.len()).sum())
     }
 
     fn piece(&self, groups: &[Group]) -> (usize, Vec<char>) {
         (self.msg, self.c[groups[0].a..groups[groups.len() - 1].b].to_vec())
+    }
+}
+
+/// Mark the lines of every list of names and numbers (`Line::listed`)
+fn mark_lists(lines: &mut [Line]) {
+    let mut a = 0;
+    while a < lines.len() {
+        let mut b = a + 1;
+        while b < lines.len() && lines[a].named().is_some() && lines[b].named() == lines[a].named() && lines[b].sender == lines[a].sender {
+            b += 1;
+        }
+        if b - a >= 3 {
+            lines[a..b].iter_mut().for_each(|x| x.listed = true);
+        }
+        a = b;
     }
 }
 
@@ -356,7 +449,9 @@ fn complete(d: &str) -> bool {
 
 /// The numbers split over lines: per piece (message, its characters). The first piece ends its line, the last starts or
 /// ends one, those between are whole lines. A number that is whole already takes no further piece (the amount under it).
-fn split(r: &Rules, lines: &[Line]) -> Vec<(usize, Vec<char>)> {
+/// A piece behind a word that does not say that the number goes on may be a name and its number: it counts once, where
+/// it or what is found of the number already has eight digits, and never in a list.
+fn split<'a>(r: &Rules, lines: &'a [Line]) -> Vec<(usize, Vec<char>)> {
     let mut out = Vec::new();
     for (k, first) in lines.iter().enumerate() {
         if (0..first.trail.len()).any(|s| complete(&digits(&first.c, &first.trail[s..]))) {
@@ -368,11 +463,33 @@ fn split(r: &Rules, lines: &[Line]) -> Vec<(usize, Vec<char>)> {
                 continue;
             }
             let mut pieces = vec![first.piece(&first.trail[s..])];
-            let mut round = prices(&first.c, first.trail[s..].iter());
-            let (mut i, mut skipped) = (k + 1, 0);
+            let mut run = texts(&first.c, &first.trail[s..]);
+            let (mut i, mut skipped, mut word) = (k + 1, 0, false);
             while pieces.len() < MAX_PIECES && i < lines.len() {
                 let next = &lines[i];
                 i += 1;
+                let same = next.sender == first.sender;
+                if next.digits && !same {
+                    break;
+                }
+                let allowed = |before: Before, groups: &[Group], found: usize| {
+                    let n = groups.iter().map(|g| g.len()).sum::<usize>();
+                    before != Before::Word || !word && !next.listed && (found >= 8 || groups.len() > 1 && n >= 8)
+                };
+                // the last piece: the first groups of the line or of a run in it, or the run at its end ("son 4 hane 1111")
+                let starts = |g: &'a [Group], before: Before| (1..=g.len()).map(move |e| (&g[..e], before));
+                let ends = starts(&next.lead, next.before_lead).chain(next.middle.iter().flat_map(|g| starts(g, Before::GoesOn)))
+                    .chain(Some((&next.trail[..], next.before_trail)).filter(|g| !g.0.is_empty()));
+                for (groups, before) in ends.filter(|_| same) {
+                    let part = digits(&next.c, groups);
+                    if part.len() >= 3 && allowed(before, groups, number.len()) && complete(&format!("{number}{part}"))
+                        && !list(&[&run[..], &texts(&next.c, groups)[..]].concat())
+                        && r.unit_here.match_at(&next.c, groups[groups.len() - 1].b).is_none()
+                    {
+                        out.extend(pieces.iter().cloned());
+                        out.push(next.piece(groups));
+                    }
+                }
                 if !next.digits {
                     skipped += 1;
                     if skipped > SKIP {
@@ -380,27 +497,13 @@ fn split(r: &Rules, lines: &[Line]) -> Vec<(usize, Vec<char>)> {
                     }
                     continue;
                 }
-                if next.sender != first.sender {
-                    break;
-                }
-                // the last piece: the first groups of the line, or the run at its end ("son 4 hane 1111")
-                let ends = (1..=next.lead.len()).map(|e| &next.lead[..e]).chain(Some(&next.trail[..]).filter(|g| !g.is_empty()));
-                for groups in ends {
-                    let part = digits(&next.c, groups);
-                    let all = format!("{number}{part}");
-                    if part.len() >= 3 && complete(&all) && !(round && prices(&next.c, groups.iter()))
-                        && r.unit_here.match_at(&next.c, groups[groups.len() - 1].b).is_none()
-                    {
-                        out.extend(pieces.iter().cloned());
-                        out.push(next.piece(groups));
-                    }
-                }
                 let part = digits(&next.c, &next.lead);
-                if !next.whole || part.len() < 4 {
+                if !next.whole || part.len() < 4 || !allowed(next.before_lead, &next.lead, number.len()) {
                     break;
                 }
+                word |= next.before_lead == Before::Word;
                 number.push_str(&part);
-                round = round && prices(&next.c, next.lead.iter());
+                run.extend(texts(&next.c, &next.lead));
                 if complete(&number) {
                     break;
                 }
@@ -411,21 +514,19 @@ fn split(r: &Rules, lines: &[Line]) -> Vec<(usize, Vec<char>)> {
     out
 }
 
+/// A blank or a sign that joins two things of a line
+fn joiner(x: char) -> bool {
+    x != '\n' && (blank(x) || DASH_CH.contains(x) || sign(x).is_some() || matches!(x, ';' | ':' | '|' | '+'))
+}
+
 /// Blank the places and the signs that join something to them, so that what stands behind a sign is seen on its own
 fn hide(c: &mut [char], places: &[(usize, usize)]) {
-    let joiner = |x: char| x != '\n' && (blank(x) || DASH_CH.contains(x) || sign(x).is_some() || matches!(x, ';' | ':' | '|' | '+'));
-    for &(a, b) in places {
+    // the signs are found before anything is blanked: no place walks over what another one left
+    let wide: Vec<(usize, usize)> = places.iter().map(|&(a, b)| {
+        (a - c[..a].iter().rev().take_while(|x| joiner(**x)).count(), b + c[b..].iter().take_while(|x| joiner(**x)).count())
+    }).collect();
+    for (a, b) in wide {
         c[a..b].fill(' ');
-        let mut i = b;
-        while i < c.len() && joiner(c[i]) {
-            c[i] = ' ';
-            i += 1;
-        }
-        let mut i = a;
-        while i > 0 && joiner(c[i - 1]) {
-            c[i - 1] = ' ';
-            i -= 1;
-        }
     }
 }
 
@@ -451,9 +552,10 @@ impl Context {
         }
         RULES.with(|r| {
             let mut holds: Vec<bool> = msgs.iter().map(|m| m.1.iter().any(|t| !numbers(r, &t.1).is_empty())).collect();
-            let lines: Vec<Line> = msgs.iter().enumerate().flat_map(|(i, m)| {
+            let mut lines: Vec<Line> = msgs.iter().enumerate().flat_map(|(i, m)| {
                 m.1.iter().flat_map(move |t| t.1.split(|x| *x == '\n').map(move |l| (i, m.0, l)))
             }).filter(|x| x.2.iter().any(|c| !c.is_whitespace())).map(|(i, s, l)| Line::new(r, i, s, l)).collect();
+            mark_lists(&mut lines);
             for (i, piece) in split(r, &lines) {
                 holds[i] = true;
                 for t in &msgs[i].1 {
@@ -536,10 +638,33 @@ impl Context {
                 }
                 from += line.len() + 1;
             }
+            let seen = rest.clone();
             hide(&mut rest, &sure[found..]);
             let not = foreign(r, c);
-            bare = r.bare.find_iter(&rest).iter().map(|m| (m.start(), m.end()))
+            let codes = |rest: &[char]| -> Vec<(usize, usize)> {
+                r.bare.find_iter(rest).iter().map(|m| (m.start(), m.end()))
+                    .filter(|&(a, b)| !inside(&not, a, b) && r.unit.match_at(c, b).is_none()).collect()
+            };
+            // `MM.YY` in a line with more in it: only where a card number, a code or a word with its value stands beside it
+            let dotted: Vec<(usize, usize)> = r.expiry_beside.find_iter(&rest).iter().map(|m| (m.start(), m.end()))
                 .filter(|&(a, b)| !inside(&not, a, b) && r.unit.match_at(c, b).is_none()).collect();
+            if !dotted.is_empty() {
+                let mut alone = rest.clone();
+                hide(&mut alone, &dotted);
+                let data: Vec<(usize, usize)> = codes(&alone).into_iter().chain(sure.iter().copied())
+                    .chain(words.iter().map(|m| (m.start(), m.end()))).collect();
+                let (starts, ends): (HashSet<usize>, HashSet<usize>) = data.into_iter().unzip();
+                let gap = |x: &&char| joiner(**x) || "()[]".contains(**x);
+                let beside = |&(a, b): &(usize, usize)| {
+                    let right = b + seen[b..].iter().take(5).take_while(gap).count();
+                    let left = a - seen[..a].iter().rev().take(5).take_while(gap).count();
+                    (b..=right).any(|i| starts.contains(&i)) || (left..=a).any(|i| ends.contains(&i))
+                };
+                let dotted: Vec<(usize, usize)> = dotted.into_iter().filter(beside).collect();
+                hide(&mut rest, &dotted);
+                sure.extend(dotted);
+            }
+            bare = codes(&rest);
         });
         (sure, bare)
     }
