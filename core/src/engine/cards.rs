@@ -167,16 +167,14 @@ fn numbers(r: &Rules, c: &[char]) -> Vec<(usize, usize)> {
             let end = (s + 1..=chain.len().min(s + 19)).rev().find(|&e| {
                 !plus && !inside(&not, chain[s].a, chain[e - 1].b) && card(c, &chain[s..e], s == 0 && e == chain.len())
             });
-            match end {
-                Some(e) => {
-                    out.push((chain[s].a, chain[e - 1].b));
-                    s = e;
-                }
-                None => s += 1,
+            if let Some(e) = end {
+                out.push((chain[s].a, chain[e - 1].b));
             }
+            s += 1;
         }
     }
-    out
+    // windows that overlap are one place
+    super::location::merged(out)
 }
 
 /// One line of a chat as a piece of a number sees it

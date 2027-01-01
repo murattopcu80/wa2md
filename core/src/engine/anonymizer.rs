@@ -1370,9 +1370,9 @@ impl Anonymizer {
             let places = location::widened(&c, places, &all);
             all = self.add_places("location", places, all, &shapes, count);
         }
-        // a bare group of digits is card data only where nothing else is masked
+        // a bare group of digits is card data only where no other mask covers the whole of it
         let mut cards = cards;
-        cards.extend(bare.into_iter().filter(|&(a, b)| !all.iter().any(|x| x.st < b && a < x.en)));
+        cards.extend(bare.into_iter().filter(|&(a, b)| !all.iter().any(|x| x.st <= a && b <= x.en)));
         if !cards.is_empty() {
             all = self.add_places("card", location::merged(cards), all, &shapes, count);
         }
