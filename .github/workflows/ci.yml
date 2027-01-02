@@ -3,12 +3,6 @@ name: CI
 on:
   push:
   pull_request:
-  workflow_dispatch:
-    inputs:
-      commit_module:
-        description: "Rebuild wa2md_assets/wa2md_core.wasm and commit it to this branch (not on main)"
-        type: boolean
-        default: false
 
 permissions:
   contents: read
@@ -110,10 +104,11 @@ jobs:
 
   module:
     # Builds run in CI, not on a workstation: on request this job rebuilds the committed module of a work branch from its
-    # core/ sources (the same reproducible core/build.sh that the core job checks) and commits it when it changed. A push
-    # made with this job's token starts no new run: dispatch the workflow again to test the commit.
+    # core/ sources (the same reproducible core/build.sh that the core job checks) and commits it when it changed. The
+    # request is "[build-module]" in the message of the pushed tip commit. A push made with this job's token starts no
+    # new run: the next push tests the commit.
     name: rebuild and commit the module (on request, work branches only)
-    if: github.event_name == 'workflow_dispatch' && inputs.commit_module && github.ref_name != 'main'
+    if: github.event_name == 'push' && contains(github.event.head_commit.message, '[build-module]') && github.ref_name != 'main'
     runs-on: ubuntu-24.04
     permissions:
       contents: write
