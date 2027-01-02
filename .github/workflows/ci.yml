@@ -108,7 +108,7 @@ jobs:
     # request is "[build-module]" in the message of the pushed tip commit. A push made with this job's token starts no
     # new run: the next push tests the commit.
     name: rebuild and commit the module (on request, work branches only)
-    if: github.event_name == 'push' && contains(github.event.head_commit.message, '[build-module]') && github.ref_name != 'main'
+    if: github.event_name == 'push' && contains(github.event.head_commit.message, '[build-module]') && startsWith(github.ref, 'refs/heads/') && github.ref_name != 'main'
     runs-on: ubuntu-24.04
     permissions:
       contents: write
