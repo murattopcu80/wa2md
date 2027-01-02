@@ -368,16 +368,12 @@ impl Web {
 
     /// `wa2md.to_datetime`: one raw record -> (date, (hour, minute)); None when invalid
     pub fn to_datetime(&self, raw: &Raw7, mdy: bool) -> Option<(Date, (i64, i64))> {
-        let (a, b, mut y, mut h, mi, s, ap) = raw.clone();
-        let (day, mon) = if mdy { (b, a) } else { (a, b) };
-        if y < 100 {
-            y += 2000;
-        }
+        let (_, _, _, mut h, mi, s, ap) = raw.clone();
         if let Some(ap) = ap.filter(|x| !x.is_empty()) {
             let pm = self.pm.match_at(&cv(&lower(&ap)), 0).is_some();
             h = h % 12 + if pm { 12 } else { 0 };
         }
-        let date = Date::new(y, mon, day)?;
+        let date = raw_date(raw, mdy)?;
         if !(0..=23).contains(&h) || !(0..=59).contains(&mi) || !(0..=59).contains(&s) {
             return None;
         }
@@ -411,13 +407,18 @@ impl Web {
                 None => None,
             });
         }
-        let mut raws: Vec<Raw7> = pres.iter().flatten().map(|p| p.0.clone()).collect();
+        let stamped: Vec<Raw7> = pres.iter().flatten().map(|p| p.0.clone()).collect();
+        let mut raws = stamped.clone();
         for d in divs.iter().flatten() {
             if let Div::Raw(a, b, y) = d {
                 raws.push((*a, *b, *y, 0, 0, 0, None));
             }
         }
-        let mdy = detect_mdy(&raws);
+        // stamps under a heading the page names by its day (today, yesterday, a weekday)
+        let headed: Vec<(Raw7, Date)> = pres.iter().zip(&divs)
+            .filter_map(|(p, dv)| match (p, dv) { (Some(p), Some(Div::Day(h))) => Some((p.0.clone(), *h)), _ => None })
+            .collect();
+        let mdy = detect_mdy(&raws, &stamped, &headed, today);
         let heading_day = |dv: &Option<Div>| match dv {
             Some(Div::Day(x)) => Some(*x),
             Some(Div::Raw(a, b, y)) => self.to_datetime(&(*a, *b, *y, 0, 0, 0, None), mdy).map(|f| f.0),
@@ -712,13 +713,46 @@ pub enum Div {
     Day(Date),
 }
 
-/// `wa2md.detect_mdy`: true when the dates are month/day
-pub fn detect_mdy(raws: &[Raw7]) -> bool {
+/// The date of a raw record in this order (the one rule of `to_datetime` and `detect_mdy`); None when invalid
+pub fn raw_date(r: &Raw7, mdy: bool) -> Option<Date> {
+    let (day, mon) = if mdy { (r.1, r.0) } else { (r.0, r.1) };
+    Date::new(if r.2 < 100 { r.2 + 2000 } else { r.2 }, mon, day)
+}
+
+/// `wa2md.detect_mdy` of the tab path: true when the dates are month/day. `raws`: every date of the page (stamps and
+/// dividers), `stamped`: the stamps in page order, `headed`: stamps under a heading named by its day.
+/// A number above 12 decides. Otherwise the read knows its own day (`today`, issue #55): an order that puts a date after
+/// it is impossible, so the other one wins. When both are possible the page decides: the order in which more stamps fall
+/// on the day of their heading, then the one in which the stamps go back in time less often, then AM/PM means
+/// month/day; still equal: day first.
+pub fn detect_mdy(raws: &[Raw7], stamped: &[Raw7], headed: &[(Raw7, Date)], today: Date) -> bool {
     if raws.iter().any(|r| r.0 > 12) {
         return false;
     }
     if raws.iter().any(|r| r.1 > 12) {
         return true;
+    }
+    let day = raw_date;
+    let possible = |mdy: bool| raws.iter().all(|r| day(r, mdy).map_or(false, |d| d <= today));
+    match (possible(false), possible(true)) {
+        (true, false) => return false,
+        (false, true) => return true,
+        (true, true) => {
+            let on_heading = |mdy: bool| headed.iter().filter(|(r, h)| day(r, mdy) == Some(*h)).count();
+            let (a, b) = (on_heading(false), on_heading(true));
+            if a != b {
+                return b > a;
+            }
+            let back = |mdy: bool| {
+                let ds: Vec<Date> = stamped.iter().filter_map(|r| day(r, mdy)).collect();
+                ds.windows(2).filter(|w| w[1] < w[0]).count()
+            };
+            let (a, b) = (back(false), back(true));
+            if a != b {
+                return b < a;
+            }
+        }
+        (false, false) => {}
     }
     raws.iter().any(|r| r.6.as_deref().map_or(false, |s| !s.is_empty()))
 }

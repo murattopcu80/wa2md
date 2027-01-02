@@ -1716,9 +1716,9 @@
     // that came late has the time it was sent and stands lower, among newer ones (issue #46). null with fewer than five (pictures
     // without text have no stamp): then the date says nothing yet.
     const reachDay = () => {
-      const days = [];
+      const days = [], core = ask.days ? ask.days(st) : null;     // with the core it decides the order of day and month (issue #55)
       for (const id of st.order) {
-        const r = st.rows.get(id), d = r && stampDay(r.stamp, mdy);
+        const r = st.rows.get(id), d = r && r.stamp && (core ? core.get(id) : stampDay(r.stamp, mdy));
         if (d && days.push(d) >= TOP_ROWS) break;
       }
       return days.length >= TOP_ROWS ? Math.max(...days) : null;
@@ -2063,13 +2063,24 @@
     let exact = null, of = "";
     const minutes = (rows) => new Map(run.core.call({ op: "web", f: "resolve_when", a: [rows, today()] }).r
       .map(([day, hm], i) => [rows[i].id, day && hm ? day + "T" + hm.map((n) => String(n).padStart(2, "0")).join(":") : ""]));
+    let dayMap = null, dayKey = "";
+    const days = maskFn ? (s) => {
+      const key = s.rows.size + ":" + s.order.length;
+      if (dayKey !== key) {
+        dayKey = key;
+        const rows = rowsOf(s).filter(Boolean);
+        // an error of the core shows at the final reply; until then the rows are dated as without it
+        try { dayMap = new Map(whenOf(run.core, rows, today()).map((t, i) => [rows[i].id, t ? isoNum(t.slice(0, 10)) : null])); } catch (e) { dayMap = null; }
+      }
+      return dayMap;
+    } : null;
     const after = until ? (s, id, first) => {
       const key = s.rows.size + (first ? "+" + first.length : "");
       if (of !== key) { of = key; exact = minutes(rowsOf(s, (first || []).concat(s.order))); }
       return !!exact.get(id) && exact.get(id) >= until;
     } : null;
     const bundler = makeBundler(emit, title, opts.maxPartMb, !maskFn && opts.seal && opts.seal.kid && opts.seal.key ? opts.seal : null, run, maskFn, factsFn);
-    st = await collectChat(title, opts, bundler, { startShown, counted, after });
+    st = await collectChat(title, opts, bundler, { startShown, counted, after, days });
     await readAlbums(st, opts, bundler, () => {
       if (maskFn) maskFn(rowsOf(st), Math.max(0, st.segs.length - 1));
       return returned;

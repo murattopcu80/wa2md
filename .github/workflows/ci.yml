@@ -102,6 +102,36 @@ jobs:
           (cd core && cargo build --release --locked --example call)
           python core/tests/wasm_smoke.py
 
+  module:
+    # Builds run in CI, not on a workstation: on request this job rebuilds the committed module of a work branch from its
+    # core/ sources (the same reproducible core/build.sh that the core job checks) and commits it when it changed. The
+    # request is "[build-module]" in the message of the pushed tip commit. A push made with this job's token starts no
+    # new run: the next push tests the commit.
+    name: rebuild and commit the module (on request, work branches only)
+    if: github.event_name == 'push' && contains(github.event.head_commit.message, '[build-module]') && startsWith(github.ref, 'refs/heads/') && github.ref_name != 'main'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Show versions (toolchain pinned in core/rust-toolchain.toml)
+        working-directory: core
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          cargo --version
+      - name: Rebuild the module
+        run: core/build.sh
+      - name: Commit it when it changed
+        env:
+          BRANCH: ${{ github.ref_name }}
+        run: |
+          if git diff --quiet -- wa2md_assets/wa2md_core.wasm; then echo "module unchanged"; exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add wa2md_assets/wa2md_core.wasm
+          git commit -m "build(core): rebuild wa2md_core.wasm from $(git rev-parse --short HEAD) in CI"
+          git push origin "HEAD:refs/heads/$BRANCH"
+
   secret-scan:
     name: secret scan (gitleaks)
     runs-on: ubuntu-latest
