@@ -116,6 +116,15 @@ class Dividers(unittest.TestCase):
         self.assertEqual(m["dt"], dt.datetime(2026, 11, 14, 14, 5))
 
 
+class MonthFirstOfOneDay(unittest.TestCase):
+    """Issue #55, 2 January 2027: stamps of one day, month first with a 24-hour clock, were read as 1 February."""
+
+    def test_the_committed_module_reads_the_day_of_the_read(self):
+        rows = [synth(i, stamp="[08:%02d, 1/2/2027] A: " % (40 + i), text="a") for i in range(1, 4)]
+        got = [m["dt"] for m in wa_web.messages_from_rows(rows, "G", dt.date(2027, 1, 2), no_media=True)]
+        self.assertEqual(got, [dt.datetime(2027, 1, 2, 8, 40 + i) for i in range(1, 4)])
+
+
 class LastRowsWithoutStamp(unittest.TestCase):
     """Issue #55: the last rows of a chat have no dated row below them. TODAY is 16 Nov 2026."""
     VIDEO = [{"kind": "video", "key": None, "label": ""}]
