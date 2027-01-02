@@ -55,13 +55,18 @@ fn the_change_of_month_and_year() {
 }
 
 #[test]
-fn both_orders_possible_the_reading_nearer_today_wins() {
-    // read on 5 March: day first 2 March, month first 3 February; the messages of a live read reach up to today
-    assert_eq!(days_of(&["10:00, 2/3/2027"], "2027-03-05"), vec!["2027-03-02"]);
-    assert_eq!(days_of(&["10:00, 3/2/2027"], "2027-03-05"), vec!["2027-03-02"]);
-    // a day divider of the page is one of the dates: "3/4/2027" reads 3 April day first (after today), so both rows are month first
+fn both_orders_possible_the_page_decides() {
+    // no order is after today (5 March): the stamps go forward in time in one order only
+    assert_eq!(days_of(&["10:00, 3/1/2027", "10:00, 2/2/2027"], "2027-03-05"), vec!["2027-01-03", "2027-02-02"]);
+    assert_eq!(days_of(&["10:00, 1/3/2027", "10:00, 2/2/2027"], "2027-03-05"), vec!["2027-01-03", "2027-02-02"]);
+    // a stamp under the heading "Dün" (3 April, read on 4 April) that is that day in one order only
+    assert_eq!(days_under(&[("10:00, 3/4/2027", Some("Dün"))], "2027-04-04"), vec!["2027-04-03"]);
+    assert_eq!(days_under(&[("10:00, 4/3/2027", Some("Dün"))], "2027-04-04"), vec!["2027-04-03"]);
+    // a day divider of the page is one of the dates: "3/4/2027" is 3 April day first (after today), so month first
     assert_eq!(days_under(&[("10:00, 2/3/2027", None), ("11:00, 3/4/2027", Some("3/4/2027"))], "2027-03-05"),
                vec!["2027-02-03", "2027-03-04"]);
+    // nothing decides: day first, as before
+    assert_eq!(days_of(&["10:00, 3/2/2027"], "2027-03-05"), vec!["2027-02-03"]);
 }
 
 #[test]
