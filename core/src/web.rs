@@ -368,16 +368,12 @@ impl Web {
 
     /// `wa2md.to_datetime`: one raw record -> (date, (hour, minute)); None when invalid
     pub fn to_datetime(&self, raw: &Raw7, mdy: bool) -> Option<(Date, (i64, i64))> {
-        let (a, b, mut y, mut h, mi, s, ap) = raw.clone();
-        let (day, mon) = if mdy { (b, a) } else { (a, b) };
-        if y < 100 {
-            y += 2000;
-        }
+        let (_, _, _, mut h, mi, s, ap) = raw.clone();
         if let Some(ap) = ap.filter(|x| !x.is_empty()) {
             let pm = self.pm.match_at(&cv(&lower(&ap)), 0).is_some();
             h = h % 12 + if pm { 12 } else { 0 };
         }
-        let date = Date::new(y, mon, day)?;
+        let date = raw_date(raw, mdy)?;
         if !(0..=23).contains(&h) || !(0..=59).contains(&mi) || !(0..=59).contains(&s) {
             return None;
         }
@@ -717,6 +713,12 @@ pub enum Div {
     Day(Date),
 }
 
+/// The date of a raw record in this order (the one rule of `to_datetime` and `detect_mdy`); None when invalid
+pub fn raw_date(r: &Raw7, mdy: bool) -> Option<Date> {
+    let (day, mon) = if mdy { (r.1, r.0) } else { (r.0, r.1) };
+    Date::new(if r.2 < 100 { r.2 + 2000 } else { r.2 }, mon, day)
+}
+
 /// `wa2md.detect_mdy` of the tab path: true when the dates are month/day. `raws`: every date of the page (stamps and
 /// dividers), `stamped`: the stamps in page order, `headed`: stamps under a heading named by its day.
 /// A number above 12 decides. Otherwise the read knows its own day (`today`, issue #55): an order that puts a date after
@@ -730,10 +732,7 @@ pub fn detect_mdy(raws: &[Raw7], stamped: &[Raw7], headed: &[(Raw7, Date)], toda
     if raws.iter().any(|r| r.1 > 12) {
         return true;
     }
-    let day = |r: &Raw7, mdy: bool| {
-        let (d, m) = if mdy { (r.1, r.0) } else { (r.0, r.1) };
-        Date::new(if r.2 < 100 { r.2 + 2000 } else { r.2 }, m, d)
-    };
+    let day = raw_date;
     let possible = |mdy: bool| raws.iter().all(|r| day(r, mdy).map_or(false, |d| d <= today));
     match (possible(false), possible(true)) {
         (true, false) => return false,
