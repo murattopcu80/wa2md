@@ -20,7 +20,7 @@ fn days_of(stamps: &[&str], today: &str) -> Vec<String> {
 }
 
 fn days_under(rows: &[(&str, Option<&str>)], today: &str) -> Vec<String> {
-    let c = pin("pack:tr", &HashMap::new());
+    let c = pin("tr@tr", &HashMap::new());
     assert!(c["error"].is_null(), "config: {c}");
     let rows: Vec<Value> = rows.iter().enumerate().map(|(i, (s, d))| row(i + 1, Some(s), *d)).collect();
     let got = call(json!({"op": "web", "f": "resolve_when", "a": [rows, today]}));
